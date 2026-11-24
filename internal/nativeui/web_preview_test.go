@@ -100,6 +100,74 @@ func TestMatchPreviewLinkRules(t *testing.T) {
 	if _, _, ok := MatchPreviewLink(newsMsg, ExtractMessageLinks(newsMsg), cfg); ok {
 		t.Fatal("normal newsletter must not match default auto-preview rules")
 	}
+
+	// 4. Real Jira Cloud mail: bare project breadcrumb (/browse/OPS) precedes work item (/browse/OPS-4103).
+	// Must open the work item directly instead of the project board.
+	jiraCloudMsg := &backend.MessageDetail{
+		ID:      "jira-cloud-1",
+		From:    "Dana Roth (Jira) <jira@jira.acme.example>",
+		Subject: "[JIRA] Updates for OPS-4103",
+		BodyHtml: `<a href="https://acme.atlassian.net/browse/OPS?atlOrigin=abc">Work Management Systems</a>
+		           <a href="https://acme.atlassian.net/browse/OPS-4103?atlOrigin=abc">OPS-4103</a>
+		           <a href="https://acme.atlassian.net/browse/OPS-4103">View comment</a>
+		           <a href="https://acme.atlassian.net/jira/settings/personal/notifications?emailPreferences=true#emailpreferences">Manage Notifications</a>`,
+	}
+	u, rule, ok = MatchPreviewLink(jiraCloudMsg, ExtractMessageLinks(jiraCloudMsg), cfg)
+	if !ok || u != "https://acme.atlassian.net/browse/OPS-4103?atlOrigin=abc" || rule != "Atlassian Jira" {
+		t.Fatalf("expected direct work item OPS-4103 over project link, got ok=%v url=%q rule=%q", ok, u, rule)
+	}
+
+	// 5. Jira Cloud mention with focusedCommentId should prefer the direct work-item + comment link over bare project link.
+	jiraMentionMsg := &backend.MessageDetail{
+		ID:      "jira-mention-1",
+		From:    "Robin Demo (Jira) <jira@acme-support.atlassian.net>",
+		Subject: "[JIRA] Robin Demo mentioned you on DESK-326",
+		BodyHtml: `<a href="https://acme-support.atlassian.net/browse/DESK?atlOrigin=x">Support</a>
+		           <a href="https://acme-support.atlassian.net/browse/DESK-326">Plain</a>
+		           <a href="https://acme-support.atlassian.net/browse/DESK-326?focusedCommentId=847891&amp;sourceType=mention">DESK-326</a>`,
+	}
+	u, rule, ok = MatchPreviewLink(jiraMentionMsg, ExtractMessageLinks(jiraMentionMsg), cfg)
+	if !ok || !strings.Contains(u, "/browse/DESK-326?focusedCommentId=847891") || rule != "Atlassian Jira" {
+		t.Fatalf("expected focused comment work item URL, got ok=%v url=%q rule=%q", ok, u, rule)
+	}
+
+	// 6. Jira Cloud email with bare /browse/OPS + /jira/software/c/projects/OPS/issues/OPS-4103 must pick the work item across rules.
+	jiraBoardAndIssue := &backend.MessageDetail{
+		ID:      "jira-cross-rule",
+		From:    "Jira <jira@acme.atlassian.net>",
+		Subject: "[JIRA] Updates for OPS-4103",
+		BodyHtml: `<a href="https://acme.atlassian.net/browse/OPS">Work Management Systems</a>
+		           <a href="https://acme.atlassian.net/jira/software/c/projects/OPS/issues/OPS-4103">OPS-4103</a>`,
+	}
+	u, _, ok = MatchPreviewLink(jiraBoardAndIssue, ExtractMessageLinks(jiraBoardAndIssue), cfg)
+	if !ok || u != "https://acme.atlassian.net/jira/software/c/projects/OPS/issues/OPS-4103" {
+		t.Fatalf("expected work item issue URL across rules, got ok=%v url=%q", ok, u)
+	}
+
+	// 7. Bare /browse/OPS only, while subject names OPS-4103 -> promote to /browse/OPS-4103.
+	jiraBareOnly := &backend.MessageDetail{
+		ID:       "jira-bare-only",
+		From:     "Jira <jira@acme.atlassian.net>",
+		Subject:  "[JIRA] Updates for OPS-4103",
+		BodyHtml: `<a href="https://acme.atlassian.net/browse/OPS?atlOrigin=abc">Work Management Systems</a>`,
+	}
+	u, rule, ok = MatchPreviewLink(jiraBareOnly, ExtractMessageLinks(jiraBareOnly), cfg)
+	if !ok || u != "https://acme.atlassian.net/browse/OPS-4103?atlOrigin=abc" || rule != "Atlassian Jira" {
+		t.Fatalf("expected promoted /browse/OPS-4103, got ok=%v url=%q rule=%q", ok, u, rule)
+	}
+
+	// 8. Manual PickPrimaryLink on non-atlassian.net JSM email must skip root site link and open the portal ticket matching the subject key.
+	jsmMsg := &backend.MessageDetail{
+		ID:      "jsm-1",
+		From:    "Support (Jira) <support@getxray.app>",
+		Subject: "SUPPORT-124424 Xray MCP Server",
+		BodyHtml: `<a href="https://one-acme.atlassian.net/">https://one-acme.atlassian.net</a>
+		           <a href="https://jira.getxray.app/servicedesk/customer/portal/2/SUPPORT-124424?sda_source=notification-email">View request</a>`,
+	}
+	u, _ = PickPrimaryLink(jsmMsg, ExtractMessageLinks(jsmMsg), cfg)
+	if u != "https://jira.getxray.app/servicedesk/customer/portal/2/SUPPORT-124424?sda_source=notification-email" {
+		t.Fatalf("expected JSM portal ticket URL, got %q", u)
+	}
 }
 
 func TestWebPreviewSplitPanelLifecycleAndRender(t *testing.T) {
