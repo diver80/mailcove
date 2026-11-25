@@ -10,7 +10,7 @@ import (
 
 func TestContactNameKeyMatchesTheUsualSpellingsOfOneName(t *testing.T) {
 	want := "lukas more"
-	for _, n := range []string{"Moré, Lukas", "Lukas More", "Lukas Moré (extern)", "'Lukas Moré'", "  lukas   MORÉ "} {
+	for _, n := range []string{"Moré, Lukas", "Moré; Lukas", "Lukas More", "Lukas Moré (extern)", "'Lukas Moré'", "  lukas   MORÉ "} {
 		if got := contactNameKey(n); got != want {
 			t.Errorf("contactNameKey(%q) = %q, want %q", n, got, want)
 		}
