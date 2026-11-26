@@ -1,0 +1,76 @@
+package nativeui
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/diver80/postdive/internal/backend"
+)
+
+func TestSearchScopeFilters(t *testing.T) {
+	app, _, _ := keymapApp(t)
+	app.cfg.Language = "de"
+	app.accounts = []backend.Account{{ID: "acc1", Name: "ich@example.org"}, {ID: "acc2", Name: "mail@example.org"}}
+	app.folders = []backend.Folder{{ID: "f1", AccountID: "acc1", Name: "acme", Path: "acme"}}
+	app.navID = "folder:f1"
+	app.searchQuery = "hans"
+
+	if f := app.viewLoad().filter; f.AccountID != "" || f.FolderID != "" || f.Query != "hans" {
+		t.Fatalf("default search must look everywhere: %+v", f)
+	}
+	if got := app.searchPlaceholder(false); got != "Alle Postfächer durchsuchen" {
+		t.Fatalf("placeholder: %q", got)
+	}
+	everywhereKey := app.serverSearchScopeKey("hans")
+
+	app.searchScope = searchAccount
+	if f := app.viewLoad().filter; f.AccountID != "acc1" || f.FolderID != "" {
+		t.Fatalf("account scope: %+v", f)
+	}
+	app.searchScope = searchFolder
+	if f := app.viewLoad().filter; f.AccountID != "acc1" || f.FolderID != "f1" {
+		t.Fatalf("folder scope: %+v", f)
+	}
+	if got := app.searchPlaceholder(false); got != "In acme suchen" || app.serverSearchScopeKey("hans") == everywhereKey {
+		t.Fatalf("folder scope placeholder %q / key not distinct", got)
+	}
+
+	// Outside a folder the folder scope widens: to the toolbar's account, else everywhere.
+	app.navID = "recent"
+	if app.effectiveSearchScope() != searchEverywhere {
+		t.Fatal("no folder and no account: everywhere")
+	}
+	app.selectedAccount = "acc2"
+	if f := app.viewLoad().filter; f.AccountID != "acc2" || f.FolderID != "" {
+		t.Fatalf("widened to the account: %+v", f)
+	}
+
+	// Without a search the view's own filter applies again.
+	app.searchQuery = ""
+	app.navID = "folder:f1"
+	if f := app.viewLoad().filter; f.FolderID != "f1" {
+		t.Fatalf("folder view without search: %+v", f)
+	}
+}
+
+func TestSearchScopeBarRenders(t *testing.T) {
+	app, _, _ := keymapApp(t)
+	app.cfg.Language = "de"
+	app.accounts = []backend.Account{{ID: "acc1", Name: "ich@example.org"}, {ID: "acc2", Name: "mail@example.org"}}
+	app.folders = []backend.Folder{{ID: "f1", AccountID: "acc1", Name: "acme", Path: "acme"}}
+	app.navID = "folder:f1"
+	app.searchQuery, app.lastSearchQuery = "hans", "hans"
+	tt := ui.NewTester(app.RenderMain, 1380, 900)
+	tt.Frame()
+	for _, want := range []string{"Suchen in:", "Überall", "ich@example.org", "acme", "„hans“ · überall", "Auch auf dem Server suchen"} {
+		if !tt.HasText(want) {
+			t.Fatalf("missing %q; texts=%v", want, tt.Texts())
+		}
+	}
+	app.setSearchScope(searchFolder)
+	tt.Frame()
+	if !tt.HasText("„hans“ · in acme") {
+		t.Fatalf("header should name the folder; texts=%v", tt.Texts())
+	}
+}
