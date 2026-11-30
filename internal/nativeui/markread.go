@@ -250,6 +250,7 @@ func (a *App) keepOpenMail(msgs []backend.MessageHeader) []backend.MessageHeader
 	if !found {
 		return msgs
 	}
+	pos = min(pos, len(msgs)) // duplicate IDs in the old list must not slice past the new one
 	out := make([]backend.MessageHeader, 0, len(msgs)+1)
 	out = append(out, msgs[:pos]...)
 	out = append(out, open)

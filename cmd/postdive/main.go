@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -23,8 +24,14 @@ import (
 
 var version = "0.8.1-dev"
 
+// endCrashLog removes this run's crash log after a normal return. It must not be deferred: a
+// panic runs deferred calls before the runtime writes the crash, which would delete the log.
+var endCrashLog = func() {}
+
 func main() {
-	if err := run(); err != nil {
+	err := run()
+	endCrashLog()
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		os.Exit(1)
 	}
@@ -58,6 +65,12 @@ func run() error {
 			initialMailto = arg
 			break
 		}
+	}
+
+	// A crash (Go panic) leaves its message and stacks in <StateDir>/crashes; started from
+	// Finder/Dock, stderr is lost otherwise.
+	if dir, err := config.StateDir(); err == nil {
+		_, endCrashLog = startCrashLog(filepath.Join(dir, "crashes"), version)
 	}
 
 	// Passwords on Android: sealed with a key of the Android keystore.

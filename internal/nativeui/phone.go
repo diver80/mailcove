@@ -40,6 +40,7 @@ type phoneUI struct {
 	swipes  phoneSwipes // mail rows slid aside
 	more    bool        // the open mail's sheet of further actions
 	search  bool        // the search field above the list
+	openID  string      // the row tapped while the list is drawn; opened once it is done
 
 	// stepAfter is the mail whose next one opens once the list's next page arrived (the next
 	// button at the end of what is loaded).
@@ -839,13 +840,25 @@ func (a *App) renderPhoneList(c *ui.Context) {
 		ls := a.phoneListState()
 		crossFolder := !strings.HasPrefix(a.navID, "folder:") || (a.searchActive() && a.effectiveSearchScope() != searchFolder)
 		outbound := a.isCurrentViewOutbound()
+		// A tapped row is opened after the list is drawn (see the desktop list): opening it
+		// mid-list can prune the previous read mail from Focus and shift a.messages.
+		a.phone.openID = ""
 		list := ui.List(c, ls, len(visibleIdx), func(i int) {
 			if i < 0 || i >= len(visibleIdx) {
 				return
 			}
 			origIdx := visibleIdx[i]
+			if origIdx < 0 || origIdx >= len(a.messages) {
+				return
+			}
 			a.renderPhoneMailRow(c, origIdx, a.messages[origIdx], crossFolder, outbound, selecting)
 		}).Grow(1).MinHeight(0).FillWidth()
+		if id := a.phone.openID; id != "" {
+			a.phone.openID = ""
+			a.SelectMessage(context.Background(), id)
+			a.phone.more = false
+			a.phoneRouter().Push(phoneRouteMail)
+		}
 		if list.PullToRefresh(&a.phone.refresh) {
 			a.phoneSync()
 		}
@@ -1070,9 +1083,7 @@ func (a *App) renderPhoneMailRow(c *ui.Context, idx int, m backend.MessageHeader
 				a.ToggleMailChecked(idx, false)
 				return
 			}
-			a.SelectMessage(context.Background(), m.ID)
-			a.phone.more = false
-			a.phoneRouter().Push(phoneRouteMail)
+			a.phone.openID = m.ID
 		}
 	})
 }

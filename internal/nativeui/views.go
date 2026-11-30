@@ -641,11 +641,18 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 			outboundView := a.isCurrentViewOutbound()
 			showSnippet := a.cfg.App.EffectiveListSnippets()
 			nowUnix := time.Now().Unix()
+			// A row click only records the mail; it is opened after the list is drawn. Opening it
+			// right away can prune the previous (now read) mail from Focus, which shrinks
+			// a.messages while the remaining rows still use this frame's visibleIdx.
+			openID := ""
 			listEl := ui.List(c, ls, len(visibleIdx), func(i int) {
 				if i < 0 || i >= len(visibleIdx) {
 					return
 				}
 				origIdx := visibleIdx[i]
+				if origIdx < 0 || origIdx >= len(a.messages) {
+					return
+				}
 				m := a.messages[origIdx]
 				selected := m.ID == a.selectedID || ls.Selected != nil && *ls.Selected == i
 				isChecked := a.IsMailChecked(m.ID)
@@ -775,16 +782,19 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 						if mods&(ui.Cmd|ui.Ctrl|ui.Shift) != 0 {
 							a.ToggleMailChecked(origIdx, mods&ui.Shift != 0)
 						} else {
-							a.SelectMessage(context.Background(), m.ID)
+							openID = m.ID
 						}
 					}
 				})
 			}).Fill()
 
-			if listEl.Changed() && a.mailList.selected >= 0 && a.mailList.selected < len(visibleIdx) {
-				id := a.messages[visibleIdx[a.mailList.selected]].ID
-				if id != a.selectedID {
-					a.SelectMessage(context.Background(), id)
+			if openID != "" {
+				a.SelectMessage(context.Background(), openID)
+			} else if listEl.Changed() && a.mailList.selected >= 0 && a.mailList.selected < len(visibleIdx) {
+				if origIdx := visibleIdx[a.mailList.selected]; origIdx < len(a.messages) {
+					if id := a.messages[origIdx].ID; id != a.selectedID {
+						a.SelectMessage(context.Background(), id)
+					}
 				}
 			}
 		})
