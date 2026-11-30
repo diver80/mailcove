@@ -609,7 +609,15 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 				return
 			}
 			if a.isDirectMode() && len(a.accounts) == 0 {
+				if !a.accountsLoaded {
+					a.renderStartupLoading(c)
+					return
+				}
 				a.renderDirectOnboarding(c)
+				return
+			}
+			if len(visibleIdx) == 0 && a.firstLoadPending() {
+				a.renderStartupLoading(c)
 				return
 			}
 			if len(visibleIdx) == 0 {
@@ -785,9 +793,53 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 	}).Fill()
 }
 
+// firstLoadPending reports whether the very first refresh after launch is still running, so an
+// empty list means "not loaded yet" rather than "nothing here" (UI thread).
+func (a *App) firstLoadPending() bool {
+	return a.loading && a.lastSync.IsZero() && len(a.messages) == 0
+}
+
+// renderStartupLoading fills the main view while the first accounts/mails are being loaded, so a
+// slow start does not look like a missing setup. If the account list failed, it offers a retry
+// instead of the onboarding card.
+func (a *App) renderStartupLoading(c *ui.Context) {
+	t := c.Theme()
+	ui.Column(c.Key("startup-loading")).Fill().Center().Padding(28).Gap(10).Children(func() {
+		failed := !a.refreshing && !a.accountsLoaded
+		if !failed {
+			ui.Spinner(c)
+		}
+		if a.accountsLoaded {
+			ui.Text(c, a.tr("Lade Nachrichten…", "Loading messages…")).FontSize(15).Bold()
+		} else {
+			ui.Text(c, a.tr("PostDive lädt deine Konten…", "PostDive is loading your accounts…")).FontSize(15).Bold()
+		}
+		if !failed {
+			return
+		}
+		ui.Text(c, a.tr(
+			"Die Kontenliste konnte nicht geladen werden. Deine Einrichtung ist nicht verloren.",
+			"The account list could not be loaded. Your setup is not lost.",
+		)).FontSize(12.5).TextColor(t.TextMuted)
+		msg := a.lastLoadWarning
+		if msg == "" {
+			msg = a.lastError
+		}
+		if msg != "" {
+			ui.Text(c, msg).FontSize(11.5).TextColor(t.Danger)
+		}
+		if ui.PrimaryButton(c.Key("startup-retry"), a.tr("Erneut versuchen", "Try again")).MinHeight(44).Clicked() {
+			a.RefreshAll(context.Background())
+		}
+	})
+}
+
 func (a *App) renderOfflineBanner(c *ui.Context) {
 	t := c.Theme()
 	ui.Column(c).Fill().Center().Padding(28).Gap(10).Children(func() {
+		if a.lastError == "" {
+			ui.Spinner(c)
+		}
 		ui.Text(c, a.tr("Mail-Engine startet…", "Starting mail engine…")).FontSize(15).Bold()
 		ui.Text(c, a.tr(
 			"PostDive verbindet sich lokal mit der IMAP/SMTP-Engine. Falls ein Fehler auftritt, prüfe deine Kontoeinstellungen.",
