@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1 (2026-11-30)
+
+### Fixes
+- **Slow start no longer looks like a lost setup:** the account list is applied as soon as the engine answers instead of waiting for all startup loads (events, snooze, waiting-for-reply, …), and the welcome/onboarding card only appears once the engine has reported that no account exists. Until then desktop and phone show a loading state (“Loading your accounts…” / “Loading messages…”); a failed account list shows the error with a **Try again** button. The “Starting mail engine…” screen now shows a spinner too.
+
 ## 0.8.0 (2026-11-28)
 
 ### Theme & Calm Mail Redesign
