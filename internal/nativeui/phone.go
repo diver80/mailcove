@@ -338,6 +338,10 @@ func (a *App) renderPhoneMailboxes(c *ui.Context) {
 			return
 		}
 		if a.isDirectMode() && len(a.accounts) == 0 {
+			if !a.accountsLoaded {
+				a.renderStartupLoading(c)
+				return
+			}
 			ui.Scroll(c).Fill().Children(func() { a.renderDirectOnboarding(c) })
 			return
 		}
@@ -812,6 +816,10 @@ func (a *App) renderPhoneList(c *ui.Context) {
 			})
 		}
 		visibleIdx := a.visibleMessageIndices()
+		if len(visibleIdx) == 0 && a.firstLoadPending() {
+			a.renderStartupLoading(c)
+			return
+		}
 		if len(visibleIdx) == 0 {
 			ui.Column(c).Fill().Center().Padding(24).Gap(8).Children(func() {
 				ui.Text(c, a.tr("Keine Nachrichten in dieser Ansicht", "No messages in this view")).FontSize(15).Bold()

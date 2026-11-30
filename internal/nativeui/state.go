@@ -327,7 +327,11 @@ type App struct {
 	// Connection & live status
 	appVersion      string
 	engineReady     bool
-	networkOffline  bool
+	// accountsLoaded is set once the engine has answered the account list at least once. Until
+	// then an empty a.accounts means "not loaded yet", not "no account configured", so the
+	// welcome/onboarding card must not show (it looked like a lost setup on slow starts).
+	accountsLoaded bool
+	networkOffline bool
 
 	netOfflineGen int // noteNetworkOffline: a newer report cancels a pending "offline"
 	// The last background wake-up, for the settings on phones (background_status.go).
@@ -1084,6 +1088,15 @@ func (a *App) startRefresh(ctx context.Context) {
 	go a.refreshBackground(ctx, snap)
 }
 
+// applyLoadedAccounts takes a successful account-list answer from the engine (UI thread).
+func (a *App) applyLoadedAccounts(accs []backend.Account) {
+	a.accountsLoaded = true
+	if len(accs) > 0 {
+		a.accounts = accs
+		a.rebuildAccountLabels()
+	}
+}
+
 // finishRefresh ends a refresh and runs a coalesced follow-up (UI thread).
 func (a *App) finishRefresh(ctx context.Context) {
 	a.refreshing = false
@@ -1173,7 +1186,17 @@ func (a *App) refreshBackground(ctx context.Context, snap refreshSnapshot) {
 			done <- struct{}{}
 		}()
 	}
-	load(0, func(c context.Context) (err error) { res.accounts, err = bc.Accounts(c); return })
+	load(0, func(c context.Context) (err error) {
+		res.accounts, err = bc.Accounts(c)
+		if err == nil {
+			// Publish the accounts right away: the other loads (events, snooze, waiting
+			// replies, …) can take seconds, and until the accounts are known the main view
+			// can only show a loading state.
+			accs := res.accounts
+			a.emitUpdate(func() { a.applyLoadedAccounts(accs) })
+		}
+		return
+	})
 	load(1, func(c context.Context) (err error) { res.folders, err = bc.Folders(c, snap.account); return })
 	load(2, func(c context.Context) (err error) { res.calendars, err = bc.Calendars(c); return })
 	load(3, func(c context.Context) error {
@@ -1256,9 +1279,8 @@ func (a *App) refreshBackground(ctx context.Context, snap refreshSnapshot) {
 		if res.wokenCount > 0 {
 			a.toast(a.trf("%d zurückgestellte Mail(s) wieder im Fokus", "%d snoozed email(s) back in Focus", res.wokenCount), "info")
 		}
-		if res.errs[0] == nil && len(res.accounts) > 0 {
-			a.accounts = res.accounts
-			a.rebuildAccountLabels()
+		if res.errs[0] == nil {
+			a.applyLoadedAccounts(res.accounts)
 		}
 		if res.errs[1] == nil && res.folders != nil {
 			a.folders = res.folders
