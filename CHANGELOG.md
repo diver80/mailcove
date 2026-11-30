@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.2 (2026-11-30)
+
+### Fixes
+- **Crash when opening the next mail in Focus:** after the open mail had been auto-marked read, clicking the next mail could crash the app (the read mail left the Focus list while the list was still being drawn). Clicks now open the mail after the list is drawn on desktop and phone, and list rows bound-check their index.
+
+### New
+- **Crash log:** a fatal error now leaves its message and stack traces in `crashes/crash-<time>-<pid>.log` in the state directory (macOS: `~/Library/Caches/postdive/crashes`). Clean runs leave nothing behind; the newest 10 crash logs are kept.
+
 ## 0.8.1 (2026-11-30)
 
 ### Fixes
