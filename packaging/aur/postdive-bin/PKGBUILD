@@ -1,6 +1,6 @@
 # Maintainer: Frank Hess <https://github.com/diver80>
 pkgname=postdive-bin
-pkgver=0.8.1
+pkgver=0.8.2
 pkgrel=1
 pkgdesc="Native Go + MyGo IMAP/SMTP email, calendar & contacts client with optional local/cloud AI and live Omarchy theme sync"
 arch=('x86_64' 'aarch64')
@@ -36,10 +36,10 @@ sha256sums=(
   'c64bd7fd8fccc88360152ee74918af879427d37dba5463bceca7919432ecd567'
 )
 sha256sums_x86_64=(
-  'c0cc2e9773a6a94ab1bcee76d5544d732b908dd46a3ff80b921a2e1232a79526'
+  'bad5b57d7e6046103b1946945e52ca11fa700a5befc4263ead26eb0c22361980'
 )
 sha256sums_aarch64=(
-  '411a288f44bf6fbbf7fa24951d1991b0d0b1ecd8e75cda64c75bf17d3434c7ca'
+  'deb1d2ef2e58622bd292800cb9fe2274e7ac3e50cce047ef5784935a9605eaa9'
 )
 
 package() {
