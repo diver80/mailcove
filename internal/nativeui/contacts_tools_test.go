@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/diver80/postdive/internal/ai"
-	"github.com/diver80/postdive/internal/backend"
+	"github.com/diver80/mailcove/internal/ai"
+	"github.com/diver80/mailcove/internal/backend"
 )
 
 func TestContactNameKeyMatchesTheUsualSpellingsOfOneName(t *testing.T) {

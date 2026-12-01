@@ -17,18 +17,18 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/config"
-	"github.com/diver80/postdive/internal/triage"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/triage"
 )
 
-// TestRenderVideo records a 1080p feature tour video of PostDive into POSTDIVE_VIDEO:
+// TestRenderVideo records a 1080p feature tour video of MailCove into MAILCOVE_VIDEO:
 //
-//	POSTDIVE_VIDEO=dist/video go test -v -timeout 10m ./internal/nativeui -run TestRenderVideo
+//	MAILCOVE_VIDEO=dist/video go test -v -timeout 10m ./internal/nativeui -run TestRenderVideo
 func TestRenderVideo(t *testing.T) {
-	dir := os.Getenv("POSTDIVE_VIDEO")
+	dir := os.Getenv("MAILCOVE_VIDEO")
 	if dir == "" {
-		t.Skip("POSTDIVE_VIDEO not set")
+		t.Skip("MAILCOVE_VIDEO not set")
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -195,7 +195,7 @@ func TestRenderVideo(t *testing.T) {
 	v.key(ui.Cmd, ui.KeyComma)
 	app.settings.tab = settingsTabAI
 	app.settings.mcpProbed = true
-	app.settings.mcpCmd = "/Applications/PostDive.app/Contents/MacOS/PostDive"
+	app.settings.mcpCmd = "/Applications/MailCove.app/Contents/MacOS/MailCove"
 	app.settings.mcpTargets = []mcpClientTarget{
 		{ID: "claude-desktop", Name: "Claude Desktop", ConfigPath: "/Users/you/Library/Application Support/Claude/claude_desktop_config.json"},
 		{ID: "cursor", Name: "Cursor", ConfigPath: "/Users/you/.cursor/mcp.json"},
@@ -229,9 +229,9 @@ func TestRenderVideo(t *testing.T) {
 	// Outro Card
 	v.card(titleCard(
 		icon,
-		"PostDive 0.8.0",
-		"brew install --cask diver80/tap/postdive",
-		"Open Source (MIT) · github.com/diver80/postdive",
+		"MailCove 0.8.0",
+		"brew install --cask diver80/tap/mailcove",
+		"Open Source (MIT) · github.com/diver80/mailcove",
 	))
 	v.hold(3.8)
 
@@ -305,7 +305,7 @@ func sampleVideoApp(t *testing.T) (*App, chan func()) {
 		{
 			ID: "m4", AccountID: "acc1", Folder: "INBOX",
 			From: "Sarah M\u00fcller <sarah@example.org>",
-			Subject: "Review Notes: PostDive Native UI",
+			Subject: "Review Notes: MailCove Native UI",
 			Date: now.AddDate(0, 0, -1).Format("2006-01-02") + "T16:45:00+01:00", Read: true,
 		},
 	}
@@ -720,7 +720,7 @@ func vidTitleBar(bar color.NRGBA, dark bool) func(*ui.Context) {
 			fg = ui.RGBA(255, 255, 255, 0.72)
 		}
 		ui.Row(c).Fill().Background(ui.RGB(bar.R, bar.G, bar.B)).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "PostDive").FontSize(13).FontWeight(600).TextColor(fg)
+			ui.Text(c, "MailCove").FontSize(13).FontWeight(600).TextColor(fg)
 		})
 	}
 }
@@ -760,7 +760,7 @@ func overviewCard(icon image.Image) *image.RGBA {
 				ui.Image(c, bmp).Size(108, 108)
 				ui.Column(c).Gap(8).Grow(1).Children(func() {
 					ui.Row(c).Gap(14).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, "PostDive 0.8.0").FontSize(50).Bold().TextColor(vidWhite)
+						ui.Text(c, "MailCove 0.8.0").FontSize(50).Bold().TextColor(vidWhite)
 						badge(c, "macOS · Linux · Windows · Android", blue)
 					})
 					ui.Text(c, "Nativer E-Mail-, Kalender- & Kontakt-Client — mit ruhiger Oberfläche, Cron-Kalender & flexibler KI").

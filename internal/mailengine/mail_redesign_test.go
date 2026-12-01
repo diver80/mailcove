@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/config"
-	"github.com/diver80/postdive/internal/events"
-	"github.com/diver80/postdive/internal/secretstore"
-	"github.com/diver80/postdive/internal/triage"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/events"
+	"github.com/diver80/mailcove/internal/secretstore"
+	"github.com/diver80/mailcove/internal/triage"
 )
 
 func TestStoreAndEngineSnoozeWaitingAndSubscriptions(t *testing.T) {
@@ -29,7 +29,7 @@ func TestStoreAndEngineSnoozeWaitingAndSubscriptions(t *testing.T) {
 	}
 
 	eng, err := New(Options{
-		DBPath:       filepath.Join(t.TempDir(), "postdive.db"),
+		DBPath:       filepath.Join(t.TempDir(), "mailcove.db"),
 		Secrets:      secretstore.NewMemoryStore(),
 		Events:       events.NewHub(),
 		ConfigLoader: func() (config.Config, error) { return cfg, nil },
@@ -180,7 +180,7 @@ func TestWakeExpiredSnoozedAndEncryptedThreadRedaction(t *testing.T) {
 		{ID: "acc-1", Name: "Work", Email: "me@example.org"},
 	}
 	eng, err := New(Options{
-		DBPath:       filepath.Join(t.TempDir(), "postdive.db"),
+		DBPath:       filepath.Join(t.TempDir(), "mailcove.db"),
 		Secrets:      secretstore.NewMemoryStore(),
 		Events:       events.NewHub(),
 		ConfigLoader: func() (config.Config, error) { return cfg, nil },

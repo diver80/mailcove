@@ -11,7 +11,7 @@ import (
 
 	pkcs12 "software.sslmate.com/src/go-pkcs12"
 
-	"github.com/diver80/postdive/internal/secretstore"
+	"github.com/diver80/mailcove/internal/secretstore"
 )
 
 // Some CA exports list the user's own certificate among the CA certificates and put the root

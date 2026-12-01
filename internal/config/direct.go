@@ -135,28 +135,28 @@ func MailProviderPresets() []MailProviderPreset {
 	}
 }
 
-// DirectDBPath returns the default local SQLite database path for the PostDive engine.
-// Stored in DataDir() (~/Library/Application Support/postdive on macOS, ~/.local/share/postdive on Linux)
+// DirectDBPath returns the default local SQLite database path for the MailCove engine.
+// Stored in DataDir() (~/Library/Application Support/mailcove on macOS, ~/.local/share/mailcove on Linux)
 // so local calendars, contacts, and filter rules are never wiped by cache-cleaning tools.
 func DirectDBPath() (string, error) {
 	dir, err := DataDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "postdive.db"), nil
+	return filepath.Join(dir, "mailcove.db"), nil
 }
 
-// LegacyDirectDBPath returns the pre-0.5 database path under StateDir() (formerly ~/Library/Caches/postdive on macOS)
+// LegacyDirectDBPath returns the pre-0.5 database path under StateDir() (formerly ~/Library/Caches/mailcove on macOS)
 // used for automatic one-time migration into DataDir().
 func LegacyDirectDBPath() (string, error) {
 	dir, err := StateDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "postdive.db"), nil
+	return filepath.Join(dir, "mailcove.db"), nil
 }
 
-// LegacyDirectDBPaths returns candidate legacy SQLite DB paths (from MailDiver and pre-0.5 StateDir)
+// LegacyDirectDBPaths returns candidate legacy SQLite DB paths (from PostDive, MailDiver, and pre-0.5 StateDir)
 // in priority order for automatic one-time migration into DirectDBPath().
 func LegacyDirectDBPaths() []string {
 	var out []string
@@ -166,14 +166,23 @@ func LegacyDirectDBPaths() []string {
 		}
 	}
 	if dir, err := DataDir(); err == nil {
+		add(filepath.Join(dir, "postdive.db"))
+		add(filepath.Join(dir, "maildiver.db"))
+	}
+	if dir, err := dataDirFor("postdive"); err == nil {
+		add(filepath.Join(dir, "postdive.db"))
 		add(filepath.Join(dir, "maildiver.db"))
 	}
 	if dir, err := dataDirFor("maildiver"); err == nil {
 		add(filepath.Join(dir, "maildiver.db"))
 	}
 	if dir, err := StateDir(); err == nil {
+		add(filepath.Join(dir, "mailcove.db"))
 		add(filepath.Join(dir, "postdive.db"))
 		add(filepath.Join(dir, "maildiver.db"))
+	}
+	if dir, err := stateDirFor("postdive"); err == nil {
+		add(filepath.Join(dir, "postdive.db"))
 	}
 	if dir, err := stateDirFor("maildiver"); err == nil {
 		add(filepath.Join(dir, "maildiver.db"))

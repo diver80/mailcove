@@ -8,8 +8,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
-	"github.com/diver80/postdive/internal/ai"
-	"github.com/diver80/postdive/internal/copilot"
+	"github.com/diver80/mailcove/internal/ai"
+	"github.com/diver80/mailcove/internal/copilot"
 )
 
 func (a *App) renderCopilotPane(c *ui.Context) {

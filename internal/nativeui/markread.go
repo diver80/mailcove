@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/config"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/config"
 )
 
 // pendingReadOp tracks an in-flight read/unread mutation so concurrent message-list loads
@@ -70,7 +70,7 @@ func (a *App) applyPendingReads(navID string, msgs []backend.MessageHeader) ([]b
 
 // scheduleMarkRead marks the mail the user just opened as read, like mail clients do: at once,
 // after a delay, or never (☰ → Settings). Nothing happens in read-only mode or for accounts
-// PostDive may not change – there the mail stays unread (UI thread).
+// MailCove may not change – there the mail stays unread (UI thread).
 func (a *App) scheduleMarkRead(ctx context.Context, id string) {
 	mode := a.cfg.App.MarkRead
 	if mode == config.MarkReadNever || a.readOnly {

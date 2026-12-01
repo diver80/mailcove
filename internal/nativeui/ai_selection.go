@@ -8,9 +8,9 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
-	"github.com/diver80/postdive/internal/ai"
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/triage"
+	"github.com/diver80/mailcove/internal/ai"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/triage"
 )
 
 // "KI: Auswahl zusammenfassen": the summarize_selection mode over the checked mails, sent as

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "id": "postdive",
-  "name": "PostDive",
-  "version": "0.8.3",
+  "id": "mailcove",
+  "name": "MailCove",
+  "version": "0.8.4",
   "author": "diver80",
   "license": "MIT",
   "description": "Standalone native IMAP/SMTP mail, calendar, contacts and AI assistant desktop app.",
@@ -12,10 +12,10 @@
     "barWidget": "omarchy/BarWidget.qml"
   },
   "barWidget": {
-    "displayName": "PostDive",
+    "displayName": "MailCove",
     "description": "Shows emails that actually need action (filtered from newsletters) and pending AI proposals.",
     "category": "Communication",
-    "aliases": ["postdive", "mail", "email", "triage"],
+    "aliases": ["mailcove", "mail", "email", "triage"],
     "allowMultiple": false,
     "defaultSection": "right"
   }

@@ -17,12 +17,12 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/config"
-	"github.com/diver80/postdive/internal/copilot"
-	"github.com/diver80/postdive/internal/events"
-	"github.com/diver80/postdive/internal/jobs"
-	"github.com/diver80/postdive/internal/triage"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/copilot"
+	"github.com/diver80/mailcove/internal/events"
+	"github.com/diver80/mailcove/internal/jobs"
+	"github.com/diver80/mailcove/internal/triage"
 )
 
 // --- shared test harness -------------------------------------------------------------

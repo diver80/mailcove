@@ -9,8 +9,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/triage"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/triage"
 )
 
 type ruleOptionPair struct {

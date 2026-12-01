@@ -11,8 +11,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/config"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/config"
 )
 
 func TestBuildReaderBodyCountsTrackingPixels(t *testing.T) {
@@ -85,12 +85,12 @@ func TestInstallMCPServerConfigPreservesOtherServersAndBackup(t *testing.T) {
 	if err := os.WriteFile(cfgPath, []byte(initial), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := installMCPServerConfig(cfgPath, "/Applications/PostDive.app/Contents/MacOS/PostDive", []string{"--mcp", "--allow-drafts"}); err != nil {
+	if err := installMCPServerConfig(cfgPath, "/Applications/MailCove.app/Contents/MacOS/MailCove", []string{"--mcp", "--allow-drafts"}); err != nil {
 		t.Fatalf("installMCPServerConfig failed: %v", err)
 	}
-	bak, err := os.ReadFile(cfgPath + ".postdive.bak")
+	bak, err := os.ReadFile(cfgPath + ".mailcove.bak")
 	if err != nil || string(bak) != initial {
-		t.Fatalf("expected .postdive.bak backup with original content, err=%v", err)
+		t.Fatalf("expected .mailcove.bak backup with original content, err=%v", err)
 	}
 	if !isMCPServerInstalled(cfgPath) {
 		t.Fatal("expected isMCPServerInstalled == true")
@@ -111,15 +111,15 @@ func TestInstallMCPServerConfigPreservesOtherServersAndBackup(t *testing.T) {
 	if _, ok := servers["filesystem"]; !ok {
 		t.Fatalf("existing MCP server was lost: %+v", servers)
 	}
-	pd := servers["postdive"].(map[string]any)
-	if pd["command"] != "/Applications/PostDive.app/Contents/MacOS/PostDive" {
-		t.Fatalf("unexpected postdive command: %+v", pd)
+	pd := servers["mailcove"].(map[string]any)
+	if pd["command"] != "/Applications/MailCove.app/Contents/MacOS/MailCove" {
+		t.Fatalf("unexpected mailcove command: %+v", pd)
 	}
 
 	// Malformed JSON must fail cleanly without overwriting.
 	badPath := filepath.Join(dir, "bad.json")
 	_ = os.WriteFile(badPath, []byte("{not json"), 0o600)
-	if err := installMCPServerConfig(badPath, "postdive", []string{"--mcp"}); err == nil {
+	if err := installMCPServerConfig(badPath, "mailcove", []string{"--mcp"}); err == nil {
 		t.Fatal("expected error for malformed existing JSON")
 	}
 }

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/diver80/postdive/internal/backend"
+	"github.com/diver80/mailcove/internal/backend"
 )
 
 const (

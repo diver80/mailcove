@@ -12,7 +12,7 @@ import (
 )
 
 // agyDeniedTools are all tools the Antigravity CLI (1.5) offers. agy has no switch that turns
-// tools off and no wildcard deny rule, so PostDive denies each one by name: a prompt injection in
+// tools off and no wildcard deny rule, so MailCove denies each one by name: a prompt injection in
 // a mail must not read files, open URLs or run commands. A tool added by a later agy release is
 // not on this list, which is why agy stays behind the "unrestricted CLIs" opt-in.
 var agyDeniedTools = []string{

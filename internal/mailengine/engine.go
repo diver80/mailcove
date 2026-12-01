@@ -17,11 +17,11 @@ import (
 
 	"golang.org/x/oauth2"
 
-	"github.com/diver80/postdive/internal/config"
-	"github.com/diver80/postdive/internal/events"
-	"github.com/diver80/postdive/internal/pgp"
-	"github.com/diver80/postdive/internal/secretstore"
-	"github.com/diver80/postdive/internal/smime"
+	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/events"
+	"github.com/diver80/mailcove/internal/pgp"
+	"github.com/diver80/mailcove/internal/secretstore"
+	"github.com/diver80/mailcove/internal/smime"
 )
 
 // Options configures a standalone direct mail/calendar Engine.
@@ -58,7 +58,7 @@ type AccountTestResult struct {
 }
 
 // Engine is the standalone Go IMAP/SMTP + SQLite + iCal + Google Calendar/Contacts backend.
-// It implements bridge.RPCClient directly so the entire PostDive native UI, AI
+// It implements bridge.RPCClient directly so the entire MailCove native UI, AI
 // assistant, triage, archive, and Quick-Rule stack runs in-process.
 type Engine struct {
 	store   *Store
@@ -1273,9 +1273,9 @@ func writableDownloadsDir() (string, error) {
 	var downloadsDir string
 	if runtime.GOOS == "android" || runtime.GOOS == "ios" {
 		if cache, err := os.UserCacheDir(); err == nil && cache != "" {
-			downloadsDir = filepath.Join(cache, "postdive-attachments")
+			downloadsDir = filepath.Join(cache, "mailcove-attachments")
 		} else {
-			downloadsDir = filepath.Join(os.TempDir(), "postdive-attachments")
+			downloadsDir = filepath.Join(os.TempDir(), "mailcove-attachments")
 		}
 	} else {
 		downloadsDir = os.TempDir()
@@ -1284,7 +1284,7 @@ func writableDownloadsDir() (string, error) {
 		}
 	}
 	if err := os.MkdirAll(downloadsDir, 0o755); err != nil {
-		fallback := filepath.Join(os.TempDir(), "postdive-attachments")
+		fallback := filepath.Join(os.TempDir(), "mailcove-attachments")
 		if ferr := os.MkdirAll(fallback, 0o755); ferr != nil {
 			return "", err
 		}
@@ -1671,7 +1671,7 @@ func (e *Engine) ownEmails() []string {
 }
 
 // resolveICSInviteStatus determines the current RSVP/calendar state of an email's .ics invitation
-// from synced calendars (Google Calendar / CalDAV / local), PostDive's recorded RSVPs, and the
+// from synced calendars (Google Calendar / CalDAV / local), MailCove's recorded RSVPs, and the
 // .ics payload itself. Returns (status, calendarName).
 func (e *Engine) resolveICSInviteStatus(ctx context.Context, msgID, rawICS string, ev StoredEvent) (string, string) {
 	own := e.ownEmails()
@@ -1716,7 +1716,7 @@ func (e *Engine) resolveICSInviteStatus(ctx context.Context, msgID, rawICS strin
 		return bestResp, calName
 	}
 
-	// 2. RSVP explicitly recorded in PostDive.
+	// 2. RSVP explicitly recorded in MailCove.
 	if rec := e.store.GetICSRSVP(ctx, ev.UID, msgID); rec == "accepted" || rec == "tentative" || rec == "declined" {
 		return rec, calName
 	}
@@ -2100,12 +2100,15 @@ func (e *Engine) EmptySpam(ctx context.Context, accountID string) (int, error) {
 	return n, nil
 }
 
-// migrateDBIfNeeded safely migrates a pre-existing SQLite database (including any
-// uncheckpointed WAL pages) from legacyPath (formerly ~/Library/Caches/postdive on macOS)
-// into targetPath (Application Support / DataDir) when targetPath does not yet exist.
-// Uses SQLite VACUUM INTO a temp file followed by atomic rename so WAL data is never lost
-// or split across filesystems.
+// migrateDBIfNeeded moves a legacy SQLite DB (e.g. PostDive/MailDiver or pre-0.5 StateDir)
+// into targetPath (Application Support / DataDir) when targetPath does not yet exist,
+// and carries over sibling S/MIME and OpenPGP disk metadata (smime/, pgp/).
+// Uses WAL checkpoint + atomic rename on the same filesystem (instant even for multi-GB DBs),
+// falling back to SQLite VACUUM INTO across filesystems so WAL data is never lost.
 func migrateDBIfNeeded(legacyPath, targetPath string) {
+	migrateSidecarDirIfNeeded(filepath.Dir(legacyPath), filepath.Dir(targetPath), "smime")
+	migrateSidecarDirIfNeeded(filepath.Dir(legacyPath), filepath.Dir(targetPath), "pgp")
+
 	if _, err := os.Stat(targetPath); err == nil {
 		return // target already exists; never overwrite
 	}
@@ -2117,18 +2120,36 @@ func migrateDBIfNeeded(legacyPath, targetPath string) {
 		return
 	}
 
-	tmp := targetPath + ".migrate.tmp"
-	_ = os.Remove(tmp)
-
 	dsn := legacyPath + "?_pragma=busy_timeout(3000)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return
 	}
-	// Checkpoint WAL and write a clean self-contained snapshot into tmp.
+	// Flush WAL into the main DB file so the file is self-contained.
 	_, _ = db.Exec(`PRAGMA wal_checkpoint(TRUNCATE);`)
-	_, vacErr := db.Exec(`VACUUM INTO ?`, tmp)
 	_ = db.Close()
+
+	// Fast path: if WAL is absent/empty, atomic rename avoids duplicating multi-GB DBs.
+	walInfo, walErr := os.Stat(legacyPath + "-wal")
+	walClean := os.IsNotExist(walErr) || (walErr == nil && walInfo.Size() == 0)
+	if walClean {
+		if rerr := os.Rename(legacyPath, targetPath); rerr == nil {
+			_ = os.Remove(legacyPath + "-wal")
+			_ = os.Remove(legacyPath + "-shm")
+			return
+		}
+	}
+
+	// Cross-filesystem or non-empty WAL fallback: write a clean self-contained snapshot via VACUUM INTO.
+	tmp := targetPath + ".migrate.tmp"
+	_ = os.Remove(tmp)
+	db2, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return
+	}
+	_, _ = db2.Exec(`PRAGMA wal_checkpoint(TRUNCATE);`)
+	_, vacErr := db2.Exec(`VACUUM INTO ?`, tmp)
+	_ = db2.Close()
 	if vacErr != nil {
 		_ = os.Remove(tmp)
 		return
@@ -2142,6 +2163,45 @@ func migrateDBIfNeeded(legacyPath, targetPath string) {
 	_ = os.Remove(legacyPath)
 	_ = os.Remove(legacyPath + "-wal")
 	_ = os.Remove(legacyPath + "-shm")
+}
+
+// migrateSidecarDirIfNeeded copies non-secret metadata files (e.g. smime/certs.json, pgp/pgp-keys.json)
+// from a legacy data directory into the new data directory if they do not yet exist at target.
+func migrateSidecarDirIfNeeded(legacyParent, targetParent, sub string) {
+	if legacyParent == "" || targetParent == "" || legacyParent == targetParent {
+		return
+	}
+	srcDir := filepath.Join(legacyParent, sub)
+	entries, err := os.ReadDir(srcDir)
+	if err != nil || len(entries) == 0 {
+		return
+	}
+	dstDir := filepath.Join(targetParent, sub)
+	for _, ent := range entries {
+		if ent.IsDir() {
+			continue
+		}
+		dstPath := filepath.Join(dstDir, ent.Name())
+		if _, err := os.Stat(dstPath); err == nil {
+			continue // never overwrite existing target file
+		}
+		srcPath := filepath.Join(srcDir, ent.Name())
+		raw, err := os.ReadFile(srcPath)
+		if err != nil {
+			continue
+		}
+		if err := os.MkdirAll(dstDir, 0o700); err != nil {
+			return
+		}
+		tmp := dstPath + ".migrate.tmp"
+		if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+			_ = os.Remove(tmp)
+			continue
+		}
+		if err := os.Rename(tmp, dstPath); err != nil {
+			_ = os.Remove(tmp)
+		}
+	}
 }
 
 // ReadInlineImage returns the content type and bytes of a Content-ID inline image from msgID.

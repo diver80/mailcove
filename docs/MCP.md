@@ -1,6 +1,6 @@
-# PostDive MCP Server (`postdive --mcp`)
+# MailCove MCP Server (`mailcove --mcp`)
 
-Connect external AI agents (**Claude Code**, **Claude Desktop**, **Antigravity**, **T3 Code**, **Cursor**, **Windsurf**, etc.) directly to your local PostDive mailbox, calendar, contacts, and triage state via the **Model Context Protocol (MCP)** over local **stdio** — zero open network ports, zero separate daemon, and your IMAP passwords / OAuth tokens never leave PostDive's OS Keychain.
+Connect external AI agents (**Claude Code**, **Claude Desktop**, **Antigravity**, **T3 Code**, **Cursor**, **Windsurf**, etc.) directly to your local MailCove mailbox, calendar, contacts, and triage state via the **Model Context Protocol (MCP)** over local **stdio** — zero open network ports, zero separate daemon, and your IMAP passwords / OAuth tokens never leave MailCove's OS Keychain.
 
 ---
 
@@ -10,38 +10,38 @@ Connect external AI agents (**Claude Code**, **Claude Desktop**, **Antigravity**
 
 ```bash
 # Read-only (recommended default)
-claude mcp add postdive -- postdive --mcp
+claude mcp add mailcove -- mailcove --mcp
 
 # Optional: allow saving drafts (never sends)
-claude mcp add postdive -- postdive --mcp --allow-drafts
+claude mcp add mailcove -- mailcove --mcp --allow-drafts
 
 # Optional: allow drafts + calendar events + mark-read/move/star (never sends or deletes)
-claude mcp add postdive -- postdive --mcp --allow-writes
+claude mcp add mailcove -- mailcove --mcp --allow-writes
 ```
 
 ### 2. One-Click Client Setup (Claude Desktop, Cursor, Antigravity)
 
-Open **PostDive → Settings (`⌘,`) → AI & Sync → Local MCP Server**, pick your permission level (**Read-only**, **+ Drafts**, or **+ Calendar & Triage**), and click your client button:
+Open **MailCove → Settings (`⌘,`) → AI & Sync → Local MCP Server**, pick your permission level (**Read-only**, **+ Drafts**, or **+ Calendar & Triage**), and click your client button:
 
-- Automatically writes the `"postdive"` entry into your client's config file (**Claude Desktop**, **Cursor** `~/.cursor/mcp.json`, or **Antigravity** `~/.gemini/antigravity/mcp_config.json`) using the resolved absolute `PostDive`/`postdive` binary path.
-- Preserves all existing `mcpServers` entries and writes a one-time `.postdive.bak` backup of the original file before modifying it.
+- Automatically writes the `"mailcove"` entry into your client's config file (**Claude Desktop**, **Cursor** `~/.cursor/mcp.json`, or **Antigravity** `~/.gemini/antigravity/mcp_config.json`) using the resolved absolute `MailCove`/`mailcove` binary path.
+- Preserves all existing `mcpServers` entries and writes a one-time `.mailcove.bak` backup of the original file before modifying it.
 
 ### 3. Manual JSON Snippet (`mcpServers`)
 
-You can also copy this snippet directly inside **PostDive → Settings (`⌘,`) → AI & Sync → Local MCP Server**:
+You can also copy this snippet directly inside **MailCove → Settings (`⌘,`) → AI & Sync → Local MCP Server**:
 
 ```json
 {
   "mcpServers": {
-    "postdive": {
-      "command": "postdive",
+    "mailcove": {
+      "command": "mailcove",
       "args": ["--mcp"]
     }
   }
 }
 ```
 
-*(If `postdive` is not on your GUI app's `PATH`, use the full path such as `/opt/homebrew/bin/postdive` on Apple Silicon macOS or `~/.local/bin/postdive` on Linux.)*
+*(If `mailcove` is not on your GUI app's `PATH`, use the full path such as `/opt/homebrew/bin/mailcove` on Apple Silicon macOS or `~/.local/bin/mailcove` on Linux.)*
 
 ---
 
@@ -57,7 +57,7 @@ You can also copy this snippet directly inside **PostDive → Settings (`⌘,`) 
 | **Default (Read-Only)** | `list_calendars` | List local, Google, CalDAV & iCal calendars |
 | **Default (Read-Only)** | `list_calendar_events` | List events for a time range (default: today + 7 days) |
 | **Default (Read-Only)** | `search_contacts` | Search unified local, Google & CardDAV contacts |
-| **Default (Read-Only)** | `triage_summary` | Read PostDive local triage bucket counts |
+| **Default (Read-Only)** | `triage_summary` | Read MailCove local triage bucket counts |
 | **`--allow-drafts`** *(or `--allow-writes`)* | `create_draft` | Save a new email / reply / forward into Drafts *(never sends)*. A reply uses the original's account, recipients, `Re:` subject and quote; encrypted originals are never quoted or forwarded |
 | **`--allow-writes`** | `create_calendar_event` | Create a calendar event in a writable calendar |
 | **`--allow-writes`** | `mark_message_read` | Mark emails as read or unread (`ExpectedMessageID`-guarded) |
@@ -73,4 +73,4 @@ You can also copy this snippet directly inside **PostDive → Settings (`⌘,`) 
 - **Encrypted emails stay protected:** `get_message` and `get_thread` never decrypt S/MIME or OpenPGP messages over MCP, preventing prompt injections from exfiltrating encrypted mail.
 - **Respects `mailbox.readOnly`:** If `mailbox.readOnly` is `true` in `config.json`, write tools are blocked even if `--allow-drafts` / `--allow-writes` is passed.
 - **Prompt-injection boundary:** Every mail, calendar, contact, and triage payload is wrapped in `<untrusted_...>` tags and size-capped (UTF-8 safe).
-- **Safe coexistence with the desktop app:** `postdive --mcp` does not start a GUI or duplicate IMAP IDLE loops and shares `postdive.db` cleanly via SQLite WAL + `busy_timeout`.
+- **Safe coexistence with the desktop app:** `mailcove --mcp` does not start a GUI or duplicate IMAP IDLE loops and shares `mailcove.db` cleanly via SQLite WAL + `busy_timeout`.

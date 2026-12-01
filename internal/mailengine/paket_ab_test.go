@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/diver80/postdive/internal/config"
-	"github.com/diver80/postdive/internal/events"
-	"github.com/diver80/postdive/internal/secretstore"
+	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/events"
+	"github.com/diver80/mailcove/internal/secretstore"
 )
 
 func TestParseRawMessageExtractsListUnsubscribePost(t *testing.T) {
@@ -41,7 +41,7 @@ func TestListSubscriptionsMultiAccountCommaURIAndDotArchives(t *testing.T) {
 		{ID: "acc-2", Name: "Personal", Email: "me@example.net"},
 	}
 	eng, err := New(Options{
-		DBPath:       filepath.Join(t.TempDir(), "postdive.db"),
+		DBPath:       filepath.Join(t.TempDir(), "mailcove.db"),
 		Secrets:      secretstore.NewMemoryStore(),
 		Events:       events.NewHub(),
 		ConfigLoader: func() (config.Config, error) { return cfg, nil },
@@ -121,7 +121,7 @@ func TestListWaitingReplyExternalCCAndWakeNoDoubleWake(t *testing.T) {
 		},
 	}
 	eng, err := New(Options{
-		DBPath:       filepath.Join(t.TempDir(), "postdive.db"),
+		DBPath:       filepath.Join(t.TempDir(), "mailcove.db"),
 		Secrets:      secretstore.NewMemoryStore(),
 		Events:       events.NewHub(),
 		ConfigLoader: func() (config.Config, error) { return cfg, nil },

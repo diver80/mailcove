@@ -15,9 +15,9 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/config"
-	"github.com/diver80/postdive/internal/secretstore"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/secretstore"
 )
 
 func TestThunderbirdProfileInspectAndImport(t *testing.T) {
@@ -158,7 +158,7 @@ condition="OR (from,contains,newsletter@shop.de) OR (subject,contains,Rabatt)"
 	dir := t.TempDir()
 	cfg := config.Default()
 	eng, err := New(Options{
-		DBPath:       filepath.Join(dir, "postdive.db"),
+		DBPath:       filepath.Join(dir, "mailcove.db"),
 		Secrets:      secretstore.NewMemoryStore(),
 		ConfigLoader: func() (config.Config, error) { return cfg, nil },
 		ConfigSaver:  func(next config.Config) error { cfg = next; return nil },
@@ -200,7 +200,7 @@ func TestRecurringEventCreateUpdateAndExpand(t *testing.T) {
 	dir := t.TempDir()
 	cfg := config.Default()
 	eng, err := New(Options{
-		DBPath:       filepath.Join(dir, "postdive.db"),
+		DBPath:       filepath.Join(dir, "mailcove.db"),
 		Secrets:      secretstore.NewMemoryStore(),
 		ConfigLoader: func() (config.Config, error) { return cfg, nil },
 		ConfigSaver:  func(next config.Config) error { cfg = next; return nil },
@@ -303,7 +303,7 @@ func TestICSRSVPBuildAndRespond(t *testing.T) {
 	dir := t.TempDir()
 	cfg := config.Default()
 	eng, err := New(Options{
-		DBPath:       filepath.Join(dir, "postdive.db"),
+		DBPath:       filepath.Join(dir, "mailcove.db"),
 		Secrets:      secretstore.NewMemoryStore(),
 		ConfigLoader: func() (config.Config, error) { return cfg, nil },
 		ConfigSaver:  func(next config.Config) error { cfg = next; return nil },

@@ -13,12 +13,12 @@ import (
 )
 
 const (
-	AppID       = "postdive"
+	AppID       = "mailcove"
 	LegacyAppID = "omathunder"
 )
 
 // LegacyAppIDs lists previous application IDs in preference order for transparent migration.
-var LegacyAppIDs = []string{"maildiver", LegacyAppID}
+var LegacyAppIDs = []string{"postdive", "maildiver", LegacyAppID}
 
 // LinkPreviewRule defines when an email should auto-load a matching link in the embedded browser preview panel.
 type LinkPreviewRule struct {
@@ -56,7 +56,7 @@ type ComposeTemplate struct {
 	Body    string `json:"body"`
 }
 
-// AppConfig holds preferences of the PostDive app.
+// AppConfig holds preferences of the MailCove app.
 type AppConfig struct {
 	// MarkRead: when the app marks an opened unread mail as read – "" (at once),
 	// "delay" (after a few seconds) or "never".
@@ -205,18 +205,18 @@ type AIConfig struct {
 	CustomInstructions string `json:"customInstructions,omitempty"`
 }
 
-// FeatureFlags switches the three independent PostDive building blocks on or off.
+// FeatureFlags switches the three independent MailCove building blocks on or off.
 type FeatureFlags struct {
 	Theme     bool `json:"theme"`     // Omarchy theme sync (chrome, message body, compose)
 	Assistant bool `json:"assistant"` // AI writing assistant (summarize, draft reply, review draft)
 	Triage    bool `json:"triage"`    // Triage scans: classification of the triage inboxes (app: action view)
 }
 
-// MailboxPolicy limits what PostDive may read and change in connected mailboxes.
+// MailboxPolicy limits what MailCove may read and change in connected mailboxes.
 type MailboxPolicy struct {
 	// ReadOnly blocks every change to mails, folders and tags. Scans only report planned moves.
 	ReadOnly bool `json:"readOnly"`
-	// TriageAccountIDs lists the accounts PostDive may change (mail actions, filters)
+	// TriageAccountIDs lists the accounts MailCove may change (mail actions, filters)
 	// and whose inboxes it scans and archives. Empty = none.
 	TriageAccountIDs []string `json:"triageAccountIds"`
 	// TriageExcludedAccountIDs lists accounts the user took out of triage scans and archive jobs.
@@ -237,9 +237,9 @@ type MailboxPolicy struct {
 func DefaultArchiveDir() string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
-		return "PostDive-Archiv"
+		return "MailCove-Archiv"
 	}
-	return filepath.Join(home, "PostDive-Archiv")
+	return filepath.Join(home, "MailCove-Archiv")
 }
 
 // AccountEnabled reports whether triage/spaces/cleanup may access the given account.
@@ -278,7 +278,7 @@ func (p MailboxPolicy) HasTriageAccounts() bool {
 	return false
 }
 
-// CanWrite reports whether PostDive may change mails, folders or tags in the given account.
+// CanWrite reports whether MailCove may change mails, folders or tags in the given account.
 func (p MailboxPolicy) CanWrite(accountID string) bool {
 	return !p.ReadOnly && p.AccountEnabled(accountID)
 }
@@ -360,10 +360,10 @@ var (
 )
 
 // testSandboxDir isolates default ConfigDir/DataDir/StateDir during `go test` runs so unit
-// tests can never read or overwrite the developer's real PostDive config, DB, or diagnostic log.
+// tests can never read or overwrite the developer's real MailCove config, DB, or diagnostic log.
 func testSandboxDir(sub, appID string) string {
 	testSandboxOnce.Do(func() {
-		if dir, err := os.MkdirTemp("", "postdive-test-*"); err == nil {
+		if dir, err := os.MkdirTemp("", "mailcove-test-*"); err == nil {
 			testSandboxRoot = dir
 		}
 	})

@@ -9,10 +9,10 @@ import (
 	"github.com/ebitengine/purego/objc"
 )
 
-// macBundleID is PostDive's bundle identifier (mygo.json), which names its page in System Settings.
-const macBundleID = "dev.postdive.app"
+// macBundleID is MailCove's bundle identifier (mygo.json), which names its page in System Settings.
+const macBundleID = "dev.mailcove.app"
 
-// macNotifyStatus asks UNUserNotificationCenter how PostDive's notifications show. Only call it in
+// macNotifyStatus asks UNUserNotificationCenter how MailCove's notifications show. Only call it in
 // the packaged app: the center throws outside a bundle.
 func macNotifyStatus() sysNotifyStatus {
 	cls := objc.GetClass("UNUserNotificationCenter")
@@ -43,7 +43,7 @@ func macNotifyStatus() sysNotifyStatus {
 	}
 }
 
-// openMacNotifySettings opens PostDive's page in System Settings → Notifications, or the Focus
+// openMacNotifySettings opens MailCove's page in System Settings → Notifications, or the Focus
 // settings.
 func openMacNotifySettings(focus bool) {
 	url := "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=" + macBundleID

@@ -33,11 +33,11 @@ func newPlatformSecretStore(appName, sealedPath, plainPath string) Store {
 }
 
 func loadOrCreateLibsecretKey(appName string) ([]byte, bool) {
-	service := "postdive-master"
+	service := "mailcove-master"
 	if appName != "" {
 		service = strings.ToLower(strings.TrimSpace(appName)) + "-master"
 	}
-	for _, svc := range []string{service, "maildiver-master"} {
+	for _, svc := range []string{service, "postdive-master", "maildiver-master"} {
 		out, err := exec.Command("secret-tool", "lookup", "service", svc, "account", "master-key").Output()
 		if err == nil {
 			if raw, derr := hex.DecodeString(strings.TrimSpace(string(out))); derr == nil && len(raw) == 32 {
@@ -49,7 +49,7 @@ func loadOrCreateLibsecretKey(appName string) ([]byte, bool) {
 	if _, rerr := rand.Read(key); rerr != nil {
 		return nil, false
 	}
-	cmd := exec.Command("secret-tool", "store", "--label=PostDive Master Key", "service", service, "account", "master-key")
+	cmd := exec.Command("secret-tool", "store", "--label=MailCove Master Key", "service", service, "account", "master-key")
 	cmd.Stdin = strings.NewReader(hex.EncodeToString(key))
 	if serr := cmd.Run(); serr != nil {
 		return nil, false
@@ -67,6 +67,13 @@ func deriveLinuxMachineKey(appName, sealedPath string) []byte {
 	if u, err := user.Current(); err == nil {
 		uname = u.Username
 	}
-	sum := sha256.Sum256([]byte("postdive-linux-seal|" + appName + "|" + string(mid) + "|" + uid + "|" + uname + "|" + filepath.Dir(sealedPath)))
+	prefix := "mailcove-linux-seal|"
+	switch strings.ToLower(strings.TrimSpace(appName)) {
+	case "postdive":
+		prefix = "postdive-linux-seal|"
+	case "maildiver":
+		prefix = "maildiver-linux-seal|"
+	}
+	sum := sha256.Sum256([]byte(prefix + appName + "|" + string(mid) + "|" + uid + "|" + uname + "|" + filepath.Dir(sealedPath)))
 	return sum[:]
 }

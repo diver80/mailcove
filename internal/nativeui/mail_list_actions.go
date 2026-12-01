@@ -7,7 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/diver80/postdive/internal/backend"
+	"github.com/diver80/mailcove/internal/backend"
 )
 
 // Desktop mail list comfort: a right-click menu on every row and dragging rows onto sidebar

@@ -11,12 +11,12 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
-	"github.com/diver80/postdive/internal/ai"
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/mailengine"
+	"github.com/diver80/mailcove/internal/ai"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/mailengine"
 )
 
-// RenderMain builds the entire native GPU-accelerated PostDive UI.
+// RenderMain builds the entire native GPU-accelerated MailCove UI.
 func (a *App) RenderMain(c *ui.Context) {
 	if a.uiTheme != nil && a.uiTheme.theme != nil {
 		c.SetTheme(a.uiTheme.theme)
@@ -833,7 +833,7 @@ func (a *App) renderStartupLoading(c *ui.Context) {
 		if a.accountsLoaded {
 			ui.Text(c, a.tr("Lade Nachrichten…", "Loading messages…")).FontSize(15).Bold()
 		} else {
-			ui.Text(c, a.tr("PostDive lädt deine Konten…", "PostDive is loading your accounts…")).FontSize(15).Bold()
+			ui.Text(c, a.tr("MailCove lädt deine Konten…", "MailCove is loading your accounts…")).FontSize(15).Bold()
 		}
 		if !failed {
 			return
@@ -863,8 +863,8 @@ func (a *App) renderOfflineBanner(c *ui.Context) {
 		}
 		ui.Text(c, a.tr("Mail-Engine startet…", "Starting mail engine…")).FontSize(15).Bold()
 		ui.Text(c, a.tr(
-			"PostDive verbindet sich lokal mit der IMAP/SMTP-Engine. Falls ein Fehler auftritt, prüfe deine Kontoeinstellungen.",
-			"PostDive is connecting to the local IMAP/SMTP engine. If an error occurs, check your account settings.",
+			"MailCove verbindet sich lokal mit der IMAP/SMTP-Engine. Falls ein Fehler auftritt, prüfe deine Kontoeinstellungen.",
+			"MailCove is connecting to the local IMAP/SMTP engine. If an error occurs, check your account settings.",
 		)).FontSize(12.5).TextColor(t.TextMuted)
 		if a.lastError != "" {
 			ui.Text(c, a.lastError).FontSize(11.5).TextColor(t.Danger)
@@ -2276,8 +2276,8 @@ func (a *App) renderInspectorContacts(c *ui.Context) {
 						ui.Text(c, prompt).FontSize(12).Bold().TextColor(t.Warning)
 					} else {
 						ui.Text(c, a.tr(
-							"Neuer Kontakt im Footer erkannt — in dein PostDive-Adressbuch importieren?",
-							"New contact detected in footer — import into your PostDive address book?",
+							"Neuer Kontakt im Footer erkannt — in dein MailCove-Adressbuch importieren?",
+							"New contact detected in footer — import into your MailCove address book?",
 						)).FontSize(12).Bold().TextColor(t.Accent)
 					}
 
@@ -2607,8 +2607,8 @@ func (a *App) renderQuickRuleModal(c *ui.Context) {
 					// Maintenance notice
 					ui.Row(c).FillWidth().Padding(8, 10).Radius(8).Background(t.Background).Border(1, t.Border).Children(func() {
 						notice := a.tr(
-							"Hinweis: Die Regel wird lokal in PostDive gespeichert, sofort auf die passenden Mails angewendet und künftig automatisch bei neu eintreffenden Posteingangs-Mails ausgeführt. Verwalten & Löschen unter Einstellungen → Konten → Regeln.",
-							"Note: The rule is saved locally in PostDive, applied right away to matching emails, and executed automatically on newly arriving inbox mail. Manage or delete rules under Settings → Accounts → Rules.",
+							"Hinweis: Die Regel wird lokal in MailCove gespeichert, sofort auf die passenden Mails angewendet und künftig automatisch bei neu eintreffenden Posteingangs-Mails ausgeführt. Verwalten & Löschen unter Einstellungen → Konten → Regeln.",
+							"Note: The rule is saved locally in MailCove, applied right away to matching emails, and executed automatically on newly arriving inbox mail. Manage or delete rules under Settings → Accounts → Rules.",
 						)
 						ui.Text(c, notice).FontSize(11.5).TextColor(t.TextMuted)
 					})
@@ -2625,7 +2625,7 @@ func (a *App) renderQuickRuleModal(c *ui.Context) {
 			}
 
 			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				if iconLabelBtn(c.Key("qr-open-tb"), iconFilter, a.tr("Filterregeln verwalten", "Manage Filter Rules"), false, a.tr("Gespeicherte PostDive-Regeln anzeigen und verwalten", "View and manage saved PostDive filter rules")).Clicked() {
+				if iconLabelBtn(c.Key("qr-open-tb"), iconFilter, a.tr("Filterregeln verwalten", "Manage Filter Rules"), false, a.tr("Gespeicherte MailCove-Regeln anzeigen und verwalten", "View and manage saved MailCove filter rules")).Clicked() {
 					a.OpenFilterRules(context.Background())
 				}
 				ui.Spacer(c)
@@ -2814,9 +2814,9 @@ func (a *App) renderHelpModal(c *ui.Context) {
 				ui.Column(c).FillWidth().Gap(10).Children(func() {
 					if show("overview") {
 						helpSection(c, iconBookOpen, t.Accent,
-							a.tr("Was PostDive macht · Überblick", "What PostDive Does · Overview"),
+							a.tr("Was MailCove macht · Überblick", "What MailCove Does · Overview"),
 							[]string{
-								a.tr("• PostDive ist dein eigenständiger nativer E-Mail-, Kalender- & Kontakte-Client: direkte IMAP/SMTP-Anbindung (IDLE), Google Kalender, CalDAV/CardDAV & iCal (.ics), Cron-Kalenderansicht mit Mini-Monat & Live-Meeting-Pill sowie optionale KI rechts.", "• PostDive is your standalone native email, calendar & contacts client: direct IMAP/SMTP (IDLE), Google Calendar, CalDAV/CardDAV & iCal (.ics), Cron-style calendar with mini-month & live-meeting pill, plus optional right-side AI."),
+								a.tr("• MailCove ist dein eigenständiger nativer E-Mail-, Kalender- & Kontakte-Client: direkte IMAP/SMTP-Anbindung (IDLE), Google Kalender, CalDAV/CardDAV & iCal (.ics), Cron-Kalenderansicht mit Mini-Monat & Live-Meeting-Pill sowie optionale KI rechts.", "• MailCove is your standalone native email, calendar & contacts client: direct IMAP/SMTP (IDLE), Google Calendar, CalDAV/CardDAV & iCal (.ics), Cron-style calendar with mini-month & live-meeting pill, plus optional right-side AI."),
 								a.tr("• Ruhige Inbox Zero Workflows: Mails zurückstellen („Zurückgestellt“), lokale „Wartet auf Antwort“-Erkennung ohne KI, Newsletter unter „Abos aufräumen“ abmelden, Quick-Filter und Quick-Regel-Assistent.", "• Calm Inbox Zero workflows: Snooze emails, local 0-token Waiting-for-Reply detection, Newsletter cleanup (“Subscriptions”), quick filters, and Quick-Rule Wizard."),
 								a.tr("• KI bleibt strikt opt-in: Solange du keinen KI-Button klickst, läuft die App 100 % lokal direkt über IMAP/SMTP ohne Token-Verbrauch.", "• AI stays strictly opt-in: until you trigger an AI action, everything runs 100% locally via IMAP/SMTP with zero token usage."),
 							},
@@ -2843,7 +2843,7 @@ func (a *App) renderHelpModal(c *ui.Context) {
 								a.tr("• Datenschutz-Grenze: Verschlüsselte (S/MIME / OpenPGP) und im Klartext entschlüsselte Mails werden niemals an ein KI-Modell oder MCP gesendet.", "• Privacy boundary: Encrypted (S/MIME / OpenPGP) and locally decrypted emails are never sent to any AI model or MCP."),
 								a.tr("• Quick-Regel optional: Nur ein Klick auf „Mit KI verfeinern“ im Assistenten nutzt das Modell für komplexe Betreff-Muster.", "• Quick Rule optional: only clicking “Refine with AI” inside the wizard uses the model for complex patterns."),
 								a.tr("• KI-Assistent & Schreib-Vorschläge: „Briefing“ und Chat nutzen das gewählte Modell; schreibende Aktionen (Entwurf speichern, Termin anlegen, Gelesen, Stern, Verschieben/Archiv) zeigen vorab einen Vorschlag und laufen erst nach Klick. Mails sendet die KI nie.", "• AI Assistant & write proposals: “Briefing” and chat use your selected model; write actions (save draft, create event, read, star, move/archive) always preview first and require your click. AI never sends emails."),
-								a.tr("• Lokaler MCP-Server (postdive --mcp): Externe Agenten (Claude Desktop, Cursor, Antigravity — 1-Klick-Setup in den Einstellungen) lesen per stdio ohne direktes Senden oder endgültiges Löschen.", "• Local MCP server (postdive --mcp): External agents (Claude Desktop, Cursor, Antigravity — 1-click setup in Settings) connect over stdio and never send emails or permanently delete."),
+								a.tr("• Lokaler MCP-Server (mailcove --mcp): Externe Agenten (Claude Desktop, Cursor, Antigravity — 1-Klick-Setup in den Einstellungen) lesen per stdio ohne direktes Senden oder endgültiges Löschen.", "• Local MCP server (mailcove --mcp): External agents (Claude Desktop, Cursor, Antigravity — 1-click setup in Settings) connect over stdio and never send emails or permanently delete."),
 							},
 						)
 					}
@@ -2885,7 +2885,7 @@ func (a *App) renderHelpModal(c *ui.Context) {
 							[]string{
 								a.tr("• Eigener Arbeitsbereich „Kontakte“ in der oberen Leiste: Kontakte suchen, anlegen, bearbeiten, Dubletten zusammenführen und mit 1 Klick eine E-Mail schreiben.", "• Dedicated “Contacts” workspace in the top toolbar: search, create, edit contacts, merge duplicates, and compose an email with 1 click."),
 								a.tr("• Import & Sync: vCard-Dateien (.vcf) importieren/exportieren, CardDAV oder Google Kontakte (über deine Google-Anmeldung) synchronisieren.", "• Import & Sync: import/export vCard (.vcf) files or sync CardDAV and Google Contacts."),
-								a.tr("• Autocomplete im Verfassen-Dialog: Beim Tippen in „An:“ oder „CC:“ schlägt PostDive passende Kontakte und letzte Absender vor.", "• Compose autocomplete: typing in “To:” or “CC:” suggests matching contacts and recent senders."),
+								a.tr("• Autocomplete im Verfassen-Dialog: Beim Tippen in „An:“ oder „CC:“ schlägt MailCove passende Kontakte und letzte Absender vor.", "• Compose autocomplete: typing in “To:” or “CC:” suggests matching contacts and recent senders."),
 								a.tr("• KI-Footer-Erkennung: Klicke in einer Mail auf „KI ▾ → Kontakte erkennen“, um Kontaktdaten aus der Signatur zu extrahieren und fehlende Felder zu ergänzen.", "• AI footer extraction: click “AI ▾ → Extract contacts” on any email to extract signature details and fill missing fields after confirmation."),
 							},
 						)

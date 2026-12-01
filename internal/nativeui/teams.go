@@ -5,15 +5,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/diver80/postdive/internal/backend"
+	"github.com/diver80/mailcove/internal/backend"
 	"github.com/egoist/mygo/ui"
 )
 
 // A Teams meeting with its join link can only be made by Microsoft. Without an app registered
-// for the Graph API, PostDive opens Teams' own scheduling form filled in from the event form
+// for the Graph API, MailCove opens Teams' own scheduling form filled in from the event form
 // (Microsoft's documented deep link); the meeting is created and sent from there. Inviting an own
-// PostDive address too brings the invitation back into PostDive, where accepting it puts the
-// meeting into a PostDive calendar.
+// MailCove address too brings the invitation back into MailCove, where accepting it puts the
+// meeting into a MailCove calendar.
 
 const teamsScheduleURL = "https://teams.microsoft.com/l/meeting/new"
 
@@ -61,7 +61,7 @@ func teamsMeetingURL(subject string, start, end time.Time, content string, atten
 }
 
 // teamsSelfAddress is the own address an invitation to the Teams meeting should also go to, so
-// it shows up in PostDive: the address of the account chosen for invitations.
+// it shows up in MailCove: the address of the account chosen for invitations.
 func (a *App) teamsSelfAddress() string {
 	id := a.eventInviteAccount
 	if id == "" {
@@ -103,7 +103,7 @@ func (a *App) eventFormTimes() (time.Time, time.Time) {
 }
 
 // OpenTeamsScheduling opens Teams' scheduling form with the event form's data and closes the
-// form: the meeting is made and sent in Teams, not saved in PostDive.
+// form: the meeting is made and sent in Teams, not saved in MailCove.
 func (a *App) OpenTeamsScheduling() {
 	if strings.TrimSpace(a.eventTitle) == "" {
 		a.toast(a.tr("Bitte einen Titel eingeben.", "Please enter a title."), "error")
@@ -136,8 +136,8 @@ func (a *App) OpenTeamsScheduling() {
 	}
 	a.CloseEventDialog()
 	if self != "" {
-		a.toast(a.trf("Teams ist geöffnet – dort „Senden“ klicken. Die Einladung an %s erscheint dann in PostDive; mit „Zusagen“ kommt der Termin in den Kalender.",
-			"Teams is open – click “Send” there. The invitation to %s then shows up in PostDive; “Accept” puts the meeting into the calendar.", self), "success")
+		a.toast(a.trf("Teams ist geöffnet – dort „Senden“ klicken. Die Einladung an %s erscheint dann in MailCove; mit „Zusagen“ kommt der Termin in den Kalender.",
+			"Teams is open – click “Send” there. The invitation to %s then shows up in MailCove; “Accept” puts the meeting into the calendar.", self), "success")
 		return
 	}
 	a.toast(a.tr("Teams ist geöffnet – dort „Senden“ klicken.", "Teams is open – click “Send” there."), "success")
@@ -158,7 +158,7 @@ func (a *App) renderEventTeamsRow(c *ui.Context) {
 			}
 		})
 		if self := a.teamsSelfAddress(); self != "" {
-			ui.Checkbox(c.Key("ev-teams-self"), &a.eventTeamsSelf, a.trf("Mich selbst einladen (%s), damit der Termin in PostDive erscheint", "Invite myself (%s) so the meeting shows up in PostDive", self))
+			ui.Checkbox(c.Key("ev-teams-self"), &a.eventTeamsSelf, a.trf("Mich selbst einladen (%s), damit der Termin in MailCove erscheint", "Invite myself (%s) so the meeting shows up in MailCove", self))
 		}
 	})
 }

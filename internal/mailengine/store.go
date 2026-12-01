@@ -16,14 +16,14 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/triage"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/triage"
 )
 
 const (
 	LocalCalendarID      = "local-default"
 	LocalAddressBookID   = "local-ab"
-	LocalAddressBookName = "PostDive Kontakte"
+	LocalAddressBookName = "MailCove Kontakte"
 )
 
 // Store wraps the local SQLite database (+ FTS5) for instant reads, search,
@@ -1837,7 +1837,7 @@ func (s *Store) UpsertFilter(ctx context.Context, req backend.FilterUpsertReques
 	}
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
-		name = "PostDive Filter"
+		name = "MailCove Filter"
 	}
 	switch req.Mode {
 	case "toggle":

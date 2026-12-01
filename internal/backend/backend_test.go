@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/diver80/postdive/internal/ai"
-	"github.com/diver80/postdive/internal/config"
-	"github.com/diver80/postdive/internal/events"
-	"github.com/diver80/postdive/internal/jobs"
-	"github.com/diver80/postdive/internal/triage"
+	"github.com/diver80/mailcove/internal/ai"
+	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/events"
+	"github.com/diver80/mailcove/internal/jobs"
+	"github.com/diver80/mailcove/internal/triage"
 )
 
 // fakeEngine records calls and answers like the mail engine.

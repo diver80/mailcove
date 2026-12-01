@@ -8,11 +8,11 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/mailengine"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/mailengine"
 )
 
-// The activity view lists what was done to mails in PostDive on this device, newest first,
+// The activity view lists what was done to mails in MailCove on this device, newest first,
 // grouped by day: read, flagged, moved, deleted, sent, answered invitations – and by whom (the
 // user, a filter rule, an automation, an agent over MCP). An entry opens its mail wherever it
 // is now; a move can be undone from here.
@@ -299,8 +299,8 @@ func (a *App) renderActivityWorkspace(c *ui.Context) {
 				Background(withAlpha(t.Accent, 0.10)).Border(1, withAlpha(t.Accent, 0.30)).Children(func() {
 				ui.Icon(c, iconHelp).Size(14, 14).TextColor(t.Accent).Shrink(0)
 				ui.Text(c, a.tr(
-					"Zeigt nur die Mail-Aktivitäten in PostDive auf diesem Gerät. Was in anderen Mail-Programmen, im Webmail oder auf anderen Geräten passiert, erscheint hier nicht. Einträge werden nach 90 Tagen gelöscht.",
-					"Shows only the mail activity in PostDive on this device. What happens in other mail apps, webmail or on other devices does not appear here. Entries are deleted after 90 days.",
+					"Zeigt nur die Mail-Aktivitäten in MailCove auf diesem Gerät. Was in anderen Mail-Programmen, im Webmail oder auf anderen Geräten passiert, erscheint hier nicht. Einträge werden nach 90 Tagen gelöscht.",
+					"Shows only the mail activity in MailCove on this device. What happens in other mail apps, webmail or on other devices does not appear here. Entries are deleted after 90 days.",
 				)).FontSize(12).TextColor(t.Text).Grow(1).MinWidth(0)
 			})
 			ui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {

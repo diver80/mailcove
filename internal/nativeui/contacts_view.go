@@ -7,8 +7,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/mailengine"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/mailengine"
 )
 
 type contactsUI struct {
@@ -269,7 +269,7 @@ func (a *App) exportContactsVCF(ctx context.Context) {
 	}
 	p := strings.TrimSpace(ct.vcfPath)
 	if p == "" {
-		p = "~/Downloads/postdive-kontakte.vcf"
+		p = "~/Downloads/mailcove-kontakte.vcf"
 	}
 	ct.syncBusy = true
 	ct.statusMsg = ""
@@ -393,7 +393,7 @@ func (a *App) renderContactsWorkspace(c *ui.Context) {
 						a.pickFile(FilePickRequest{
 							Mode:        "save",
 							Title:       a.tr("Kontakte als vCard (.vcf) exportieren", "Export Contacts as vCard (.vcf)"),
-							DefaultPath: "postdive-kontakte.vcf",
+							DefaultPath: "mailcove-kontakte.vcf",
 							FilterName:  "vCard (.vcf)",
 							Extensions:  []string{"vcf"},
 						}, func(paths []string) {

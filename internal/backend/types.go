@@ -14,9 +14,9 @@ import (
 
 	anyllm "github.com/mozilla-ai/any-llm-go"
 
-	"github.com/diver80/postdive/internal/ai"
-	"github.com/diver80/postdive/internal/config"
-	"github.com/diver80/postdive/internal/triage"
+	"github.com/diver80/mailcove/internal/ai"
+	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/triage"
 )
 
 // APIError is a failed bridge call. Code is the machine-readable error code the extension /

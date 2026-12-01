@@ -9,11 +9,11 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/config"
-	"github.com/diver80/postdive/internal/mailengine"
-	"github.com/diver80/postdive/internal/secretstore"
-	"github.com/diver80/postdive/internal/triage"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/mailengine"
+	"github.com/diver80/mailcove/internal/secretstore"
+	"github.com/diver80/mailcove/internal/triage"
 )
 
 func TestAttendeeFieldParsing(t *testing.T) {
@@ -58,7 +58,7 @@ func TestEventFormAttendeesEndToEnd(t *testing.T) {
 	loadCfg := func() (config.Config, error) { return cfg, nil }
 	saveCfg := func(next config.Config) error { cfg = next; return nil }
 	eng, err := mailengine.New(mailengine.Options{
-		DBPath: filepath.Join(dir, "postdive.db"), Secrets: secretstore.NewMemoryStore(),
+		DBPath: filepath.Join(dir, "mailcove.db"), Secrets: secretstore.NewMemoryStore(),
 		ConfigLoader: loadCfg, ConfigSaver: saveCfg,
 	})
 	if err != nil {
@@ -216,7 +216,7 @@ func TestSettingsWarnWhenMacOSHidesNotifications(t *testing.T) {
 	tt.Frame()
 	(<-updates)() // the probe's answer, on the UI thread
 	tt.Frame()
-	if !tt.HasText("macOS zeigt Mitteilungen von PostDive ohne Banner an (Stil „Ohne“): Termin-Erinnerungen gehen so unter. Stil „Hinweise“ wählen.") {
+	if !tt.HasText("macOS zeigt Mitteilungen von MailCove ohne Banner an (Stil „Ohne“): Termin-Erinnerungen gehen so unter. Stil „Hinweise“ wählen.") {
 		t.Fatalf("warning missing; texts=%v", tt.Texts())
 	}
 	if err := tt.Click("Mitteilungseinstellungen öffnen"); err != nil {
@@ -228,7 +228,7 @@ func TestSettingsWarnWhenMacOSHidesNotifications(t *testing.T) {
 	}
 	app.sysNotify = sysNotifyAlerts
 	tt.Frame()
-	if tt.HasText("macOS zeigt Mitteilungen von PostDive ohne Banner an (Stil „Ohne“): Termin-Erinnerungen gehen so unter. Stil „Hinweise“ wählen.") {
+	if tt.HasText("macOS zeigt Mitteilungen von MailCove ohne Banner an (Stil „Ohne“): Termin-Erinnerungen gehen so unter. Stil „Hinweise“ wählen.") {
 		t.Fatal("no warning once alerts show")
 	}
 }

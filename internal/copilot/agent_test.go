@@ -9,10 +9,10 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/config"
-	"github.com/diver80/postdive/internal/events"
-	"github.com/diver80/postdive/internal/triage"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/events"
+	"github.com/diver80/mailcove/internal/triage"
 )
 
 type stubBridgeRPC struct{}
@@ -139,7 +139,7 @@ func TestBuildSystemPromptLocalization(t *testing.T) {
 	cfg := config.Default()
 
 	dePrompt := BuildSystemPrompt("de", cfg, true, "", "")
-	if !strings.Contains(dePrompt, "PostDive KI-Assistent") {
+	if !strings.Contains(dePrompt, "MailCove KI-Assistent") {
 		t.Fatalf("expected German assistant title in DE prompt, got %q", dePrompt)
 	}
 	if strings.Contains(strings.ToLower(dePrompt), "co-pilot") {
@@ -147,7 +147,7 @@ func TestBuildSystemPromptLocalization(t *testing.T) {
 	}
 
 	enPrompt := BuildSystemPrompt("en", cfg, false, "acc1", "m1")
-	if !strings.Contains(enPrompt, "PostDive AI Assistant") {
+	if !strings.Contains(enPrompt, "MailCove AI Assistant") {
 		t.Fatalf("expected English assistant title in EN prompt, got %q", enPrompt)
 	}
 	if strings.Contains(strings.ToLower(enPrompt), "co-pilot") {

@@ -14,14 +14,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/config"
-	"github.com/diver80/postdive/internal/secretstore"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/secretstore"
 )
 
 func TestEventICSParticipantsRoundTrip(t *testing.T) {
 	ev := StoredEvent{
-		ID: "local::evt-1", CalendarID: LocalCalendarID, UID: "evt-1@postdive.local", Title: "Planung",
+		ID: "local::evt-1", CalendarID: LocalCalendarID, UID: "evt-1@mailcove.local", Title: "Planung",
 		StartISO: "2026-12-01T10:00:00Z", EndISO: "2026-12-01T11:00:00Z",
 		StartUnix: 1796112000, EndUnix: 1796115600,
 		Organizer: "Ich <ich@example.org>",
@@ -200,7 +200,7 @@ func newInviteTestEngine(t *testing.T, smtpAddr string) *Engine {
 	}}
 	secrets := secretstore.NewMemoryStore()
 	eng, err := New(Options{
-		DBPath:       filepath.Join(t.TempDir(), "postdive.db"),
+		DBPath:       filepath.Join(t.TempDir(), "mailcove.db"),
 		Secrets:      secrets,
 		ConfigLoader: func() (config.Config, error) { return cfg, nil },
 		ConfigSaver:  func(next config.Config) error { cfg = next; return nil },

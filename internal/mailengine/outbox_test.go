@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/diver80/postdive/internal/secretstore"
+	"github.com/diver80/mailcove/internal/secretstore"
 )
 
 func TestOutboxEnqueueRetryAndTransientDetection(t *testing.T) {

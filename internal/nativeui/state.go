@@ -32,19 +32,19 @@ import (
 	"github.com/egoist/mygo/ui"
 	anyllm "github.com/mozilla-ai/any-llm-go"
 
-	"github.com/diver80/postdive/internal/ai"
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/config"
-	"github.com/diver80/postdive/internal/copilot"
-	"github.com/diver80/postdive/internal/mailengine"
-	"github.com/diver80/postdive/internal/theme"
-	"github.com/diver80/postdive/internal/triage"
+	"github.com/diver80/mailcove/internal/ai"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/copilot"
+	"github.com/diver80/mailcove/internal/mailengine"
+	"github.com/diver80/mailcove/internal/theme"
+	"github.com/diver80/mailcove/internal/triage"
 )
 
 const (
-	alertMailPrefix      = "postdive-mail-"
-	alertMailBatchPrefix = "postdive-mail-batch-"
-	alertCalPrefix       = "postdive-cal-"
+	alertMailPrefix      = "mailcove-mail-"
+	alertMailBatchPrefix = "mailcove-mail-batch-"
+	alertCalPrefix       = "mailcove-cal-"
 )
 
 type Options struct {
@@ -400,7 +400,7 @@ type App struct {
 	hideSidebar        bool
 	notifyEnabled      bool
 
-	// How macOS shows PostDive's notifications, for the settings (notify_settings.go).
+	// How macOS shows MailCove's notifications, for the settings (notify_settings.go).
 	sysNotify      sysNotifyStatus
 	sysNotifyAt    time.Time
 	sysNotifyBusy  bool
@@ -2887,7 +2887,7 @@ func (a *App) PrintSelectedMessage(ctx context.Context) {
 		doc := BuildPrintHTML(&msgCopy, lang, inlineImgs, allowRemote, onPrint == nil)
 		title := msgCopy.Subject
 		if strings.TrimSpace(title) == "" {
-			title = "PostDive"
+			title = "MailCove"
 		}
 		a.emitUpdate(func() {
 			if a.onPrint != nil {
@@ -4786,12 +4786,12 @@ func (a *App) TrayTitle() string {
 // TrayTooltip returns a rich status summary tooltip for the menu bar icon (UI thread).
 func (a *App) TrayTooltip() string {
 	if !a.engineReady {
-		return a.tr("PostDive — Mail-Dienst offline", "PostDive — Mail engine offline")
+		return a.tr("MailCove — Mail-Dienst offline", "MailCove — Mail engine offline")
 	}
 	today := a.todayEvents()
 	return a.trf(
-		"PostDive Live · %d ungelesen · %d Action · %d Termine heute",
-		"PostDive Live · %d unread · %d action · %d events today",
+		"MailCove Live · %d ungelesen · %d Action · %d Termine heute",
+		"MailCove Live · %d unread · %d action · %d events today",
 		a.unreadCount(), a.barSummary.ActionCount, len(today),
 	)
 }

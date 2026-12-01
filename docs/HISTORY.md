@@ -1,4 +1,4 @@
-# PostDive – Milestones
+# MailCove – Milestones
 
 A rough timeline of when the major features arrived. Smaller steps in between are grouped as a
 version range under “Polish & fixes”. Every detail is in the [CHANGELOG](../CHANGELOG.md).
@@ -29,3 +29,4 @@ version range under “Polish & fixes”. Every detail is in the [CHANGELOG](../
 | 0.8.1 | Nov 30 | *Polish & fixes*: a slow start shows a loading state instead of the welcome screen |
 | 0.8.2 | Nov 30 | *Fix*: crash when opening the next mail in Focus; crash log for easier diagnosis |
 | 0.8.3 | Dec 1 | *Polish & fixes*: visible Compose/input carets, reliable AI Insert, live CLI streaming (`claude-cli`/`agy`) & faster parallel AI context, weekday on calendar invitations, Focus top-mail auto-mark-read polish, encrypted auto-save & SSRF hardening, multi-account Subscriptions, Phone UI parity |
+| **0.8.4** | Dec 1 | **Renamed to MailCove** with transparent config, SQLite DB (fast atomic WAL-checkpoint move + `smime/`/`pgp/` carry-over), Keychain/sealed secret store, and archive-index migration from PostDive |

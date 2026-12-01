@@ -6,10 +6,10 @@ import (
 	"sort"
 	"time"
 
-	"github.com/diver80/postdive/internal/ai"
-	"github.com/diver80/postdive/internal/config"
-	evhub "github.com/diver80/postdive/internal/events"
-	"github.com/diver80/postdive/internal/triage"
+	"github.com/diver80/mailcove/internal/ai"
+	"github.com/diver80/mailcove/internal/config"
+	evhub "github.com/diver80/mailcove/internal/events"
+	"github.com/diver80/mailcove/internal/triage"
 )
 
 const (

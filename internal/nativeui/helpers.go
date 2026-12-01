@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
-	"github.com/diver80/postdive/internal/theme"
+	"github.com/diver80/mailcove/internal/theme"
 )
 
 type uiThemeState struct {

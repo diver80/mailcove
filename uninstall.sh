@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Sauberes Entfernen von PostDive (sowie eventueller alter OmaThunder-Reste).
-# Standardmäßig bleiben Benutzerdaten (config.json, postdive.db, Kalender, Kontakte, Regeln) erhalten.
+# Sauberes Entfernen von MailCove (sowie eventueller alter OmaThunder-Reste).
+# Standardmäßig bleiben Benutzerdaten (config.json, mailcove.db, Kalender, Kontakte, Regeln) erhalten.
 # Mit --purge werden auch Konfiguration und lokale Datenbank gelöscht.
 
 PURGE=false
@@ -11,8 +11,8 @@ for arg in "$@"; do
     --purge) PURGE=true ;;
     -h|--help)
       echo "Usage: ./uninstall.sh [--purge]"
-      echo "  (default)  Removes PostDive.app and CLI binaries, keeping user data & config."
-      echo "  --purge    Also deletes config.json, postdive.db and local caches."
+      echo "  (default)  Removes MailCove.app and CLI binaries, keeping user data & config."
+      echo "  --purge    Also deletes config.json, mailcove.db and local caches."
       exit 0
       ;;
     *)
@@ -22,23 +22,23 @@ for arg in "$@"; do
   esac
 done
 
-PREFIX="${POSTDIVE_PREFIX:-$HOME/.local/bin}"
-APP_DIR="${POSTDIVE_APP_DIR:-$HOME/Applications}"
+PREFIX="${MAILCOVE_PREFIX:-$HOME/.local/bin}"
+APP_DIR="${MAILCOVE_APP_DIR:-$HOME/Applications}"
 
-echo "==> Entferne PostDive-Programme..."
-rm -f "$PREFIX/postdive" "$PREFIX/maildiver" "$PREFIX/omathunder" "$PREFIX/omathunder-ui"
-rm -rf "$APP_DIR/PostDive.app" "$APP_DIR/MailDiver.app" "$APP_DIR/OmaThunder.app"
+echo "==> Entferne MailCove-Programme..."
+rm -f "$PREFIX/mailcove" "$PREFIX/postdive" "$PREFIX/maildiver" "$PREFIX/omathunder" "$PREFIX/omathunder-ui"
+rm -rf "$APP_DIR/MailCove.app" "$APP_DIR/PostDive.app" "$APP_DIR/MailDiver.app" "$APP_DIR/OmaThunder.app"
 
 if [[ "$PURGE" == "true" ]]; then
   echo "==> Entferne Konfiguration & lokale Datenbank (--purge)..."
   rm -rf \
-    "$HOME/Library/Application Support/postdive" \
-    "$HOME/Library/Caches/postdive" \
-    "$HOME/.config/postdive" \
-    "$HOME/.local/share/postdive" \
-    "$HOME/.local/state/postdive"
+    "$HOME/Library/Application Support/mailcove" \
+    "$HOME/Library/Caches/mailcove" \
+    "$HOME/.config/mailcove" \
+    "$HOME/.local/share/mailcove" \
+    "$HOME/.local/state/mailcove"
 else
-  echo "Hinweis: Benutzerdaten (config.json, postdive.db) wurden behalten."
+  echo "Hinweis: Benutzerdaten (config.json, mailcove.db) wurden behalten."
   echo "Zum vollständigen Löschen: ./uninstall.sh --purge"
 fi
 
@@ -50,4 +50,4 @@ rm -f \
   "$HOME/.mozilla/native-messaging-hosts/dev.omathunder.host.json" \
   "$HOME/.thunderbird/native-messaging-hosts/dev.omathunder.host.json"
 
-echo "PostDive wurde entfernt."
+echo "MailCove wurde entfernt."

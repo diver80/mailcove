@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.4 (2026-12-01)
+
+### Renamed to MailCove
+- **Rebranded from PostDive to MailCove:** renamed app bundle (`MailCove.app`, identifier `dev.mailcove.app`), CLI (`mailcove`), Go module (`github.com/diver80/mailcove`), MCP server entry (`mailcove --mcp`), AUR package (`mailcove-bin`), Omarchy widget, and documentation.
+- **Zero-data-loss migration from PostDive / MailDiver / OmaThunder:**
+  - Automatically loads existing `config.json` and API-key `env` from `postdive` / `maildiver` / `omathunder` config directories.
+  - Migrates `postdive.db` (and `maildiver.db`) into `mailcove.db` using fast WAL-checkpoint + atomic rename on the same filesystem (falling back to `VACUUM INTO` across filesystems) and carries over sibling `smime/` and `pgp/` disk metadata.
+  - Transparently reads existing credentials, OAuth tokens, and S/MIME / OpenPGP keys from legacy macOS Keychain services (`dev.postdive.app`, `dev.maildiver.app`, `dev.omathunder.direct`), Linux `libsecret` / sealed stores, Windows DPAPI stores, and legacy `.postdive-index.json` / `.maildiver-index.json` archive indexes.
+
 ## 0.8.3 (2026-12-01)
 
 ### Fixes & Polish

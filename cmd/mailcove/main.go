@@ -1,4 +1,4 @@
-// Command postdive is the standalone native PostDive desktop application
+// Command mailcove is the standalone native MailCove desktop application
 // (IMAP/SMTP + SQLite + Contacts + Google Calendar/Contacts & iCal + AI Assistant).
 package main
 
@@ -13,16 +13,16 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/config"
-	"github.com/diver80/postdive/internal/jobs"
-	"github.com/diver80/postdive/internal/mailengine"
-	"github.com/diver80/postdive/internal/mcp"
-	"github.com/diver80/postdive/internal/nativeui"
-	"github.com/diver80/postdive/internal/triage"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/jobs"
+	"github.com/diver80/mailcove/internal/mailengine"
+	"github.com/diver80/mailcove/internal/mcp"
+	"github.com/diver80/mailcove/internal/nativeui"
+	"github.com/diver80/mailcove/internal/triage"
 )
 
-var version = "0.8.3-dev"
+var version = "0.8.4-dev"
 
 // endCrashLog removes this run's crash log after a normal return. It must not be deferred: a
 // panic runs deferred calls before the runtime writes the crash, which would delete the log.
@@ -41,7 +41,7 @@ func run() error {
 	config.LoadEnvFile()
 	dropStaleTempDir()
 
-	fs := flag.NewFlagSet("postdive", flag.ExitOnError)
+	fs := flag.NewFlagSet("mailcove", flag.ExitOnError)
 	minimized := fs.Bool("minimized", false, "Nur als Menüleisten-/Tray-Status-Widget starten")
 	noTray := fs.Bool("no-tray", false, "Menüleisten-/Tray-Status-Widget deaktivieren")
 	showVersion := fs.Bool("version", false, "Version ausgeben")
@@ -51,7 +51,7 @@ func run() error {
 	_ = fs.Parse(filterLaunchArgs(os.Args[1:]))
 
 	if *showVersion {
-		fmt.Println("postdive", version)
+		fmt.Println("mailcove", version)
 		return nil
 	}
 
@@ -90,7 +90,7 @@ func run() error {
 		ConfigSaver:  config.Save,
 	})
 	if err != nil {
-		return fmt.Errorf("Fehler beim Starten der PostDive-Engine: %w", err)
+		return fmt.Errorf("Fehler beim Starten der MailCove-Engine: %w", err)
 	}
 	// On Android/iOS, keep persistent IMAP IDLE workers paused until the Activity is active
 	// and online: headless WorkManager wakes use SyncInboxes directly and must not leave IDLE
@@ -132,7 +132,7 @@ func run() error {
 	return nil
 }
 
-// runMCP starts PostDive as a local stdio Model Context Protocol (MCP) server without launching
+// runMCP starts MailCove as a local stdio Model Context Protocol (MCP) server without launching
 // the GUI or persistent IMAP IDLE loops (so it coexists cleanly with a running desktop app via SQLite WAL).
 func runMCP(parent context.Context, allowDrafts, allowWrites bool) error {
 	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
@@ -140,7 +140,7 @@ func runMCP(parent context.Context, allowDrafts, allowWrites bool) error {
 
 	store, err := triage.OpenStore()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "postdive --mcp: triage store warning: %v\n", err)
+		fmt.Fprintf(os.Stderr, "mailcove --mcp: triage store warning: %v\n", err)
 	}
 
 	eng, err := mailengine.New(mailengine.Options{
@@ -150,7 +150,7 @@ func runMCP(parent context.Context, allowDrafts, allowWrites bool) error {
 		ActivitySource: mailengine.ActivityByMCP,
 	})
 	if err != nil {
-		return fmt.Errorf("postdive --mcp: engine init failed: %w", err)
+		return fmt.Errorf("mailcove --mcp: engine init failed: %w", err)
 	}
 	defer func() { _ = eng.Close() }()
 

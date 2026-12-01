@@ -15,12 +15,12 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/config"
-	"github.com/diver80/postdive/internal/mailengine"
-	"github.com/diver80/postdive/internal/pgp"
-	"github.com/diver80/postdive/internal/smime"
-	"github.com/diver80/postdive/internal/triage"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/mailengine"
+	"github.com/diver80/mailcove/internal/pgp"
+	"github.com/diver80/mailcove/internal/smime"
+	"github.com/diver80/mailcove/internal/triage"
 )
 
 // DirectController exposes the standalone Go mail/calendar/contacts engine to the native UI.
@@ -787,8 +787,8 @@ func (a *App) startGoogleCalendarConnect(ctx context.Context) {
 			a.direct.gcalBusy = false
 			a.direct.gcalSecret = ""
 			a.direct.gcalMsg = a.tr(
-				"Browser geöffnet — bitte Anmeldung bei Google bestätigen. PostDive verbindet sich danach automatisch.",
-				"Browser opened — please complete Google sign-in. PostDive will connect automatically.",
+				"Browser geöffnet — bitte Anmeldung bei Google bestätigen. MailCove verbindet sich danach automatisch.",
+				"Browser opened — please complete Google sign-in. MailCove will connect automatically.",
 			)
 			a.direct.gcalErr = false
 		})
@@ -1184,7 +1184,7 @@ func (a *App) renderDirectOnboarding(c *ui.Context) {
 		ui.Column(c).FillWidth().MaxWidth(460).Padding(16).Radius(12).Background(t.Surface).Border(1, t.Border).Gap(12).Children(func() {
 			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, iconMail).Size(22, 22).TextColor(t.Accent)
-				ui.Text(c, a.tr("Willkommen bei PostDive", "Welcome to PostDive")).FontSize(16).Bold()
+				ui.Text(c, a.tr("Willkommen bei MailCove", "Welcome to MailCove")).FontSize(16).Bold()
 			})
 			ui.Text(c, a.tr(
 				"Verbinde jetzt dein E-Mail-Postfach (z. B. IONOS, Gmail, iCloud) per IMAP/SMTP, deinen Google-/iCal-Kalender oder übernimm Konten, Signaturen, Kontakte & Regeln direkt aus einem vorhandenen Thunderbird-Profil.",
@@ -2005,8 +2005,8 @@ func (a *App) renderDirectRulesTab(c *ui.Context) {
 
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 		ui.Text(c, a.tr(
-			"Lokale PostDive-Filterregeln laufen automatisch auf neu eintreffenden Posteingangs- und Unterordner-Mails (z. B. INBOX, INBOX/Projekte).",
-			"Local PostDive filter rules automatically run on newly arriving inbox and subfolder emails (e.g. INBOX, INBOX/Projects).",
+			"Lokale MailCove-Filterregeln laufen automatisch auf neu eintreffenden Posteingangs- und Unterordner-Mails (z. B. INBOX, INBOX/Projekte).",
+			"Local MailCove filter rules automatically run on newly arriving inbox and subfolder emails (e.g. INBOX, INBOX/Projects).",
 		)).FontSize(12).TextColor(t.TextMuted).Grow(1)
 		if ui.Button(c.Key("dir-new-rule"), a.tr("+ Neue Regel", "+ New Rule")).Clicked() {
 			a.openRuleEditor(nil)

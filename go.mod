@@ -1,4 +1,4 @@
-module github.com/diver80/postdive
+module github.com/diver80/mailcove
 
 go 1.27.3
 

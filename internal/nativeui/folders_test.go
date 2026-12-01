@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/config"
-	"github.com/diver80/postdive/internal/triage"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/triage"
 )
 
 func rowSummary(rows []folderRow) string {

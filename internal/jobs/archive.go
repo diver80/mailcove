@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/diver80/postdive/internal/archive"
-	"github.com/diver80/postdive/internal/config"
+	"github.com/diver80/mailcove/internal/archive"
+	"github.com/diver80/mailcove/internal/config"
 )
 
 const (

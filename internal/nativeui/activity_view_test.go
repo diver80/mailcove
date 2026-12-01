@@ -3,7 +3,7 @@ package nativeui
 import (
 	"testing"
 
-	"github.com/diver80/postdive/internal/mailengine"
+	"github.com/diver80/mailcove/internal/mailengine"
 )
 
 func TestActivityRowsGroupOneBatchUntilExpanded(t *testing.T) {

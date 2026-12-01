@@ -15,11 +15,11 @@ import (
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/emersion/go-imap/v2"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/config"
-	"github.com/diver80/postdive/internal/pgp"
-	"github.com/diver80/postdive/internal/smime"
-	"github.com/diver80/postdive/internal/triage"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/pgp"
+	"github.com/diver80/mailcove/internal/smime"
+	"github.com/diver80/mailcove/internal/triage"
 )
 
 // Call implements bridge.RPCClient so bridge.Server can serve every OmaThunder endpoint
@@ -1486,7 +1486,7 @@ func isBlockedSensitiveAttachmentPath(p string) bool {
 		}
 	}
 	if dataDir, err := config.DataDir(); err == nil && isPathWithinDir(dataDir, absPath) {
-		if base == "postdive.db" || base == "postdive.db-wal" || base == "postdive.db-shm" ||
+		if base == "mailcove.db" || base == "mailcove.db-wal" || base == "mailcove.db-shm" ||
 			base == "maildiver.db" || base == "maildiver.db-wal" || base == "maildiver.db-shm" {
 			return true
 		}
@@ -1619,7 +1619,7 @@ func (e *Engine) buildComposeRaw(ctx context.Context, acc config.DirectAccount, 
 			continue
 		}
 		if isBlockedSensitiveAttachmentPath(p) {
-			return "", "", nil, nil, fmt.Errorf("Anhang %q ist eine geschützte PostDive-Geheimdatei und kann nicht versendet werden", filepath.Base(p))
+			return "", "", nil, nil, fmt.Errorf("Anhang %q ist eine geschützte MailCove-Geheimdatei und kann nicht versendet werden", filepath.Base(p))
 		}
 		data, err := readBoundedRegularFile(p, maxOutgoingAttachmentBytes)
 		if err != nil {
@@ -2202,7 +2202,7 @@ func (e *Engine) rpcCalendarCreate(ctx context.Context, params any) (json.RawMes
 			startISO, endISO = st.Format("2006-01-02"), en.Format("2006-01-02")
 		}
 		rruleStr := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(req.RecurrenceRule), "RRULE:"))
-		uid := fmt.Sprintf("evt-%d@postdive.local", time.Now().UnixNano())
+		uid := fmt.Sprintf("evt-%d@mailcove.local", time.Now().UnixNano())
 		se = StoredEvent{
 			ID:           cal.ID + "::" + uid,
 			CalendarID:   cal.ID,
@@ -2837,7 +2837,7 @@ func (e *Engine) DeleteFilter(ctx context.Context, accountID, name string) error
 	return e.store.DeleteFilter(ctx, accountID, name)
 }
 
-// ToggleFilter enables or disables a local PostDive rule.
+// ToggleFilter enables or disables a local MailCove rule.
 func (e *Engine) ToggleFilter(ctx context.Context, accountID, name string, enabled bool) error {
 	_, err := e.store.UpsertFilter(ctx, backend.FilterUpsertRequest{
 		Mode:         "toggle",

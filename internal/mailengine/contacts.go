@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/triage"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/triage"
 )
 
 const (
@@ -491,7 +491,7 @@ func (e *Engine) ExportVCFFile(ctx context.Context, filePath string) (int, error
 	p := expandHomePath(filePath)
 	if p == "" {
 		if home, err := os.UserHomeDir(); err == nil {
-			p = filepath.Join(home, "Downloads", "postdive-kontakte.vcf")
+			p = filepath.Join(home, "Downloads", "mailcove-kontakte.vcf")
 		}
 	}
 	recs, err := e.store.ListAllContacts(ctx)

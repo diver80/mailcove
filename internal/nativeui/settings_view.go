@@ -12,9 +12,9 @@ import (
 	"github.com/egoist/mygo/ui"
 	anyllm "github.com/mozilla-ai/any-llm-go"
 
-	"github.com/diver80/postdive/internal/ai"
-	"github.com/diver80/postdive/internal/config"
-	"github.com/diver80/postdive/internal/lansync"
+	"github.com/diver80/mailcove/internal/ai"
+	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/lansync"
 )
 
 // The app's settings: reading behavior, embedded Web Preview auto-link rules, AI providers and keys,
@@ -296,7 +296,7 @@ func (a *App) probeMCPClientsBackground() {
 	seq := a.settings.mcpProbeSeq
 	go func() {
 		targets := mcpCurrentClientTargets()
-		cmd := postdiveMCPCommand()
+		cmd := mailcoveMCPCommand()
 		inst := make(map[string]bool, len(targets))
 		for _, tg := range targets {
 			inst[tg.ID] = isMCPServerInstalled(tg.ConfigPath)
@@ -1155,7 +1155,7 @@ func (a *App) renderSettingsBody(c *ui.Context) {
 		field("set-days", a.tr("Zeitraum (Tage)", "Period (days)"), func() { ui.TextInput(c.Key("set-days-i"), &s.scanDays).Width(90) })
 		ui.Checkbox(c.Key("set-cli"), &s.allowCLI, a.tr("Unbeschränkte CLIs erlauben (agy, opencode-cli)", "Allow unrestricted CLIs (agy, opencode-cli)"))
 		if s.allowCLI {
-			note(a.tr("Diese CLIs lassen sich nicht vollständig ohne Werkzeuge starten (agy sperrt PostDive Werkzeug für Werkzeug): Ein präparierter Mailtext könnte sie Werkzeuge benutzen lassen.", "These CLIs cannot be started fully without tools (PostDive locks agy's tools one by one): a crafted email could make them use tools."), t.Warning)
+			note(a.tr("Diese CLIs lassen sich nicht vollständig ohne Werkzeuge starten (agy sperrt MailCove Werkzeug für Werkzeug): Ein präparierter Mailtext könnte sie Werkzeuge benutzen lassen.", "These CLIs cannot be started fully without tools (MailCove locks agy's tools one by one): a crafted email could make them use tools."), t.Warning)
 		}
 
 		a.settingsSection(c, a.tr("API-Schlüssel", "API keys"))
@@ -1205,7 +1205,7 @@ func mcpConfigSnippet(mode int) string {
 	case 2:
 		args = `["--mcp", "--allow-writes"]`
 	}
-	return "{\n  \"mcpServers\": {\n    \"postdive\": {\n      \"command\": \"postdive\",\n      \"args\": " + args + "\n    }\n  }\n}"
+	return "{\n  \"mcpServers\": {\n    \"mailcove\": {\n      \"command\": \"mailcove\",\n      \"args\": " + args + "\n    }\n  }\n}"
 }
 
 func (a *App) renderSettingsMCPSection(c *ui.Context) {
@@ -1217,8 +1217,8 @@ func (a *App) renderSettingsMCPSection(c *ui.Context) {
 	a.settingsSection(c, a.tr("Lokaler MCP-Server (Claude Code, Cursor, Antigravity, Claude Desktop)", "Local MCP Server (Claude Code, Cursor, Antigravity, Claude Desktop)"))
 	ui.Column(c.Key("set-mcp-box")).FillWidth().Padding(10, 12).Radius(8).Background(t.Background).Border(1, t.Border).Gap(8).Children(func() {
 		ui.Text(c, a.tr(
-			"Externe KI-Agenten können lokal per stdio (postdive --mcp) auf Postfach, Kalender & Kontakte zugreifen — ohne offene Ports, ohne direktes Senden/Löschen und ohne S/MIME-/PGP-Entschlüsselung.",
-			"External AI agents can query your local mailbox, calendar & contacts over stdio (postdive --mcp) — zero open ports, never sends or permanently deletes, and never decrypts S/MIME/PGP.",
+			"Externe KI-Agenten können lokal per stdio (mailcove --mcp) auf Postfach, Kalender & Kontakte zugreifen — ohne offene Ports, ohne direktes Senden/Löschen und ohne S/MIME-/PGP-Entschlüsselung.",
+			"External AI agents can query your local mailbox, calendar & contacts over stdio (mailcove --mcp) — zero open ports, never sends or permanently deletes, and never decrypts S/MIME/PGP.",
 		)).FontSize(11.5).TextColor(t.TextMuted)
 		ui.Segmented(c.Key("set-mcp-mode"), &s.mcpMode,
 			a.tr("Nur Lesen", "Read-only"),
@@ -1234,7 +1234,7 @@ func (a *App) renderSettingsMCPSection(c *ui.Context) {
 				mygo.Clipboard.WriteText(snippet)
 				a.toast(a.tr("MCP-Konfiguration in Zwischenablage kopiert", "MCP config copied to clipboard"), "success")
 			}
-			cliCmd := "claude mcp add postdive -- postdive --mcp"
+			cliCmd := "claude mcp add mailcove -- mailcove --mcp"
 			if s.mcpMode == 1 {
 				cliCmd += " --allow-drafts"
 			} else if s.mcpMode == 2 {
@@ -1252,7 +1252,7 @@ func (a *App) renderSettingsMCPSection(c *ui.Context) {
 				ui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
 					cmd := s.mcpCmd
 					if cmd == "" {
-						cmd = "postdive"
+						cmd = "mailcove"
 					}
 					args := mcpArgsForMode(s.mcpMode)
 					for _, tgt := range targets {

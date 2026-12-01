@@ -37,7 +37,7 @@ func startCrashLog(dir, version string) (path string, done func()) {
 	if err != nil {
 		return "", noop
 	}
-	header := fmt.Sprintf("postdive %s %s/%s %s started %s\n", version, runtime.GOOS, runtime.GOARCH, runtime.Version(), now.Format(time.RFC3339))
+	header := fmt.Sprintf("mailcove %s %s/%s %s started %s\n", version, runtime.GOOS, runtime.GOARCH, runtime.Version(), now.Format(time.RFC3339))
 	if _, err := f.WriteString(header); err != nil {
 		_ = f.Close()
 		_ = os.Remove(path)

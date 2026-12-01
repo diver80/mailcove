@@ -13,7 +13,7 @@ import (
 
 	pkcs12 "software.sslmate.com/src/go-pkcs12"
 
-	"github.com/diver80/postdive/internal/secretstore"
+	"github.com/diver80/mailcove/internal/secretstore"
 )
 
 func generateTestCert(t *testing.T, email, name string, caCert *x509.Certificate, caKey *rsa.PrivateKey) (*x509.Certificate, *rsa.PrivateKey) {
@@ -58,7 +58,7 @@ func generateTestCert(t *testing.T, email, name string, caCert *x509.Certificate
 }
 
 func TestSMIMEImportSignVerifyEncryptDecryptRoundTrip(t *testing.T) {
-	caCert, caKey := generateTestCert(t, "", "PostDive Test CA", nil, nil)
+	caCert, caKey := generateTestCert(t, "", "MailCove Test CA", nil, nil)
 	aliceCert, aliceKey := generateTestCert(t, "alice@example.com", "Alice", caCert, caKey)
 	bobCert, bobKey := generateTestCert(t, "bob@example.com", "Bob", caCert, caKey)
 
@@ -177,7 +177,7 @@ func TestSMIMEImportSignVerifyEncryptDecryptRoundTrip(t *testing.T) {
 }
 
 func TestCacheContactCertForSecurityGuards(t *testing.T) {
-	caCert, caKey := generateTestCert(t, "", "PostDive Guard CA", nil, nil)
+	caCert, caKey := generateTestCert(t, "", "MailCove Guard CA", nil, nil)
 	alice1, _ := generateTestCert(t, "alice@example.com", "Alice 1", caCert, caKey)
 	alice2, _ := generateTestCert(t, "alice@example.com", "Alice 2", caCert, caKey)
 

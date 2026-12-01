@@ -19,8 +19,8 @@ import (
 	"github.com/emersion/go-ical"
 	"github.com/teambition/rrule-go"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/config"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/config"
 )
 
 // ParseICS parses RFC 5545 iCalendar VEVENT entries from r into StoredEvents.
@@ -231,7 +231,7 @@ const ReminderNone = backend.ReminderNone
 
 // propNoAlarm marks an event whose reminder the user turned off, so that a CalDAV round trip
 // (no VALARM) does not bring the default back.
-const propNoAlarm = "X-POSTDIVE-NO-ALARM"
+const propNoAlarm = "X-MAILCOVE-NO-ALARM"
 
 // icalReminder reads the first VALARM triggered before the start (TRIGGER:-PT15M) as minutes,
 // ReminderNone for an event marked without one, and 0 (the default) otherwise.
@@ -694,7 +694,7 @@ func BuildICSRSVP(rawICS, attendeeEmail, attendeeName, status string) (replyICS,
 
 	reply := ical.NewCalendar()
 	reply.Props.SetText(ical.PropVersion, "2.0")
-	reply.Props.SetText(ical.PropProductID, "-//PostDive//Calendar//EN")
+	reply.Props.SetText(ical.PropProductID, "-//MailCove//Calendar//EN")
 	reply.Props.SetText(ical.PropMethod, "REPLY")
 
 	for _, ch := range inCal.Children {
@@ -778,13 +778,13 @@ func ExportEventsICS(calName string, events []StoredEvent) string {
 
 // buildEventsICS writes events as an .ics document. Without a method it is the calendar's own
 // copy (a CalDAV resource, an export): attendees carry SCHEDULE-AGENT=CLIENT so a scheduling
-// server does not mail them a second time, PostDive does that. With an iTIP method (REQUEST,
+// server does not mail them a second time, MailCove does that. With an iTIP method (REQUEST,
 // CANCEL) it is the payload of an invitation mail: no reminder, and a cancellation is marked
 // CANCELLED.
 func buildEventsICS(calName string, events []StoredEvent, method string) string {
 	cal := ical.NewCalendar()
 	cal.Props.SetText(ical.PropVersion, "2.0")
-	cal.Props.SetText(ical.PropProductID, "-//PostDive//Calendar//EN")
+	cal.Props.SetText(ical.PropProductID, "-//MailCove//Calendar//EN")
 	if method != "" {
 		cal.Props.SetText(ical.PropMethod, method)
 	}
@@ -795,7 +795,7 @@ func buildEventsICS(calName string, events []StoredEvent, method string) string 
 		ev := ical.NewEvent()
 		uid := e.UID
 		if uid == "" {
-			uid = e.ID + "@postdive.local"
+			uid = e.ID + "@mailcove.local"
 		}
 		ev.Props.SetText(ical.PropUID, uid)
 		ev.Props.SetDateTime(ical.PropDateTimeStamp, time.Now().UTC())
@@ -1133,7 +1133,7 @@ func (e *Engine) SyncICalFeed(ctx context.Context, feed config.ICalFeedConfig) (
 		if rerr != nil {
 			return 0, rerr
 		}
-		req.Header.Set("User-Agent", "PostDive/1.0")
+		req.Header.Set("User-Agent", "MailCove/1.0")
 		client := newSafeFeedHTTPClient(e.allowLoopbackICal)
 		resp, derr := client.Do(req)
 		if derr != nil {
