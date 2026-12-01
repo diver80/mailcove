@@ -15,15 +15,15 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/diver80/postdive/internal/config"
+	"github.com/diver80/mailcove/internal/config"
 )
 
 const (
-	indexFileName       = ".postdive-index.json"
+	indexFileName       = ".mailcove-index.json"
 	legacyIndexFileName = ".omathunder-index.json"
 )
 
-var legacyIndexFileNames = []string{".maildiver-index.json", legacyIndexFileName}
+var legacyIndexFileNames = []string{".postdive-index.json", ".maildiver-index.json", legacyIndexFileName}
 
 type ExportRequest struct {
 	ArchiveDir      string `json:"archiveDir,omitempty"`
@@ -392,7 +392,7 @@ func Export(req ExportRequest) (ExportResult, error) {
 		return ExportResult{}, err
 	}
 
-	tmpFile, err := os.CreateTemp(parentDir, ".postdive-*.tmp")
+	tmpFile, err := os.CreateTemp(parentDir, ".mailcove-*.tmp")
 	if err != nil {
 		return ExportResult{}, err
 	}

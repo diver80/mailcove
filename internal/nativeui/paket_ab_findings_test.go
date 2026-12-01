@@ -12,8 +12,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/config"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/config"
 )
 
 func TestEncryptedAndReplyEncryptedAutoSaveBlocked(t *testing.T) {
@@ -217,7 +217,7 @@ func TestMCPTargetsAndJSONEdgeCases(t *testing.T) {
 	if err := os.WriteFile(cfgPath, []byte(orig), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := installMCPServerConfig(cfgPath, "postdive", []string{"--mcp"}); err != nil {
+	if err := installMCPServerConfig(cfgPath, "mailcove", []string{"--mcp"}); err != nil {
 		t.Fatalf("installMCPServerConfig: %v", err)
 	}
 	updated, err := os.ReadFile(cfgPath)
@@ -237,7 +237,7 @@ func TestMCPTargetsAndJSONEdgeCases(t *testing.T) {
 		if err := os.Symlink(filepath.Join(t.TempDir(), "does-not-exist"), broken); err != nil {
 			t.Fatal(err)
 		}
-		if err := installMCPServerConfig(broken, "postdive", []string{"--mcp"}); err == nil {
+		if err := installMCPServerConfig(broken, "mailcove", []string{"--mcp"}); err == nil {
 			t.Fatal("expected broken symlink to be rejected")
 		}
 	}

@@ -10,7 +10,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
-	"github.com/diver80/postdive/internal/config"
+	"github.com/diver80/mailcove/internal/config"
 )
 
 // An umlaut can reach the password field as "u" + combining diaeresis (some keyboards, IMEs

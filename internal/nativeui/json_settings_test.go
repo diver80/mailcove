@@ -10,9 +10,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/config"
-	"github.com/diver80/postdive/internal/mailengine"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/mailengine"
 )
 
 // The account form carries sync limit, the sync switch and per-alias signatures.

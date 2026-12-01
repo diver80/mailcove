@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/diver80/postdive/internal/config"
-	"github.com/diver80/postdive/internal/secretstore"
+	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/secretstore"
 )
 
 // Accepting into a Google calendar while Google is not set up (no client ID) still answers the
@@ -18,7 +18,7 @@ func TestAcceptIntoUnwritableCalendarStillAnswers(t *testing.T) {
 	cfg := config.Default()
 	cfg.Direct.Accounts = []config.DirectAccount{{ID: "acc-1", Email: "me@work.example", Enabled: true}}
 	eng, err := New(Options{
-		DBPath:       filepath.Join(t.TempDir(), "postdive.db"),
+		DBPath:       filepath.Join(t.TempDir(), "mailcove.db"),
 		Secrets:      secretstore.NewMemoryStore(),
 		ConfigLoader: func() (config.Config, error) { return cfg, nil },
 		ConfigSaver:  func(next config.Config) error { cfg = next; return nil },

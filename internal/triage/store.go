@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/diver80/postdive/internal/config"
+	"github.com/diver80/mailcove/internal/config"
 )
 
 type Proposal struct {

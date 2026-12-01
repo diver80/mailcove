@@ -9,10 +9,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/diver80/postdive/internal/ai"
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/config"
-	"github.com/diver80/postdive/internal/triage"
+	"github.com/diver80/mailcove/internal/ai"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/triage"
 )
 
 // composeTailStart returns the index of the first line of what follows the user's own text in a
@@ -118,7 +118,7 @@ func (a *App) resetComposeAIState() {
 	a.composeAIUndoReady = false
 }
 
-// RunComposeAI invokes PostDive's configured AI provider (local or cloud) directly from the
+// RunComposeAI invokes MailCove's configured AI provider (local or cloud) directly from the
 // open Compose/Reply window to draft, improve, shorten, formalize, translate, or review the mail.
 func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 	if a.composeAILoading {

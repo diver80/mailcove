@@ -10,10 +10,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/config"
-	"github.com/diver80/postdive/internal/events"
-	"github.com/diver80/postdive/internal/triage"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/events"
+	"github.com/diver80/mailcove/internal/triage"
 )
 
 func swipeSettle(tt *ui.Tester, d time.Duration) {

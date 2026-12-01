@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/diver80/postdive/internal/ai"
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/triage"
+	"github.com/diver80/mailcove/internal/ai"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/triage"
 )
 
 const (
@@ -931,7 +931,7 @@ func (a *App) quickRuleSaveBlockReason(preview triage.QuickRulePreviewReport) st
 	return ""
 }
 
-// SaveAndApplyQuickRule saves the PostDive filter rule and applies its action to the
+// SaveAndApplyQuickRule saves the MailCove filter rule and applies its action to the
 // marked mails it actually matches (plus, opt-in, the preview hits) (UI thread). A destructive
 // rule with broad warnings needs a second, explicit click.
 func (a *App) SaveAndApplyQuickRule(ctx context.Context) {
@@ -998,7 +998,7 @@ func (a *App) SaveAndApplyQuickRule(ctx context.Context) {
 
 	name := strings.TrimSpace(a.quickRuleName)
 	if name == "" {
-		name = a.tr("PostDive Quick-Regel", "PostDive Quick Rule")
+		name = a.tr("MailCove Quick-Regel", "MailCove Quick Rule")
 	}
 	req := buildQuickRuleUpsert(a.quickRuleTarget, a.quickRuleTargetMode, backend.FilterUpsertRequest{
 		Mode:       "create",

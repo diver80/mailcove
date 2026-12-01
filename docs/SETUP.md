@@ -1,12 +1,12 @@
 # Connecting Mail, Calendars & Contacts
 
 A short overview of how to connect common mail providers, Google and Microsoft/Outlook to
-PostDive. Everything lives under **Settings (`⌘,`) → Accounts**. PostDive keeps passwords and
+MailCove. Everything lives under **Settings (`⌘,`) → Accounts**. MailCove keeps passwords and
 sign-in tokens in the system keychain.
 
 ## At a glance
 
-| What | How in PostDive | Read | Write | Effort |
+| What | How in MailCove | Read | Write | Effort |
 |---|---|---|---|---|
 | Mail at IONOS, 1&1, GMX, WEB.DE, STRATO | Account from a provider preset, regular password | ✓ | ✓ | low |
 | Gmail | Account with preset “Gmail (App-Passwort)” | ✓ | ✓ | low |
@@ -37,8 +37,8 @@ username is always the full email address.
 | **Microsoft 365 / Outlook.com** | Microsoft 365 / Outlook (OAuth2) | `outlook.office365.com` 993 (TLS) | `smtp.office365.com` 587 (STARTTLS) | No password: sign-in in the browser, see below |
 | Others | Benutzerdefiniert / Custom | per provider | per provider | – |
 
-PostDive only connects encrypted (TLS or STARTTLS). Passwords with umlauts work. If signing in
-fails, PostDive writes a diagnostic log without passwords that you can attach to a support request
+MailCove only connects encrypted (TLS or STARTTLS). Passwords with umlauts work. If signing in
+fails, MailCove writes a diagnostic log without passwords that you can attach to a support request
 or an issue.
 
 **More addresses (aliases):** under “▸ Advanced settings (servers, signature, aliases…)” of an
@@ -46,22 +46,22 @@ account you can add further sender addresses with their own name and signature.
 
 ### Microsoft 365 / Outlook.com
 
-Microsoft only lets mail apps in with an OAuth sign-in. For that, PostDive needs **its own app
+Microsoft only lets mail apps in with an OAuth sign-in. For that, MailCove needs **its own app
 registration** (client ID) in Microsoft Entra ID with the permissions `IMAP.AccessAsUser.All`,
 `SMTP.Send` and `offline_access`. In companies usually only IT may create one; without a
-registration, Microsoft mail does not work in PostDive. Calendars and Teams still do, see below.
+registration, Microsoft mail does not work in MailCove. Calendars and Teams still do, see below.
 
 ## Google Calendar & Contacts
 
 **Settings → Accounts → Calendar → Google Calendar (Bidirectional).** You set up your own Google
-Cloud project once; the buttons in PostDive lead straight to the pages:
+Cloud project once; the buttons in MailCove lead straight to the pages:
 
 1. **Enable the Calendar API** (and the **People API** if you also want Google Contacts).
 2. **Create an OAuth client of type “Desktop app”** and enter its client ID (and client secret) in
-   PostDive.
+   MailCove.
 3. **Connect Google Calendar**: the browser opens and you confirm the access.
 
-PostDive then syncs all Google calendars both ways; Google itself sends the invitations for events
+MailCove then syncs all Google calendars both ways; Google itself sends the invitations for events
 with attendees, with a Google Meet link if you like. Google Contacts use the same sign-in
 (Contacts → “Google Sync”).
 
@@ -70,7 +70,7 @@ with attendees, with a Google Meet link if you like. Google Contacts use the sam
 > then expected), or reconnect when it expires.
 
 **Read-only, without a Google Cloud project:** in Google Calendar under *Settings → your calendar →
-Integrate calendar*, copy the **“Secret address in iCal format”** and add it to PostDive as a
+Integrate calendar*, copy the **“Secret address in iCal format”** and add it to MailCove as a
 calendar subscription (see below).
 
 ## Outlook / Microsoft 365 calendar
@@ -79,45 +79,45 @@ Without an app registration this works **read-only**, through a published calend
 
 1. Outlook on the web → **Settings → Calendar → Shared calendars → Publish a calendar**.
 2. Choose the calendar, set **“Can view all details”**, publish.
-3. Copy the **ICS link** and add it to PostDive as a calendar subscription.
+3. Copy the **ICS link** and add it to MailCove as a calendar subscription.
 
 Microsoft refreshes published calendars with a delay (often a few hours). If “Publish a calendar”
 is missing, your organization has switched it off.
 
 **Teams meetings** are planned in the event editor with **“Plan in Teams”**: Teams opens with
 title, time, notes and attendees filled in, and sends from there. With **“Invite myself”** the
-invitation also reaches your PostDive inbox; “Accept” then puts the meeting into your PostDive
+invitation also reaches your MailCove inbox; “Accept” then puts the meeting into your MailCove
 calendar.
 
 ## Calendar subscriptions (ICS / webcal)
 
 **Settings → Accounts → Calendar → “Add Calendar Subscription (https:// or webcal://)”.**
 For Google (secret address), Outlook (published calendar), public holidays, school holidays or
-sports fixtures. Subscriptions are read-only; PostDive fetches them again regularly.
+sports fixtures. Subscriptions are read-only; MailCove fetches them again regularly.
 
 ## CalDAV & CardDAV
 
 For calendars and address books on Nextcloud, Fastmail, Radicale and other CalDAV/CardDAV servers:
 **Settings → Accounts → Calendar → CalDAV & CardDAV**. Enter server address, username and (app)
-password; PostDive finds the calendars and address books itself and writes changes back.
+password; MailCove finds the calendars and address books itself and writes changes back.
 
 ## Sending invitations
 
 | Calendar | Who sends the invitation? |
 |---|---|
 | Google Calendar | Google itself (with a Meet link if you like) |
-| Local calendar, CalDAV | PostDive, as a calendar mail through your mail account (e.g. IONOS) |
+| Local calendar, CalDAV | MailCove, as a calendar mail through your mail account (e.g. IONOS) |
 | Teams | Teams, after “Plan in Teams” |
 
-PostDive records the attendees' answers with the event once you open the reply mail.
+MailCove records the attendees' answers with the event once you open the reply mail.
 
 ## Notifications & reminders (macOS)
 
 Event reminders and new mail show as system notifications. macOS decides how they appear: under
-**System Settings → Notifications → PostDive**, choose the style **“Alerts”** so reminders stay on
+**System Settings → Notifications → MailCove**, choose the style **“Alerts”** so reminders stay on
 screen until dismissed (banners disappear after a few seconds). While a **Focus** is on, macOS only
 shows notifications of the apps that Focus allows. **Settings → General → Notifications** in
-PostDive warns when macOS hides its notifications and opens both settings.
+MailCove warns when macOS hides its notifications and opens both settings.
 
 ## Moving from Thunderbird & to more devices
 

@@ -1,6 +1,6 @@
-# Local AI Setup for PostDive (100% Private, 0 Cloud Tokens)
+# Local AI Setup for MailCove (100% Private, 0 Cloud Tokens)
 
-PostDive's AI features (email summaries, Quick-Reply chips, Compose/Reply AI Assist in the right-side dock, in-app translation, daily briefings, event & contact extraction, optional triage) work completely locally on Apple Silicon, Linux, and Windows — no email content ever leaves your machine. Encrypted or decrypted S/MIME and OpenPGP emails are strictly excluded from all AI requests.
+MailCove's AI features (email summaries, Quick-Reply chips, Compose/Reply AI Assist in the right-side dock, in-app translation, daily briefings, event & contact extraction, optional triage) work completely locally on Apple Silicon, Linux, and Windows — no email content ever leaves your machine. Encrypted or decrypted S/MIME and OpenPGP emails are strictly excluded from all AI requests.
 
 ---
 
@@ -25,7 +25,7 @@ On the first run, MTPLX downloads the model (~17 GB) and starts an OpenAI-compat
 
 *(Tip: stop `ollama serve` if it is running at the same time so both engines don't hold ~20 GB of unified memory simultaneously.)*
 
-### 3. Configure PostDive
+### 3. Configure MailCove
 
 Open **Settings (`⌘,`) → AI & Sync**:
 
@@ -35,11 +35,11 @@ Open **Settings (`⌘,`) → AI & Sync**:
 - **API Key:** leave empty (no key required on localhost)
 - Click **Save**
 
-*(Optional: for strict server-side JSON schema enforcement in MTPLX you can install `llguidance` into MTPLX's venv, though PostDive v0.7.12+ automatically falls back gracefully without it.)*
+*(Optional: for strict server-side JSON schema enforcement in MTPLX you can install `llguidance` into MTPLX's venv, though MailCove v0.7.12+ automatically falls back gracefully without it.)*
 
 ### Bonus: Using the same MTPLX server with OpenCode / T3 Code
 
-Not needed for PostDive itself, but if you also want to wire the same local MTPLX server into OpenCode (or T3 Code):
+Not needed for MailCove itself, but if you also want to wire the same local MTPLX server into OpenCode (or T3 Code):
 
 ```bash
 mtplx connect opencode
@@ -54,7 +54,7 @@ mtplx connect opencode
    ollama pull qwen3:4b
    # or a larger model like qwen2.5:14b
    ```
-2. In PostDive open **Settings (`⌘,`) → AI & Sync**:
+2. In MailCove open **Settings (`⌘,`) → AI & Sync**:
    - **Provider:** `ollama`
    - **Endpoint:** `http://127.0.0.1:11434` *(default)*
    - **Model:** pick any installed model from the dropdown

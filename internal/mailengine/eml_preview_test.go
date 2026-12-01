@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/diver80/postdive/internal/triage"
+	"github.com/diver80/mailcove/internal/triage"
 )
 
 func TestSaveMessageEMLAndReadAttachmentPreview(t *testing.T) {

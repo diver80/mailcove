@@ -1,10 +1,10 @@
 {
-  "name": "PostDive",
-  "slug": "postdive",
-  "identifier": "dev.postdive.app",
-  "version": "0.8.3",
+  "name": "MailCove",
+  "slug": "mailcove",
+  "identifier": "dev.mailcove.app",
+  "version": "0.8.4",
   "icon": "resources/icon.png",
-  "main": "./cmd/postdive",
+  "main": "./cmd/mailcove",
   "out": "dist",
   "macos": {
     "minimumSystemVersion": "12.0",

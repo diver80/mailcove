@@ -21,7 +21,7 @@ import (
 	"github.com/mozilla-ai/any-llm-go/providers/openai"
 	"github.com/mozilla-ai/any-llm-go/providers/zai"
 
-	"github.com/diver80/postdive/internal/config"
+	"github.com/diver80/mailcove/internal/config"
 )
 
 const (
@@ -96,7 +96,7 @@ var backendRegistry = []backendSpec{
 		Timeout: localTimeout, Streaming: true, Tools: true, newProvider: wrapProvider(ollama.New)},
 	// OpenAI-compatible servers (MTPLX with Inkling, llama.cpp, LM Studio …) get their own key
 	// variable: OPENAI_API_KEY never leaves for a non-OpenAI host.
-	{ID: "openaicompat", Kind: kindAPI, EnvKeys: []string{"OPENAICOMPAT_API_KEY"}, PlaceholderKey: "postdive-local",
+	{ID: "openaicompat", Kind: kindAPI, EnvKeys: []string{"OPENAICOMPAT_API_KEY"}, PlaceholderKey: "mailcove-local",
 		Timeout: apiTimeout, Streaming: true, Tools: true, newProvider: wrapProvider(openai.New)},
 	{ID: "claude-api", Kind: kindAPI, DefaultModel: "claude-sonnet-5-5", ClassifierModel: "claude-haiku-5-5",
 		EnvKeys: []string{"ANTHROPIC_API_KEY"}, OfficialURL: "https://api.anthropic.com", Timeout: apiTimeout,

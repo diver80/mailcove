@@ -6,7 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/diver80/postdive/internal/backend"
+	"github.com/diver80/mailcove/internal/backend"
 )
 
 // confluenceHTML is shaped like Atlassian's notification mails: a hidden preheader, layout

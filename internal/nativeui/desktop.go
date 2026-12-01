@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/diver80/postdive/internal/mailengine"
+	"github.com/diver80/mailcove/internal/mailengine"
 	"log"
 	"os"
 	"runtime"
@@ -66,7 +66,7 @@ func configureLinuxRuntimeEnv(goos string, getenv func(string) string, setenv fu
 // Run starts the native mygo desktop UI (main window, menu bar status widget, and native notifications).
 func Run(ctx context.Context, opts Options) error {
 	configureLinuxRuntimeEnv(runtime.GOOS, os.Getenv, os.Setenv)
-	mygo.App.SetName("PostDive")
+	mygo.App.SetName("MailCove")
 	if isMobileOS() {
 		mailengine.BrowserOpener = mygo.Shell.OpenExternal
 	}
@@ -166,7 +166,7 @@ func (s *desktopShell) ready(opts Options) {
 		Height:          860,
 		Hidden:          opts.StartHidden && !isMobile,
 		AutoHideMenuBar: runtime.GOOS == "linux",
-		StateKey:        "postdive-main",
+		StateKey:        "mailcove-main",
 		Content:         ui.View(s.app.RenderMain),
 	}
 	if !isMobile {
@@ -268,14 +268,14 @@ func (s *desktopShell) ready(opts Options) {
 
 	if !opts.DisableTray && !isMobile {
 		tray, err := mygo.NewTray(mygo.TrayOptions{
-			ID:             "postdive-tray",
+			ID:             "mailcove-tray",
 			Icon:           s.trayIcon,
 			IconIsTemplate: true,
 			Title:          s.app.TrayTitle(),
 			ToolTip:        s.app.TrayTooltip(),
 		})
 		if err != nil {
-			log.Printf("postdive tray: %v", err)
+			log.Printf("mailcove tray: %v", err)
 		} else {
 			s.tray = tray
 			s.flyoutWin = mygo.NewFlyout(mygo.FlyoutOptions{
@@ -348,7 +348,7 @@ func (s *desktopShell) syncComposeWindow() {
 				MinWidth:        600,
 				MinHeight:       460,
 				AutoHideMenuBar: runtime.GOOS == "linux",
-				StateKey:        "postdive-compose",
+				StateKey:        "mailcove-compose",
 				Content:         ui.View(s.app.RenderComposeWindow),
 			})
 			if win == nil {
@@ -403,7 +403,7 @@ func (s *desktopShell) syncEventWindow() {
 				MinWidth:        460,
 				MinHeight:       460,
 				AutoHideMenuBar: runtime.GOOS == "linux",
-				StateKey:        "postdive-event",
+				StateKey:        "mailcove-event",
 				Content:         ui.View(s.app.RenderEventWindow),
 			})
 			if win == nil {
@@ -491,7 +491,7 @@ func (s *desktopShell) printHTMLDocument(title, htmlDoc string) {
 }
 
 func (s *desktopShell) mainTitle() string {
-	return s.app.tr("PostDive — E-Mail, Kalender & Kontakte", "PostDive — Mail, Calendar & Contacts")
+	return s.app.tr("MailCove — E-Mail, Kalender & Kontakte", "MailCove — Mail, Calendar & Contacts")
 }
 
 func (s *desktopShell) appMenu() *mygo.Menu {
@@ -618,7 +618,7 @@ func (s *desktopShell) sendNativeNotification(item AlertItem) {
 	if !mygo.NotificationsSupported() {
 		return
 	}
-	group := "postdive-" + item.Kind
+	group := "mailcove-" + item.Kind
 	n := mygo.NewNotification(mygo.NotificationOptions{
 		ID:       item.ID,
 		Title:    item.Title,
@@ -628,7 +628,7 @@ func (s *desktopShell) sendNativeNotification(item AlertItem) {
 	})
 	go func() {
 		if err := n.ShowContext(s.ctx); err != nil {
-			log.Printf("postdive notification: %v", err)
+			log.Printf("mailcove notification: %v", err)
 		}
 	}()
 }
@@ -676,7 +676,7 @@ func (s *desktopShell) runFileDialog(req FilePickRequest, onDone func(paths []st
 		})
 	}
 	if err != nil {
-		log.Printf("postdive dialog: %v", err)
+		log.Printf("mailcove dialog: %v", err)
 		return
 	}
 	if len(paths) == 0 || onDone == nil {
@@ -688,7 +688,7 @@ func (s *desktopShell) runFileDialog(req FilePickRequest, onDone func(paths []st
 }
 
 // mygoPreviewHost embeds a native mygo.WebView inside the main window for the mail split preview panel.
-// It uses a dedicated persistent session ("postdive-preview") so Atlassian/Jira/Confluence/GitHub logins
+// It uses a dedicated persistent session ("mailcove-preview") so Atlassian/Jira/Confluence/GitHub logins
 // stay authenticated, while setting Untrusted: true so remote pages can never call Go bindings or access local files.
 type mygoPreviewHost struct {
 	mu  sync.Mutex
@@ -716,7 +716,7 @@ func (h *mygoPreviewHost) ensure() (*mygo.WebView, error) {
 	}
 
 	pageOpts := mygo.PageOptions{
-		Session:         mygo.NewSession("postdive-preview"),
+		Session:         mygo.NewSession("mailcove-preview"),
 		Untrusted:       true,
 		SwipeNavigation: true,
 	}
@@ -934,7 +934,7 @@ func (h *mygoComposeHost) Ensure() error {
 	}
 	p := wv.Page()
 	p.OnWillNavigate(func(e *mygo.NavigateEvent) {
-		if e.URL == "about:blank" || strings.HasPrefix(e.URL, "https://compose.postdive.local/") {
+		if e.URL == "about:blank" || strings.HasPrefix(e.URL, "https://compose.mailcove.local/") {
 			return
 		}
 		e.PreventDefault()
@@ -961,7 +961,7 @@ func (h *mygoComposeHost) Ensure() error {
 	h.mu.Unlock()
 
 	if pending != "" {
-		p.LoadHTML(pending, "https://compose.postdive.local/")
+		p.LoadHTML(pending, "https://compose.mailcove.local/")
 	}
 	return nil
 }
@@ -993,7 +993,7 @@ func (h *mygoComposeHost) LoadContent(initialHTML string, pal ComposeThemePalett
 	if pal.Bg != "" {
 		_ = wv.SetBackgroundColor(pal.Bg)
 	}
-	wv.Page().LoadHTML(doc, "https://compose.postdive.local/")
+	wv.Page().LoadHTML(doc, "https://compose.mailcove.local/")
 	return nil
 }
 

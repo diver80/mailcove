@@ -13,7 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/diver80/postdive/internal/config"
+	"github.com/diver80/mailcove/internal/config"
 )
 
 const (
@@ -157,7 +157,7 @@ func ReadAccountDiagLog() (string, string) {
 	}
 	diagMu.Unlock()
 
-	header := fmt.Sprintf("# PostDive Account Diagnostic Log (no passwords or tokens)\n# OS: %s/%s · Generated: %s\n",
+	header := fmt.Sprintf("# MailCove Account Diagnostic Log (no passwords or tokens)\n# OS: %s/%s · Generated: %s\n",
 		runtime.GOOS, runtime.GOARCH, time.Now().Format(time.RFC3339))
 	if p != "" {
 		header += fmt.Sprintf("# File: %s\n", p)

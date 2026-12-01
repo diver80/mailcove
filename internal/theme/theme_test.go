@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/diver80/postdive/internal/config"
+	"github.com/diver80/mailcove/internal/config"
 )
 
 func TestPresetsCountAndValidity(t *testing.T) {

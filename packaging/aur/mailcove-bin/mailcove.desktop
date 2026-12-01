@@ -1,12 +1,12 @@
 [Desktop Entry]
 Type=Application
-Name=PostDive
+Name=MailCove
 GenericName=Email, Calendar & Contacts
 Comment=Native IMAP/SMTP email, calendar & contacts client with optional local/cloud AI
-Exec=/usr/bin/postdive %u
-Icon=postdive
+Exec=/usr/bin/mailcove %u
+Icon=mailcove
 Terminal=false
 Categories=Network;Email;Office;Calendar;
 MimeType=x-scheme-handler/mailto;
-StartupWMClass=postdive
+StartupWMClass=mailcove
 Keywords=email;mail;imap;smtp;calendar;contacts;pgp;smime;ai;

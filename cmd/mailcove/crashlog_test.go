@@ -12,7 +12,7 @@ import (
 
 // The helper process crashes like the app would: a panic with deferred calls on the way out.
 func TestCrashLogHelperProcess(t *testing.T) {
-	dir := os.Getenv("POSTDIVE_CRASHLOG_TEST_DIR")
+	dir := os.Getenv("MAILCOVE_CRASHLOG_TEST_DIR")
 	if dir == "" {
 		t.Skip("helper process only")
 	}
@@ -29,7 +29,7 @@ func crashNow() {
 func TestCrashLogKeepsPanicAndStacks(t *testing.T) {
 	dir := t.TempDir()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestCrashLogHelperProcess$")
-	cmd.Env = append(os.Environ(), "POSTDIVE_CRASHLOG_TEST_DIR="+dir)
+	cmd.Env = append(os.Environ(), "MAILCOVE_CRASHLOG_TEST_DIR="+dir)
 	if err := cmd.Run(); err == nil {
 		t.Fatal("helper process should have crashed")
 	}
@@ -39,7 +39,7 @@ func TestCrashLogKeepsPanicAndStacks(t *testing.T) {
 	}
 	b, _ := os.ReadFile(logs[0])
 	s := string(b)
-	for _, want := range []string{"postdive 9.9.9-test", "panic: tmp crash for crash log test", "goroutine "} {
+	for _, want := range []string{"mailcove 9.9.9-test", "panic: tmp crash for crash log test", "goroutine "} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("crash log misses %q:\n%s", want, s)
 		}
@@ -61,9 +61,9 @@ func TestCrashLogRemovedOnCleanExitAndPruned(t *testing.T) {
 	}
 
 	// A killed run (header only) is dropped; only the newest real crashes are kept.
-	_ = os.WriteFile(filepath.Join(dir, "crash-20260101-000000-1.log"), []byte("postdive x started\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "crash-20260101-000000-1.log"), []byte("mailcove x started\n"), 0o600)
 	for _, name := range []string{"crash-20260102-000000-2.log", "crash-20260103-000000-3.log", "crash-20260104-000000-4.log"} {
-		_ = os.WriteFile(filepath.Join(dir, name), []byte("postdive x started\npanic: boom\n"), 0o600)
+		_ = os.WriteFile(filepath.Join(dir, name), []byte("mailcove x started\npanic: boom\n"), 0o600)
 	}
 	pruneCrashLogs(dir, 2)
 	logs, _ := filepath.Glob(filepath.Join(dir, "crash-*.log"))
@@ -73,7 +73,7 @@ func TestCrashLogRemovedOnCleanExitAndPruned(t *testing.T) {
 }
 
 func TestCrashLogLiveChildHelper(t *testing.T) {
-	if os.Getenv("POSTDIVE_CRASHLOG_LIVE_HELPER") != "1" {
+	if os.Getenv("MAILCOVE_CRASHLOG_LIVE_HELPER") != "1" {
 		t.Skip("helper process only")
 	}
 	_, _ = io.ReadAll(os.Stdin)
@@ -82,7 +82,7 @@ func TestCrashLogLiveChildHelper(t *testing.T) {
 func TestCrashLogPruneKeepsLiveProcessHeaderOnlyLog(t *testing.T) {
 	dir := t.TempDir()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestCrashLogLiveChildHelper$")
-	cmd.Env = append(os.Environ(), "POSTDIVE_CRASHLOG_LIVE_HELPER=1")
+	cmd.Env = append(os.Environ(), "MAILCOVE_CRASHLOG_LIVE_HELPER=1")
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -96,11 +96,11 @@ func TestCrashLogPruneKeepsLiveProcessHeaderOnlyLog(t *testing.T) {
 	}()
 
 	liveLog := filepath.Join(dir, fmt.Sprintf("crash-20261201-200000-%d.log", cmd.Process.Pid))
-	if err := os.WriteFile(liveLog, []byte("postdive x started\n"), 0o600); err != nil {
+	if err := os.WriteFile(liveLog, []byte("mailcove x started\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	deadLog := filepath.Join(dir, "crash-20260101-000000-1.log")
-	if err := os.WriteFile(deadLog, []byte("postdive x started\n"), 0o600); err != nil {
+	if err := os.WriteFile(deadLog, []byte("mailcove x started\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 

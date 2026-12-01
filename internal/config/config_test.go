@@ -175,10 +175,10 @@ func TestDirectDBPathUsesDataDirAndNormalizesAliases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dbPath != filepath.Join(dataDir, AppID, "postdive.db") {
+	if dbPath != filepath.Join(dataDir, AppID, "mailcove.db") {
 		t.Fatalf("DirectDBPath = %q, want under XDG_DATA_HOME", dbPath)
 	}
-	if legacyPath != filepath.Join(stateDir, AppID, "postdive.db") {
+	if legacyPath != filepath.Join(stateDir, AppID, "mailcove.db") {
 		t.Fatalf("LegacyDirectDBPath = %q, want under XDG_STATE_HOME", legacyPath)
 	}
 

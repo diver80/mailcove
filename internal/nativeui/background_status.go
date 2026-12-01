@@ -7,7 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/diver80/postdive/internal/mailengine"
+	"github.com/diver80/mailcove/internal/mailengine"
 )
 
 // offlineGrace is how long the network must stay away before the app says it is offline. Waking a
@@ -65,8 +65,8 @@ func (a *App) backgroundRunText(now time.Time) (text string, level int) {
 		levelError
 	)
 	if !a.bgRunFound {
-		return a.tr("Noch kein Abruf im Hintergrund. Weckt Android PostDive nicht, in den Android-Einstellungen unter Apps → PostDive → Akku „Nicht eingeschränkt“ wählen.",
-			"No background check yet. If Android does not wake PostDive, choose “Unrestricted” under Apps → PostDive → Battery in the Android settings."), levelWarn
+		return a.tr("Noch kein Abruf im Hintergrund. Weckt Android MailCove nicht, in den Android-Einstellungen unter Apps → MailCove → Akku „Nicht eingeschränkt“ wählen.",
+			"No background check yet. If Android does not wake MailCove, choose “Unrestricted” under Apps → MailCove → Battery in the Android settings."), levelWarn
 	}
 	at := a.bgRun.At.Local()
 	when := at.Format("15:04")
@@ -88,8 +88,8 @@ func (a *App) backgroundRunText(now time.Time) (text string, level int) {
 		return text + " · " + a.tr("Fehler: ", "Error: ") + localizeError(errors.New(a.bgRun.Error), a.uiLang()), levelError
 	}
 	if ago > 2*time.Hour {
-		return text + ". " + a.tr("Android weckt PostDive selten: unter Apps → PostDive → Akku „Nicht eingeschränkt“ wählen.",
-			"Android rarely wakes PostDive: choose “Unrestricted” under Apps → PostDive → Battery."), levelWarn
+		return text + ". " + a.tr("Android weckt MailCove selten: unter Apps → MailCove → Akku „Nicht eingeschränkt“ wählen.",
+			"Android rarely wakes MailCove: choose “Unrestricted” under Apps → MailCove → Battery."), levelWarn
 	}
 	return text + " · " + a.tr("ok", "ok"), levelOK
 }

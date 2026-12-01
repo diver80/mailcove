@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/config"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/config"
 )
 
 func TestUnsubscribeTargetsAndMailtoPrefill(t *testing.T) {

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/triage"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/triage"
 )
 
 func TestConversationMarkdown(t *testing.T) {

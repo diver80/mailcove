@@ -3,8 +3,8 @@ package nativeui
 import (
 	"testing"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/theme"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/theme"
 )
 
 // A refused login must not sit next to a green "Connected (IMAP)" (issue #1).

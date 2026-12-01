@@ -6,7 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// sysNotifyStatus is how the system shows PostDive's notifications. Only macOS reports it;
+// sysNotifyStatus is how the system shows MailCove's notifications. Only macOS reports it;
 // elsewhere it stays unknown and the settings say nothing.
 type sysNotifyStatus int
 
@@ -38,7 +38,7 @@ func classifyMacNotifySettings(authorization, alertStyle int) sysNotifyStatus {
 	return sysNotifyUnknown
 }
 
-// SetSystemNotifyProbe lets the settings tell how the system shows PostDive's notifications:
+// SetSystemNotifyProbe lets the settings tell how the system shows MailCove's notifications:
 // probe asks the system (off the UI thread), openSettings opens its notification settings, or
 // the Focus settings.
 func (a *App) SetSystemNotifyProbe(probe func() sysNotifyStatus, openSettings func(focus bool)) {
@@ -63,7 +63,7 @@ func (a *App) refreshSystemNotifyStatus() {
 	}()
 }
 
-// renderSystemNotifyHint warns in the settings when macOS swallows PostDive's notifications: switched
+// renderSystemNotifyHint warns in the settings when macOS swallows MailCove's notifications: switched
 // off, or allowed with the style "None", which shows no banner (event reminders then go unnoticed).
 func (a *App) renderSystemNotifyHint(c *ui.Context) {
 	if !a.notifyEnabled || a.sysNotifyProbe == nil {
@@ -75,12 +75,12 @@ func (a *App) renderSystemNotifyHint(c *ui.Context) {
 	color := t.TextMuted
 	switch a.sysNotify {
 	case sysNotifyDenied:
-		text = a.tr("macOS blockiert Mitteilungen von PostDive: Termin-Erinnerungen und neue Mails erscheinen nicht.",
-			"macOS blocks PostDive's notifications: event reminders and new mail do not show.")
+		text = a.tr("macOS blockiert Mitteilungen von MailCove: Termin-Erinnerungen und neue Mails erscheinen nicht.",
+			"macOS blocks MailCove's notifications: event reminders and new mail do not show.")
 		color = t.Danger
 	case sysNotifyNoAlerts:
-		text = a.tr("macOS zeigt Mitteilungen von PostDive ohne Banner an (Stil „Ohne“): Termin-Erinnerungen gehen so unter. Stil „Hinweise“ wählen.",
-			"macOS shows PostDive's notifications without a banner (style “None”): event reminders go unnoticed. Choose the style “Alerts”.")
+		text = a.tr("macOS zeigt Mitteilungen von MailCove ohne Banner an (Stil „Ohne“): Termin-Erinnerungen gehen so unter. Stil „Hinweise“ wählen.",
+			"macOS shows MailCove's notifications without a banner (style “None”): event reminders go unnoticed. Choose the style “Alerts”.")
 		color = t.Warning
 	case sysNotifyBanners:
 		text = a.tr("Stil „Banner“: Mitteilungen verschwinden nach wenigen Sekunden. „Hinweise“ bleiben stehen, bis sie weggeklickt werden.",

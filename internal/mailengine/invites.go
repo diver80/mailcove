@@ -9,8 +9,8 @@ import (
 
 	"github.com/emersion/go-ical"
 
-	"github.com/diver80/postdive/internal/backend"
-	"github.com/diver80/postdive/internal/config"
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/config"
 )
 
 // Invitations of local and CalDAV events go out as iTIP mails (RFC 5546) from one of the own
@@ -283,7 +283,7 @@ func (e *Engine) declineEvent(ctx context.Context, cal StoredCalendar, ev Stored
 	own := e.ownEmailSet()
 	me := e.ownAttendee(ev, own)
 	// Google answers for invitations that came through Google (the Google account is invited);
-	// an invitation PostDive copied into Google from a mail is answered by mail like any other.
+	// an invitation MailCove copied into Google from a mail is answered by mail like any other.
 	gAccount := strings.ToLower(strings.TrimSpace(e.loadConfig().Direct.GoogleCalendar.AccountEmail))
 	if cal.Source == "google" && gAccount != "" && e.ownAttendee(ev, map[string]bool{gAccount: true}).Email != "" {
 		me = e.ownAttendee(ev, map[string]bool{gAccount: true})

@@ -6,10 +6,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/diver80/postdive/internal/config"
-	"github.com/diver80/postdive/internal/mailengine"
-	"github.com/diver80/postdive/internal/secretstore"
-	"github.com/diver80/postdive/internal/triage"
+	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/mailengine"
+	"github.com/diver80/mailcove/internal/secretstore"
+	"github.com/diver80/mailcove/internal/triage"
 )
 
 // A slow start must not look like a lost setup: until the engine has answered the account list,
@@ -22,7 +22,7 @@ func TestStartupShowsLoadingInsteadOfOnboarding(t *testing.T) {
 	loadCfg := func() (config.Config, error) { return cfg, nil }
 	saveCfg := func(next config.Config) error { cfg = next; return nil }
 	eng, err := mailengine.New(mailengine.Options{
-		DBPath:       filepath.Join(dir, "postdive.db"),
+		DBPath:       filepath.Join(dir, "mailcove.db"),
 		Secrets:      secretstore.NewMemoryStore(),
 		ConfigLoader: loadCfg,
 		ConfigSaver:  saveCfg,
@@ -39,7 +39,7 @@ func TestStartupShowsLoadingInsteadOfOnboarding(t *testing.T) {
 	app.loading = true
 
 	const onboarding = "IMAP/SMTP-Konto verbinden"
-	const loadingAccounts = "PostDive lädt deine Konten…"
+	const loadingAccounts = "MailCove lädt deine Konten…"
 	desk := ui.NewTester(app.RenderMain, 1280, 820)
 	phone := ui.NewTester(func(c *ui.Context) {
 		app.winW, app.winH = 380, 760

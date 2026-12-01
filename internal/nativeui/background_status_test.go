@@ -10,9 +10,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/diver80/postdive/internal/config"
-	"github.com/diver80/postdive/internal/mailengine"
-	"github.com/diver80/postdive/internal/secretstore"
+	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/mailengine"
+	"github.com/diver80/mailcove/internal/secretstore"
 )
 
 // Waking a phone, Android reports "offline" and then "online" right after: no banner for that.
@@ -52,7 +52,7 @@ func TestBackgroundRunShownInSettings(t *testing.T) {
 	cfg := config.Default()
 	cfg.Language = "de"
 	loadCfg := func() (config.Config, error) { return cfg, nil }
-	eng, err := mailengine.New(mailengine.Options{DBPath: filepath.Join(dir, "postdive.db"), Secrets: secretstore.NewMemoryStore(), ConfigLoader: loadCfg})
+	eng, err := mailengine.New(mailengine.Options{DBPath: filepath.Join(dir, "mailcove.db"), Secrets: secretstore.NewMemoryStore(), ConfigLoader: loadCfg})
 	if err != nil {
 		t.Fatal(err)
 	}

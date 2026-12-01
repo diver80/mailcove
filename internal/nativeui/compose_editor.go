@@ -14,7 +14,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/diver80/postdive/internal/mailengine"
+	"github.com/diver80/mailcove/internal/mailengine"
 )
 
 // ComposeThemePalette passes the active app colors into the desktop WYSIWYG HTML compose surface.
@@ -244,7 +244,7 @@ func (a *App) pasteClipboardIntoCompose(inlineImage bool) {
 			})
 			return
 		}
-		tmpFile := filepath.Join(os.TempDir(), fmt.Sprintf("postdive-clipboard-%d.png", time.Now().UnixNano()))
+		tmpFile := filepath.Join(os.TempDir(), fmt.Sprintf("mailcove-clipboard-%d.png", time.Now().UnixNano()))
 		if werr := os.WriteFile(tmpFile, imgBytes, 0o600); werr != nil {
 			a.emitUpdate(func() {
 				a.toast(a.tr("Zwischenablage-Bild nicht speicherbar: ", "Could not save clipboard image: ")+werr.Error(), "error")

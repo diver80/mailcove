@@ -17,18 +17,18 @@ import (
 	"sync"
 	"time"
 
-	"github.com/diver80/postdive/internal/config"
+	"github.com/diver80/mailcove/internal/config"
 )
 
 // ErrNotFound is returned when a secret key does not exist in the store.
 var ErrNotFound = errors.New("secret not found")
 
 const (
-	keychainService       = "dev.postdive.app"
-	legacyKeychainService = "dev.maildiver.app"
+	keychainService       = "dev.mailcove.app"
+	legacyKeychainService = "dev.postdive.app"
 )
 
-var legacyKeychainServices = []string{"dev.maildiver.app", "dev.omathunder.direct"}
+var legacyKeychainServices = []string{"dev.postdive.app", "dev.maildiver.app", "dev.omathunder.direct"}
 
 // Store persists sensitive credentials (IMAP/SMTP passwords, OAuth tokens)
 // outside of config.json.
@@ -40,8 +40,8 @@ type Store interface {
 
 // Default returns the platform credential store: macOS Keychain with automatic
 // fallback to a 0600 file in the config directory on headless macOS or other OSes.
-// Reads transparently fall back to legacy MailDiver and OmaThunder entries so existing passwords
-// and OAuth tokens continue working seamlessly after rebranding to PostDive.
+// Reads transparently fall back to legacy PostDive, MailDiver, and OmaThunder entries so existing
+// passwords and OAuth tokens continue working seamlessly after rebranding to MailCove.
 func Default() Store {
 	if d := defaultOverride.Load(); d != nil {
 		return *d
@@ -51,8 +51,9 @@ func Default() Store {
 		dir = "."
 	}
 	fb := NewFileStore(filepath.Join(dir, "secrets.json"))
+	legacyDirs := config.LegacyConfigDirs()
 	var legacyFBs []*FileStore
-	for _, legacyDir := range config.LegacyConfigDirs() {
+	for _, legacyDir := range legacyDirs {
 		if legacyDir != "" && legacyDir != dir {
 			legacyFBs = append(legacyFBs, NewFileStore(filepath.Join(legacyDir, "secrets.json")))
 		}
@@ -72,15 +73,32 @@ func Default() Store {
 		}
 	}
 	var primary Store = fb
-	if ps := newPlatformSecretStore("PostDive", filepath.Join(dir, "secrets.seal"), filepath.Join(dir, "secrets.json")); ps != nil {
+	if ps := newPlatformSecretStore("MailCove", filepath.Join(dir, "secrets.seal"), filepath.Join(dir, "secrets.json")); ps != nil {
 		primary = ps
 	}
-	if len(legacyFBs) > 0 {
-		stores := make([]Store, 0, len(legacyFBs))
-		for _, lfb := range legacyFBs {
-			stores = append(stores, lfb)
+	var legacyStores []Store
+	for _, legacyDir := range legacyDirs {
+		if legacyDir == "" || legacyDir == dir {
+			continue
 		}
-		return &fallbackStore{primary: primary, legacy: legacyFBs[0], legacies: stores}
+		legacySeal := filepath.Join(legacyDir, "secrets.seal")
+		legacyPlain := filepath.Join(legacyDir, "secrets.json")
+		if _, serr := os.Stat(legacySeal); serr == nil {
+			legacyName := filepath.Base(legacyDir)
+			switch strings.ToLower(legacyName) {
+			case "postdive":
+				legacyName = "PostDive"
+			case "maildiver":
+				legacyName = "MailDiver"
+			}
+			if lps := newPlatformSecretStore(legacyName, legacySeal, legacyPlain); lps != nil {
+				legacyStores = append(legacyStores, lps)
+			}
+		}
+		legacyStores = append(legacyStores, NewFileStore(legacyPlain))
+	}
+	if len(legacyStores) > 0 {
+		return &fallbackStore{primary: primary, legacy: legacyStores[0], legacies: legacyStores}
 	}
 	return primary
 }
@@ -472,7 +490,7 @@ func (k *keychainStore) Get(key string) (string, error) {
 	if ok {
 		return v, nil
 	}
-	// Check PostDive fallback before legacy service so newly saved fallback secrets are never shadowed
+	// Check MailCove fallback before legacy service so newly saved fallback secrets are never shadowed
 	// by older legacy Keychain entries, and self-heal any previously truncated Keychain entry.
 	if k.fallback != nil {
 		if fv, ferr := k.fallback.Get(key); ferr == nil {

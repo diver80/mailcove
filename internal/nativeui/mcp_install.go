@@ -27,12 +27,12 @@ func mcpArgsForMode(mode int) []string {
 	}
 }
 
-func postdiveMCPCommand() string {
+func mailcoveMCPCommand() string {
 	exe, err := os.Executable()
 	if err == nil && strings.TrimSpace(exe) != "" {
 		return exe
 	}
-	return "postdive"
+	return "mailcove"
 }
 
 func mcpClientTargets(home, goos string) []mcpClientTarget {
@@ -103,19 +103,19 @@ func isMCPServerInstalled(path string) bool {
 	if !ok {
 		return false
 	}
-	_, exists := servers["postdive"]
+	_, exists := servers["mailcove"]
 	return exists
 }
 
-// installMCPServerConfig merges the "postdive" MCP stdio server entry into a client JSON config file
-// without discarding unrelated keys or servers. Existing files receive a .postdive.bak backup first.
+// installMCPServerConfig merges the "mailcove" MCP stdio server entry into a client JSON config file
+// without discarding unrelated keys or servers. Existing files receive a .mailcove.bak backup first.
 func installMCPServerConfig(path, command string, args []string) error {
 	path = strings.TrimSpace(path)
 	if path == "" {
 		return fmt.Errorf("empty config path")
 	}
 	if strings.TrimSpace(command) == "" {
-		command = "postdive"
+		command = "mailcove"
 	}
 	argsCopy := append([]string(nil), args...)
 	if len(argsCopy) == 0 {
@@ -156,7 +156,7 @@ func installMCPServerConfig(path, command string, args []string) error {
 		servers = m
 	}
 	if hasOrig {
-		bakPath := path + ".postdive.bak"
+		bakPath := path + ".mailcove.bak"
 		if bf, berr := os.OpenFile(bakPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600); berr == nil {
 			_, werr := bf.Write(origRaw)
 			cerr := bf.Close()
@@ -172,7 +172,7 @@ func installMCPServerConfig(path, command string, args []string) error {
 			return fmt.Errorf("backup %s: %w", filepath.Base(bakPath), berr)
 		}
 	}
-	servers["postdive"] = map[string]any{
+	servers["mailcove"] = map[string]any{
 		"command": command,
 		"args":    argsCopy,
 	}
@@ -191,7 +191,7 @@ func installMCPServerConfig(path, command string, args []string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".postdive-mcp-*.tmp")
+	tmp, err := os.CreateTemp(dir, ".mailcove-mcp-*.tmp")
 	if err != nil {
 		return err
 	}
