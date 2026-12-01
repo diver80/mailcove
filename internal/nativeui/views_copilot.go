@@ -30,6 +30,9 @@ func (a *App) renderCopilotPane(c *ui.Context) {
 						a.ClearChat()
 					}
 				}
+				if ui.Button(c.Key("cp-close"), "✕").Padding(2, 6).Tooltip(a.tr("KI-Assistent schließen (⌘J)", "Close AI Assistant (⌘J)")).Clicked() {
+					a.showCopilot = false
+				}
 			})
 			a.renderCopilotControls(c, false)
 		})
@@ -192,7 +195,7 @@ func (a *App) renderCopilotChat(c *ui.Context, phone bool) {
 		if phone {
 			ph = a.tr("Frage deinen KI-Assistenten…", "Ask your AI Assistant…")
 		}
-		ta := ui.TextArea(c.Key("cp-input"), &a.chatInput).Placeholder(ph).FillWidth().Height(68)
+		ta := ui.TextArea(c.Key("cp-input"), &a.chatInput).Placeholder(ph).FillWidth().Height(68).CaretWidth(2)
 		if a.focusChat {
 			ta.Focus()
 			a.focusChat = false

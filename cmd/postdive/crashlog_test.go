@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -67,5 +69,46 @@ func TestCrashLogRemovedOnCleanExitAndPruned(t *testing.T) {
 	logs, _ := filepath.Glob(filepath.Join(dir, "crash-*.log"))
 	if len(logs) != 2 || filepath.Base(logs[0]) != "crash-20260103-000000-3.log" || filepath.Base(logs[1]) != "crash-20260104-000000-4.log" {
 		t.Fatalf("unexpected crash logs after prune: %v", logs)
+	}
+}
+
+func TestCrashLogLiveChildHelper(t *testing.T) {
+	if os.Getenv("POSTDIVE_CRASHLOG_LIVE_HELPER") != "1" {
+		t.Skip("helper process only")
+	}
+	_, _ = io.ReadAll(os.Stdin)
+}
+
+func TestCrashLogPruneKeepsLiveProcessHeaderOnlyLog(t *testing.T) {
+	dir := t.TempDir()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestCrashLogLiveChildHelper$")
+	cmd.Env = append(os.Environ(), "POSTDIVE_CRASHLOG_LIVE_HELPER=1")
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = stdin.Close()
+		_ = cmd.Wait()
+	}()
+
+	liveLog := filepath.Join(dir, fmt.Sprintf("crash-20261201-200000-%d.log", cmd.Process.Pid))
+	if err := os.WriteFile(liveLog, []byte("postdive x started\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	deadLog := filepath.Join(dir, "crash-20260101-000000-1.log")
+	if err := os.WriteFile(deadLog, []byte("postdive x started\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	pruneCrashLogs(dir, 10)
+	if _, err := os.Stat(liveLog); err != nil {
+		t.Fatalf("expected active crash log of live PID %d to be preserved: %v", cmd.Process.Pid, err)
+	}
+	if _, err := os.Stat(deadLog); !os.IsNotExist(err) {
+		t.Fatalf("expected stale crash log of non-owned/dead PID to be removed, stat err=%v", err)
 	}
 }

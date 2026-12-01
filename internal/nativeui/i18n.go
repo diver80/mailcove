@@ -258,6 +258,22 @@ func formatDurationLang(d time.Duration, lang string) string {
 	return fmt.Sprintf("%d %s %d %s", hours, trLang(lang, "Std.", "h"), mins, trLang(lang, "Min.", "min"))
 }
 
+// shortWeekdayLang returns the localized abbreviated weekday name matching time.Weekday.
+func shortWeekdayLang(wd time.Weekday, lang string) string {
+	if lang == "en" {
+		names := [...]string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}
+		if int(wd) >= 0 && int(wd) < len(names) {
+			return names[wd]
+		}
+		return ""
+	}
+	names := [...]string{"So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"}
+	if int(wd) >= 0 && int(wd) < len(names) {
+		return names[wd]
+	}
+	return ""
+}
+
 // formatInviteWhenLang formats an invitation's date, time range, and duration in local time.
 func formatInviteWhenLang(evAllDay bool, startRaw, endRaw, lang string) string {
 	if startRaw == "" {
@@ -272,6 +288,12 @@ func formatInviteWhenLang(evAllDay bool, startRaw, endRaw, lang string) string {
 	if lang == "en" {
 		dateFmt = "2006-01-02"
 	}
+	fmtDate := func(t time.Time) string {
+		if wd := shortWeekdayLang(t.Weekday(), lang); wd != "" {
+			return wd + ", " + t.Format(dateFmt)
+		}
+		return t.Format(dateFmt)
+	}
 	if evAllDay {
 		sd := time.Date(st.Year(), st.Month(), st.Day(), 0, 0, 0, 0, time.Local)
 		if endRaw != "" {
@@ -281,13 +303,13 @@ func formatInviteWhenLang(evAllDay bool, startRaw, endRaw, lang string) string {
 				edUTC := time.Date(et.Year(), et.Month(), et.Day(), 0, 0, 0, 0, time.UTC)
 				if days := int(edUTC.Sub(sdUTC) / (24 * time.Hour)); days > 1 {
 					lastDay := sd.AddDate(0, 0, days-1)
-					return fmt.Sprintf("%s – %s (%d %s)", sd.Format(dateFmt), lastDay.Format(dateFmt), days, trLang(lang, "Tage", "days"))
+					return fmt.Sprintf("%s – %s (%d %s)", fmtDate(sd), fmtDate(lastDay), days, trLang(lang, "Tage", "days"))
 				}
 			}
 		}
-		return sd.Format(dateFmt) + " · " + trLang(lang, "Ganztägig", "All day")
+		return fmtDate(sd) + " · " + trLang(lang, "Ganztägig", "All day")
 	}
-	startStr := st.Format(dateFmt + " 15:04")
+	startStr := fmtDate(st) + " " + st.Format("15:04")
 	if endRaw == "" {
 		return startStr
 	}
@@ -304,7 +326,7 @@ func formatInviteWhenLang(evAllDay bool, startRaw, endRaw, lang string) string {
 	if st.Year() == et.Year() && st.Month() == et.Month() && st.Day() == et.Day() {
 		return fmt.Sprintf("%s–%s (%s)", startStr, et.Format("15:04"), durStr)
 	}
-	return fmt.Sprintf("%s – %s (%s)", startStr, et.Format(dateFmt+" 15:04"), durStr)
+	return fmt.Sprintf("%s – %s %s (%s)", startStr, fmtDate(et), et.Format("15:04"), durStr)
 }
 
 func dayHeadingLang(dayKey, lang string) string {

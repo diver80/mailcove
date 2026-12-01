@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.3 (2026-12-01)
+
+### Fixes & Polish
+- **Cursor visibility & reliable AI Insert in Compose:** enforced high-contrast accent caret inside the HTML WYSIWYG editor (including pasted/quoted markup and clicks near/below the signature), widened native input carets (`CaretWidth(2)`) across Compose, Copilot, Quick-Reply, and Search fields, kept the Compose WebView mounted without reparenting when toggling the right-side AI dock (`⌘J`), persisted editor selection across focus loss, added a DOM fragment fallback when `execCommand('insertHTML')` is ignored, and made AI **Insert / Replace** synchronous.
+- **Faster AI & live CLI streaming:** added real streaming support for `claude-cli` (`stream-json` partial deltas) and `agy` CLI, parallelized Copilot/Compose/Inspector context prefetches with in-memory calendar busy hints, moved layout preference writes off the UI thread, and cleaned up Undo-Send / draft auto-save tickers on cancel and close.
+- **Weekday on calendar invitations:** invitation banners, `REPLY`/`CANCEL` notices, and forwarded `.ics` headers now show the localized short weekday alongside the date (e.g. `Fr, 27.11.2026 13:00–13:30 (30 Min.)` / `Fri, 2026-11-27 13:00–13:30 (30 min)`).
+- **Focus top-mail & auto-mark-read polish:** initialized list selection to `-1` (preventing false row-0 highlights), sorted newly arrived unread mail above an open read Focus ghost, retained the currently open mail under the **Unread** filter until switching away, and aligned `pruneFocusGhost` and keyboard checks (`x` / `Shift+x`) with visible filtered rows.
+- **Security, Engine & Cross-Platform Parity:** blocked unencrypted draft auto-save for encrypted/decrypted/reply-encrypted compose sessions; hardened One-Click unsubscribe SSRF validation (CGNAT, RFC-2544, NAT64, zone IDs, trailing-dot local hosts, integer/octal IPv4) without unsafe browser fallback; extracted `List-Unsubscribe-Post` via IMAP/MIME, separated multi-account subscriptions, excluded dot-delimited archive folders, added `idx_messages_thread_date`, included external `CC` recipients in Waiting-for-Reply, guarded expired-snooze wake-up against double-waking with async IMAP `\Seen` clearing; preserved live crash logs of concurrent processes; improved MCP installer (`APPDATA`/`XDG_CONFIG_HOME`, `int64`/`<>&` preservation, broken-symlink guard); fixed plain-text Compose `⌘↩` double-trigger, Free/Busy unloaded-calendar guard, Week-to-Day calendar persistence, and Phone UI parity (filtered `Next` boundary, bulk Unsnooze, filter pills with open empty search, Subscriptions & Follow-up mobile layout).
+
 ## 0.8.2 (2026-11-30)
 
 ### Fixes
@@ -24,7 +33,7 @@
   - **Subscriptions & Newsletter Cleanup:** scans active inbox headers for `List-Unsubscribe` (excluding Trash/Spam/Sent/Drafts/Archives), supports async bulk archive and RFC 8058 One-Click HTTPS unsubscribe with strict SSRF IP/host/redirect guards.
 
 ### Cron-Style Calendar & Consistent Right-Side AI Dock
-- **Consistent right-side AI dock:** unified the AI assistant panel on the right edge across both the main workspace (hidden on Calendar view) and detached Compose/Reply windows (`✨ AI Assist`), with responsive width capping, clean header controls (`✕` / Undo / working spinner), and proper `⌘↩` shortcut isolation inside the AI prompt box.
+- **Consistent right-side AI dock:** unified the AI assistant panel on the right edge across both the main workspace (with mail-specific analysis cards hidden on Calendar view while the right-side Copilot dock stays toggleable) and detached Compose/Reply windows (`✨ AI Assist`), with responsive width capping, clean header controls (`✕` / Undo / working spinner), and proper `⌘↩` shortcut isolation inside the AI prompt box.
 - **Cron-style Calendar redesign:** refreshed 24h Day & Week grids with clean now-line markers, collapsible **mini-month + multi-account calendar sidebar** with color visibility toggles and week navigation synced to the main cursor, **Live-Meeting toolbar pill** (`now` / `in Xm`) with 1-click Teams/Meet/Zoom join (including a slim bar on Android/phone), and `.ics` invitation **Free/Busy conflict badges** (only shown when the invite falls within the loaded calendar window).
 
 ### MCP 1-Click Installer, Mobile Parity & Hardening

@@ -390,8 +390,11 @@ func TestComposeAIAssistReplaceUndoAndRender(t *testing.T) {
 
 func TestComposeEditorCaretUsesAccent(t *testing.T) {
 	doc := composeEditorDocumentHTML("<p>Hallo</p>", ComposeThemePalette{}, "de")
-	if !strings.Contains(doc, "#editor, #editor * { caret-color: var(--accent); }") {
+	if !strings.Contains(doc, "#editor, #editor * { caret-color: var(--accent) !important; }") {
 		t.Fatal("the editor caret should use the accent color")
+	}
+	if !strings.Contains(doc, "__mdvFocusEditor") || !strings.Contains(doc, "createContextualFragment") {
+		t.Fatal("editor should expose __mdvFocusEditor and DOM fragment insert fallback")
 	}
 	if strings.Contains(doc, "%!") {
 		t.Fatal("format verbs broken in the editor document")

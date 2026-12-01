@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -144,7 +145,8 @@ func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 	prompt := strings.TrimSpace(a.composeAIPrompt)
 	subject := strings.TrimSpace(a.composeSubject)
 	plainFallback := a.composeBody
-	useWYSIWYG := a.composeUsingWYSIWYG() && a.composeEditor != nil && a.composeEditor.Widget() != nil
+	ed := a.composeEditor
+	useWYSIWYG := a.composeUsingWYSIWYG() && ed != nil && ed.Widget() != nil
 
 	var srcCopy *backend.MessageDetail
 	if a.composeSourceMsg != nil {
@@ -168,20 +170,46 @@ func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 	}
 	bc, _ := a.client()
 	hiddenCals := a.hiddenCalendarsCopy()
+	cachedCalHint, hasCachedCal := a.snapshotCalendarHint(time.Now())
 
 	go func() {
 		rawDraft := plainFallback
-		if useWYSIWYG {
-			rctx, rcancel := context.WithTimeout(ctx, 2*time.Second)
-			_, edPlain, ok := a.composeEditor.ReadContent(rctx)
-			rcancel()
-			if ok && strings.TrimSpace(edPlain) != "" {
-				rawDraft = edPlain
-			}
+		var threadMsgs []triage.MessageInput
+		calHint := cachedCalHint
+		wantMode := strings.TrimSpace(mode)
+
+		var preWG sync.WaitGroup
+		if useWYSIWYG && ed != nil {
+			preWG.Add(1)
+			go func() {
+				defer preWG.Done()
+				rctx, rcancel := context.WithTimeout(ctx, 800*time.Millisecond)
+				_, edPlain, ok := ed.ReadContent(rctx)
+				rcancel()
+				if ok && strings.TrimSpace(edPlain) != "" {
+					rawDraft = edPlain
+				}
+			}()
 		}
+		if srcCopy != nil && (wantMode == "" || wantMode == "draft_reply" || wantMode == "review_draft") {
+			preWG.Add(1)
+			go func() {
+				defer preWG.Done()
+				threadMsgs = threadForAI(ctx, bc, srcCopy.ID, convSize)
+			}()
+		}
+		if srcCopy != nil && !hasCachedCal && (wantMode == "" || wantMode == "draft_reply") {
+			preWG.Add(1)
+			go func() {
+				defer preWG.Done()
+				calHint = calendarHintForAI(ctx, bc, hiddenCals, time.Now())
+			}()
+		}
+		preWG.Wait()
+
 		userDraft := extractComposeUserTextOnly(rawDraft)
 
-		effMode := strings.TrimSpace(mode)
+		effMode := wantMode
 		if effMode == "" {
 			switch {
 			case srcCopy != nil && userDraft == "":
@@ -250,10 +278,10 @@ func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 				BodyText: bodyText,
 			}
 			if effMode == "draft_reply" || effMode == "review_draft" {
-				req.ThreadMessages = threadForAI(ctx, bc, srcCopy.ID, convSize)
+				req.ThreadMessages = threadMsgs
 			}
 			if effMode == "draft_reply" {
-				req.CalendarHint = calendarHintForAI(ctx, bc, hiddenCals, time.Now())
+				req.CalendarHint = calHint
 			}
 		} else if subject != "" {
 			req.PrimaryMessage = triage.MessageInput{Subject: subject}
@@ -320,56 +348,30 @@ func (a *App) applyComposeAIResult(replace bool) {
 	}
 	subj := a.composeAISubject
 	mode := a.composeAIMode
-	apply := func(prevUser string) {
-		a.composeAIBeforeUndo = prevUser
-		a.composeAIUndoReady = true
-		if replace {
-			a.composeBody = replaceComposeUserText(a.composeBody, text)
-			if a.composeUsingWYSIWYG() && a.composeEditor != nil && a.composeEditor.Widget() != nil {
-				a.composeEditor.SetUserHTML(plainBlockToEditableHTML(text))
-				a.NotifyComposeDirty()
-			}
-		} else {
-			if a.composeUsingWYSIWYG() && a.composeEditor != nil && a.composeEditor.Widget() != nil {
-				a.composeEditor.InsertHTML(plainBlockToEditableHTML(text))
-				a.NotifyComposeDirty()
-			} else {
-				a.insertComposeText(text)
-			}
+
+	a.composeAIBeforeUndo = extractComposeUserTextOnly(a.composeBody)
+	a.composeAIUndoReady = true
+	if replace {
+		a.composeBody = replaceComposeUserText(a.composeBody, text)
+		if a.composeUsingWYSIWYG() && a.composeEditor != nil && a.composeEditor.Widget() != nil {
+			a.composeEditor.SetUserHTML(plainBlockToEditableHTML(text))
+			a.NotifyComposeDirty()
 		}
-		if subj != "" && (strings.TrimSpace(a.composeSubject) == "" || mode == "translate_draft") {
-			a.composeSubject = subj
+	} else {
+		a.insertComposeText(text)
+		if a.composeUsingWYSIWYG() && a.composeEditor != nil && a.composeEditor.Widget() != nil {
+			a.composeEditor.InsertHTML(plainBlockToEditableHTML(text))
+			a.NotifyComposeDirty()
 		}
-		a.composeDirtyAt = time.Now()
-		a.composeAIResult = ""
-		a.composeAISubject = ""
-		a.composeAIReview = nil
-		a.composeAIError = ""
 	}
-	if a.composeUsingWYSIWYG() && a.composeEditor != nil && a.composeEditor.Widget() != nil {
-		// Read current editor plain text off the UI thread so WebView JS eval never stalls the main loop.
-		ed := a.composeEditor
-		sessSeq := a.composeSessionSeq
-		aiSeq := a.composeAISeq
-		fallback := extractComposeUserTextOnly(a.composeBody)
-		go func() {
-			rctx, rcancel := context.WithTimeout(context.Background(), 2*time.Second)
-			_, edPlain, ok := ed.ReadContent(rctx)
-			rcancel()
-			prevUser := fallback
-			if ok {
-				prevUser = extractComposeUserTextOnly(edPlain)
-			}
-			a.emitUpdate(func() {
-				if !a.composeOpen || a.composeSessionSeq != sessSeq || a.composeAISeq != aiSeq {
-					return
-				}
-				apply(prevUser)
-			})
-		}()
-		return
+	if subj != "" && (strings.TrimSpace(a.composeSubject) == "" || mode == "translate_draft") {
+		a.composeSubject = subj
 	}
-	apply(extractComposeUserTextOnly(a.composeBody))
+	a.composeDirtyAt = time.Now()
+	a.composeAIResult = ""
+	a.composeAISubject = ""
+	a.composeAIReview = nil
+	a.composeAIError = ""
 }
 
 func (a *App) undoComposeAIApply() {
@@ -426,7 +428,11 @@ func (a *App) renderComposeAIAssist(c *ui.Context) {
 		// Multi-line, growing with the notes: Return breaks the line, ⌘↩ generates.
 		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.End).Children(func() {
 			in := ui.TextArea(c.Key("cmp-ai-prompt"), &a.composeAIPrompt).Placeholder(ph).Grow(1).MinWidth(0).
-				MinHeight(0).Lines(1, 10)
+				MinHeight(0).Lines(1, 10).CaretWidth(2)
+			if a.focusComposeAI {
+				in.Focus()
+				a.focusComposeAI = false
+			}
 			goLabel := a.tr("Generieren", "Generate")
 			if a.composeAILoading {
 				goLabel = a.tr("Läuft…", "Working…")

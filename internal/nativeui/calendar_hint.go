@@ -102,6 +102,19 @@ func (a *App) hiddenCalendarsCopy() map[string]bool {
 	return out
 }
 
+// snapshotCalendarHint formats busy slots from in-memory calendar events when the loaded window
+// already covers [now, now+calendarHintDays], saving a round-trip RPC on AI draft generation (UI thread).
+func (a *App) snapshotCalendarHint(now time.Time) (string, bool) {
+	if a.calLoadedStart.IsZero() {
+		return "", false
+	}
+	end := now.AddDate(0, 0, calendarHintDays)
+	if now.Before(a.calLoadedStart) || end.After(a.calLoadedEnd) {
+		return "", false
+	}
+	return formatCalendarHint(a.events, a.hiddenCalendars, now, end), true
+}
+
 func sameDay(a, b time.Time) bool {
 	ay, am, ad := a.Date()
 	by, bm, bd := b.Date()

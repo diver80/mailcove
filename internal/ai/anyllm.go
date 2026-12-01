@@ -181,8 +181,13 @@ func errorStream(err error) (<-chan anyllm.ChatCompletionChunk, <-chan error) {
 	return chunkCh, errCh
 }
 
-// ChatStream streams chat completion chunks via any-llm-go (or emits a single chunk for CLI
-// backends). A stream ends with an error after streamIdleTimeout without a chunk.
+// streamingCompleter is optionally implemented by CLI backends that emit live text deltas.
+type streamingCompleter interface {
+	Stream(ctx context.Context, systemPrompt, userPrompt string, onDelta func(string)) error
+}
+
+// ChatStream streams chat completion chunks via any-llm-go (or streams CLI deltas when supported).
+// A stream ends with an error after streamIdleTimeout without a chunk.
 // req.Endpoint is ignored.
 func ChatStream(ctx context.Context, aiCfg config.AIConfig, req ChatRequest, extraOpts ...anyllm.Option) (<-chan anyllm.ChatCompletionChunk, <-chan error) {
 	pCfg, spec, err := resolveChatProvider(aiCfg, req)
@@ -190,28 +195,47 @@ func ChatStream(ctx context.Context, aiCfg config.AIConfig, req ChatRequest, ext
 		return errorStream(err)
 	}
 	if spec.Kind == kindCLI {
-		chunkCh := make(chan anyllm.ChatCompletionChunk, 1)
+		chunkCh := make(chan anyllm.ChatCompletionChunk, 16)
 		errCh := make(chan error, 1)
+		sysPrompt, userPrompt := cliPromptsFromMessages(req)
+		completer := CompleterFor(aiCfg, pCfg)
 		go func() {
 			defer close(chunkCh)
 			defer close(errCh)
 			cctx, cancel := context.WithTimeout(ctx, spec.Timeout)
 			defer cancel()
-			resp, err := chatViaCLI(cctx, aiCfg, pCfg, req)
+			if sc, ok := completer.(streamingCompleter); ok {
+				if err := sc.Stream(cctx, sysPrompt, userPrompt, func(delta string) {
+					if delta == "" {
+						return
+					}
+					select {
+					case chunkCh <- anyllm.ChatCompletionChunk{
+						ID:    "cli-stream",
+						Model: completer.ModelName(),
+						Choices: []anyllm.ChunkChoice{{
+							Index: 0,
+							Delta: anyllm.ChunkDelta{Role: anyllm.RoleAssistant, Content: delta},
+						}},
+					}:
+					case <-cctx.Done():
+					}
+				}); err != nil {
+					errCh <- err
+				}
+				return
+			}
+			out, err := completer.Complete(cctx, sysPrompt, userPrompt, req.ResponseFormat != nil)
 			if err != nil {
 				errCh <- err
 				return
 			}
-			var content string
-			if len(resp.Choices) > 0 {
-				content = resp.Choices[0].Message.ContentString()
-			}
 			chunkCh <- anyllm.ChatCompletionChunk{
-				ID:    resp.ID,
-				Model: resp.Model,
+				ID:    "cli-completion",
+				Model: completer.ModelName(),
 				Choices: []anyllm.ChunkChoice{{
 					Index:        0,
-					Delta:        anyllm.ChunkDelta{Role: anyllm.RoleAssistant, Content: content},
+					Delta:        anyllm.ChunkDelta{Role: anyllm.RoleAssistant, Content: out},
 					FinishReason: anyllm.FinishReasonStop,
 				}},
 			}
@@ -391,7 +415,7 @@ func drainStream(src <-chan anyllm.ChatCompletionChunk, srcErr <-chan error) {
 	}
 }
 
-func chatViaCLI(ctx context.Context, aiCfg config.AIConfig, pCfg config.ProviderConfig, req ChatRequest) (*anyllm.ChatCompletion, error) {
+func cliPromptsFromMessages(req ChatRequest) (string, string) {
 	var sysParts []string
 	var convParts []string
 	for _, m := range req.Messages {
@@ -405,9 +429,14 @@ func chatViaCLI(ctx context.Context, aiCfg config.AIConfig, pCfg config.Provider
 			convParts = append(convParts, fmt.Sprintf("%s: %s", strings.ToUpper(m.Role), text))
 		}
 	}
+	return strings.Join(sysParts, "\n\n"), strings.Join(convParts, "\n\n")
+}
+
+func chatViaCLI(ctx context.Context, aiCfg config.AIConfig, pCfg config.ProviderConfig, req ChatRequest) (*anyllm.ChatCompletion, error) {
+	sysPrompt, userPrompt := cliPromptsFromMessages(req)
 	completer := CompleterFor(aiCfg, pCfg)
 	// System messages go to stdin as instructions, never into process arguments (see ClaudeCLI).
-	out, err := completer.Complete(ctx, strings.Join(sysParts, "\n\n"), strings.Join(convParts, "\n\n"), req.ResponseFormat != nil)
+	out, err := completer.Complete(ctx, sysPrompt, userPrompt, req.ResponseFormat != nil)
 	if err != nil {
 		return nil, err
 	}

@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -86,8 +87,7 @@ func mcpClientTargets(home, goos string) []mcpClientTarget {
 }
 
 func mcpCurrentClientTargets() []mcpClientTarget {
-	home, _ := os.UserHomeDir()
-	return mcpClientTargets(home, runtime.GOOS)
+	return mcpClientTargets("", runtime.GOOS)
 }
 
 func isMCPServerInstalled(path string) bool {
@@ -127,10 +127,14 @@ func installMCPServerConfig(path, command string, args []string) error {
 	var hasOrig bool
 	if resolved, err := filepath.EvalSymlinks(path); err == nil && resolved != "" {
 		path = resolved
+	} else if _, lerr := os.Lstat(path); lerr == nil {
+		return fmt.Errorf("broken symlink at %s: %w", filepath.Base(path), err)
 	}
 	if raw, err := os.ReadFile(path); err == nil {
 		if len(strings.TrimSpace(string(raw))) > 0 {
-			if jerr := json.Unmarshal(raw, &root); jerr != nil {
+			dec := json.NewDecoder(bytes.NewReader(raw))
+			dec.UseNumber()
+			if jerr := dec.Decode(&root); jerr != nil {
 				return fmt.Errorf("invalid JSON in %s: %w", filepath.Base(path), jerr)
 			}
 			if root == nil {
@@ -153,10 +157,19 @@ func installMCPServerConfig(path, command string, args []string) error {
 	}
 	if hasOrig {
 		bakPath := path + ".postdive.bak"
-		if _, statErr := os.Stat(bakPath); os.IsNotExist(statErr) {
-			if berr := os.WriteFile(bakPath, origRaw, 0o600); berr != nil {
-				return fmt.Errorf("backup %s: %w", filepath.Base(bakPath), berr)
+		if bf, berr := os.OpenFile(bakPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600); berr == nil {
+			_, werr := bf.Write(origRaw)
+			cerr := bf.Close()
+			if werr != nil {
+				_ = os.Remove(bakPath)
+				return fmt.Errorf("backup %s: %w", filepath.Base(bakPath), werr)
 			}
+			if cerr != nil {
+				_ = os.Remove(bakPath)
+				return fmt.Errorf("backup %s: %w", filepath.Base(bakPath), cerr)
+			}
+		} else if !os.IsExist(berr) {
+			return fmt.Errorf("backup %s: %w", filepath.Base(bakPath), berr)
 		}
 	}
 	servers["postdive"] = map[string]any{
@@ -165,11 +178,14 @@ func installMCPServerConfig(path, command string, args []string) error {
 	}
 	root["mcpServers"] = servers
 
-	data, err := json.MarshalIndent(root, "", "  ")
-	if err != nil {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(root); err != nil {
 		return err
 	}
-	data = append(data, '\n')
+	data := buf.Bytes()
 
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {

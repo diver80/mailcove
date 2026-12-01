@@ -173,7 +173,7 @@ func ParseRawMessage(raw []byte) (ParsedMessage, error) {
 		out.Date = d
 	}
 
-	for _, key := range []string{"Content-Type", "List-Id", "List-Unsubscribe", "Auto-Submitted", "Precedence", "Reply-To", "X-Mailer", "Bcc"} {
+	for _, key := range []string{"Content-Type", "List-Id", "List-Unsubscribe", "List-Unsubscribe-Post", "Auto-Submitted", "Precedence", "Reply-To", "X-Mailer", "Bcc"} {
 		if v := strings.TrimSpace(h.Get(key)); v != "" {
 			out.Headers[strings.ToLower(key)] = decodeHeader(v)
 		}
