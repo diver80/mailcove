@@ -457,8 +457,9 @@ func (a *App) inviteFreeBusyBadge(inv backend.CalendarEvent, t *ui.Theme) (text 
 	}
 	conflicts := a.inviteConflicts(inv)
 	if len(conflicts) == 0 {
-		// Never falsely claim "free" if calendar events were loaded for a range not covering inv.
-		if !a.calLoadedStart.IsZero() && (st.Before(a.calLoadedStart) || et.After(a.calLoadedEnd)) {
+		// Never falsely claim "free" if calendar events have not finished loading (or failed) or don't cover inv.
+		if (a.calLoadedStart.IsZero() && len(a.events) == 0) ||
+			(!a.calLoadedStart.IsZero() && (st.Before(a.calLoadedStart) || et.After(a.calLoadedEnd))) {
 			return "", ui.Color{}, ui.Color{}, false
 		}
 		return a.tr("✓ Du bist frei", "✓ You're free"), withAlpha(t.Success, 0.14), t.Success, true

@@ -210,16 +210,14 @@ func (a *App) pruneFocusGhost(id string) {
 	a.messages = append(a.messages[:idx], a.messages[idx+1:]...)
 	delete(a.checkedIDs, id)
 	a.lastCheckedIndex = -1
+	a.mailList.selected = -1
 	if a.selectedID != "" {
-		a.mailList.selected = -1
-		for i, m := range a.messages {
-			if m.ID == a.selectedID {
-				a.mailList.selected = i
+		for vi, origIdx := range a.visibleMessageIndices() {
+			if a.messages[origIdx].ID == a.selectedID {
+				a.mailList.selected = vi
 				break
 			}
 		}
-	} else if a.mailList.selected >= len(a.messages) {
-		a.mailList.selected = len(a.messages) - 1
 	}
 }
 
@@ -236,21 +234,34 @@ func (a *App) keepOpenMail(msgs []backend.MessageHeader) []backend.MessageHeader
 		}
 		present[m.ID] = true
 	}
+	oldSet := make(map[string]bool, len(a.messages))
 	pos, found := 0, false
 	var open backend.MessageHeader
 	for _, m := range a.messages {
-		if m.ID == a.selectedID {
-			open, found = m, true
-			break
-		}
-		if present[m.ID] {
-			pos++
+		oldSet[m.ID] = true
+		if !found {
+			if m.ID == a.selectedID {
+				open, found = m, true
+				continue
+			}
+			if present[m.ID] {
+				pos++
+			}
 		}
 	}
 	if !found {
 		return msgs
 	}
 	pos = min(pos, len(msgs)) // duplicate IDs in the old list must not slice past the new one
+	if openTime, err := parseEventTime(open.Date); err == nil {
+		for pos < len(msgs) && !oldSet[msgs[pos].ID] {
+			mt, merr := parseEventTime(msgs[pos].Date)
+			if merr != nil || !mt.After(openTime) {
+				break
+			}
+			pos++
+		}
+	}
 	out := make([]backend.MessageHeader, 0, len(msgs)+1)
 	out = append(out, msgs[:pos]...)
 	out = append(out, open)

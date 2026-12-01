@@ -26,7 +26,7 @@ cmd/postdive [--mcp]
 | `events` | In-process fan-out of engine events. Subscribers get a buffered channel; a slow subscriber drops events instead of blocking the engine. |
 | `jobs`, `triage`, `archive` | Triage classification (local rules first, then the model within `ai.maxAiCallsPerScan`), result in `triage-state.json`; archive runs write `.eml` files, maintain `.postdive-index.json`, check SHA-256 and only then delete. |
 | `ai`, `copilot`, `mcp` | Provider registry (API, local servers such as Ollama/llama.cpp/MTPLX, CLIs `claude-cli`/`agy`/`opencode-cli` sandboxed in `<StateDir>/cli-sandbox`), personal custom instructions (`ai.customInstructions`), encrypted/decrypted mail AI hard-block, the in-app copilot agent (`search_messages`, `get_message`, `get_thread`, `search_contacts`, `list_folders`, `list_calendar_events` + proposal-only write tools), and the built-in local stdio MCP server (`postdive --mcp`, see [MCP.md](MCP.md)). |
-| `nativeui` | The app. It touches UI state only on its UI thread (`emitUpdate`); network and disk work run in goroutines; HTML WYSIWYG compose with consistent right-side AI Assist dock, inline Quick-Reply with AI chips, Snooze & Waiting-for-Reply, Subscriptions cleanup (`List-Unsubscribe` + SSRF-guarded One-Click POST), tracker-pixel counting, Cron-style calendar with mini-month/calendar sidebar + Live-Meeting toolbar pill + `.ics` Free/Busy conflict badge, 1-click MCP client installer, optional Web Preview embed platform `mygo.WebView`, and full Phone UI parity (`phone.go`). The sidebar defaults to a **compact folder view** (`app.compactFolders`, optional per-account `app.pinnedFolders`). |
+| `nativeui` | The app. It touches UI state only on its UI thread (`emitUpdate`); network and disk work run in goroutines; HTML WYSIWYG compose with consistent right-side AI Assist dock, inline Quick-Reply with AI chips, Snooze & Waiting-for-Reply, Subscriptions cleanup (`List-Unsubscribe` + SSRF-guarded One-Click POST), tracker-pixel counting, Cron-style calendar with mini-month/calendar sidebar + Live-Meeting toolbar pill + `.ics` Free/Busy conflict badge, 1-click MCP client installer, optional Web Preview via embedded `mygo.WebView`, and full Phone UI parity (`phone.go`). The sidebar defaults to a **compact folder view** (`app.compactFolders`, optional per-account `app.pinnedFolders`). |
 | `config`, `secretstore`, `theme` | `config.json`, the API-key env file (`0600`), encrypted secrets (macOS Keychain, Android Keystore, Windows DPAPI, Linux libsecret/AES-256-GCM sealed store), Omarchy live sync and 24 bundled themes (default **Diver** / **Diver Light**). |
 
 ## Where data lives
@@ -35,7 +35,7 @@ cmd/postdive [--mcp]
 |---|---|---|
 | `config.json`, `env` (API keys) | `~/Library/Application Support/postdive/` | `~/.config/postdive/` (`XDG_CONFIG_HOME`) |
 | `postdive.db` (mail, calendars, contacts) | `~/Library/Application Support/postdive/` | `~/.local/share/postdive/` (`XDG_DATA_HOME`) |
-| `triage-state.json`, `bar-summary.json`, `cli-sandbox/` | `~/Library/Application Support/postdive/` | `~/.local/state/postdive/` (`XDG_STATE_HOME`) |
+| `triage-state.json`, `bar-summary.json`, `cli-sandbox/`, `crashes/` | `~/Library/Caches/postdive/` | `~/.local/state/postdive/` (`XDG_STATE_HOME`) |
 | Passwords, OAuth tokens, S/MIME & OpenPGP keys | Keychain | `~/.config/postdive/secrets.seal` (libsecret / AES-256-GCM) |
 
 Config files never hold secrets.

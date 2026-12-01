@@ -115,6 +115,120 @@ func (c *AgyCLI) Complete(ctx context.Context, systemPrompt, userPrompt string, 
 	return "", parseErr
 }
 
+// Stream runs agy CLI with stream-json output and invokes onDelta as text chunks arrive.
+func (c *AgyCLI) Stream(ctx context.Context, systemPrompt, userPrompt string, onDelta func(string)) error {
+	name := c.binary
+	if name == "" {
+		name = "agy"
+	}
+	bin, err := findCLI(name)
+	if err != nil {
+		return fmt.Errorf("agy CLI nicht im PATH gefunden / not found in PATH")
+	}
+	msg, err := json.Marshal(map[string]any{
+		"event":   "user",
+		"message": map[string]string{"content": cliSystemPrompt + "\n\n" + cliInput(systemPrompt, userPrompt)},
+	})
+	if err != nil {
+		return err
+	}
+
+	var emittedAny bool
+	var sawSuccessResult bool
+	var lastAssistantMsg string
+
+	stderrStr, runErr := runStreamingCLI(ctx, bin, c.agyArgs(), bytes.NewReader(append(msg, '\n')), func(b []byte) error {
+		var ev struct {
+			Event   string `json:"event"`
+			Type    string `json:"type"`
+			Role    string `json:"role"`
+			Delta   any    `json:"delta"`
+			Text    string `json:"text"`
+			Content string `json:"content"`
+			Message *struct {
+				Role    string `json:"role"`
+				Content string `json:"content"`
+			} `json:"message"`
+			Result *struct {
+				Status   string `json:"status"`
+				Response string `json:"response"`
+				Error    string `json:"error"`
+			} `json:"result"`
+		}
+		if json.Unmarshal(b, &ev) != nil {
+			return nil
+		}
+		if (ev.Event == "result" || ev.Type == "result") && ev.Result != nil {
+			if ev.Result.Status != "SUCCESS" {
+				errMsg := ev.Result.Error
+				if errMsg == "" {
+					errMsg = ev.Result.Status
+				}
+				return fmt.Errorf("agy CLI error: %s", truncateForError(errMsg))
+			}
+			sawSuccessResult = true
+			if !emittedAny && strings.TrimSpace(ev.Result.Response) != "" {
+				emittedAny = true
+				onDelta(strings.TrimSpace(ev.Result.Response))
+			}
+			return nil
+		}
+		var chunk string
+		switch d := ev.Delta.(type) {
+		case string:
+			chunk = d
+		case map[string]any:
+			if txt, ok := d["text"].(string); ok {
+				chunk = txt
+			}
+		case bool:
+			if d && (ev.Role == "" || ev.Role == "assistant" || (ev.Message != nil && ev.Message.Role == "assistant")) {
+				if ev.Content != "" {
+					chunk = ev.Content
+				} else if ev.Text != "" {
+					chunk = ev.Text
+				} else if ev.Message != nil {
+					chunk = ev.Message.Content
+				}
+			}
+		}
+		if chunk == "" && (ev.Event == "delta" || ev.Type == "content_block_delta" || ev.Type == "delta") {
+			if ev.Text != "" {
+				chunk = ev.Text
+			} else if ev.Content != "" {
+				chunk = ev.Content
+			}
+		}
+		if chunk != "" {
+			emittedAny = true
+			onDelta(chunk)
+			return nil
+		}
+		if (ev.Event == "message" || ev.Event == "assistant" || ev.Type == "assistant") && !emittedAny {
+			if ev.Role == "assistant" && ev.Content != "" {
+				lastAssistantMsg = ev.Content
+			} else if ev.Message != nil && ev.Message.Role == "assistant" && ev.Message.Content != "" {
+				lastAssistantMsg = ev.Message.Content
+			}
+		}
+		return nil
+	})
+	if sawSuccessResult {
+		return nil
+	}
+	if !emittedAny && strings.TrimSpace(lastAssistantMsg) != "" && runErr == nil {
+		onDelta(strings.TrimSpace(lastAssistantMsg))
+		return nil
+	}
+	if runErr != nil {
+		return fmt.Errorf("agy CLI failed: %w (%s)", runErr, truncateForError(stderrStr))
+	}
+	if emittedAny {
+		return nil
+	}
+	return errors.New("agy CLI: no result in output")
+}
+
 // parseAgyResult takes the answer from agy's final "result" event.
 func parseAgyResult(stream []byte) (string, error) {
 	sc := bufio.NewScanner(bytes.NewReader(stream))

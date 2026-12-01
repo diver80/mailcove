@@ -102,6 +102,7 @@ type settingsUI struct {
 	mcpProbing         bool
 	mcpProbed          bool
 	mcpBusyID          string
+	mcpProbeSeq        uint64
 
 	scanOnNewMail       bool
 	scanLimit, scanDays string
@@ -291,6 +292,8 @@ func (a *App) probeMCPClientsBackground() {
 		return
 	}
 	a.settings.mcpProbing = true
+	a.settings.mcpProbeSeq++
+	seq := a.settings.mcpProbeSeq
 	go func() {
 		targets := mcpCurrentClientTargets()
 		cmd := postdiveMCPCommand()
@@ -300,6 +303,9 @@ func (a *App) probeMCPClientsBackground() {
 		}
 		a.emitUpdate(func() {
 			a.settings.mcpProbing = false
+			if seq != a.settings.mcpProbeSeq {
+				return
+			}
 			a.settings.mcpTargets = targets
 			a.settings.mcpCmd = cmd
 			a.settings.mcpInstalled = inst
@@ -313,6 +319,7 @@ func (a *App) installMCPClientAsync(tg mcpClientTarget, cmd string, args []strin
 		return
 	}
 	a.settings.mcpBusyID = tg.ID
+	a.settings.mcpProbeSeq++
 	go func() {
 		err := installMCPServerConfig(tg.ConfigPath, cmd, args)
 		installed := isMCPServerInstalled(tg.ConfigPath)

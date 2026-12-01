@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"runtime/debug"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -56,13 +58,31 @@ func startCrashLog(dir, version string) (path string, done func()) {
 	}
 }
 
+func crashLogPID(path string) int {
+	base := strings.TrimSuffix(filepath.Base(path), ".log")
+	idx := strings.LastIndexByte(base, '-')
+	if idx < 0 || idx+1 >= len(base) {
+		return 0
+	}
+	pid, err := strconv.Atoi(base[idx+1:])
+	if err != nil || pid <= 0 {
+		return 0
+	}
+	return pid
+}
+
 // pruneCrashLogs removes logs of runs that ended without a crash but could not clean up (killed,
-// power loss), and keeps only the newest keep real crash logs.
+// power loss), and keeps only the newest keep real crash logs. Logs owned by another still-running
+// user process are left untouched so secondary launches cannot unlink an active crash log.
 func pruneCrashLogs(dir string, keep int) {
 	matches, _ := filepath.Glob(filepath.Join(dir, "crash-*.log"))
 	var crashes []string
+	myPID := os.Getpid()
 	for _, p := range matches {
 		if !crashLogHasCrash(p) {
+			if pid := crashLogPID(p); pid > 0 && pid != myPID && sameUserProcessAlive(pid) {
+				continue
+			}
 			_ = os.Remove(p)
 			continue
 		}

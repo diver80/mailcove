@@ -246,16 +246,16 @@ func TestFormatInviteWhenLang(t *testing.T) {
 		lang   string
 		want   string
 	}{
-		{"en 30min", false, ts(2026, 11, 27, 13, 0), ts(2026, 11, 27, 13, 30), "en", "2026-11-27 13:00–13:30 (30 min)"},
-		{"de 30min", false, ts(2026, 11, 27, 13, 0), ts(2026, 11, 27, 13, 30), "de", "27.11.2026 13:00–13:30 (30 Min.)"},
-		{"en 1h", false, ts(2026, 11, 27, 14, 0), ts(2026, 11, 27, 15, 0), "en", "2026-11-27 14:00–15:00 (1 h)"},
-		{"de 1h30", false, ts(2026, 11, 27, 14, 0), ts(2026, 11, 27, 15, 30), "de", "27.11.2026 14:00–15:30 (1 Std. 30 Min.)"},
-		{"en cross-day", false, ts(2026, 11, 27, 22, 0), ts(2026, 11, 28, 1, 0), "en", "2026-11-27 22:00 – 2026-11-28 01:00 (3 h)"},
-		{"en missing end", false, ts(2026, 11, 27, 13, 0), "", "en", "2026-11-27 13:00"},
-		{"en all-day single", true, "2026-11-27", "2026-11-28", "en", "2026-11-27 · All day"},
-		{"de all-day single", true, "2026-11-27", "2026-11-28", "de", "27.11.2026 · Ganztägig"},
-		{"en all-day multi", true, "2026-11-27", "2026-11-30", "en", "2026-11-27 – 2026-11-29 (3 days)"},
-		{"de all-day multi", true, "2026-11-27", "2026-11-30", "de", "27.11.2026 – 29.11.2026 (3 Tage)"},
+		{"en 30min", false, ts(2026, 11, 27, 13, 0), ts(2026, 11, 27, 13, 30), "en", "Fri, 2026-11-27 13:00–13:30 (30 min)"},
+		{"de 30min", false, ts(2026, 11, 27, 13, 0), ts(2026, 11, 27, 13, 30), "de", "Fr, 27.11.2026 13:00–13:30 (30 Min.)"},
+		{"en 1h", false, ts(2026, 11, 27, 14, 0), ts(2026, 11, 27, 15, 0), "en", "Fri, 2026-11-27 14:00–15:00 (1 h)"},
+		{"de 1h30", false, ts(2026, 11, 27, 14, 0), ts(2026, 11, 27, 15, 30), "de", "Fr, 27.11.2026 14:00–15:30 (1 Std. 30 Min.)"},
+		{"en cross-day", false, ts(2026, 11, 27, 22, 0), ts(2026, 11, 28, 1, 0), "en", "Fri, 2026-11-27 22:00 – Sat, 2026-11-28 01:00 (3 h)"},
+		{"en missing end", false, ts(2026, 11, 27, 13, 0), "", "en", "Fri, 2026-11-27 13:00"},
+		{"en all-day single", true, "2026-11-27", "2026-11-28", "en", "Fri, 2026-11-27 · All day"},
+		{"de all-day single", true, "2026-11-27", "2026-11-28", "de", "Fr, 27.11.2026 · Ganztägig"},
+		{"en all-day multi", true, "2026-11-27", "2026-11-30", "en", "Fri, 2026-11-27 – Sun, 2026-11-29 (3 days)"},
+		{"de all-day multi", true, "2026-11-27", "2026-11-30", "de", "Fr, 27.11.2026 – So, 29.11.2026 (3 Tage)"},
 	}
 	for _, tc := range cases {
 		if got := formatInviteWhenLang(tc.allDay, tc.start, tc.end, tc.lang); got != tc.want {
@@ -282,7 +282,7 @@ func TestICSBannerShowsTimeRangeAndDuration(t *testing.T) {
 	}
 	tt := ui.NewTester(func(c *ui.Context) { app.renderICSBanner(c, msg) }, 900, 300)
 	tt.Frame()
-	wantMeta := "2026-11-27 13:00–13:30 (30 min) · Microsoft Teams-Besprechung · Organizer: Dominik <dominik@example.org>"
+	wantMeta := "Fri, 2026-11-27 13:00–13:30 (30 min) · Microsoft Teams-Besprechung · Organizer: Dominik <dominik@example.org>"
 	if !tt.HasText(wantMeta) {
 		t.Fatalf("expected invitation banner metadata %q; texts=%v", wantMeta, tt.Texts())
 	}
@@ -300,7 +300,7 @@ func TestICSBannerShowsTimeRangeAndDuration(t *testing.T) {
 	}
 	tt2 := ui.NewTester(func(c *ui.Context) { app.renderICSBanner(c, cancelMsg) }, 900, 300)
 	tt2.Frame()
-	wantCancel := "The organizer cancelled this event. · 2026-11-27 13:00–13:30 (30 min)"
+	wantCancel := "The organizer cancelled this event. · Fri, 2026-11-27 13:00–13:30 (30 min)"
 	if !tt2.HasText(wantCancel) {
 		t.Fatalf("expected cancel notice metadata %q; texts=%v", wantCancel, tt2.Texts())
 	}
@@ -335,7 +335,7 @@ func TestForwardPreservesInlineICSInvitation(t *testing.T) {
 	if len(app.composeSourceAttachments) != 1 || app.composeSourceAttachments[0].PartName != "ics" || app.composeSourceAttachments[0].Name != "invite.ics" {
 		t.Fatalf("expected carried-over virtual ics attachment, got %+v", app.composeSourceAttachments)
 	}
-	if !strings.Contains(app.composeBody, "Termin: 27.11.2026 13:00–13:30 (30 Min.)") {
+	if !strings.Contains(app.composeBody, "Termin: Fr, 27.11.2026 13:00–13:30 (30 Min.)") {
 		t.Fatalf("expected invitation time/duration in forwarded body, got %q", app.composeBody)
 	}
 	if !strings.Contains(app.composeBody, "Ort: Microsoft Teams-Besprechung") {

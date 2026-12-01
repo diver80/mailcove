@@ -630,3 +630,57 @@ func TestAnalyzeHonorsRequestBackendAndModel(t *testing.T) {
 		t.Fatalf("expected llamacpp/custom-model, got provider=%q model=%q", res.Provider, gotModel)
 	}
 }
+
+func TestClaudeCLIStreamEmitsIncrementalDeltas(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script fake")
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "claude")
+	script := `#!/bin/sh
+cat >/dev/null
+printf '%s\n' '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hallo "}}}'
+printf '%s\n' '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Welt!"}}}'
+printf '%s\n' '{"type":"result","result":"Hallo Welt!","is_error":false}'
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var chunks []string
+	err := (&ClaudeCLI{binary: bin}).Stream(context.Background(), "sys", "usr", func(delta string) {
+		chunks = append(chunks, delta)
+	})
+	if err != nil {
+		t.Fatalf("ClaudeCLI.Stream: %v", err)
+	}
+	if !slices.Equal(chunks, []string{"Hallo ", "Welt!"}) {
+		t.Fatalf("expected incremental deltas [Hallo , Welt!], got %v", chunks)
+	}
+}
+
+func TestAgyCLIStreamEmitsIncrementalDeltas(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script fake")
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "agy")
+	script := `#!/bin/sh
+cat >/dev/null
+printf '%s\n' '{"event":"delta","delta":{"text":"Moin "}}'
+printf '%s\n' '{"event":"delta","delta":{"text":"Team!"}}'
+printf '%s\n' '{"event":"result","result":{"status":"SUCCESS","response":"Moin Team!"}}'
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var chunks []string
+	err := (&AgyCLI{binary: bin}).Stream(context.Background(), "sys", "usr", func(delta string) {
+		chunks = append(chunks, delta)
+	})
+	if err != nil {
+		t.Fatalf("AgyCLI.Stream: %v", err)
+	}
+	if !slices.Equal(chunks, []string{"Moin ", "Team!"}) {
+		t.Fatalf("expected incremental deltas [Moin , Team!], got %v", chunks)
+	}
+}

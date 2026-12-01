@@ -329,7 +329,7 @@ func (s *desktopShell) ready(opts Options) {
 // syncAuxWindows creates, shows, focuses, or hides the detached Compose and Calendar Event
 // native windows on desktop so the main window remains usable alongside them. Must run on main thread.
 func (s *desktopShell) syncAuxWindows() {
-	if runtime.GOOS == "android" || s.quitting {
+	if isMobileOS() || s.quitting {
 		return
 	}
 	s.syncComposeWindow()
@@ -446,7 +446,7 @@ func (s *desktopShell) syncEventWindow() {
 // printHTMLDocument opens a sandboxed print-preview window and invokes the OS print dialog,
 // falling back to a temporary HTML page in the system browser when WebView is unavailable.
 func (s *desktopShell) printHTMLDocument(title, htmlDoc string) {
-	if runtime.GOOS == "android" || !mygo.WebViewAvailable() {
+	if isMobileOS() || !mygo.WebViewAvailable() {
 		if err := openPrintHTMLFallback(htmlDoc); err != nil {
 			s.app.toast(s.app.tr("Drucken fehlgeschlagen: ", "Print failed: ")+err.Error(), "error")
 		}
@@ -1024,13 +1024,24 @@ func (h *mygoComposeHost) UpdateTheme(pal ComposeThemePalette) {
 }
 
 func (h *mygoComposeHost) InsertHTML(fragHTML string) {
+	h.focusNative()
 	b, _ := json.Marshal(fragHTML)
 	h.evalAsync("window.__mdvInsertHTML && window.__mdvInsertHTML(" + string(b) + ")")
 }
 
 func (h *mygoComposeHost) SetUserHTML(fragHTML string) {
+	h.focusNative()
 	b, _ := json.Marshal(fragHTML)
 	h.evalAsync("window.__mdvSetUserHTML && window.__mdvSetUserHTML(" + string(b) + ")")
+}
+
+func (h *mygoComposeHost) focusNative() {
+	h.mu.Lock()
+	wv := h.wv
+	h.mu.Unlock()
+	if wv != nil && !wv.IsDestroyed() {
+		wv.Focus()
+	}
 }
 
 func (h *mygoComposeHost) evalAsync(code string) {
@@ -1068,12 +1079,8 @@ func (h *mygoComposeHost) ReadContent(ctx context.Context) (string, string, bool
 }
 
 func (h *mygoComposeHost) Focus() {
-	h.mu.Lock()
-	wv := h.wv
-	h.mu.Unlock()
-	if wv != nil && !wv.IsDestroyed() {
-		wv.Focus()
-	}
+	h.focusNative()
+	h.evalAsync("window.__mdvFocusEditor && window.__mdvFocusEditor(false)")
 }
 
 func (h *mygoComposeHost) Destroy() {

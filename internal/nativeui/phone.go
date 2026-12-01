@@ -239,7 +239,7 @@ func (a *App) phoneListDetail() string {
 		}
 	case "calendar":
 	default:
-		if len(a.checkedIDs) > 0 {
+		if len(a.CheckedMessageIDs()) > 0 {
 			return "select"
 		}
 	}
@@ -766,7 +766,7 @@ func (a *App) renderPhoneList(c *ui.Context) {
 		if a.phone.search || strings.TrimSpace(a.searchQuery) != "" {
 			ui.Column(c).FillWidth().Padding(8, 12).Gap(6).Children(func() {
 				ui.Row(c).FillWidth().Children(func() {
-					sf := ui.SearchField(c.Key("ph-search-field"), &a.searchQuery).Placeholder(a.searchPlaceholder(false)).Grow(1)
+					sf := ui.SearchField(c.Key("ph-search-field"), &a.searchQuery).Placeholder(a.searchPlaceholder(false)).CaretWidth(2).Grow(1)
 					if a.focusSearch {
 						sf.Focus()
 						a.focusSearch = false
@@ -797,7 +797,7 @@ func (a *App) renderPhoneList(c *ui.Context) {
 				}
 			})
 		}
-		if !a.phone.search && strings.TrimSpace(a.searchQuery) == "" && len(a.messages) > 0 {
+		if !a.searchActive() && len(a.messages) > 0 {
 			ui.Row(c.Key("ph-list-filters")).FillWidth().Padding(6, 12).Gap(6).Wrap().AlignItems(ui.Center).
 				BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 				phFilterPill := func(key, label string, mode int) {
@@ -947,6 +947,23 @@ func (a *App) renderPhoneBulkBar(c *ui.Context, checked []backend.MessageHeader)
 	})
 	// Less frequent actions in a sheet, so the bar keeps fitting a phone's width.
 	var more []mobile.Action
+	nowUnix := time.Now().Unix()
+	anySnoozed := false
+	for _, m := range checked {
+		if m.SnoozedUntil > nowUnix {
+			anySnoozed = true
+			break
+		}
+	}
+	if anySnoozed {
+		more = append(more, mobile.Action{
+			Label: a.tr("Zurückstellen aufheben", "Unsnooze"),
+			OnTap: func() {
+				a.snoozeMailsBatch(context.Background(), ids, time.Time{})
+				a.ClearMailSelection()
+			},
+		})
+	}
 	for _, p := range nextSnoozePresets(time.Now(), a.uiLang()) {
 		pr := p
 		more = append(more, mobile.Action{
@@ -1110,7 +1127,8 @@ func (a *App) renderPhoneMail(c *ui.Context) {
 					a.phoneStepMail(-1)
 				}
 				next := phoneIconButton(c.Key("ph-m-next"), iconChevronDn, a.tr("Nächste Mail", "Next email"), ui.Color{})
-				if idx+1 >= len(a.messages) && a.nextCursor == "" {
+				vis := a.visibleMessageIndices()
+				if idx+1 >= len(vis) && a.nextCursor == "" {
 					next.Disabled(true)
 				}
 				if next.Clicked() {

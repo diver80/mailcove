@@ -335,7 +335,7 @@
       border-radius: 14px;
       overflow: hidden;
       border: 1px solid var(--border);
-      box-shadow: var(--shadow);
+      box-shadow: 0 22px 60px rgba(0, 0, 0, 0.38);
       background: #0f1117;
     }
     .tour-box video {
@@ -417,9 +417,9 @@
             <h3 data-i18n="f1.title">Right-Side AI Dock &amp; 1-Click MCP Server</h3>
             <p data-i18n="f1.desc">Consistent right-side AI dock in both the main workspace and Compose/Reply windows, plus inline Quick-Reply AI chips. Run 100% locally via MTPLX, Ollama, llama.cpp or llamafile — or connect Claude, Gemini, OpenAI, and sandboxed CLI agents (claude-cli, agy, opencode-cli). Connect Claude Desktop, Cursor, Antigravity or Claude Code via postdive --mcp with 1-click client setup. Local filter rules run at 0 tokens.</p>
             <div class="tags">
-              <span class="tag">MCP 1-Click Setup</span>
+              <span class="tag" data-i18n="f1.tag1">MCP 1-Click Setup</span>
               <span class="tag">MTPLX / Ollama</span>
-              <span class="tag">Right AI Dock</span>
+              <span class="tag" data-i18n="f1.tag2">Right AI Dock</span>
               <span class="tag" data-i18n="f1.tag">0-Token Rules</span>
             </div>
           </article>
@@ -443,7 +443,7 @@
             <div class="tags">
               <span class="tag">S/MIME</span>
               <span class="tag">OpenPGP</span>
-              <span class="tag">Never Sent to AI</span>
+              <span class="tag" data-i18n="f3.tag1">Never Sent to AI</span>
               <span class="tag" data-i18n="f3.tag">Tracker Counter</span>
             </div>
           </article>
@@ -479,7 +479,7 @@
               <span class="tag">Diver / Diver Light</span>
               <span class="tag">Linux</span>
               <span class="tag">Windows</span>
-              <span class="tag">Android Parity</span>
+              <span class="tag" data-i18n="f6.tag4">Android Parity</span>
             </div>
           </article>
         </div>
@@ -739,12 +739,15 @@ cd postdive && ./build.sh && ./install.sh</code></pre>
         "feat.sub": "Everything lives in one native binary: direct IMAP/SMTP engine, local SQLite cache, calendar, contacts, and an opt-in AI copilot you stay in control of.",
         "f1.title": "Right-Side AI Dock & 1-Click MCP Server",
         "f1.desc": "Consistent right-side AI dock in both the main workspace and Compose/Reply windows, plus inline Quick-Reply AI chips. Run 100% locally via MTPLX, Ollama, llama.cpp or llamafile — or connect Claude, Gemini, OpenAI, and sandboxed CLI agents (claude-cli, agy, opencode-cli). Connect Claude Desktop, Cursor, Antigravity or Claude Code via postdive --mcp with 1-click client setup. Local filter rules run at 0 tokens.",
+        "f1.tag1": "MCP 1-Click Setup",
+        "f1.tag2": "Right AI Dock",
         "f1.tag": "0-Token Rules",
         "f2.title": "Calm Mail Redesign, Snooze & Subscriptions",
         "f2.desc": "Focus (Unread & ★) inbox with sender avatars, All/Unread/★/Attachments filter pills, Snooze presets with automatic wake-up, 0-token Waiting-for-Reply reminders, Subscriptions cleanup with One-Click unsubscribe, inline Quick-Reply with Undo-Send, SQLite FTS5 search, smart compact folder sidebar, IMAP IDLE, and keyboard shortcuts (j/k/r/e/v/c/s).",
         "f2.tag3": "Snooze & Cleanup",
         "f3.title": "Security: S/MIME, OpenPGP & Privacy Guards",
         "f3.desc": "Full S/MIME (.p12 import) AND native OpenPGP (PGP/MIME & Inline PGP without external gpg, WKD/VKS lookup, OS Keychain storage, fail-closed encryption). Encrypted and decrypted mails are strictly blocked from all AI backends. Remote images are blocked by default with a tracker-pixel counter pill, per-sender allowlist, strict HTML sanitizer, SSRF/pixel-bomb guards, and TLS/STARTTLS-only transport.",
+        "f3.tag1": "Never Sent to AI",
         "f3.tag": "Tracker Counter",
         "f4.title": "Cron-Style Calendar, Mail & Contacts",
         "f4.desc": "Multi-account IMAP/SMTP (incl. Gmail & Microsoft 365 XOAUTH2) with desktop HTML WYSIWYG compose, offline outbox, Cron-style 24h Day/Week calendar grid, collapsible mini-month & multi-account sidebar, Live-Meeting toolbar pill with 1-click Join, inline .ics RSVP with Free/Busy conflict badge, Google Calendar & CalDAV sync, and unified Contacts.",
@@ -758,6 +761,7 @@ cd postdive && ./build.sh && ./install.sh</code></pre>
         "f5.t3": "Rule Editor",
         "f6.title": "Diver Themes & Cross-Platform Parity",
         "f6.desc": "Native builds for macOS (Apple Silicon & Intel), Linux (x64 & arm64 with live Omarchy theme sync), Windows (x64 & arm64), and Android via mygo — with full mobile UI parity, single Go codebase, and 24 built-in themes led by Diver and Diver Light.",
+        "f6.tag4": "Android Parity",
         "tour.title": "Feature Tour (55s)",
         "tour.sub": "See the Diver themes, calm Focus inbox, right-side AI dock, Snooze & Subscriptions cleanup, Cron-style calendar, and 1-click MCP setup in action.",
         "tour.download": "Download MP4 (1080p, 2.7 MB) ↓",
@@ -857,12 +861,15 @@ cd postdive && ./build.sh && ./install.sh</code></pre>
         "feat.sub": "Alles in einem nativen Programm: direkte IMAP/SMTP-Engine, lokaler SQLite-Cache, Kalender, Kontakte und ein optionaler KI-Copilot, bei dem du die volle Kontrolle behältst.",
         "f1.title": "KI-Panel rechts & 1-Klick-MCP-Server",
         "f1.desc": "Einheitliches KI-Panel auf der rechten Seite im Hauptfenster und im Verfassen-/Antworten-Dialog plus KI-Schnellantwort-Chips. 100% lokal mit MTPLX, Ollama, llama.cpp oder llamafile – oder flexibel mit Claude, Gemini, OpenAI und CLI-Agenten (claude-cli, agy, opencode-cli). Claude Desktop, Cursor, Antigravity & Claude Code per postdive --mcp in 1 Klick einrichten. Lokale Regeln mit 0 Tokens.",
+        "f1.tag1": "1-Klick-MCP-Setup",
+        "f1.tag2": "KI-Panel rechts",
         "f1.tag": "0-Token-Regeln",
         "f2.title": "Ruhiges Mail-UI, Snooze & Abos aufräumen",
         "f2.desc": "Fokus (Ungelesen & ★) mit Absender-Avataren, Filter-Pills (Alle/Ungelesen/★/Anhang), Zurückstellen (Snooze) mit Auto-Wiedervorlage, 0-Token-Ansicht „Wartet auf Antwort“, Abo-Aufräumer mit 1-Klick-Abmeldung, Schnellantwort inkl. Undo-Send, SQLite-FTS5-Suche, kompakte Ordnerleiste, IMAP IDLE und Shortcuts (j/k/r/e/v/c/s).",
         "f2.tag3": "Snooze & Abos",
         "f3.title": "Sicherheit: S/MIME, OpenPGP & Datenschutz",
         "f3.desc": "Vollständiges S/MIME (.p12-Import) UND natives OpenPGP (PGP/MIME & Inline-PGP ohne externes gpg, WKD/VKS-Suche, OS-Schlüsselbund, Fail-Closed-Verschlüsselung). Verschlüsselte und lokal entschlüsselte Mails werden niemals an KI-Anbieter gesendet. Remote-Bilder blockiert inkl. Tracker-Blocker-Zähler, Absender-Allowlist, HTML-Sanitizer, SSRF-Schutz und nur TLS/STARTTLS.",
+        "f3.tag1": "Nie an KI gesendet",
         "f3.tag": "Tracker-Zähler",
         "f4.title": "Cron-Kalender, E-Mail & Kontakte",
         "f4.desc": "Multi-Konto IMAP/SMTP (inkl. Gmail & Microsoft 365 XOAUTH2) mit HTML-WYSIWYG-Editor, Offline-Postausgang, 24h-Tag/Woche-Kalenderraster im Cron-Stil, einklappbarer Mini-Monat- & Kalender-Seitenleiste, Live-Meeting-Pill mit Direktbeitritt, .ics-RSVP inkl. Frei/Belegt-Prüfung, Google- & CalDAV-Sync sowie Kontakten.",
@@ -876,6 +883,7 @@ cd postdive && ./build.sh && ./install.sh</code></pre>
         "f5.t3": "Regel-Editor",
         "f6.title": "Diver-Themes & Plattform-Parität",
         "f6.desc": "Native Builds für macOS (Apple Silicon & Intel), Linux (x64 & arm64 inkl. Omarchy-Live-Theme), Windows (x64 & arm64) und Android über mygo – mit voller Mobile-Parität aus einer Codebasis und 24 eingebauten Designs rund um Diver und Diver Light.",
+        "f6.tag4": "Android-Parität",
         "tour.title": "Feature-Tour (55 Sek.)",
         "tour.sub": "Diver-Themes, ruhiger Fokus-Posteingang, KI-Panel rechts, Snooze & Abo-Aufräumer, Cron-Kalender und 1-Klick-MCP-Setup in Aktion.",
         "tour.download": "MP4 herunterladen (1080p, 2,7 MB) ↓",

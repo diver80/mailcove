@@ -358,7 +358,8 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
   }
   /* The caret in the accent color: WebKit's default follows the text and goes nearly unseen on
      dark themes, also where pasted or quoted HTML carries its own text color. */
-  #editor, #editor * { caret-color: var(--accent); }
+  #editor, #editor * { caret-color: var(--accent) !important; }
+  #editor [data-mdv-user="1"] { min-height: 1.6em; }
   #editor p { margin: 0 0 0.75em 0; }
   #editor p:last-child, #editor [data-mdv-user="1"] > p:last-child { margin-bottom: 0; }
   #editor div:not([data-mdv-user]):not([data-mdv-sig]):not([data-mdv-fwd]) { margin: 0; }
@@ -625,15 +626,58 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
     document.title = prefix + ':' + seq;
   }
 
-  function saveSel() {
+  function isInsideSig(node) {
+    if (!node) return false;
+    const el = node.nodeType === 1 ? node : node.parentElement;
+    return !!(el && el.closest('[data-mdv-sig="1"]'));
+  }
+
+  function hasValidEditableSel() {
     const sel = window.getSelection();
-    if (sel && sel.rangeCount > 0) {
-      const r = sel.getRangeAt(0);
-      if (ed.contains(r.commonAncestorContainer)) savedRange = r.cloneRange();
+    if (!sel || sel.rangeCount === 0) return false;
+    const r = sel.getRangeAt(0);
+    return ed.contains(r.startContainer) && !isInsideSig(r.startContainer);
+  }
+
+  function ensureUserBox() {
+    let userBox = ed.querySelector('[data-mdv-user="1"]');
+    if (!userBox) {
+      userBox = document.createElement('div');
+      userBox.setAttribute('data-mdv-user', '1');
+      userBox.innerHTML = '<p><br></p>';
+      ed.insertBefore(userBox, ed.firstChild);
+    } else if (!userBox.firstChild) {
+      userBox.innerHTML = '<p><br></p>';
+    }
+    return userBox;
+  }
+
+  function placeCaretInUserBox(toEnd) {
+    const userBox = ensureUserBox();
+    const sel = window.getSelection();
+    if (!sel) return;
+    const target = toEnd ? (userBox.lastElementChild || userBox) : (userBox.firstElementChild || userBox);
+    const rng = document.createRange();
+    rng.selectNodeContents(target);
+    rng.collapse(!toEnd);
+    sel.removeAllRanges();
+    sel.addRange(rng);
+    savedRange = rng.cloneRange();
+  }
+
+  function saveSel() {
+    if (hasValidEditableSel()) {
+      savedRange = window.getSelection().getRangeAt(0).cloneRange();
     }
   }
   function restoreSel() {
-    if (!savedRange) { ed.focus(); return; }
+    if (!savedRange || !savedRange.startContainer || !savedRange.startContainer.isConnected ||
+        !ed.contains(savedRange.startContainer) || isInsideSig(savedRange.startContainer)) {
+      ed.focus();
+      placeCaretInUserBox(true);
+      return;
+    }
+    ed.focus();
     const sel = window.getSelection();
     sel.removeAllRanges();
     sel.addRange(savedRange);
@@ -816,7 +860,14 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
       return;
     }
     clearImageSelection();
+    if (isInsideSig(e.target) || !hasValidEditableSel()) {
+      placeCaretInUserBox(true);
+    }
+    saveSel();
   });
+  ed.addEventListener('keyup', saveSel);
+  ed.addEventListener('mouseup', saveSel);
+  ed.addEventListener('blur', saveSel);
   ed.addEventListener('scroll', positionImgHandle);
   window.addEventListener('resize', positionImgHandle);
 
@@ -937,6 +988,7 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
   }
   document.addEventListener('selectionchange', () => {
     if (ed.contains(document.activeElement) || document.activeElement === ed) {
+      saveSel();
       const sel = window.getSelection();
       if (selImg && sel && sel.rangeCount > 0) {
         const r = sel.getRangeAt(0);
@@ -1207,29 +1259,64 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
     if (bgEl && pal.accent) bgEl.value = pal.accent;
   };
 
-  window.__mdvInsertHTML = function(frag) {
+  window.__mdvFocusEditor = function(toEnd) {
     ed.focus();
-    document.execCommand('insertHTML', false, frag);
+    if (!hasValidEditableSel()) {
+      placeCaretInUserBox(!!toEnd);
+    }
+    saveSel();
+  };
+
+  window.__mdvInsertHTML = function(frag) {
+    const userBox = ensureUserBox();
+    ed.focus();
+    if (!hasValidEditableSel()) {
+      restoreSel();
+    }
+    if (!hasValidEditableSel()) {
+      placeCaretInUserBox(true);
+    }
+    clampSelectionBeforeSig();
+    const isBlankUserBox = String(userBox.textContent || '').trim() === '' && !userBox.querySelector('img,table');
+    if (isBlankUserBox) {
+      userBox.innerHTML = frag || '<p><br></p>';
+      placeCaretInUserBox(true);
+      notify('mdv:dirty');
+      return;
+    }
+    const before = ed.innerHTML;
+    let ok = false;
+    try {
+      ok = document.execCommand('insertHTML', false, frag);
+    } catch (_) {}
+    if (!ok || ed.innerHTML === before) {
+      const sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0) {
+        placeCaretInUserBox(true);
+      }
+      const rng = window.getSelection().getRangeAt(0);
+      rng.deleteContents();
+      const df = rng.createContextualFragment(frag);
+      const last = df.lastChild;
+      rng.insertNode(df);
+      if (last) {
+        const after = document.createRange();
+        after.setStartAfter(last);
+        after.collapse(true);
+        const s2 = window.getSelection();
+        s2.removeAllRanges();
+        s2.addRange(after);
+      }
+    }
+    saveSel();
     notify('mdv:dirty');
   };
 
   window.__mdvSetUserHTML = function(frag) {
-    let userBox = ed.querySelector('[data-mdv-user="1"]');
-    if (!userBox) {
-      userBox = document.createElement('div');
-      userBox.setAttribute('data-mdv-user', '1');
-      ed.insertBefore(userBox, ed.firstChild);
-    }
+    const userBox = ensureUserBox();
     userBox.innerHTML = frag || '<p><br></p>';
     ed.focus();
-    const sel = window.getSelection();
-    if (sel) {
-      const range = document.createRange();
-      range.selectNodeContents(userBox);
-      range.collapse(false);
-      sel.removeAllRanges();
-      sel.addRange(range);
-    }
+    placeCaretInUserBox(true);
     notify('mdv:dirty');
   };
 

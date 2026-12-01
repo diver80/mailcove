@@ -605,7 +605,7 @@ func (e *Engine) fetchEnvelopesIMAP(ctx context.Context, c *imapclient.Client, a
 func (e *Engine) fetchEnvelopesIMAPMode(ctx context.Context, c *imapclient.Client, acc config.DirectAccount, f StoredFolder, uids []imap.UID, chunk int, persist bool, stored func(StoredMessage)) error {
 	hdrSection := &imap.FetchItemBodySection{
 		Specifier:    imap.PartSpecifierHeader,
-		HeaderFields: []string{"Message-ID", "In-Reply-To", "References", "List-Id", "List-Unsubscribe"},
+		HeaderFields: []string{"Message-ID", "In-Reply-To", "References", "List-Id", "List-Unsubscribe", "List-Unsubscribe-Post"},
 		Peek:         true,
 	}
 	for i := 0; i < len(uids); i += chunk {
@@ -1883,7 +1883,7 @@ func fetchBufferToStoredMessage(accountID string, f StoredFolder, fm *imapclient
 				if refs := strings.TrimSpace(msg.Header.Get("References")); refs != "" {
 					sm.References = refs
 				}
-				for _, k := range []string{"List-Id", "List-Unsubscribe"} {
+				for _, k := range []string{"List-Id", "List-Unsubscribe", "List-Unsubscribe-Post"} {
 					if v := strings.TrimSpace(msg.Header.Get(k)); v != "" {
 						sm.Headers[strings.ToLower(k)] = v
 					}

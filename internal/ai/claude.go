@@ -1,10 +1,12 @@
 package ai
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -133,20 +135,82 @@ func (c *ClaudeCLI) ModelName() string {
 
 // claudeArgs are the process arguments: constant flags and the constant cliSystemPrompt only.
 func (c *ClaudeCLI) claudeArgs() []string {
+	return c.claudeArgsWithFormat("json", false)
+}
+
+func (c *ClaudeCLI) claudeStreamArgs() []string {
+	return c.claudeArgsWithFormat("stream-json", true)
+}
+
+func (c *ClaudeCLI) claudeArgsWithFormat(outputFormat string, streamPartial bool) []string {
 	args := []string{
 		"-p",
 		"--system-prompt", cliSystemPrompt,
-		"--output-format", "json",
+		"--output-format", outputFormat,
+	}
+	if streamPartial {
+		args = append(args, "--verbose", "--include-partial-messages")
+	}
+	args = append(args,
 		"--tools", "",
 		// No MCP servers or connectors: a prompt injection in a mail must not reach any tool.
 		"--strict-mcp-config",
 		"--disallowedTools", "mcp__*",
 		"--no-session-persistence",
-	}
+	)
 	if m := strings.TrimSpace(c.model); m != "" {
 		args = append(args, "--model", m)
 	}
 	return args
+}
+
+// runStreamingCLI spawns a CLI binary with piped stdout, bounded stderr, and line-by-line JSON/text streaming.
+func runStreamingCLI(ctx context.Context, bin string, args []string, stdin io.Reader, onLine func([]byte) error) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, cliTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Dir = cliWorkDir()
+	cmd.Env = sanitizedCLIEnv()
+	cmd.Stdin = stdin
+	stdoutPipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return "", err
+	}
+	stderr := &limitedBuffer{max: cliMaxStderrBytes}
+	cmd.Stderr = stderr
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+	sc := bufio.NewScanner(stdoutPipe)
+	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
+	totalBytes := 0
+	var lineErr error
+	for sc.Scan() {
+		b := sc.Bytes()
+		totalBytes += len(b) + 1
+		if totalBytes > cliMaxStdoutBytes {
+			break
+		}
+		if len(bytes.TrimSpace(b)) == 0 {
+			continue
+		}
+		if err := onLine(b); err != nil {
+			lineErr = err
+			break
+		}
+	}
+	if lineErr != nil {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
+		_ = cmd.Wait()
+		return stderr.String(), lineErr
+	}
+	if scanErr := sc.Err(); scanErr != nil {
+		_ = cmd.Wait()
+		return stderr.String(), fmt.Errorf("stream read error: %w", scanErr)
+	}
+	return stderr.String(), cmd.Wait()
 }
 
 func (c *ClaudeCLI) Complete(ctx context.Context, systemPrompt, userPrompt string, _ bool) (string, error) {
@@ -184,6 +248,91 @@ func (c *ClaudeCLI) Complete(ctx context.Context, systemPrompt, userPrompt strin
 		return envelope.Result, nil
 	}
 	return strings.TrimSpace(stdout.String()), nil
+}
+
+// Stream runs Claude CLI with stream-json partial messages and invokes onDelta as text chunks arrive.
+func (c *ClaudeCLI) Stream(ctx context.Context, systemPrompt, userPrompt string, onDelta func(string)) error {
+	name := c.binary
+	if name == "" {
+		name = "claude"
+	}
+	bin, err := findCLI(name)
+	if err != nil {
+		return fmt.Errorf("claude CLI nicht im PATH gefunden / not found in PATH")
+	}
+	var emittedAny bool
+	var sawResult bool
+	var lastAssistantText string
+	var rawFallback strings.Builder
+
+	stderrStr, runErr := runStreamingCLI(ctx, bin, c.claudeStreamArgs(), strings.NewReader(cliInput(systemPrompt, userPrompt)), func(b []byte) error {
+		var line struct {
+			Type    string `json:"type"`
+			Result  string `json:"result"`
+			IsError bool   `json:"is_error"`
+			Event   *struct {
+				Type  string `json:"type"`
+				Delta *struct {
+					Type string `json:"type"`
+					Text string `json:"text"`
+				} `json:"delta"`
+			} `json:"event"`
+			Message *struct {
+				Content []struct {
+					Type string `json:"type"`
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"message"`
+		}
+		if jerr := json.Unmarshal(b, &line); jerr != nil {
+			if rawFallback.Len()+len(b) < 64*1024 {
+				if rawFallback.Len() > 0 {
+					rawFallback.WriteByte('\n')
+				}
+				rawFallback.Write(b)
+			}
+			return nil
+		}
+		if line.Type == "stream_event" && line.Event != nil && line.Event.Type == "content_block_delta" && line.Event.Delta != nil && line.Event.Delta.Text != "" {
+			emittedAny = true
+			onDelta(line.Event.Delta.Text)
+			return nil
+		}
+		if line.Type == "assistant" && line.Message != nil {
+			var sb strings.Builder
+			for _, part := range line.Message.Content {
+				if part.Type == "text" && part.Text != "" {
+					sb.WriteString(part.Text)
+				}
+			}
+			if sb.Len() > 0 {
+				lastAssistantText = sb.String()
+			}
+			return nil
+		}
+		if line.Type == "result" || (line.Type == "" && (line.Result != "" || line.IsError)) {
+			if line.IsError {
+				return fmt.Errorf("claude CLI error: %s", truncateForError(line.Result))
+			}
+			sawResult = true
+			if !emittedAny && strings.TrimSpace(line.Result) != "" {
+				emittedAny = true
+				onDelta(strings.TrimSpace(line.Result))
+			}
+		}
+		return nil
+	})
+	if runErr != nil && !sawResult {
+		return fmt.Errorf("claude CLI failed: %w (%s)", runErr, truncateForError(stderrStr))
+	}
+	if !emittedAny {
+		if strings.TrimSpace(lastAssistantText) != "" {
+			onDelta(strings.TrimSpace(lastAssistantText))
+		} else if fb := strings.TrimSpace(rawFallback.String()); fb != "" {
+			onDelta(fb)
+		}
+	}
+	return runErr
 }
 
 func truncateForError(s string) string {

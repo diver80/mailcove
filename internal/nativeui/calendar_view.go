@@ -806,6 +806,7 @@ func (a *App) renderCalendarWeekGrid(c *ui.Context, byDay map[string][]backend.C
 							a.calMiniCursor = time.Date(dayCopy.Year(), dayCopy.Month(), 1, 12, 0, 0, 0, loc)
 							a.calViewMode = 2
 							a.calDayScrolledKey = ""
+							a.persistCalendarView()
 							a.RefreshAll(context.Background())
 						}
 						ui.Spacer(c)

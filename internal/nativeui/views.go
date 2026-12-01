@@ -55,12 +55,20 @@ func (a *App) RenderMain(c *ui.Context) {
 			}
 
 			if a.showCopilot {
+				w, _ := c.Size()
+				avail := w - a.sidebarWidth()
 				if a.copilotSplit <= 0 {
-					w, _ := c.Size()
 					if w > 660 {
-						a.copilotSplit = max(420, w-a.sidebarWidth()-380)
+						a.copilotSplit = max(420, avail-380)
 					} else {
 						a.copilotSplit = 540
+					}
+				}
+				if w > 0 {
+					if avail > 640 {
+						a.copilotSplit = min(max(a.copilotSplit, 360), avail-280)
+					} else if avail > 320 {
+						a.copilotSplit = max(240, avail*0.58)
 					}
 				}
 				ui.Split(c, &a.copilotSplit, func() {
@@ -654,7 +662,7 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 					return
 				}
 				m := a.messages[origIdx]
-				selected := m.ID == a.selectedID || ls.Selected != nil && *ls.Selected == i
+				selected := m.ID == a.selectedID
 				isChecked := a.IsMailChecked(m.ID)
 				bg := t.Background
 				if isChecked {
@@ -751,6 +759,9 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 							}
 							if m.SnoozedUntil > nowUnix {
 								miniTag(c, formatSnoozeWake(m.SnoozedUntil, a.uiLang()), t.Accent, withAlpha(t.Accent, 0.14))
+							}
+							if a.navID == "focus" && m.ID == a.selectedID && a.focusReadIDs[m.ID] && !m.Unread && !m.Flagged {
+								miniTag(c, a.tr("Gelesen", "Read"), t.TextMuted, t.Surface)
 							}
 							if a.waitingReplyIDs[m.ID] {
 								miniTag(c, a.tr("Wartet", "Waiting"), t.Warning, withAlpha(t.Warning, 0.16))
@@ -1552,6 +1563,12 @@ func (a *App) RenderComposeWindow(c *ui.Context) {
 	if c.Shortcut(0, ui.KeyEscape) {
 		a.TryCloseComposeWindow()
 	}
+	if !a.isPhone() && c.Shortcut(ui.Cmd, ui.KeyJ) {
+		a.composeAIOpen = !a.composeAIOpen
+		if a.composeAIOpen {
+			a.focusComposeAI = true
+		}
+	}
 	ui.Column(c).Fill().Padding(16).Background(t.Surface).Gap(10).Children(func() {
 		a.renderComposeContent(c, true)
 	})
@@ -1685,7 +1702,7 @@ func (a *App) renderComposeContent(c *ui.Context, inWindow bool) {
 
 		// To field + Contacts picker + autocomplete suggestions
 		ui.Row(c.Key("cmp-to-row")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.TextInput(c.Key("cmp-to"), &a.composeTo).Placeholder(a.tr("An (Komma-getrennt)…", "To (comma-separated)…")).Grow(1)
+			ui.TextInput(c.Key("cmp-to"), &a.composeTo).Placeholder(a.tr("An (Komma-getrennt)…", "To (comma-separated)…")).Grow(1).CaretWidth(2)
 			if a.isDirectMode() {
 				if ui.Button(c.Key("cmp-pick-contacts"), a.tr("Kontakte…", "Contacts…")).Padding(5, 9).Clicked() {
 					a.composeContactPickerOpen = !a.composeContactPickerOpen
@@ -1703,8 +1720,8 @@ func (a *App) renderComposeContent(c *ui.Context, inWindow bool) {
 
 		// CC & BCC row + autocomplete suggestions
 		ui.Row(c).FillWidth().Gap(8).Children(func() {
-			ui.TextInput(c.Key("cmp-cc"), &a.composeCC).Placeholder(a.tr("CC (optional)…", "CC (optional)…")).Grow(1)
-			ui.TextInput(c.Key("cmp-bcc"), &a.composeBCC).Placeholder(a.tr("BCC (optional)…", "BCC (optional)…")).Grow(1)
+			ui.TextInput(c.Key("cmp-cc"), &a.composeCC).Placeholder(a.tr("CC (optional)…", "CC (optional)…")).Grow(1).CaretWidth(2)
+			ui.TextInput(c.Key("cmp-bcc"), &a.composeBCC).Placeholder(a.tr("BCC (optional)…", "BCC (optional)…")).Grow(1).CaretWidth(2)
 		})
 		a.refreshComposeSuggestions("cc", a.composeCC)
 		a.renderComposeSuggestions(c, "cc", a.composeSuggestCC)
@@ -1712,9 +1729,12 @@ func (a *App) renderComposeContent(c *ui.Context, inWindow bool) {
 		a.renderComposeSuggestions(c, "bcc", a.composeSuggestBCC)
 
 		ui.Row(c.Key("cmp-sub-row")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.TextInput(c.Key("cmp-sub"), &a.composeSubject).Placeholder(a.tr("Betreff…", "Subject…")).Grow(1)
-			if iconLabelBtn(c.Key("cmp-ai-btn"), iconSparkles, a.tr("KI-Hilfe", "AI Assist"), a.composeAIOpen, a.tr("KI-Assistent zum Entwerfen, Verbessern, Übersetzen & Prüfen", "AI assistant to draft, polish, translate & review")).Clicked() {
+			ui.TextInput(c.Key("cmp-sub"), &a.composeSubject).Placeholder(a.tr("Betreff…", "Subject…")).Grow(1).CaretWidth(2)
+			if iconLabelBtn(c.Key("cmp-ai-btn"), iconSparkles, a.tr("KI-Hilfe", "AI Assist"), a.composeAIOpen, a.tr("KI-Assistent zum Entwerfen, Verbessern, Übersetzen & Prüfen (⌘J)", "AI assistant to draft, polish, translate & review (⌘J)")).Clicked() {
 				a.composeAIOpen = !a.composeAIOpen
+				if a.composeAIOpen {
+					a.focusComposeAI = true
+				}
 			}
 			tplLabel := a.tr("Vorlagen ▾", "Templates ▾")
 			if n := len(a.cfg.App.ComposeTemplates); n > 0 {
@@ -1800,7 +1820,7 @@ func (a *App) renderComposeContent(c *ui.Context, inWindow bool) {
 			}
 		})
 		{
-			bodyArea := ui.TextArea(c.Key("cmp-body"), &a.composeBody).Placeholder(a.tr("Nachrichtentext (⌘↩ zum Senden)…", "Message body (⌘↩ to send)…")).FillWidth()
+			bodyArea := ui.TextArea(c.Key("cmp-body"), &a.composeBody).Placeholder(a.tr("Nachrichtentext (⌘↩ zum Senden)…", "Message body (⌘↩ to send)…")).FillWidth().CaretWidth(2)
 			switch {
 			case inWindow:
 				bodyArea.Grow(1).MinHeight(180)
@@ -1818,6 +1838,7 @@ func (a *App) renderComposeContent(c *ui.Context, inWindow bool) {
 				a.composeCaretBody, a.composeCaretOK = a.composeBody, true
 			}
 			if !a.readOnly && !a.composeBusy && bodyArea.Shortcut(ui.Cmd, ui.KeyEnter) {
+				a.composeAIHandledEnter = true
 				if !a.composeConfirm {
 					a.composeConfirm = true
 					a.toast(a.tr("Nochmal ⌘↩ drücken zum Senden", "Press ⌘↩ again to send"), "info")
@@ -2024,21 +2045,24 @@ func (a *App) renderComposeContent(c *ui.Context, inWindow bool) {
 		})
 		}
 
-		if a.composeAIOpen && !a.isPhone() {
-			aiW := float32(340)
-			if inWindow && a.winW > 0 && a.winW < 740 {
-				aiW = max(250, a.winW*0.40)
-			}
-			splitRow := ui.Row(c.Key("cmp-split-row")).FillWidth().Gap(12)
+		// Keep leftForm in a stable Row->Column container so toggling composeAIOpen never
+		// reparents or tears down the embedded HTML WYSIWYG WebView.
+		cw, _ := c.Size()
+		splitRow := ui.Row(c.Key("cmp-split-row")).FillWidth().Gap(12)
+		if inWindow {
+			splitRow.Grow(1).MinHeight(0)
+		}
+		splitRow.Children(func() {
+			leftCol := ui.Column(c.Key("cmp-left-col")).Grow(1).MinWidth(0).Gap(8)
 			if inWindow {
-				splitRow.Grow(1).MinHeight(0)
+				leftCol.FillHeight()
 			}
-			splitRow.Children(func() {
-				leftCol := ui.Column(c.Key("cmp-left-col")).Grow(1).MinWidth(0).Gap(8)
-				if inWindow {
-					leftCol.FillHeight()
+			leftCol.Children(leftForm)
+			if a.composeAIOpen && !a.isPhone() {
+				aiW := float32(340)
+				if cw > 0 && cw < 860 {
+					aiW = min(340, max(240, cw*0.36))
 				}
-				leftCol.Children(leftForm)
 				ui.Box(c).Width(1).FillHeight().Background(t.Border)
 				aiCol := ui.Scroll(c.Key("cmp-ai-col")).Width(aiW).Shrink(0)
 				if inWindow {
@@ -2049,10 +2073,8 @@ func (a *App) renderComposeContent(c *ui.Context, inWindow bool) {
 				aiCol.Children(func() {
 					a.renderComposeAIAssist(c)
 				})
-			})
-		} else {
-			leftForm()
-		}
+			}
+		})
 		if !a.readOnly && !a.composeBusy {
 			if !a.composeAIHandledEnter && c.Shortcut(ui.Cmd, ui.KeyEnter) {
 				if !a.composeConfirm {

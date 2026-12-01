@@ -13,10 +13,12 @@ package nativeui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/mail"
+	"net/netip"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -229,6 +231,8 @@ type composeState struct {
 	composeAIBeforeUndo      string
 	composeAIUndoReady       bool
 	composeAIHandledEnter    bool
+	focusComposeAI           bool
+	composeAutoSaveStop      chan struct{}
 	// scanRunning: a triage scan runs in the host; arch: the "Archive & cleanup" dialog.
 	scanRunning bool
 	arch        archiveUI
@@ -575,6 +579,7 @@ func NewApp(opts Options) *App {
 		notifiedEvents:   make(map[string]bool),
 		msgReload:        &debouncer{delay: reloadDebounce, maxDelay: reloadMaxDelay},
 		calReload:        &debouncer{delay: reloadDebounce, maxDelay: reloadMaxDelay},
+		mailList:         listStateHolder{selected: -1},
 	}
 	a.checkedIDs = make(map[string]bool)
 	a.lastCheckedIndex = -1
@@ -924,27 +929,48 @@ func (a *App) persistLayoutPrefs() {
 	}
 	a.lastLayoutKey = a.layoutStateKey()
 	a.lastLayoutSaveAt = time.Now()
-	cfg, err := a.opts.ConfigLoader()
-	if err != nil {
-		cfg = a.cfg
-	}
 	hs := a.hideSidebar
 	sc := a.showCopilot
 	ne := a.notifyEnabled
-	cfg.App.HideSidebar = &hs
-	cfg.App.ShowCopilot = &sc
-	cfg.App.NotifyEnabled = &ne
-	if a.sidebarSplit > 0 {
-		cfg.App.SidebarSplit = a.sidebarSplit
+	ss := a.sidebarSplit
+	ms := a.mailSplit
+	cs := a.copilotSplit
+
+	a.cfg.App.HideSidebar = &hs
+	a.cfg.App.ShowCopilot = &sc
+	a.cfg.App.NotifyEnabled = &ne
+	if ss > 0 {
+		a.cfg.App.SidebarSplit = ss
 	}
-	if a.mailSplit > 0 {
-		cfg.App.MailSplit = a.mailSplit
+	if ms > 0 {
+		a.cfg.App.MailSplit = ms
 	}
-	if a.copilotSplit > 0 {
-		cfg.App.CopilotSplit = a.copilotSplit
+	if cs > 0 {
+		a.cfg.App.CopilotSplit = cs
 	}
-	a.cfg = cfg
-	go func(c config.Config) { _ = a.opts.ConfigSaver(c) }(cfg)
+	fallbackCfg := a.cfg
+	loadFn := a.opts.ConfigLoader
+	saveFn := a.opts.ConfigSaver
+	go func() {
+		cfg, err := loadFn()
+		if err != nil {
+			cfg = fallbackCfg
+		}
+		hsCopy, scCopy, neCopy := hs, sc, ne
+		cfg.App.HideSidebar = &hsCopy
+		cfg.App.ShowCopilot = &scCopy
+		cfg.App.NotifyEnabled = &neCopy
+		if ss > 0 {
+			cfg.App.SidebarSplit = ss
+		}
+		if ms > 0 {
+			cfg.App.MailSplit = ms
+		}
+		if cs > 0 {
+			cfg.App.CopilotSplit = cs
+		}
+		_ = saveFn(cfg)
+	}()
 }
 
 func (a *App) maybePersistLayoutSplits() {
@@ -1091,10 +1117,8 @@ func (a *App) startRefresh(ctx context.Context) {
 // applyLoadedAccounts takes a successful account-list answer from the engine (UI thread).
 func (a *App) applyLoadedAccounts(accs []backend.Account) {
 	a.accountsLoaded = true
-	if len(accs) > 0 {
-		a.accounts = accs
-		a.rebuildAccountLabels()
-	}
+	a.accounts = accs
+	a.rebuildAccountLabels()
 }
 
 // finishRefresh ends a refresh and runs a coalesced follow-up (UI thread).
@@ -1186,6 +1210,12 @@ func (a *App) refreshBackground(ctx context.Context, snap refreshSnapshot) {
 			done <- struct{}{}
 		}()
 	}
+	msgDone := make(chan struct{}, 1)
+	go func() {
+		a.loadMessagesBackground(ctx, bc, snap.msgLoad)
+		msgDone <- struct{}{}
+	}()
+
 	load(0, func(c context.Context) (err error) {
 		res.accounts, err = bc.Accounts(c)
 		if err == nil {
@@ -1243,7 +1273,7 @@ func (a *App) refreshBackground(ctx context.Context, snap refreshSnapshot) {
 		return err
 	})
 	load(6, func(c context.Context) error {
-		if !snap.readOnly {
+		if !health.ReadOnly {
 			if woken, werr := bc.WakeExpiredSnoozed(c); werr == nil {
 				res.wokenCount = len(woken)
 			}
@@ -1328,9 +1358,12 @@ func (a *App) refreshBackground(ctx context.Context, snap refreshSnapshot) {
 			a.toast(a.tr("Teilweise geladen — ", "Partially loaded — ")+w, "warning")
 		}
 		a.lastLoadWarning = w
+		if res.wokenCount > 0 {
+			a.startMessageLoad(ctx)
+		}
 	})
 
-	a.loadMessagesBackground(ctx, bc, snap.msgLoad)
+	<-msgDone
 	a.emitUpdate(func() {
 		a.startModelLoad(ctx)
 		a.lastSync = time.Now()
@@ -1828,13 +1861,29 @@ func (a *App) RunInspectorAI(ctx context.Context, mode string) {
 		convSize = a.conversationSize(msg.ID)
 	}
 	var hiddenCals map[string]bool
+	cachedCalHint, hasCachedCal := "", false
 	if mode == "draft_reply" {
 		hiddenCals = a.hiddenCalendarsCopy()
+		cachedCalHint, hasCachedCal = a.snapshotCalendarHint(time.Now())
 	}
 	go func() {
-		req.ThreadMessages = threadForAI(ctx, bc, msg.ID, convSize)
+		calHint := cachedCalHint
+		var preWG sync.WaitGroup
+		preWG.Add(1)
+		go func() {
+			defer preWG.Done()
+			req.ThreadMessages = threadForAI(ctx, bc, msg.ID, convSize)
+		}()
+		if mode == "draft_reply" && !hasCachedCal {
+			preWG.Add(1)
+			go func() {
+				defer preWG.Done()
+				calHint = calendarHintForAI(ctx, bc, hiddenCals, time.Now())
+			}()
+		}
+		preWG.Wait()
 		if mode == "draft_reply" {
-			req.CalendarHint = calendarHintForAI(ctx, bc, hiddenCals, time.Now())
+			req.CalendarHint = calHint
 		}
 		c, cancel := context.WithTimeout(ctx, backend.AIRequestTimeout)
 		defer cancel()
@@ -3295,6 +3344,7 @@ func (a *App) composeSnapshot() string {
 
 // closeCompose closes the compose window on purpose (sent, saved, discarded).
 func (a *App) closeCompose() {
+	a.stopComposeAutoSaveTicker()
 	a.composeSessionSeq++
 	a.composeOpen, a.composeCloseAsk, a.composeBaseline = false, false, ""
 	a.composeDraftID = ""
@@ -4242,30 +4292,32 @@ type eventReminders interface {
 }
 
 func (a *App) wakeExpiredSnoozedTicker(ctx context.Context) {
-	if a.readOnly || !a.engineReady {
-		return
-	}
-	bc, err := a.client()
-	if err != nil {
-		return
-	}
-	accID := a.selectedAccount
-	go func() {
-		c, cancel := context.WithTimeout(ctx, 8*time.Second)
-		defer cancel()
-		woken, werr := bc.WakeExpiredSnoozed(c)
-		if werr != nil || len(woken) == 0 {
+	a.emitUpdate(func() {
+		if a.readOnly || !a.engineReady {
 			return
 		}
-		cnt, cerr := bc.CountSnoozed(c, accID)
-		a.emitUpdate(func() {
-			if cerr == nil && a.selectedAccount == accID {
-				a.snoozedCount = cnt
+		bc, err := a.client()
+		if err != nil {
+			return
+		}
+		accID := a.selectedAccount
+		go func() {
+			c, cancel := context.WithTimeout(ctx, 8*time.Second)
+			defer cancel()
+			woken, werr := bc.WakeExpiredSnoozed(c)
+			if werr != nil || len(woken) == 0 {
+				return
 			}
-			a.toast(a.trf("%d zurückgestellte Mail(s) wieder im Fokus", "%d snoozed email(s) back in Focus", len(woken)), "info")
-			a.startMessageLoad(context.Background())
-		})
-	}()
+			cnt, cerr := bc.CountSnoozed(c, accID)
+			a.emitUpdate(func() {
+				if cerr == nil && a.selectedAccount == accID {
+					a.snoozedCount = cnt
+				}
+				a.toast(a.trf("%d zurückgestellte Mail(s) wieder im Fokus", "%d snoozed email(s) back in Focus", len(woken)), "info")
+				a.startMessageLoad(context.Background())
+			})
+		}()
+	})
 }
 
 // tickMeetingReminders reads what the engine reminded of already (off the UI thread), then
@@ -4376,42 +4428,58 @@ func (a *App) pushAlert(item AlertItem) {
 // parseUnsubscribeTargets extracts https:// and mailto: URIs from RFC 2369 List-Unsubscribe
 // and checks RFC 8058 List-Unsubscribe-Post one-click support.
 func parseUnsubscribeTargets(msg *backend.MessageDetail) (httpsURL, mailtoURI string, oneClick bool) {
-	if msg == nil || len(msg.Headers) == 0 {
+	if msg == nil {
 		return "", "", false
 	}
-	raw := strings.TrimSpace(msg.Headers["list-unsubscribe"])
-	if raw == "" {
-		return "", "", false
-	}
-	postHdr := strings.ToLower(msg.Headers["list-unsubscribe-post"])
-	oneClick = strings.Contains(postHdr, "list-unsubscribe=one-click")
-	for _, part := range strings.Split(raw, ",") {
-		s := strings.TrimSpace(part)
-		s = strings.TrimPrefix(s, "<")
-		s = strings.TrimSuffix(s, ">")
-		s = strings.TrimSpace(s)
-		low := strings.ToLower(s)
-		if strings.HasPrefix(low, "https://") && httpsURL == "" {
-			httpsURL = s
-		} else if strings.HasPrefix(low, "mailto:") && mailtoURI == "" {
-			mailtoURI = s
-		}
-	}
-	return httpsURL, mailtoURI, oneClick
+	return mailengine.ParseUnsubscribeHeaders(msg.Headers)
 }
 
 // PerformUnsubscribe triggers RFC 8058 one-click HTTPS POST, opens the https unsubscribe URL in
 // the system browser, or opens a prefilled mailto unsubscribe compose draft.
 func (a *App) PerformUnsubscribe(ctx context.Context, msg *backend.MessageDetail) {
+	if msg == nil {
+		return
+	}
 	httpsURL, mailtoURI, oneClick := parseUnsubscribeTargets(msg)
 	a.executeUnsubscribeTarget(ctx, msg.AccountID, httpsURL, mailtoURI, oneClick)
 }
+
+var (
+	errBlockedUnsubscribeTarget = errors.New("blocked unsafe unsubscribe target")
+	reservedUnsubscribePrefixes = []netip.Prefix{
+		netip.MustParsePrefix("0.0.0.0/8"),
+		netip.MustParsePrefix("100.64.0.0/10"),
+		netip.MustParsePrefix("192.0.0.0/24"),
+		netip.MustParsePrefix("192.0.2.0/24"),
+		netip.MustParsePrefix("198.18.0.0/15"),
+		netip.MustParsePrefix("198.51.100.0/24"),
+		netip.MustParsePrefix("203.0.113.0/24"),
+		netip.MustParsePrefix("240.0.0.0/4"),
+		netip.MustParsePrefix("64:ff9b::/96"),
+		netip.MustParsePrefix("fec0::/10"),
+		netip.MustParsePrefix("2001:db8::/32"),
+	}
+)
 
 func isPublicNonLocalIP(ip net.IP) bool {
 	if ip == nil {
 		return false
 	}
-	return !ip.IsLoopback() && !ip.IsPrivate() && !ip.IsLinkLocalUnicast() && !ip.IsLinkLocalMulticast() && !ip.IsMulticast() && !ip.IsUnspecified()
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return false
+	}
+	addr = addr.Unmap()
+	if !addr.IsValid() || addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() ||
+		addr.IsLinkLocalMulticast() || addr.IsMulticast() || addr.IsUnspecified() {
+		return false
+	}
+	for _, pfx := range reservedUnsubscribePrefixes {
+		if pfx.Contains(addr) {
+			return false
+		}
+	}
+	return true
 }
 
 func isSafePublicHTTPSURL(raw string) bool {
@@ -4419,17 +4487,41 @@ func isSafePublicHTTPSURL(raw string) bool {
 	if err != nil || !strings.EqualFold(u.Scheme, "https") {
 		return false
 	}
-	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
-	if host == "" || host == "localhost" || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
+	rawHost := strings.TrimSpace(u.Hostname())
+	if strings.Contains(rawHost, "%") {
 		return false
 	}
-	if ip := net.ParseIP(host); ip != nil {
-		return isPublicNonLocalIP(ip)
+	host := strings.ToLower(strings.TrimRight(rawHost, "."))
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") ||
+		strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
+		return false
+	}
+	if addr, perr := netip.ParseAddr(host); perr == nil {
+		return isPublicNonLocalIP(addr.AsSlice())
+	}
+	// Reject integer, octal, or hex IPv4 tricks (e.g. 2130706433, 0177.0.0.1, 0x7f.1) that netip refuses.
+	if !strings.ContainsAny(host, "ghijklmnopqrstuvwxyz") && !strings.Contains(host, ":") {
+		if _, nerr := strconv.ParseUint(host, 0, 64); nerr == nil {
+			return false
+		}
+		allNumericLabels := true
+		for _, seg := range strings.Split(host, ".") {
+			if seg == "" {
+				continue
+			}
+			if _, serr := strconv.ParseUint(seg, 0, 64); serr != nil {
+				allNumericLabels = false
+				break
+			}
+		}
+		if allNumericLabels {
+			return false
+		}
 	}
 	return true
 }
 
-func safePublicHTTPClient() *http.Client {
+func safePublicHTTPClient() (*http.Client, func()) {
 	dialer := &net.Dialer{Timeout: 8 * time.Second}
 	tr := &http.Transport{
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -4441,51 +4533,74 @@ func safePublicHTTPClient() *http.Client {
 			if err != nil || len(ips) == 0 {
 				return nil, fmt.Errorf("lookup %s failed", host)
 			}
+			sawPublic := false
+			var lastErr error
 			for _, ipAddr := range ips {
-				if isPublicNonLocalIP(ipAddr.IP) {
-					return dialer.DialContext(ctx, network, net.JoinHostPort(ipAddr.IP.String(), port))
+				if !isPublicNonLocalIP(ipAddr.IP) {
+					continue
 				}
+				sawPublic = true
+				conn, derr := dialer.DialContext(ctx, network, net.JoinHostPort(ipAddr.IP.String(), port))
+				if derr == nil {
+					return conn, nil
+				}
+				lastErr = derr
 			}
-			return nil, fmt.Errorf("blocked non-public host %s", host)
+			if !sawPublic {
+				return nil, fmt.Errorf("%w: %s", errBlockedUnsubscribeTarget, host)
+			}
+			return nil, lastErr
 		},
 	}
-	return &http.Client{
+	client := &http.Client{
 		Timeout:   10 * time.Second,
 		Transport: tr,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 5 || !isSafePublicHTTPSURL(req.URL.String()) {
-				return fmt.Errorf("blocked unsafe unsubscribe redirect")
+				return fmt.Errorf("%w: unsafe redirect", errBlockedUnsubscribeTarget)
 			}
 			return nil
 		},
 	}
+	return client, tr.CloseIdleConnections
 }
 
 func (a *App) executeUnsubscribeTarget(ctx context.Context, accountID, httpsURL, mailtoURI string, oneClick bool) {
-	if httpsURL != "" && oneClick && isSafePublicHTTPSURL(httpsURL) {
-		go func(u string) {
-			c, cancel := context.WithTimeout(ctx, 10*time.Second)
-			defer cancel()
-			req, err := http.NewRequestWithContext(c, http.MethodPost, u, strings.NewReader("List-Unsubscribe=One-Click"))
-			if err == nil {
-				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-				resp, rerr := safePublicHTTPClient().Do(req)
-				if rerr == nil {
-					_ = resp.Body.Close()
-					if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+	if httpsURL != "" {
+		if !isSafePublicHTTPSURL(httpsURL) {
+			a.toast(a.tr("Unsichere Abmelde-URL blockiert", "Blocked unsafe unsubscribe URL"), "error")
+			return
+		}
+		if oneClick {
+			go func(u string) {
+				c, cancel := context.WithTimeout(ctx, 10*time.Second)
+				defer cancel()
+				req, err := http.NewRequestWithContext(c, http.MethodPost, u, strings.NewReader("List-Unsubscribe=One-Click"))
+				if err == nil {
+					req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+					cl, closeIdle := safePublicHTTPClient()
+					resp, rerr := cl.Do(req)
+					closeIdle()
+					if rerr == nil {
+						_ = resp.Body.Close()
+						if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+							a.emitUpdate(func() {
+								a.toast(a.tr("Newsletter-Abmeldung gesendet", "Unsubscribe request sent"), "success")
+							})
+							return
+						}
+					} else if errors.Is(rerr, errBlockedUnsubscribeTarget) {
 						a.emitUpdate(func() {
-							a.toast(a.tr("Newsletter-Abmeldung gesendet", "Unsubscribe request sent"), "success")
+							a.toast(a.tr("Unsichere Abmelde-URL blockiert", "Blocked unsafe unsubscribe URL"), "error")
 						})
 						return
 					}
 				}
-			}
-			_ = openExternalURL(u)
-		}(httpsURL)
-		return
-	}
-	if httpsURL != "" {
-		_ = openExternalURL(httpsURL)
+				_ = openExternalURLFn(u)
+			}(httpsURL)
+			return
+		}
+		_ = openExternalURLFn(httpsURL)
 		return
 	}
 	if mailtoURI != "" {

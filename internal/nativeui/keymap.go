@@ -69,7 +69,7 @@ func (a *App) currentKeyContext() keyContext {
 		return keyCtxContacts
 	case a.navID == "activity":
 		return keyCtxActivity
-	case len(a.checkedIDs) > 0:
+	case len(a.CheckedMessageIDs()) > 0:
 		return keyCtxSelection
 	case a.selectedID != "":
 		return keyCtxMessage
@@ -252,12 +252,12 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if c.Shortcut(0, ui.KeyF) && a.selectedMsg != nil {
 		a.OpenComposeForward(a.selectedMsg)
 	}
-	if c.Shortcut(0, ui.KeyQ) && (len(a.checkedIDs) > 0 || a.selectedID != "") {
+	if c.Shortcut(0, ui.KeyQ) && (len(a.CheckedMessageIDs()) > 0 || a.selectedID != "") {
 		a.OpenQuickRuleWizard()
 	}
 	// Escape is only claimed while there is something to go back from, so it still reaches the
 	// window (e.g. leaving full screen) otherwise.
-	if len(a.checkedIDs) > 0 || a.selectedID != "" {
+	if len(a.CheckedMessageIDs()) > 0 || a.selectedID != "" {
 		if c.Shortcut(0, ui.KeyEscape) {
 			a.escapeKey()
 		}
@@ -341,8 +341,9 @@ func (a *App) scrollReader(dir int) {
 }
 
 func (a *App) toggleCheckCurrent(shiftRange bool) {
-	if idx := a.currentIndex(); idx >= 0 {
-		a.ToggleMailChecked(idx, shiftRange)
+	vis := a.visibleMessageIndices()
+	if vi := a.currentIndex(); vi >= 0 && vi < len(vis) {
+		a.ToggleMailChecked(vis[vi], shiftRange)
 	}
 }
 

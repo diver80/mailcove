@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -25,6 +27,19 @@ type pendingComposeSend struct {
 	CreatedAt time.Time
 	Deadline  time.Time
 	Busy      bool
+	stop      chan struct{}
+	stopOnce  sync.Once
+}
+
+func (ps *pendingComposeSend) stopTicker() {
+	if ps == nil {
+		return
+	}
+	ps.stopOnce.Do(func() {
+		if ps.stop != nil {
+			close(ps.stop)
+		}
+	})
 }
 
 type composeDraftBackup struct {
@@ -372,36 +387,46 @@ func (a *App) enqueuePendingSend(req backend.ComposeRequest, nonce string, backu
 		nonce = backend.NewIdempotencyKey()
 	}
 	now := time.Now()
+	stopCh := make(chan struct{})
 	ps := &pendingComposeSend{
 		Req:       req,
 		Nonce:     nonce,
 		Restore:   backup,
 		CreatedAt: now,
 		Deadline:  now.Add(time.Duration(delaySec) * time.Second),
+		stop:      stopCh,
 	}
 	a.pendingSends = append(a.pendingSends, ps)
 
-	go func(nonce string, deadline time.Time) {
+	go func(ps *pendingComposeSend, nonce string, deadline time.Time, stopCh <-chan struct{}) {
+		var done atomic.Bool
 		ticker := time.NewTicker(500 * time.Millisecond)
 		defer ticker.Stop()
-		for range ticker.C {
-			done := false
+		for {
+			if done.Load() {
+				return
+			}
+			select {
+			case <-stopCh:
+				return
+			case <-ticker.C:
+			}
+			if done.Load() || time.Now().After(deadline.Add(10*time.Second)) {
+				return
+			}
 			a.emitUpdate(func() {
-				ps := a.findPendingSend(nonce)
-				if ps == nil {
-					done = true
+				cur := a.findPendingSend(nonce)
+				if cur == nil {
+					done.Store(true)
 					return
 				}
 				if !time.Now().Before(deadline) {
-					done = true
+					done.Store(true)
 					a.commitPendingSend(context.Background(), nonce)
 				}
 			})
-			if done {
-				return
-			}
 		}
-	}(ps.Nonce, ps.Deadline)
+	}(ps, ps.Nonce, ps.Deadline, stopCh)
 }
 
 func (a *App) findPendingSend(nonce string) *pendingComposeSend {
@@ -423,6 +448,7 @@ func (a *App) popPendingSend(nonce string) *pendingComposeSend {
 	for i, ps := range a.pendingSends {
 		if ps != nil && (nonce == "" || ps.Nonce == nonce) {
 			a.pendingSends = append(a.pendingSends[:i], a.pendingSends[i+1:]...)
+			ps.stopTicker()
 			return ps
 		}
 	}
@@ -504,6 +530,7 @@ func (a *App) takePendingSends() (*backend.Client, []*pendingComposeSend) {
 	for _, ps := range a.pendingSends {
 		if ps != nil && !ps.Busy {
 			ps.Busy = true
+			ps.stopTicker()
 			queue = append(queue, ps)
 		}
 	}
@@ -542,34 +569,52 @@ func flushPendingSend(bc *backend.Client, ps *pendingComposeSend) bool {
 	return true
 }
 
+func (a *App) stopComposeAutoSaveTicker() {
+	if a.composeAutoSaveStop != nil {
+		close(a.composeAutoSaveStop)
+		a.composeAutoSaveStop = nil
+	}
+}
+
 func (a *App) startComposeAutoSaveTicker(sessSeq uint64) {
+	a.stopComposeAutoSaveTicker()
 	if a.updateUI == nil || a.cfg.App.EffectiveDraftAutoSaveSeconds() <= 0 {
 		return
 	}
+	stopCh := make(chan struct{})
+	a.composeAutoSaveStop = stopCh
 	go func() {
+		var stop atomic.Bool
 		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()
-		for range ticker.C {
-			stop := false
+		for {
+			if stop.Load() {
+				return
+			}
+			select {
+			case <-stopCh:
+				return
+			case <-ticker.C:
+			}
+			if stop.Load() {
+				return
+			}
 			a.emitUpdate(func() {
 				if !a.composeOpen || a.composeSessionSeq != sessSeq {
-					stop = true
+					stop.Store(true)
 					return
 				}
 				a.maybeAutoSaveComposeDraft()
 			})
-			if stop {
-				return
-			}
 		}
 	}()
 }
 
 // maybeAutoSaveComposeDraft runs from desktop/phone compose rendering and the idle ticker to silently save dirty drafts.
 func (a *App) maybeAutoSaveComposeDraft() {
-	// A draft with the decrypted text of an encrypted mail would lie unencrypted in the server's
-	// Drafts folder: it is saved only when the user asks (composeDraftSavedMsg says so).
-	if !a.composeOpen || a.readOnly || a.composeBusy || a.composeAutoSaveBusy || a.composeHasDecrypted {
+	// Never silently upload an encrypted mail or decrypted reply to remote IMAP Drafts unencrypted;
+	// explicit user "Save Draft" still applies user-confirmed choices elsewhere.
+	if !a.composeOpen || a.readOnly || a.composeBusy || a.composeAutoSaveBusy || a.composeHasDecrypted || a.composeEncrypt || a.composeReplyEncrypted {
 		return
 	}
 	intervalSec := a.cfg.App.EffectiveDraftAutoSaveSeconds()

@@ -239,6 +239,7 @@ func (s *Store) migrate() error {
 		`CREATE INDEX IF NOT EXISTS idx_messages_date ON messages(date_unix DESC);`,
 		`CREATE INDEX IF NOT EXISTS idx_messages_unread ON messages(account_id, read, date_unix DESC);`,
 		`CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_id);`,
+		`CREATE INDEX IF NOT EXISTS idx_messages_thread_date ON messages(thread_id, date_unix);`,
 		`CREATE INDEX IF NOT EXISTS idx_messages_msgid ON messages(message_id);`,
 		`CREATE INDEX IF NOT EXISTS idx_messages_inreplyto ON messages(in_reply_to);`,
 
@@ -2075,6 +2076,11 @@ func (s *Store) CountSnoozed(ctx context.Context, accountID string, nowUnix int6
 // WakeExpiredSnoozed finds messages whose snooze timer has expired, resets snoozed_until=0 and
 // marks them unread so previously read snoozed mails resurface reliably in Focus.
 func (s *Store) WakeExpiredSnoozed(ctx context.Context, nowUnix int64) ([]StoredMessage, error) {
+	woke, _, err := s.wakeExpiredSnoozed(ctx, nowUnix)
+	return woke, err
+}
+
+func (s *Store) wakeExpiredSnoozed(ctx context.Context, nowUnix int64) ([]StoredMessage, map[string]bool, error) {
 	if nowUnix <= 0 {
 		nowUnix = time.Now().Unix()
 	}
@@ -2086,39 +2092,50 @@ func (s *Store) WakeExpiredSnoozed(ctx context.Context, nowUnix int64) ([]Stored
 		WHERE m.snoozed_until > 0 AND m.snoozed_until <= ? AND COALESCE(f.type, '') NOT IN ('trash', 'junk')`,
 		nowUnix)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var woke []StoredMessage
 	for rows.Next() {
 		m, serr := scanStoredMessage(rows)
 		if serr != nil {
 			_ = rows.Close()
-			return nil, serr
+			return nil, nil, serr
 		}
 		woke = append(woke, m)
 	}
 	if err := rows.Close(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := rows.Err(); err != nil || len(woke) == 0 {
-		return woke, err
+		return woke, nil, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer tx.Rollback()
+	wasRead := make(map[string]bool, len(woke))
+	actuallyWoke := make([]StoredMessage, 0, len(woke))
 	for i := range woke {
-		if _, err := tx.ExecContext(ctx, `UPDATE messages SET snoozed_until=0, read=0 WHERE id=?`, woke[i].ID); err != nil {
-			return nil, err
+		res, err := tx.ExecContext(ctx, `UPDATE messages SET snoozed_until=0, read=0 WHERE id=? AND snoozed_until > 0 AND snoozed_until <= ?`, woke[i].ID, nowUnix)
+		if err != nil {
+			return nil, nil, err
+		}
+		n, _ := res.RowsAffected()
+		if n <= 0 {
+			continue
+		}
+		if woke[i].Read {
+			wasRead[woke[i].ID] = true
 		}
 		woke[i].SnoozedUntil = 0
 		woke[i].Read = false
+		actuallyWoke = append(actuallyWoke, woke[i])
 	}
 	if err := tx.Commit(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return woke, nil
+	return actuallyWoke, wasRead, nil
 }
 
 // ListWaitingReplyMessages returns recent Sent messages (aged between minAge and maxAge)
@@ -2177,11 +2194,16 @@ func (s *Store) ListWaitingReplyMessages(ctx context.Context, accountID string, 
 		if seenThreads[m.ThreadID] {
 			continue
 		}
-		// Skip self-only notes or mails without recipients.
+		// Skip self-only notes or mails without external recipients (To or CC).
 		hasExternal := false
-		for _, r := range m.To {
-			if addr := parseStoreEmail(r); addr != "" && !ownSet[addr] {
-				hasExternal = true
+		for _, list := range [][]string{m.To, m.CC} {
+			for _, r := range list {
+				if addr := parseStoreEmail(r); addr != "" && !ownSet[addr] {
+					hasExternal = true
+					break
+				}
+			}
+			if hasExternal {
 				break
 			}
 		}
@@ -2204,8 +2226,11 @@ func (s *Store) ListSubscriptions(ctx context.Context, accountID string) ([]Subs
 	where = append(where, `COALESCE(f.type, '') NOT IN ('trash', 'junk', 'sent', 'drafts', 'archive', 'archives')`)
 	where = append(where, `lower(m.folder_path) NOT IN ('archive', 'archives', 'archiv')`)
 	where = append(where, `lower(m.folder_path) NOT LIKE 'archives/%' AND lower(m.folder_path) NOT LIKE 'archive/%' AND lower(m.folder_path) NOT LIKE 'archiv/%'`)
+	where = append(where, `lower(m.folder_path) NOT LIKE 'archives.%' AND lower(m.folder_path) NOT LIKE 'archive.%' AND lower(m.folder_path) NOT LIKE 'archiv.%'`)
+	where = append(where, `lower(m.folder_path) NOT LIKE 'inbox.archive%' AND lower(m.folder_path) NOT LIKE 'inbox.archiv%'`)
 	where = append(where, `m.headers_json LIKE '%List-Unsubscribe%'`)
-	if strings.TrimSpace(accountID) != "" {
+	singleAccount := strings.TrimSpace(accountID) != ""
+	if singleAccount {
 		where = append(where, `m.account_id = ?`)
 		args = append(args, accountID)
 	}
@@ -2233,7 +2258,7 @@ func (s *Store) ListSubscriptions(ctx context.Context, accountID string) ([]Subs
 		}
 		var hdrs map[string]string
 		_ = json.Unmarshal([]byte(hdrJSON), &hdrs)
-		httpsURL, mailtoURI, oneClick := parseUnsubscribeFromHeaders(hdrs)
+		httpsURL, mailtoURI, oneClick := ParseUnsubscribeHeaders(hdrs)
 		if httpsURL == "" && mailtoURI == "" {
 			continue
 		}
@@ -2241,7 +2266,11 @@ func (s *Store) ListSubscriptions(ctx context.Context, accountID string) ([]Subs
 		if emailAddr == "" {
 			continue
 		}
-		a, ok := bySender[emailAddr]
+		groupKey := emailAddr
+		if !singleAccount {
+			groupKey = accID + "\x00" + emailAddr
+		}
+		a, ok := bySender[groupKey]
 		if !ok {
 			a = &agg{
 				summary: SubscriptionSummary{
@@ -2256,7 +2285,7 @@ func (s *Store) ListSubscriptions(ctx context.Context, accountID string) ([]Subs
 				},
 				latestUnix: dateUnix,
 			}
-			bySender[emailAddr] = a
+			bySender[groupKey] = a
 		}
 		a.summary.Count++
 		if readInt == 0 {
@@ -2282,16 +2311,23 @@ func (s *Store) ListSubscriptions(ctx context.Context, accountID string) ([]Subs
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	out := make([]SubscriptionSummary, 0, len(bySender))
+	items := make([]*agg, 0, len(bySender))
 	for _, a := range bySender {
-		out = append(out, a.summary)
+		items = append(items, a)
 	}
-	slices.SortFunc(out, func(a, b SubscriptionSummary) int {
-		if c := cmp.Compare(b.Count, a.Count); c != 0 {
+	slices.SortFunc(items, func(a, b *agg) int {
+		if c := cmp.Compare(b.summary.Count, a.summary.Count); c != 0 {
 			return c
 		}
-		return cmp.Compare(b.LatestDateISO, a.LatestDateISO)
+		if c := cmp.Compare(b.latestUnix, a.latestUnix); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.summary.SenderEmail, b.summary.SenderEmail)
 	})
+	out := make([]SubscriptionSummary, 0, len(items))
+	for _, a := range items {
+		out = append(out, a.summary)
+	}
 	return out, nil
 }
 
@@ -2311,7 +2347,38 @@ func parseStoreAddress(raw string) (emailAddr, name string) {
 	return strings.ToLower(raw), ""
 }
 
-func parseUnsubscribeFromHeaders(hdrs map[string]string) (httpsURL, mailtoURI string, oneClick bool) {
+// extractUnsubscribeURIs parses RFC 2369 comma-separated <URI> values without splitting on commas inside URLs.
+func extractUnsubscribeURIs(raw string) []string {
+	var uris []string
+	rest := raw
+	for {
+		lo := strings.IndexByte(rest, '<')
+		if lo < 0 {
+			break
+		}
+		rest = rest[lo+1:]
+		hi := strings.IndexByte(rest, '>')
+		if hi < 0 {
+			break
+		}
+		if u := strings.TrimSpace(rest[:hi]); u != "" {
+			uris = append(uris, u)
+		}
+		rest = rest[hi+1:]
+	}
+	if len(uris) > 0 {
+		return uris
+	}
+	for _, part := range strings.Split(raw, ",") {
+		if s := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(part), "<"), ">")); s != "" {
+			uris = append(uris, s)
+		}
+	}
+	return uris
+}
+
+// ParseUnsubscribeHeaders extracts https:// and mailto: URIs from List-Unsubscribe and checks RFC 8058 one-click support.
+func ParseUnsubscribeHeaders(hdrs map[string]string) (httpsURL, mailtoURI string, oneClick bool) {
 	if len(hdrs) == 0 {
 		return "", "", false
 	}
@@ -2328,11 +2395,7 @@ func parseUnsubscribeFromHeaders(hdrs map[string]string) (httpsURL, mailtoURI st
 		return "", "", false
 	}
 	oneClick = strings.Contains(postHdr, "list-unsubscribe=one-click")
-	for _, part := range strings.Split(raw, ",") {
-		s := strings.TrimSpace(part)
-		s = strings.TrimPrefix(s, "<")
-		s = strings.TrimSuffix(s, ">")
-		s = strings.TrimSpace(s)
+	for _, s := range extractUnsubscribeURIs(raw) {
 		low := strings.ToLower(s)
 		if strings.HasPrefix(low, "https://") && httpsURL == "" {
 			httpsURL = s
