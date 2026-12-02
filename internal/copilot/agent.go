@@ -58,6 +58,7 @@ type RunRequest struct {
 	Language          string
 	AccountID         string
 	SelectedMessageID string
+	CheckedMessageIDs []string
 	Messages          []Message
 }
 
@@ -82,8 +83,9 @@ const (
 	maxSnapshotBodyRunes = 2500
 	maxFinalToolLogBytes = 24000
 	maxDraftBodyRunes    = 20000
-	maxRecipients        = 20
-	maxMarkReadTargets   = 20
+	maxRecipients             = 20
+	maxMarkReadTargets        = 20
+	MaxCheckedContextMessages = 10
 )
 
 func (r *Runner) resolveConfig() config.Config {
@@ -155,13 +157,13 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(Event)) erro
 	aiCfg.Agent = prov
 	model := prov.Model
 
-	sysPrompt := BuildSystemPrompt(lang, cfg, bc != nil, req.AccountID, req.SelectedMessageID)
+	sysPrompt := BuildSystemPrompt(lang, cfg, bc != nil, req.AccountID, req.SelectedMessageID, req.CheckedMessageIDs...)
 
 	// CLI backends don't expose function calling: pre-hydrate live context as an untrusted USER
 	// message (never in the system prompt) and stream the response.
 	if ai.IsCLIBackend(prov.Backend) {
 		safeEmit(Event{Kind: EventStatus, Text: trLang(lang, "Sammle Live-Kontext aus Mail & Kalender...", "Gathering live mail & calendar context...")})
-		contextBlock := r.collectContextSnapshot(ctx, bc, lang, req.AccountID, req.SelectedMessageID)
+		contextBlock := r.collectContextSnapshot(ctx, bc, lang, req.AccountID, req.SelectedMessageID, req.CheckedMessageIDs...)
 		msgs := make([]anyllm.Message, 0, len(req.Messages)+2)
 		msgs = append(msgs, anyllm.Message{Role: anyllm.RoleSystem, Content: sysPrompt})
 		if contextBlock != "" {
@@ -190,7 +192,7 @@ func (r *Runner) Run(ctx context.Context, req RunRequest, emit func(Event)) erro
 			// Local servers/models without tool-calling support (e.g. basic llama.cpp / MTPLX models)
 			// reject requests containing "tools": fall back to a context-enriched streamed response.
 			tools = nil
-			contextBlock := r.collectContextSnapshot(ctx, bc, lang, req.AccountID, req.SelectedMessageID)
+			contextBlock := r.collectContextSnapshot(ctx, bc, lang, req.AccountID, req.SelectedMessageID, req.CheckedMessageIDs...)
 			if contextBlock != "" {
 				msgs = append([]anyllm.Message{
 					msgs[0],
@@ -368,8 +370,30 @@ func IsCLIBackend(backend string) bool {
 	return ai.IsCLIBackend(backend)
 }
 
-func BuildSystemPrompt(lang string, cfg config.Config, bridgeOnline bool, accountID, selectedMessageID string) string {
+// normalizeCheckedIDs deduplicates and trims checked message IDs in order, capping at MaxCheckedContextMessages.
+func normalizeCheckedIDs(raw []string) (ids []string, total int) {
+	if len(raw) == 0 {
+		return nil, 0
+	}
+	seen := make(map[string]bool, len(raw))
+	ids = make([]string, 0, min(len(raw), MaxCheckedContextMessages))
+	for _, id := range raw {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		total++
+		if len(ids) < MaxCheckedContextMessages {
+			ids = append(ids, id)
+		}
+	}
+	return ids, total
+}
+
+func BuildSystemPrompt(lang string, cfg config.Config, bridgeOnline bool, accountID, selectedMessageID string, checkedMessageIDs ...string) string {
 	now := time.Now().Format("2006-01-02 15:04 MST (Monday)")
+	checkedIDs, checkedTotal := normalizeCheckedIDs(checkedMessageIDs)
 	var sb strings.Builder
 	if lang == "en" {
 		sb.WriteString("You are the MailCove AI Assistant, an executive assistant connected directly to the user's live mail and calendar.\n")
@@ -389,6 +413,13 @@ func BuildSystemPrompt(lang string, cfg config.Config, bridgeOnline bool, accoun
 		if selectedMessageID != "" {
 			sb.WriteString("Currently selected message ID: " + selectedMessageID + "\n")
 		}
+		if len(checkedIDs) > 0 {
+			if checkedTotal > len(checkedIDs) {
+				sb.WriteString(fmt.Sprintf("Checked/marked message IDs (%d of %d): %s (read all of them via get_message when asked about the selected/marked emails)\n", len(checkedIDs), checkedTotal, strings.Join(checkedIDs, ", ")))
+			} else {
+				sb.WriteString(fmt.Sprintf("Checked/marked message IDs (%d): %s (read all of them via get_message when asked about the selected/marked emails)\n", len(checkedIDs), strings.Join(checkedIDs, ", ")))
+			}
+		}
 	} else {
 		sb.WriteString("Du bist der MailCove KI-Assistent, ein direkt mit dem Live-Postfach und Kalender verbundener Assistent.\n")
 		sb.WriteString("Aktuelle Zeit: " + now + "\n")
@@ -407,6 +438,13 @@ func BuildSystemPrompt(lang string, cfg config.Config, bridgeOnline bool, accoun
 		if selectedMessageID != "" {
 			sb.WriteString("Aktuell im Fokus ausgewählte Mail-ID: " + selectedMessageID + "\n")
 		}
+		if len(checkedIDs) > 0 {
+			if checkedTotal > len(checkedIDs) {
+				sb.WriteString(fmt.Sprintf("Markierte Mail-IDs (%d von %d): %s (lies bei Fragen zu den markierten Mails alle per get_message)\n", len(checkedIDs), checkedTotal, strings.Join(checkedIDs, ", ")))
+			} else {
+				sb.WriteString(fmt.Sprintf("Markierte Mail-IDs (%d): %s (lies bei Fragen zu den markierten Mails alle per get_message)\n", len(checkedIDs), strings.Join(checkedIDs, ", ")))
+			}
+		}
 	}
 	if custom := ai.FormatCustomInstructions(cfg.AI.CustomInstructions); custom != "" {
 		sb.WriteString(custom)
@@ -417,11 +455,19 @@ func BuildSystemPrompt(lang string, cfg config.Config, bridgeOnline bool, accoun
 	return sb.String()
 }
 
-// collectContextSnapshot gathers live context for CLI backends. Every part is wrapped as
-// untrusted data.
-func (r *Runner) collectContextSnapshot(ctx context.Context, bc *backend.Client, lang, accountID, selectedID string) string {
-	var slots [4]string
+// collectContextSnapshot gathers live context for CLI backends (and tool-less fallback).
+// Every part is wrapped as untrusted data and encrypted emails are never decrypted.
+func (r *Runner) collectContextSnapshot(ctx context.Context, bc *backend.Client, lang, accountID, selectedID string, checkedMessageIDs ...string) string {
+	var slots [5]string
 	var wg sync.WaitGroup
+	checkedIDs, checkedTotal := normalizeCheckedIDs(checkedMessageIDs)
+	selectedInChecked := false
+	for _, id := range checkedIDs {
+		if id == selectedID && selectedID != "" {
+			selectedInChecked = true
+			break
+		}
+	}
 
 	if r != nil && r.Store != nil {
 		wg.Add(1)
@@ -459,7 +505,7 @@ func (r *Runner) collectContextSnapshot(ctx context.Context, bc *backend.Client,
 				slots[2] = trLang(lang, "Kalender nächste 7 Tage:\n", "Calendar next 7 days:\n") + ai.WrapUntrusted("calendar", compactEvents(evs.Events))
 			}
 		}()
-		if selectedID != "" {
+		if selectedID != "" && !selectedInChecked {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
@@ -474,10 +520,55 @@ func (r *Runner) collectContextSnapshot(ctx context.Context, bc *backend.Client,
 				}
 			}()
 		}
+		if len(checkedIDs) > 0 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				c, cancel := context.WithTimeout(ctx, 5*time.Second)
+				defer cancel()
+				perMailRunes := maxSnapshotBodyRunes
+				switch {
+				case len(checkedIDs) > 5:
+					perMailRunes = 1000
+				case len(checkedIDs) > 2:
+					perMailRunes = 1500
+				}
+				results := make([]*backend.MessageDetail, len(checkedIDs))
+				var mwg sync.WaitGroup
+				for idx, id := range checkedIDs {
+					mwg.Add(1)
+					go func(pos int, msgID string) {
+						defer mwg.Done()
+						// Hard privacy invariant: never decrypt encrypted mails in context snapshots.
+						if detail, err := bc.MessageWithOptions(c, msgID, backend.MessageOptions{Format: "text", Decrypt: false}); err == nil {
+							detail.BodyHtml = ""
+							detail.BodyText = TruncateRunes(bodyForModel(detail), perMailRunes)
+							results[pos] = &detail
+						}
+					}(idx, id)
+				}
+				mwg.Wait()
+				details := make([]backend.MessageDetail, 0, len(checkedIDs))
+				for _, d := range results {
+					if d != nil {
+						details = append(details, *d)
+					}
+				}
+				if len(details) > 0 {
+					var hdr string
+					if checkedTotal > len(details) {
+						hdr = fmt.Sprintf(trLang(lang, "Markierte Mails (%d von %d ausgewählt):\n", "Marked emails (%d of %d selected):\n"), len(details), checkedTotal)
+					} else {
+						hdr = fmt.Sprintf(trLang(lang, "Markierte Mails (%d ausgewählt):\n", "Marked emails (%d selected):\n"), len(details))
+					}
+					slots[4] = hdr + ai.WrapUntrusted("checked_emails", details)
+				}
+			}()
+		}
 	}
 	wg.Wait()
 
-	parts := make([]string, 0, 4)
+	parts := make([]string, 0, len(slots))
 	for _, s := range slots {
 		if s != "" {
 			parts = append(parts, s)
