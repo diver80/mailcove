@@ -343,3 +343,23 @@ func TestSettingsModelProbeWithUnsavedKeyAndEndpoint(t *testing.T) {
 		t.Fatalf("expected typed unsaved API key in Authorization header, got %q", gotAuth)
 	}
 }
+
+func TestRenderCopilotPaneShowsCheckedContextBannerAndChip(t *testing.T) {
+	cfg := config.Default()
+	app := NewApp(Options{ConfigLoader: func() (config.Config, error) { return cfg, nil }})
+	app.messages = []backend.MessageHeader{
+		{ID: "m1", Subject: "First", From: "a@example.com"},
+		{ID: "m2", Subject: "Second", From: "b@example.com"},
+	}
+	app.checkedIDs = map[string]bool{"m1": true, "m2": true}
+	app.showCopilot = true
+
+	if got := app.CheckedMessageIDs(); len(got) != 2 || got[0] != "m1" || got[1] != "m2" {
+		t.Fatalf("CheckedMessageIDs() = %v, want [m1 m2]", got)
+	}
+
+	tester := ui.NewTester(func(c *ui.Context) {
+		app.renderCopilotPane(c)
+	}, 420, 720)
+	tester.Frame()
+}

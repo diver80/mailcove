@@ -205,6 +205,7 @@ func (a *App) sendCopilotPrompt(ctx context.Context, prompt, selectedID string) 
 		Language:          lang,
 		AccountID:         a.selectedAccount,
 		SelectedMessageID: selectedID,
+		CheckedMessageIDs: a.CheckedMessageIDs(),
 		Messages:          history,
 	}
 	runner := a.copilotRunner

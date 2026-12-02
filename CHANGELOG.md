@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.6 (2026-12-02)
+
+### AI Assistant
+- **Multi-select mail context in AI Assistant:** all checkbox-marked emails (up to 10 in visible list order) are now automatically included in the AI Assistant context:
+  - CLI backends (`agy`, `claude-cli`, `opencode-cli`) and tool-less fallback fetch all marked emails in parallel into the `checked_emails` context block (deduplicated against the currently open email and strictly keeping `Decrypt: false` so encrypted emails never leak plaintext).
+  - API/tool-calling backends receive the marked message IDs in the system prompt so they can inspect all marked emails via `get_message`.
+  - Added a live context banner (`Context: N marked emails` / `Kontext: N markierte Mails`) above the chat input and a quick-prompt chip (`N Selected` / `N Markierte`) on Desktop and Phone.
+
 ## 0.8.5 (2026-12-02)
 
 ### Fixes & Usability

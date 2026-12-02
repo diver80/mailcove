@@ -115,6 +115,17 @@ func (a *App) renderCopilotControls(c *ui.Context, phone bool) {
 				))
 			}
 		}
+		if checkedCount := len(a.CheckedMessageIDs()); checkedCount > 0 {
+			lbl := a.trf("%d Markierte", "%d Selected", checkedCount)
+			btn := ui.Button(c.Key("qp-checked"), lbl).Border(1, withAlpha(t.Accent, 0.65)).Background(withAlpha(t.Accent, 0.14))
+			if btn.Clicked() {
+				a.SendCopilotPrompt(context.Background(), a.trf(
+					"Fasse die %d markierten Mails kurz zusammen, zeige Zusammenhänge und nenne offene Aktionen.",
+					"Briefly summarize the %d marked emails, highlight connections, and list open action items.",
+					checkedCount,
+				))
+			}
+		}
 	})
 }
 
@@ -194,6 +205,18 @@ func (a *App) renderCopilotChat(c *ui.Context, phone bool) {
 		ph := a.tr("Frage deinen KI-Assistenten (⌘Enter zum Senden)…", "Ask your AI Assistant (⌘Enter to send)…")
 		if phone {
 			ph = a.tr("Frage deinen KI-Assistenten…", "Ask your AI Assistant…")
+		}
+		if checkedCount := len(a.CheckedMessageIDs()); checkedCount > 0 {
+			ui.Row(c.Key("cp-ctx-checked")).FillWidth().AlignItems(ui.Center).Gap(6).Padding(4, 8).Radius(6).Background(withAlpha(t.Accent, 0.12)).Border(1, withAlpha(t.Accent, 0.35)).Children(func() {
+				ui.Icon(c, iconCheck).Size(12, 12).TextColor(t.Accent).Shrink(0)
+				ctxLbl := a.trf("Kontext: %d markierte Mails", "Context: %d marked emails", checkedCount)
+				if checkedCount == 1 {
+					ctxLbl = a.tr("Kontext: 1 markierte Mail", "Context: 1 marked email")
+				} else if checkedCount > copilot.MaxCheckedContextMessages {
+					ctxLbl = a.trf("Kontext: %d von %d markierten Mails", "Context: %d of %d marked emails", copilot.MaxCheckedContextMessages, checkedCount)
+				}
+				ui.Text(c, ctxLbl).FontSize(11).TextColor(t.Accent).Grow(1).SingleLine()
+			})
 		}
 		ta := ui.TextArea(c.Key("cp-input"), &a.chatInput).Placeholder(ph).FillWidth().Height(68).CaretWidth(2)
 		if a.focusChat {
