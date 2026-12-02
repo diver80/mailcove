@@ -1080,6 +1080,7 @@ func (a *App) bodyMarkdownOpts() *markdown.Options {
 		// or autolinks.
 		a.widgets.mdBody.Extensions = parser.ExtStrikethrough
 		a.widgets.mdBody.LoadImage = a.loadMailImage
+		a.widgets.mdBody.Block = a.renderMailMarkdownBlock
 		a.widgets.mdBody.OnLink = func(u string) {
 			u = strings.TrimSpace(u)
 			if len(u) >= 7 && strings.EqualFold(u[:7], "mailto:") {

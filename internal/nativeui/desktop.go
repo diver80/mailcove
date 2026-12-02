@@ -23,6 +23,7 @@ type desktopShell struct {
 	flyoutWin       *mygo.Window
 	composeWin      *mygo.Window
 	eventWin        *mygo.Window
+	composeHost     *mygoComposeHost
 	composeWinSeq   uint64
 	eventWinSeq     uint64
 	composeWinShown bool
@@ -259,6 +260,7 @@ func (s *desktopShell) ready(opts Options) {
 			}
 			return s.mainWin
 		}, s.app)
+		s.composeHost = composeHost
 		s.app.SetComposeEditorHost(composeHost)
 		mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 			previewHost.Destroy()
@@ -361,16 +363,25 @@ func (s *desktopShell) syncComposeWindow() {
 				if s.quitting {
 					return
 				}
-				e.PreventDefault()
-				if s.app.TryCloseComposeWindow() {
-					s.composeWinShown = false
-					win.Hide()
-					if s.mainWin != nil && !s.mainWin.IsDestroyed() {
-						s.mainWin.Invalidate()
-					}
-				} else {
+				if !s.app.TryCloseComposeWindow() {
+					e.PreventDefault()
 					win.Invalidate()
+					return
 				}
+				// Let AppKit/OS close the native window cleanly (avoiding orderOut: artifacts
+				// on macOS fullscreen Spaces and tiling WMs like AeroSpace) and restore focus
+				// and Metal surface repaint to the main window right after.
+				wasFS := !win.IsDestroyed() && win.IsFullScreen()
+				if s.composeHost != nil {
+					s.composeHost.Destroy()
+				}
+				if s.composeWin == win {
+					s.composeWin = nil
+				}
+				s.composeWinShown = false
+				mygo.RunOnMain(func() {
+					s.restoreMainAfterAuxClose(wasFS)
+				})
 			})
 			s.composeWin = win
 			s.composeWinShown = true
@@ -385,10 +396,24 @@ func (s *desktopShell) syncComposeWindow() {
 		s.composeWin.Invalidate()
 		return
 	}
-	if s.composeWin != nil && !s.composeWin.IsDestroyed() && s.composeWinShown {
-		s.composeWinShown = false
-		s.composeWin.Hide()
+	if s.composeWin != nil || s.composeWinShown {
+		s.closeComposeWindow()
 	}
+}
+
+func (s *desktopShell) closeComposeWindow() {
+	win := s.composeWin
+	s.composeWin = nil
+	s.composeWinShown = false
+	if s.composeHost != nil {
+		s.composeHost.Destroy()
+	}
+	wasFS := false
+	if win != nil && !win.IsDestroyed() {
+		wasFS = win.IsFullScreen()
+		win.Destroy()
+	}
+	s.restoreMainAfterAuxClose(wasFS)
 }
 
 func (s *desktopShell) syncEventWindow() {
@@ -416,13 +441,15 @@ func (s *desktopShell) syncEventWindow() {
 				if s.quitting {
 					return
 				}
-				e.PreventDefault()
+				wasFS := !win.IsDestroyed() && win.IsFullScreen()
 				s.app.eventOpen = false
-				s.eventWinShown = false
-				win.Hide()
-				if s.mainWin != nil && !s.mainWin.IsDestroyed() {
-					s.mainWin.Invalidate()
+				if s.eventWin == win {
+					s.eventWin = nil
 				}
+				s.eventWinShown = false
+				mygo.RunOnMain(func() {
+					s.restoreMainAfterAuxClose(wasFS)
+				})
 			})
 			s.eventWin = win
 			s.eventWinShown = true
@@ -437,9 +464,54 @@ func (s *desktopShell) syncEventWindow() {
 		s.eventWin.Invalidate()
 		return
 	}
-	if s.eventWin != nil && !s.eventWin.IsDestroyed() && s.eventWinShown {
-		s.eventWinShown = false
-		s.eventWin.Hide()
+	if s.eventWin != nil || s.eventWinShown {
+		s.closeEventWindow()
+	}
+}
+
+func (s *desktopShell) closeEventWindow() {
+	win := s.eventWin
+	s.eventWin = nil
+	s.eventWinShown = false
+	wasFS := false
+	if win != nil && !win.IsDestroyed() {
+		wasFS = win.IsFullScreen()
+		win.Destroy()
+	}
+	s.restoreMainAfterAuxClose(wasFS)
+}
+
+// auxCloseRepaintDelays returns post-close repaint intervals so macOS AppKit / Metal surfaces
+// and tiling window managers (e.g. AeroSpace) never remain stuck on a black or occluded frame
+// after an auxiliary Compose or Event window closes.
+func auxCloseRepaintDelays(wasFullScreen bool) []time.Duration {
+	if wasFullScreen {
+		return []time.Duration{80 * time.Millisecond, 450 * time.Millisecond}
+	}
+	return []time.Duration{80 * time.Millisecond}
+}
+
+// restoreMainAfterAuxClose returns focus and triggers fresh Metal/surface frames on the main
+// window whenever an auxiliary window closes while the main window is visible. Must run on main thread.
+func (s *desktopShell) restoreMainAfterAuxClose(wasFullScreen bool) {
+	if s.quitting || s.mainWin == nil || s.mainWin.IsDestroyed() {
+		return
+	}
+	if !s.mainWin.IsVisible() {
+		return
+	}
+	s.mainWin.Show()
+	s.mainWin.Focus()
+	s.mainWin.Invalidate()
+	for _, d := range auxCloseRepaintDelays(wasFullScreen) {
+		time.AfterFunc(d, func() {
+			mygo.RunOnMain(func() {
+				if s.quitting || s.mainWin == nil || s.mainWin.IsDestroyed() || !s.mainWin.IsVisible() {
+					return
+				}
+				s.mainWin.Invalidate()
+			})
+		})
 	}
 }
 

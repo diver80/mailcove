@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -279,12 +280,23 @@ type ProviderDescriptor struct {
 	Tools        bool   `json:"tools"`
 }
 
+var runtimeGOOS = runtime.GOOS
+
+func isMobilePlatform() bool {
+	return runtimeGOOS == "android" || runtimeGOOS == "ios"
+}
+
 // SupportedProviders returns the AI backends offered for new setups (canonical IDs, display
 // order) from the registry, plus the legacy backends among keep (the ones currently selected).
+// Desktop-only CLI backends are omitted on mobile OSes (Android/iOS) where they cannot run.
 func SupportedProviders(keep ...string) []ProviderDescriptor {
+	mobile := isMobilePlatform()
 	out := make([]ProviderDescriptor, 0, len(backendRegistry))
 	for i := range backendRegistry {
 		s := &backendRegistry[i]
+		if mobile && s.Kind == kindCLI {
+			continue
+		}
 		if config.IsLegacyBackend(s.ID) && !slices.ContainsFunc(keep, func(k string) bool { return CanonicalBackend(k) == s.ID }) {
 			continue
 		}
@@ -298,6 +310,33 @@ func SupportedProviders(keep ...string) []ProviderDescriptor {
 		})
 	}
 	return out
+}
+
+// PreferredMobileBackend picks a usable non-CLI backend when running on mobile platforms
+// (preferring a backend whose API key is configured, falling back to gemini-api).
+func PreferredMobileBackend(envKeys map[string]string) string {
+	hasKey := func(envName string) bool {
+		if envKeys != nil && strings.TrimSpace(envKeys[envName]) != "" {
+			return true
+		}
+		return config.LookupAPIKey(envName) != ""
+	}
+	for _, pref := range []struct {
+		backend string
+		keys    []string
+	}{
+		{"claude-api", []string{"ANTHROPIC_API_KEY"}},
+		{"gemini-api", []string{"GEMINI_API_KEY", "GOOGLE_API_KEY"}},
+		{"openai", []string{"OPENAI_API_KEY"}},
+		{"openaicompat", []string{"OPENAICOMPAT_API_KEY"}},
+	} {
+		for _, k := range pref.keys {
+			if hasKey(k) {
+				return pref.backend
+			}
+		}
+	}
+	return "gemini-api"
 }
 
 // ProviderForBackend returns the provider settings for backend with endpoint and model taken only

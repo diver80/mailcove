@@ -1387,6 +1387,9 @@ func (a *App) renderPhoneMoreSheet(c *ui.Context, msg *backend.MessageDetail) {
 		}
 	}
 	actions = append(actions,
+		mobile.Action{Label: a.tr("Mail inkl. Bildern kopieren", "Copy email with images"), OnTap: func() {
+			a.CopyMessageWithImages(context.Background(), msg)
+		}},
 		mobile.Action{Label: a.tr("Filterregel erstellen…", "Create filter rule…"), OnTap: func() {
 			a.OpenQuickRuleWizard()
 		}},

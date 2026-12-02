@@ -116,6 +116,7 @@ type settingsUI struct {
 	lanSession   *lansync.Session
 	lanQRImg     ui.ImageSource
 	lanImportURI string
+	lanIncludeAI bool
 	lanBusy      bool // a transfer or scan is running
 	lanMsg       string
 	lanErr       bool
@@ -214,6 +215,18 @@ func (a *App) OpenSettings() {
 	}
 	for _, p := range ai.SupportedProviders(cfg.AI.Agent.Backend, cfg.AI.Classifier.Backend) {
 		s.providers = append(s.providers, p.ID)
+	}
+	if isMobileOS() {
+		if ai.IsCLIBackend(s.agentBackend) {
+			s.agentBackend = ai.PreferredMobileBackend(nil)
+			s.agentModel = ""
+			s.agentEndpoint = s.savedEndpoints[s.agentBackend]
+		}
+		if ai.IsCLIBackend(s.clfBackend) {
+			s.clfBackend = ai.PreferredMobileBackend(nil)
+			s.clfModel = ""
+			s.clfEndpoint = s.savedEndpoints[s.clfBackend]
+		}
 	}
 	for _, k := range ai.APIKeyNames() {
 		s.keys = append(s.keys, keyRow{backend: k.Backend, envKey: k.EnvKey, set: config.LookupAPIKey(k.EnvKey) != ""})
@@ -1091,7 +1104,7 @@ func (a *App) renderSettingsBody(c *ui.Context) {
 			if epIn.Submitted() && !s.agentModelsLoading {
 				wantKey := s.agentBackend + "|" + strings.TrimSpace(s.agentEndpoint)
 				s.agentModelsKey = wantKey
-				a.loadSettingsModels(s.agentBackend, s.agentEndpoint, &s.agentModels, &s.agentModelsKey, &s.agentModelsLoading, &s.agentModelsSeq, &s.agentModelsErr, wantKey)
+				a.loadSettingsModels(s.agentBackend, s.agentEndpoint, &s.agentModels, &s.agentModelsKey, &s.agentModelsLoading, &s.agentModelsSeq, &s.agentModelsErr, wantKey, true)
 			}
 		})
 		field("set-ai-inst", a.tr("Persönliche KI-Hinweise", "Custom AI instructions"), func() {
@@ -1145,7 +1158,7 @@ func (a *App) renderSettingsBody(c *ui.Context) {
 				if epIn.Submitted() && !s.clfModelsLoading {
 					wantKey := s.clfBackend + "|" + strings.TrimSpace(s.clfEndpoint)
 					s.clfModelsKey = wantKey
-					a.loadSettingsModels(s.clfBackend, s.clfEndpoint, &s.clfModels, &s.clfModelsKey, &s.clfModelsLoading, &s.clfModelsSeq, &s.clfModelsErr, wantKey)
+					a.loadSettingsModels(s.clfBackend, s.clfEndpoint, &s.clfModels, &s.clfModelsKey, &s.clfModelsLoading, &s.clfModelsSeq, &s.clfModelsErr, wantKey, true)
 				}
 			})
 			field("set-max", a.tr("KI-Aufrufe pro Scan", "AI calls per scan"), func() { ui.TextInput(c.Key("set-max-i"), &s.maxCalls).Width(90) })
@@ -1153,9 +1166,11 @@ func (a *App) renderSettingsBody(c *ui.Context) {
 		}
 		field("set-lim", a.tr("Gelesene Mails je Posteingang", "Read emails per inbox"), func() { ui.TextInput(c.Key("set-lim-i"), &s.scanLimit).Width(90) })
 		field("set-days", a.tr("Zeitraum (Tage)", "Period (days)"), func() { ui.TextInput(c.Key("set-days-i"), &s.scanDays).Width(90) })
-		ui.Checkbox(c.Key("set-cli"), &s.allowCLI, a.tr("Unbeschränkte CLIs erlauben (agy, opencode-cli)", "Allow unrestricted CLIs (agy, opencode-cli)"))
-		if s.allowCLI {
-			note(a.tr("Diese CLIs lassen sich nicht vollständig ohne Werkzeuge starten (agy sperrt MailCove Werkzeug für Werkzeug): Ein präparierter Mailtext könnte sie Werkzeuge benutzen lassen.", "These CLIs cannot be started fully without tools (MailCove locks agy's tools one by one): a crafted email could make them use tools."), t.Warning)
+		if !isMobileOS() {
+			ui.Checkbox(c.Key("set-cli"), &s.allowCLI, a.tr("Unbeschränkte CLIs erlauben (agy, opencode-cli)", "Allow unrestricted CLIs (agy, opencode-cli)"))
+			if s.allowCLI {
+				note(a.tr("Diese CLIs lassen sich nicht vollständig ohne Werkzeuge starten (agy sperrt MailCove Werkzeug für Werkzeug): Ein präparierter Mailtext könnte sie Werkzeuge benutzen lassen.", "These CLIs cannot be started fully without tools (MailCove locks agy's tools one by one): a crafted email could make them use tools."), t.Warning)
+			}
 		}
 
 		a.settingsSection(c, a.tr("API-Schlüssel", "API keys"))
@@ -1300,7 +1315,7 @@ func (a *App) renderSettingsModelField(
 	// never on every keystroke while the user types an endpoint URL.
 	if !isCLI && *loadedKey == "" && !*loading {
 		*loadedKey = wantKey
-		a.loadSettingsModels(backendName, endpointVal, models, loadedKey, loading, seqPtr, modelsErr, wantKey)
+		a.loadSettingsModels(backendName, endpointVal, models, loadedKey, loading, seqPtr, modelsErr, wantKey, false)
 	}
 	field(keyPrefix+"-m", a.tr("Modell", "Model"), func() {
 		if !isCLI && len(*models) > 0 && !*customMode {
@@ -1351,7 +1366,7 @@ func (a *App) renderSettingsModelField(
 			}
 			if refBtn.Clicked() && !*loading {
 				*loadedKey = wantKey
-				a.loadSettingsModels(backendName, endpointVal, models, loadedKey, loading, seqPtr, modelsErr, wantKey)
+				a.loadSettingsModels(backendName, endpointVal, models, loadedKey, loading, seqPtr, modelsErr, wantKey, true)
 			}
 		}
 	})
@@ -1362,14 +1377,29 @@ func (a *App) renderSettingsModelField(
 	}
 }
 
-func (a *App) loadSettingsModels(backendName, endpoint string, dst *[]string, loadedKey *string, loading *bool, seqPtr *uint64, dstErr *string, wantKey string) {
+// settingsTypedKeyForBackend returns a newly typed (not yet saved) API key from the Settings
+// dialog for backendName so reloading models works smoothly before clicking Save.
+func (a *App) settingsTypedKeyForBackend(backendName string) string {
+	want := ai.CanonicalBackend(backendName)
+	for _, k := range a.settings.keys {
+		if ai.CanonicalBackend(k.backend) == want && !k.remove {
+			if v := strings.TrimSpace(k.input); v != "" {
+				return v
+			}
+		}
+	}
+	return ""
+}
+
+func (a *App) loadSettingsModels(backendName, endpoint string, dst *[]string, loadedKey *string, loading *bool, seqPtr *uint64, dstErr *string, wantKey string, userTriggered bool) {
 	*loading = true
 	*dstErr = ""
 	*seqPtr++
 	seq := *seqPtr
 	baseCfg := a.cfg
 	configLoader := a.opts.ConfigLoader
-	anyLLMOpts := a.opts.AnyLLMOpts
+	anyLLMOpts := append([]anyllm.Option(nil), a.opts.AnyLLMOpts...)
+	typedKey := a.settingsTypedKeyForBackend(backendName)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 		defer cancel()
@@ -1384,7 +1414,25 @@ func (a *App) loadSettingsModels(backendName, endpoint string, dst *[]string, lo
 		var list []anyllm.Model
 		var err error
 		if ep == "" || ep == strings.TrimSpace(savedProv.Endpoint) {
-			list, err = ai.ListModelsFor(ctx, cfg.AI, backendName, anyLLMOpts...)
+			list, err = ai.ListModelsWithKey(ctx, cfg.AI, backendName, typedKey, anyLLMOpts...)
+		} else if userTriggered || typedKey != "" {
+			// User explicitly probed a custom endpoint or typed a key in Settings: probe using
+			// an in-memory copy of cfg.AI so saved or newly typed credentials can authenticate.
+			probeAI := cfg.AI
+			probeEPs := make(map[string]string, len(cfg.AI.Endpoints)+1)
+			for k, v := range cfg.AI.Endpoints {
+				probeEPs[k] = v
+			}
+			canon := ai.CanonicalBackend(backendName)
+			probeEPs[canon] = ep
+			probeAI.Endpoints = probeEPs
+			if ai.CanonicalBackend(probeAI.Agent.Backend) == canon {
+				probeAI.Agent.Endpoint = ep
+			}
+			if ai.CanonicalBackend(probeAI.Classifier.Backend) == canon {
+				probeAI.Classifier.Endpoint = ep
+			}
+			list, err = ai.ListModelsWithKey(ctx, probeAI, backendName, typedKey, anyLLMOpts...)
 		} else {
 			prov := savedProv
 			prov.Endpoint = ep

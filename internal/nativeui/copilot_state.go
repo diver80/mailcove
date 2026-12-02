@@ -58,10 +58,15 @@ type copilotState struct {
 }
 
 func (a *App) initProvidersFromStatic() {
+	if isMobileOS() && ai.IsCLIBackend(a.agentBackend) {
+		a.agentBackend = ai.PreferredMobileBackend(nil)
+		a.agentModel = ""
+	}
 	a.providers = ai.SupportedProviders(a.agentBackend)
 	a.backendByLabel = make(map[string]string, len(a.providers))
 	a.providerLabels = make([]string, 0, len(a.providers))
 	want := ai.CanonicalBackend(a.agentBackend)
+	a.providerLabel = ""
 	for _, p := range a.providers {
 		lbl := p.ID
 		if p.Kind != "" {

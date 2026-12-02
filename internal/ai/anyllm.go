@@ -455,19 +455,25 @@ func chatViaCLI(ctx context.Context, aiCfg config.AIConfig, pCfg config.Provider
 // cfg.Endpoint is treated as untrusted here: the backend's API key is only attached for its
 // official host. Prefer ListModelsFor, which takes the endpoint from config.json.
 func ListModels(ctx context.Context, cfg config.ProviderConfig, extraOpts ...anyllm.Option) ([]anyllm.Model, error) {
-	return listModels(ctx, canonicalProvider(cfg), false, extraOpts)
+	return listModels(ctx, canonicalProvider(cfg), false, "", extraOpts)
 }
 
 // ListModelsFor lists the models of backend (empty = agent) with endpoint and key from config.
 func ListModelsFor(ctx context.Context, aiCfg config.AIConfig, backend string, extraOpts ...anyllm.Option) ([]anyllm.Model, error) {
-	return listModels(ctx, ProviderForBackend(aiCfg, backend), true, extraOpts)
+	return listModels(ctx, ProviderForBackend(aiCfg, backend), true, "", extraOpts)
 }
 
-func listModels(ctx context.Context, cfg config.ProviderConfig, trusted bool, extraOpts []anyllm.Option) ([]anyllm.Model, error) {
+// ListModelsWithKey lists models for backend using an explicit unsaved API key (for interactive
+// Settings probes before saving); when explicitKey is empty it behaves like ListModelsFor.
+func ListModelsWithKey(ctx context.Context, aiCfg config.AIConfig, backend, explicitKey string, extraOpts ...anyllm.Option) ([]anyllm.Model, error) {
+	return listModels(ctx, ProviderForBackend(aiCfg, backend), true, explicitKey, extraOpts)
+}
+
+func listModels(ctx context.Context, cfg config.ProviderConfig, trusted bool, explicitKey string, extraOpts []anyllm.Option) ([]anyllm.Model, error) {
 	if IsCLIBackend(cfg.Backend) {
 		return nil, fmt.Errorf("CLI backend %s does not expose model listing", CanonicalBackend(cfg.Backend))
 	}
-	p, spec, _, err := buildProvider(cfg, trusted, extraOpts)
+	p, spec, _, err := buildProviderWithKey(cfg, trusted, explicitKey, extraOpts)
 	if err != nil {
 		return nil, err
 	}
