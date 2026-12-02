@@ -332,7 +332,7 @@ func Default() Config {
 				Model:   "gemini-2.5-flash",
 			},
 			Agent: ProviderConfig{
-				Backend: "claude-cli",
+				Backend: defaultAgentBackendForOS(runtime.GOOS),
 				Model:   "",
 			},
 			// Scans cost no tokens until the user switches AI classification on.
@@ -352,6 +352,14 @@ func Default() Config {
 			},
 		},
 	}
+}
+
+// defaultAgentBackendForOS picks an API backend on mobile OSes where desktop CLIs cannot run.
+func defaultAgentBackendForOS(goos string) string {
+	if goos == "android" || goos == "ios" {
+		return "gemini-api"
+	}
+	return "claude-cli"
 }
 
 var (

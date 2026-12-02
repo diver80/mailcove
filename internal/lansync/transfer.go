@@ -14,12 +14,14 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
 
 	qrcode "github.com/skip2/go-qrcode"
 
+	"github.com/diver80/mailcove/internal/ai"
 	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/secretstore"
 )
@@ -36,6 +38,13 @@ type Bundle struct {
 	App       config.AppConfig          `json:"app"`
 	Language  string                    `json:"language,omitempty"`
 	Theme     config.ThemeConfig        `json:"theme"`
+	AI        *config.AIConfig          `json:"ai,omitempty"`
+	EnvKeys   map[string]string         `json:"envKeys,omitempty"`
+}
+
+// BundleOptions controls optional sections included in a LAN transfer bundle.
+type BundleOptions struct {
+	IncludeAI bool // include AI provider settings, custom instructions & API keys
 }
 
 // Session represents an active, ephemeral, one-shot AES-256-GCM LAN transfer server.
@@ -78,6 +87,12 @@ func (s *Session) Completed() bool {
 
 // BuildBundle collects transferable accounts, credentials (from secretstore), and app settings.
 func BuildBundle(cfg config.Config, secrets secretstore.Store) Bundle {
+	return BuildBundleWithOptions(cfg, secrets, BundleOptions{})
+}
+
+// BuildBundleWithOptions collects transferable accounts, credentials, app settings, and
+// optionally AI settings + configured API keys when opts.IncludeAI is true.
+func BuildBundleWithOptions(cfg config.Config, secrets secretstore.Store, opts BundleOptions) Bundle {
 	secMap := make(map[string]string)
 	if secrets != nil {
 		for _, acc := range cfg.Direct.Accounts {
@@ -94,7 +109,7 @@ func BuildBundle(cfg config.Config, secrets secretstore.Store) Bundle {
 			}
 		}
 	}
-	return Bundle{
+	b := Bundle{
 		Version:   1,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 		Accounts:  cfg.Direct.Accounts,
@@ -106,6 +121,32 @@ func BuildBundle(cfg config.Config, secrets secretstore.Store) Bundle {
 		Language:  cfg.Language,
 		Theme:     cfg.Theme,
 	}
+	if opts.IncludeAI {
+		aiCopy := cfg.AI
+		if len(cfg.AI.Endpoints) > 0 {
+			aiCopy.Endpoints = make(map[string]string, len(cfg.AI.Endpoints))
+			for k, v := range cfg.AI.Endpoints {
+				aiCopy.Endpoints[k] = v
+			}
+		}
+		b.AI = &aiCopy
+		envKeys := make(map[string]string)
+		for _, kn := range ai.APIKeyNames() {
+			if v := strings.TrimSpace(config.LookupAPIKey(kn.EnvKey)); v != "" {
+				envKeys[kn.EnvKey] = v
+			}
+		}
+		// Also include GOOGLE_API_KEY alias if set and GEMINI_API_KEY wasn't.
+		if _, ok := envKeys["GEMINI_API_KEY"]; !ok {
+			if v := strings.TrimSpace(config.LookupAPIKey("GOOGLE_API_KEY")); v != "" {
+				envKeys["GEMINI_API_KEY"] = v
+			}
+		}
+		if len(envKeys) > 0 {
+			b.EnvKeys = envKeys
+		}
+	}
+	return b
 }
 
 // EncryptBundle encrypts bundle with a freshly generated 256-bit AES-GCM key.
@@ -372,6 +413,60 @@ func ImportFromPairingURI(ctx context.Context, pairURI string, curCfg config.Con
 	if bundle.Language != "" {
 		merged.Language = bundle.Language
 	}
+	if len(bundle.EnvKeys) > 0 {
+		allowed := make(map[string]bool)
+		for _, kn := range ai.APIKeyNames() {
+			allowed[kn.EnvKey] = true
+		}
+		allowed["GOOGLE_API_KEY"] = true
+		toSave := make(map[string]string)
+		for k, v := range bundle.EnvKeys {
+			if allowed[k] && strings.TrimSpace(v) != "" {
+				toSave[k] = strings.TrimSpace(v)
+			}
+		}
+		if len(toSave) > 0 {
+			if err := config.SetEnvFileKeys(toSave); err != nil {
+				return curCfg, 0, fmt.Errorf("KI-Schlüssel speichern fehlgeschlagen: %w", err)
+			}
+		}
+	}
+	if bundle.AI != nil {
+		isMobile := runtime.GOOS == "android" || runtime.GOOS == "ios"
+		merged.AI = mergeImportedAI(merged.AI, *bundle.AI, bundle.EnvKeys, isMobile)
+	}
 	merged = config.Normalize(merged)
 	return merged, added, nil
+}
+
+// mergeImportedAI merges AI settings from a LAN transfer bundle. On mobile OSes, desktop-only
+// CLI backends (claude-cli, agy, opencode-cli) are automatically remapped to a usable API backend.
+func mergeImportedAI(cur, imported config.AIConfig, envKeys map[string]string, mobile bool) config.AIConfig {
+	out := imported
+	if len(cur.Endpoints) > 0 || len(imported.Endpoints) > 0 {
+		mergedEP := make(map[string]string)
+		for k, v := range cur.Endpoints {
+			mergedEP[k] = v
+		}
+		for k, v := range imported.Endpoints {
+			if strings.TrimSpace(v) != "" {
+				mergedEP[k] = strings.TrimSpace(v)
+			}
+		}
+		out.Endpoints = mergedEP
+	}
+	if mobile {
+		out.AllowUnrestrictedCLI = false
+		if ai.IsCLIBackend(out.Agent.Backend) {
+			out.Agent.Backend = ai.PreferredMobileBackend(envKeys)
+			out.Agent.Model = ""
+			out.Agent.Endpoint = ""
+		}
+		if ai.IsCLIBackend(out.Classifier.Backend) {
+			out.Classifier.Backend = ai.PreferredMobileBackend(envKeys)
+			out.Classifier.Model = ""
+			out.Classifier.Endpoint = ""
+		}
+	}
+	return out
 }

@@ -31,7 +31,9 @@ func (a *App) startLANQRSession() {
 	if err != nil {
 		cfg = a.cfg
 	}
-	bundle := lansync.BuildBundle(cfg, secretstore.Default())
+	bundle := lansync.BuildBundleWithOptions(cfg, secretstore.Default(), lansync.BundleOptions{
+		IncludeAI: a.settings.lanIncludeAI,
+	})
 	sess, err := lansync.StartSession(context.Background(), bundle, "", 3*time.Minute)
 	if err != nil {
 		a.settings.lanMsg = err.Error()
@@ -139,6 +141,9 @@ func (a *App) renderSettingsLANQRSection(c *ui.Context) {
 	)).FontSize(11.5).TextColor(t.TextMuted)
 
 	ui.Column(c.Key("set-lan-qr")).FillWidth().Padding(10).Radius(8).Background(t.Background).Border(1, t.Border).Gap(8).Children(func() {
+		if s.lanSession == nil || s.lanSession.Completed() {
+			ui.Checkbox(c.Key("lan-qr-ai"), &s.lanIncludeAI, a.tr("KI-Einstellungen & API-Schlüssel mit übertragen", "Include AI settings & API keys"))
+		}
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 			if s.lanSession == nil || s.lanSession.Completed() {
 				if ui.PrimaryButton(c.Key("lan-qr-start"), a.tr("QR-Code zum Übertragen erzeugen", "Generate Transfer QR Code")).Clicked() {

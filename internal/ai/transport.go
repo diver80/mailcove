@@ -202,6 +202,10 @@ func requireModel(spec *backendSpec, model string) error {
 // trusted=false means pc.Endpoint did not come from config.json: the API key is then withheld
 // unless the endpoint is the backend's official host.
 func buildProvider(pc config.ProviderConfig, trusted bool, extraOpts []anyllm.Option) (anyllm.Provider, *backendSpec, string, error) {
+	return buildProviderWithKey(pc, trusted, "", extraOpts)
+}
+
+func buildProviderWithKey(pc config.ProviderConfig, trusted bool, explicitKey string, extraOpts []anyllm.Option) (anyllm.Provider, *backendSpec, string, error) {
 	spec, err := lookupBackend(pc.Backend)
 	if err != nil {
 		return nil, nil, "", err
@@ -226,12 +230,15 @@ func buildProvider(pc config.ProviderConfig, trusted bool, extraOpts []anyllm.Op
 	if model == "" {
 		model = spec.DefaultModel
 	}
-	key, err := resolveAPIKey(spec, endpoint, trusted)
-	if err != nil {
-		return nil, spec, "", err
+	key := strings.TrimSpace(explicitKey)
+	if key == "" {
+		key, err = resolveAPIKey(spec, endpoint, trusted)
+		if err != nil {
+			return nil, spec, "", err
+		}
 	}
 
-	cacheable := len(extraOpts) == 0
+	cacheable := len(extraOpts) == 0 && strings.TrimSpace(explicitKey) == ""
 	sum := sha256.Sum256([]byte(key))
 	ck := providerCacheKey{id: spec.ID, base: target.String(), keyHash: hex.EncodeToString(sum[:])}
 	if cacheable {

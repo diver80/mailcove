@@ -37,6 +37,7 @@ const (
 	maxImageDimension    = 8192
 	maxImagePixels       = 16 * 1024 * 1024
 	maxCachedImages      = 64
+	maxCachedImageBytes  = 24 * 1024 * 1024
 	maxMailtoBodyBytes   = 100 * 1024
 	maxForwardOrigHTML   = 1500 * 1024
 	undoExpiry           = 30 * time.Second
@@ -154,6 +155,10 @@ func (a *App) resetReaderImages(msgID string) {
 	if a.readerImgMsgID != msgID {
 		a.readerImgMsgID = msgID
 		a.readerImgCache = nil
+		a.readerImgBytes = nil
+		a.readerImgBytesTotal = 0
+		a.readerImgPending = nil
+		a.readerImgFailed = nil
 	}
 	a.readerImgMu.Unlock()
 }
@@ -257,6 +262,13 @@ func (a *App) setReaderRemoteImagesAllowed(msgID string, allow bool) {
 	}
 	if allow {
 		a.readerImgAllowed[msgID] = true
+		if a.readerImgMsgID == msgID {
+			for k := range a.readerImgFailed {
+				if strings.HasPrefix(strings.ToLower(k), "http://") || strings.HasPrefix(strings.ToLower(k), "https://") {
+					delete(a.readerImgFailed, k)
+				}
+			}
+		}
 	} else {
 		delete(a.readerImgAllowed, msgID)
 		// Clear remote cache entries for this message so re-enabling starts fresh.
@@ -264,6 +276,20 @@ func (a *App) setReaderRemoteImagesAllowed(msgID string, allow bool) {
 			for k := range a.readerImgCache {
 				if strings.HasPrefix(strings.ToLower(k), "http://") || strings.HasPrefix(strings.ToLower(k), "https://") {
 					delete(a.readerImgCache, k)
+				}
+			}
+			for k, raw := range a.readerImgBytes {
+				if strings.HasPrefix(strings.ToLower(k), "http://") || strings.HasPrefix(strings.ToLower(k), "https://") {
+					a.readerImgBytesTotal -= len(raw)
+					delete(a.readerImgBytes, k)
+				}
+			}
+			if a.readerImgBytesTotal < 0 {
+				a.readerImgBytesTotal = 0
+			}
+			for k := range a.readerImgFailed {
+				if strings.HasPrefix(strings.ToLower(k), "http://") || strings.HasPrefix(strings.ToLower(k), "https://") {
+					delete(a.readerImgFailed, k)
 				}
 			}
 		}
@@ -374,6 +400,15 @@ func (a *App) loadMailImage(rawURL string) (ui.ImageSource, error) {
 		}
 		if len(a.readerImgCache) < maxCachedImages {
 			a.readerImgCache[rawURL] = src
+		}
+		if a.readerImgBytes == nil {
+			a.readerImgBytes = make(map[string][]byte)
+		}
+		if _, exists := a.readerImgBytes[rawURL]; !exists && len(a.readerImgBytes) < maxCachedImages && a.readerImgBytesTotal+len(imgBytes) <= maxCachedImageBytes {
+			cp := make([]byte, len(imgBytes))
+			copy(cp, imgBytes)
+			a.readerImgBytes[rawURL] = cp
+			a.readerImgBytesTotal += len(cp)
 		}
 	}
 	a.readerImgMu.Unlock()

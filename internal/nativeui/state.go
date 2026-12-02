@@ -449,10 +449,14 @@ type App struct {
 	readerSourceData    mailengine.MessageSource
 
 	// Reader image state (mutex-guarded because markdown.Options.LoadImage runs on worker goroutines)
-	readerImgMu      sync.RWMutex
-	readerImgMsgID   string
-	readerImgAllowed map[string]bool
-	readerImgCache   map[string]ui.ImageSource
+	readerImgMu         sync.RWMutex
+	readerImgMsgID      string
+	readerImgAllowed    map[string]bool
+	readerImgCache      map[string]ui.ImageSource
+	readerImgBytes      map[string][]byte
+	readerImgBytesTotal int
+	readerImgPending    map[string]bool
+	readerImgFailed     map[string]bool
 
 	// Server-side IMAP search state
 	serverSearchBusy      bool
@@ -3304,6 +3308,7 @@ func (a *App) initComposeCommon(accountID string) {
 	a.composeReplyEncrypted = false
 	a.composeBaseline, a.composeCloseAsk = "", false
 	a.composeBodyHTML = ""
+	a.composeEditorLoadedGen = 0
 	a.composeEditorDirty = false
 	a.composeDirtyAt = time.Time{}
 	a.composePrevSnap = ""
@@ -3354,6 +3359,7 @@ func (a *App) closeCompose() {
 	a.composeForwardMsgID = ""
 	a.composeKeepHTML = false
 	a.composeBodyHTML = ""
+	a.composeEditorLoadedGen = 0
 	a.composeEditorDirty = false
 	a.composeDirtyAt = time.Time{}
 	a.composePrevSnap = ""

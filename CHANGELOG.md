@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.5 (2026-12-02)
+
+### Fixes & Usability
+- **Fix black screen after sending email on macOS:** cleanly destroy detached Compose and Event windows (and their embedded `WKWebView`) on send/close instead of hiding them via `orderOut:`, and restore main-window focus and Metal surface repaints (including post-transition redraws for macOS fullscreen Spaces and tiling window managers such as AeroSpace).
+- **Copy images & emails with embedded images:**
+  - Inline images in the mail reading pane now support right-click **Copy Image** (as PNG to the system clipboard for direct paste into Confluence/Slack/Docs), **View Larger** zoom preview, **Save Image…**, and click/tap-to-zoom.
+  - Added a **Copy Image** button to the attachment & inline-image preview modal and a right-click context menu on image attachment chips.
+  - Added **Copy email with images** (in the desktop `⋯` menu, inline image context menu, and phone action sheet) that resolves `cid:` images into safe `data:image/...;base64` URIs, sanitizes HTML while respecting remote-image privacy settings, and writes both HTML and plain-text clipboard representations.
+- **Android AI & Settings improvements:**
+  - Hide desktop-only CLI backends (`claude-cli`, `agy`, `opencode-cli`) on Android/iOS and default mobile setups to `gemini-api` (or the first configured API backend).
+  - Added an opt-in **Include AI settings & API keys** toggle to encrypted LAN QR device transfers (automatically remapping desktop CLI backends to a configured API backend when importing onto Android).
+  - Allow reloading model lists in *Settings → AI & Sync* using freshly typed (unsaved) API keys and custom endpoints before saving.
+
 ## 0.8.4 (2026-12-01)
 
 ### Renamed to MailCove

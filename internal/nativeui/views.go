@@ -1055,6 +1055,9 @@ func (a *App) renderMessageInspector(c *ui.Context) {
 							a.OpenQuickRuleWizard()
 						}
 						m.Separator()
+						if m.Item(a.tr("Mail inkl. Bildern kopieren", "Copy email with images")).Chosen() {
+							a.CopyMessageWithImages(context.Background(), msg)
+						}
 						if m.Item(a.tr("Drucken", "Print")).Shortcut(ui.Cmd, ui.KeyP).Chosen() {
 							a.PrintSelectedMessage(context.Background())
 						}
@@ -1513,8 +1516,23 @@ func (a *App) renderAttachmentChips(c *ui.Context, msg *backend.MessageDetail) {
 			lbl := fmt.Sprintf("%s (%s)", attCopy.Name, formatByteSize(attCopy.Size))
 			if a.isDirectMode() {
 				if isPreviewableAttachmentName(attCopy.Name) {
+					isImgAtt := isImageAttachmentName(attCopy.Name)
 					ui.Row(c.Key(fmt.Sprintf("att-pair-%d", i))).Gap(2).AlignItems(ui.Center).Children(func() {
-						if iconLabelBtn(c.Key(fmt.Sprintf("att-pv-%d", i)), iconBookOpen, lbl, false, a.tr("Anhang direkt in der App ansehen", "Preview attachment in app")).Clicked() {
+						pvBtn := iconLabelBtn(c.Key(fmt.Sprintf("att-pv-%d", i)), iconBookOpen, lbl, false, a.tr("Anhang direkt in der App ansehen", "Preview attachment in app"))
+						if isImgAtt {
+							pvBtn.ContextMenu(func(m *ui.Menu) {
+								if m.Item(a.tr("Bild kopieren", "Copy Image")).Chosen() {
+									a.CopyAttachmentImage(context.Background(), msg.ID, attCopy.PartName, attCopy.Name)
+								}
+								if m.Item(a.tr("Vorschau öffnen", "Open Preview")).Chosen() {
+									a.OpenAttachmentPreview(context.Background(), msg.ID, attCopy.PartName, attCopy.Name)
+								}
+								if m.Item(a.tr("Speichern & Öffnen", "Save & Open")).Chosen() {
+									a.DownloadAndOpenAttachment(context.Background(), msg.ID, attCopy.PartName, attCopy.Name)
+								}
+							})
+						}
+						if pvBtn.Clicked() {
 							a.OpenAttachmentPreview(context.Background(), msg.ID, attCopy.PartName, attCopy.Name)
 						}
 						if a.onSaveCopy != nil {

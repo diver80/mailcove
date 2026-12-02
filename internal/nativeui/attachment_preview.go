@@ -33,6 +33,7 @@ type attachmentPreviewState struct {
 	contentType string
 	sizeBytes   int
 	imgSrc      ui.ImageSource
+	imgRaw      []byte
 	imgW        int
 	imgH        int
 	textContent string
@@ -58,6 +59,7 @@ func truncateUTF8Bytes(b []byte, maxBytes int) ([]byte, bool) {
 
 func (p *attachmentPreviewState) resetMedia() {
 	p.imgSrc = nil
+	p.imgRaw = nil
 	p.imgW = 0
 	p.imgH = 0
 	p.textContent = ""
@@ -170,6 +172,7 @@ func (a *App) OpenAttachmentPreview(ctx context.Context, msgID, partName, filena
 		defer cancel()
 		data, err := dc.ReadAttachmentPreview(c, msgID, partName, filename)
 		var imgSrc ui.ImageSource
+		var imgRaw []byte
 		var imgW, imgH int
 		var txt string
 		var csvMD string
@@ -185,6 +188,7 @@ func (a *App) OpenAttachmentPreview(ctx context.Context, msgID, partName, filena
 			case strings.HasPrefix(ct, "image/") || ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".gif" || ext == ".webp":
 				if src, derr := ui.DecodeImage(data.Data); derr == nil {
 					imgSrc = src
+					imgRaw = data.Data
 				} else {
 					decodeErr = derr
 				}
@@ -233,6 +237,7 @@ func (a *App) OpenAttachmentPreview(ctx context.Context, msgID, partName, filena
 				return
 			}
 			a.attPreview.imgSrc = imgSrc
+			a.attPreview.imgRaw = imgRaw
 			a.attPreview.imgW = imgW
 			a.attPreview.imgH = imgH
 			a.attPreview.textContent = txt
@@ -266,12 +271,21 @@ func (a *App) renderAttachmentPreviewModal(c *ui.Context) {
 				if p.sizeBytes > 0 {
 					pillBadge(c, fmt.Sprintf("%d KB", max(1, p.sizeBytes/1024)), t.Background, t.TextMuted)
 				}
+				if p.imgSrc != nil && len(p.imgRaw) > 0 {
+					if iconLabelBtn(c.Key("attpv-copy-img"), iconCopy, a.tr("Bild kopieren", "Copy Image"), true, a.tr("Als PNG in Zwischenablage kopieren (z. B. für Wiki, Slack, Docs)", "Copy as PNG to clipboard (e.g. for Wiki, Slack, Docs)")).Clicked() {
+						a.CopyImageBytes(p.imgRaw)
+					}
+					if p.msgID == "" && iconLabelBtn(c.Key("attpv-save-inline"), iconDownload, a.tr("Speichern…", "Save…"), false, "").Clicked() {
+						a.SaveImageBytes(p.filename, p.imgRaw)
+					}
+				}
 				if p.msgID != "" {
 					dlLabel := a.tr("Speichern & Öffnen", "Save & Open")
 					if a.isPhone() {
 						dlLabel = a.tr("Öffnen", "Open")
 					}
-					if iconLabelBtn(c.Key("attpv-dl"), iconDownload, dlLabel, true, "").Clicked() {
+					primaryDL := p.imgSrc == nil || len(p.imgRaw) == 0
+					if iconLabelBtn(c.Key("attpv-dl"), iconDownload, dlLabel, primaryDL, "").Clicked() {
 						a.DownloadAndOpenAttachment(context.Background(), p.msgID, p.partName, p.filename)
 					}
 					if a.onSaveCopy != nil && iconLabelBtn(c.Key("attpv-save"), iconDownload, a.tr("Speichern…", "Save…"), false, "").Clicked() {
