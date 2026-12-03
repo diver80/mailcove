@@ -206,3 +206,48 @@ func TestReadOnlyReaderActionBarRendersDisabledButtonsCleanly(t *testing.T) {
 	}, 900, 700)
 	tt.Frame()
 }
+
+func TestMailBodyLinkContextMenuCopiesURLAndMailto(t *testing.T) {
+	if got := mailtoAddressForCopy("mailto:axel.stollfuss@avono.de?subject=CSAT"); got != "axel.stollfuss@avono.de" {
+		t.Fatalf("mailtoAddressForCopy = %q, want axel.stollfuss@avono.de", got)
+	}
+
+	origCopyText := clipboardWriteTextFn
+	t.Cleanup(func() { clipboardWriteTextFn = origCopyText })
+	var copied []string
+	clipboardWriteTextFn = func(s string) { copied = append(copied, s) }
+
+	cfg := config.Default()
+	cfg.Language = "de"
+	app := NewApp(Options{ConfigLoader: func() (config.Config, error) { return cfg, nil }})
+	msg := &backend.MessageDetail{
+		ID:       "m-link-menu",
+		Subject:  "Survey",
+		From:     "Atlassian <noreply@po.atlassian.net>",
+		BodyHtml: `<p>Share this <a href="https://survey.example.com/csat?id=42">survey link</a> or write <a href="mailto:axel.stollfuss@avono.de?subject=Hi">Axel</a>.</p>`,
+		BodyText: "Share this survey link",
+	}
+
+	tt := ui.NewTester(func(c *ui.Context) {
+		app.renderMailBody(c, msg)
+	}, 700, 500)
+	tt.Frame()
+
+	if err := tt.RightClick("survey link"); err != nil {
+		t.Fatalf("RightClick(survey link): %v", err)
+	}
+	if err := tt.ChooseMenuItem("Link-Adresse kopieren"); err != nil {
+		t.Fatalf("ChooseMenuItem(Link-Adresse kopieren): %v (menu=%v)", err, tt.Menu())
+	}
+
+	if err := tt.RightClick("Axel"); err != nil {
+		t.Fatalf("RightClick(Axel): %v", err)
+	}
+	if err := tt.ChooseMenuItem("E-Mail-Adresse kopieren"); err != nil {
+		t.Fatalf("ChooseMenuItem(E-Mail-Adresse kopieren): %v (menu=%v)", err, tt.Menu())
+	}
+
+	if len(copied) != 2 || copied[0] != "https://survey.example.com/csat?id=42" || copied[1] != "axel.stollfuss@avono.de" {
+		t.Fatalf("unexpected copied link values: %v", copied)
+	}
+}

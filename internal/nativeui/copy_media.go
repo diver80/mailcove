@@ -36,6 +36,9 @@ const (
 var pngSignature = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
 
 var (
+	clipboardWriteTextFn = func(text string) {
+		mygo.Clipboard.WriteText(text)
+	}
 	clipboardWriteImageFn = func(pngBytes []byte) error {
 		return mygo.Clipboard.WriteImage(pngBytes)
 	}

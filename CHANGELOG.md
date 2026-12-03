@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.1 (2026-12-03)
+
+### Fixes & Usability
+- **Link context menu in emails & AI Assistant (`markdown.Options.LinkMenu`):** right-clicking any `http(s)://` link now offers **Copy Link Address**, **Open in Browser**, and **Open in Web Preview** (desktop), while right-clicking `mailto:` links offers **Copy Email Address** (clean recipient address without query parameters) and **Compose Email** alongside standard text edit items.
+
 ## 0.9.0 (2026-12-03)
 
 ### New Features & Platform Upgrades

@@ -1081,6 +1081,7 @@ func (a *App) bodyMarkdownOpts() *markdown.Options {
 		a.widgets.mdBody.Extensions = parser.ExtStrikethrough
 		a.widgets.mdBody.LoadImage = a.loadMailImage
 		a.widgets.mdBody.Block = a.renderMailMarkdownBlock
+		a.widgets.mdBody.LinkMenu = a.buildMarkdownLinkMenu
 		a.widgets.mdBody.OnLink = func(u string) {
 			u = strings.TrimSpace(u)
 			if len(u) >= 7 && strings.EqualFold(u[:7], "mailto:") {
@@ -1106,6 +1107,66 @@ func (a *App) bodyMarkdownOpts() *markdown.Options {
 	// Setting ShareSelection=true on phones omits root.Selectable() so finger taps hit links cleanly.
 	a.widgets.mdBody.ShareSelection = a.isPhone()
 	return &a.widgets.mdBody
+}
+
+// mailtoAddressForCopy extracts the clean recipient email address(es) from a mailto: URI.
+func mailtoAddressForCopy(rawURL string) string {
+	s := strings.TrimSpace(rawURL)
+	if len(s) < 7 || !strings.EqualFold(s[:7], "mailto:") {
+		return s
+	}
+	addr := s[7:]
+	if q := strings.IndexByte(addr, '?'); q >= 0 {
+		addr = addr[:q]
+	}
+	if dec, err := url.PathUnescape(addr); err == nil && strings.TrimSpace(dec) != "" {
+		addr = dec
+	}
+	return strings.TrimSpace(addr)
+}
+
+// buildMarkdownLinkMenu provides a right-click context menu on links inside mail bodies and AI
+// markdown output so users can copy link URLs / email addresses directly without selecting text.
+func (a *App) buildMarkdownLinkMenu(m *ui.Menu, rawURL string) {
+	u := strings.TrimSpace(rawURL)
+	if len(u) >= 7 && strings.EqualFold(u[:7], "mailto:") {
+		addr := mailtoAddressForCopy(u)
+		if addr != "" {
+			if m.Item(a.tr("E-Mail-Adresse kopieren", "Copy Email Address")).Chosen() {
+				clipboardWriteTextFn(addr)
+				a.toast(a.tr("E-Mail-Adresse kopiert", "Email address copied"), "success")
+			}
+		}
+		if m.Item(a.tr("E-Mail schreiben", "Compose Email")).Chosen() {
+			a.OpenComposeFromMailto(u)
+		}
+		m.Separator()
+		m.EditItems()
+		return
+	}
+	if isSafeWebURL(u) {
+		if m.Item(a.tr("Link-Adresse kopieren", "Copy Link Address")).Chosen() {
+			clipboardWriteTextFn(u)
+			a.toast(a.tr("Link in Zwischenablage kopiert", "Link copied to clipboard"), "success")
+		}
+		if m.Item(a.tr("Im Browser öffnen", "Open in Browser")).Chosen() {
+			go func(target string) {
+				if err := openExternalURLFn(target); err != nil {
+					a.emitUpdate(func() {
+						a.toast(a.tr("Link konnte nicht geöffnet werden: ", "Could not open link: ")+err.Error(), "error")
+					})
+				}
+			}(u)
+		}
+		if !a.isPhone() && a.preview.host != nil {
+			if m.Item(a.tr("In Web-Vorschau öffnen", "Open in Web Preview")).Chosen() {
+				a.preview.open = true
+				a.LoadPreviewURL(u, "")
+			}
+		}
+		m.Separator()
+	}
+	m.EditItems()
 }
 
 // renderMailBody shows the open mail's body, formatted from its HTML or from its text version.
