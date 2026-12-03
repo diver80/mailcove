@@ -56,6 +56,7 @@ func (a *App) chatMarkdownOpts(id string, streaming bool) *markdown.Options {
 		opts = &markdown.Options{
 			WrapCode:       true,
 			ShareSelection: false,
+			LinkMenu:       a.buildMarkdownLinkMenu,
 		}
 		a.widgets.mdChat[id] = opts
 	}
