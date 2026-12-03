@@ -113,13 +113,14 @@ type settingsUI struct {
 	err  string
 
 	// Encrypted LAN QR-code device transfer (Phase 3)
-	lanSession   *lansync.Session
-	lanQRImg     ui.ImageSource
-	lanImportURI string
-	lanIncludeAI bool
-	lanBusy      bool // a transfer or scan is running
-	lanMsg       string
-	lanErr       bool
+	lanSession      *lansync.Session
+	lanQRImg        ui.ImageSource
+	lanImportURI    string
+	lanIncludeAI    bool
+	lanLiveScanOpen bool
+	lanBusy         bool // a transfer or scan is running
+	lanMsg          string
+	lanErr          bool
 }
 
 // OpenSettings fills the dialog from config.json and the key store (UI thread).

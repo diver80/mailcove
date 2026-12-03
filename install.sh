@@ -34,7 +34,7 @@ if [[ "$OS" == "darwin" ]]; then
   elif command -v go >/dev/null 2>&1; then
     echo "==> Baue macOS App-Bundle (darwin/${ARCH})..."
     (cd "$ROOT_DIR" && MYGO_LDFLAGS="-X main.version=${VERSION}" \
-      go run github.com/egoist/mygo/cmd/mygo@v0.10.0 build -platform "darwin/${ARCH}" -skip-dmg -o "$ROOT_DIR/dist")
+      go run github.com/egoist/mygo/cmd/mygo@v0.11.1 build -platform "darwin/${ARCH}" -skip-dmg -o "$ROOT_DIR/dist")
     if [[ -d "$ROOT_DIR/dist/darwin-${ARCH}/MailCove.app" ]]; then
       PREBUILT_APP="$ROOT_DIR/dist/darwin-${ARCH}/MailCove.app"
     fi

@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/command"
 	anyllm "github.com/mozilla-ai/any-llm-go"
 
 	"github.com/diver80/mailcove/internal/ai"
@@ -59,6 +60,7 @@ type Options struct {
 	Direct        DirectController // account setup, Google/iCal, contacts, Thunderbird import
 	Version       string           // build version string (e.g. "0.7.13")
 	InitialMailto string           // optional mailto: URL passed on launch
+	OnReady       func()           // optional callback invoked once mygo.App.WhenReady fires
 }
 
 type ChatEntry struct {
@@ -470,6 +472,8 @@ type App struct {
 	undoBusy     bool
 	pendingSends []*pendingComposeSend
 	attPreview   attachmentPreviewState
+	cmdPalette   command.State
+	liveQRHost   LiveQRScannerHost
 
 	// Pending mailto: URI received before UI finished startup
 	pendingMailto string
@@ -621,6 +625,21 @@ func (a *App) SetHooks(update func(func()), onTray func(), onShowMain func(), on
 	a.onShowMain = onShowMain
 	a.onHideFly = onHideFly
 	a.onNotify = onNotify
+}
+
+// SetLiveQRScannerHost registers the mobile camera live-QR scanner host (Android/iOS).
+func (a *App) SetLiveQRScannerHost(h LiveQRScannerHost) {
+	a.liveQRHost = h
+}
+
+// FlyoutBackgroundHex returns the active theme's opaque surface color as "#rrggbb" for
+// mygo.FlyoutOptions.BackgroundColor (v0.11.1+).
+func (a *App) FlyoutBackgroundHex() string {
+	if a.uiTheme != nil && a.uiTheme.theme != nil {
+		c := a.uiTheme.theme.Surface
+		return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
+	}
+	return "#1e1e2e"
 }
 
 // SetLanguageHook registers a callback (UI thread) run after the UI language changed, e.g. to

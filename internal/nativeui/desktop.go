@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/camera"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -157,6 +158,9 @@ func Run(ctx context.Context, opts Options) error {
 }
 
 func (s *desktopShell) ready(opts Options) {
+	if opts.OnReady != nil {
+		opts.OnReady()
+	}
 	isMobile := isMobileOS()
 	if !isMobile && len(s.appIcon) > 0 {
 		_ = mygo.App.Dock.SetIcon(s.appIcon)
@@ -244,6 +248,11 @@ func (s *desktopShell) ready(opts Options) {
 	if isMobile {
 		// Phones: the app's own folders are private, so saved files go where the user picks.
 		s.app.SetSaveCopyHook(mygo.Dialog.SaveCopy)
+		qrHost := newMygoCameraQRHost(s.mainWin)
+		s.app.SetLiveQRScannerHost(qrHost)
+		mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+			qrHost.Stop()
+		})
 	}
 	s.app.SetPrintHook(func(title, htmlDoc string) {
 		s.printHTMLDocument(title, htmlDoc)
@@ -281,17 +290,18 @@ func (s *desktopShell) ready(opts Options) {
 		} else {
 			s.tray = tray
 			s.flyoutWin = mygo.NewFlyout(mygo.FlyoutOptions{
-				Tray:         tray,
-				Placement:    mygo.PlacementBottom,
-				Gap:          6,
-				Width:        400,
-				Height:       510,
-				Focusable:    true,
-				Hidden:       true,
-				Shadow:       true,
-				Vibrancy:     mygo.VibrancyPopover,
-				CornerRadius: 12,
-				Content:      ui.View(s.app.RenderStatusWidget),
+				Tray:            tray,
+				Placement:       mygo.PlacementBottom,
+				Gap:             6,
+				Width:           400,
+				Height:          510,
+				Focusable:       true,
+				Hidden:          true,
+				Shadow:          true,
+				Vibrancy:        mygo.VibrancyPopover,
+				BackgroundColor: s.app.FlyoutBackgroundHex(),
+				CornerRadius:    12,
+				Content:         ui.View(s.app.RenderStatusWidget),
 			})
 			s.flyoutWin.OnBlur(func() {
 				s.mu.Lock()
@@ -579,6 +589,7 @@ func (s *desktopShell) appMenu() *mygo.Menu {
 			{Role: mygo.RoleAbout},
 			mygo.Separator(),
 			{Label: s.app.tr("Command Center öffnen", "Open Command Center"), Click: do(func() { s.showMain() })},
+			{Label: s.app.tr("Befehlspalette…", "Command Palette…"), Accelerator: "CmdOrCtrl+K", Click: do(func() { s.showMain(); s.app.OpenCommandPalette() })},
 			{Label: s.app.tr("Tages-Briefing (KI)", "Daily Briefing (AI)"), Click: do(func() { s.app.OpenDayBriefing(s.ctx) })},
 			mygo.Separator(),
 			{Role: mygo.RoleHide},
@@ -1163,5 +1174,61 @@ func (h *mygoComposeHost) Destroy() {
 	h.mu.Unlock()
 	if wv != nil && !wv.IsDestroyed() {
 		wv.Destroy()
+	}
+}
+
+// mygoCameraQRHost wraps mygo/plugins/camera (v0.11.1+) for live in-app QR scanning on Android/iOS.
+type mygoCameraQRHost struct {
+	mu  sync.Mutex
+	win *mygo.Window
+	cam *camera.Camera
+}
+
+func newMygoCameraQRHost(win *mygo.Window) *mygoCameraQRHost {
+	return &mygoCameraQRHost{win: win}
+}
+
+func (h *mygoCameraQRHost) Start(onCode func(text string)) error {
+	h.Stop()
+	h.mu.Lock()
+	win := h.win
+	h.mu.Unlock()
+	if win == nil || win.IsDestroyed() {
+		return fmt.Errorf("camera window unavailable")
+	}
+	cam, err := camera.New(win, camera.Options{
+		Front: false,
+		OnCode: func(code camera.Code) {
+			if onCode != nil && code.Text != "" {
+				onCode(code.Text)
+			}
+		},
+	})
+	if err != nil {
+		return err
+	}
+	h.mu.Lock()
+	h.cam = cam
+	h.mu.Unlock()
+	return nil
+}
+
+func (h *mygoCameraQRHost) Widget() ui.NativeWebView {
+	h.mu.Lock()
+	cam := h.cam
+	h.mu.Unlock()
+	if cam == nil {
+		return nil
+	}
+	return cam
+}
+
+func (h *mygoCameraQRHost) Stop() {
+	h.mu.Lock()
+	cam := h.cam
+	h.cam = nil
+	h.mu.Unlock()
+	if cam != nil {
+		cam.Destroy()
 	}
 }

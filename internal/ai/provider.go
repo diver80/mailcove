@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	anyllm "github.com/mozilla-ai/any-llm-go"
+
 	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/triage"
 )
@@ -113,6 +115,19 @@ type TextCompleter interface {
 	Name() string
 	ModelName() string
 	Complete(ctx context.Context, systemPrompt, userPrompt string, expectJSON bool) (string, error)
+}
+
+// SchemaCompleter is optionally implemented by API/local backends that support strict JSON
+// Schema structured outputs (via any-llm-go v0.10+).
+type SchemaCompleter interface {
+	CompleteWithSchema(ctx context.Context, systemPrompt, userPrompt string, schema *anyllm.JSONSchema) (string, error)
+}
+
+func completeJSONWithSchema(ctx context.Context, c TextCompleter, systemPrompt, userPrompt string, schema *anyllm.JSONSchema) (string, error) {
+	if sc, ok := c.(SchemaCompleter); ok && schema != nil {
+		return sc.CompleteWithSchema(ctx, systemPrompt, userPrompt, schema)
+	}
+	return c.Complete(ctx, systemPrompt, userPrompt, true)
 }
 
 // ErrUnrestrictedCLI is returned for CLI backends that cannot run with tools disabled.
@@ -296,7 +311,7 @@ func ClassifyWithBase(ctx context.Context, cfg config.AIConfig, msg triage.Messa
 	clsProvider := cfg.Classifier
 	clsProvider.Model = classifierModel(clsProvider)
 	completer := CompleterFor(cfg, clsProvider)
-	out, err := completer.Complete(ctx, classifierSystemPrompt, userPrompt, true)
+	out, err := completeJSONWithSchema(ctx, completer, classifierSystemPrompt, userPrompt, classifyEmailJSONSchema())
 	if err != nil {
 		return heuristicFallbackClassification(base, msg, snippet), err
 	}
@@ -551,7 +566,7 @@ func Analyze(ctx context.Context, cfg config.AIConfig, req AnalyzeRequest) (Anal
 		sysPrompt = agentSystemPrompt + "\n\n" + custom
 	}
 	completer := CompleterFor(cfg, prov)
-	out, err := completer.Complete(ctx, sysPrompt, promptBuilder.String(), true)
+	out, err := completeJSONWithSchema(ctx, completer, sysPrompt, promptBuilder.String(), analyzeMessageJSONSchema(mode))
 	if err != nil {
 		return AnalyzeResponse{}, err
 	}
