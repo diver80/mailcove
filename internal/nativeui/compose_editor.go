@@ -92,10 +92,8 @@ func composeSignatureBlockHTML(sigPlain string) string {
 			strings.ReplaceAll(html.EscapeString(sigPlain), "\n", "<br>") + `</div>`
 	}
 	// Extract inner signature div produced by BuildStyledEmailHTML so the editor owns one clean block.
-	if idx := strings.Index(styled, `<div style="margin-top:20px;`); idx >= 0 {
-		rest := styled[idx:]
-		rest = strings.TrimSuffix(rest, `</body></html>`)
-		return strings.Replace(rest, `<div style="margin-top:20px;`, `<div data-mdv-sig="1" style="margin-top:20px;`, 1)
+	if idx := strings.Index(styled, `<div data-mdv-sig="1" style="margin-top:20px;`); idx >= 0 {
+		return strings.TrimSuffix(styled[idx:], `</body></html>`)
 	}
 	return `<div data-mdv-sig="1" style="margin-top:20px;padding-left:12px;border-left:3px solid #9d1140;font-size:12.5px;color:#57606a;">` +
 		strings.ReplaceAll(html.EscapeString(sigPlain), "\n", "<br>") + `</div>`

@@ -176,24 +176,30 @@ func writeStyledSignatureHTML(b *strings.Builder, sig string) {
 		legalLines = append(legalLines, nonDividerLines(sec)...)
 	}
 
-	b.WriteString(`<div style="margin-top:20px;padding-left:12px;border-left:3px solid #9d1140;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">`)
+	b.WriteString(`<div data-mdv-sig="1" style="margin-top:20px;padding-left:12px;border-left:3px solid #9d1140;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">`)
+	// One block with <br> between the lines (not a <div> per line): mail clients render it the
+	// same, and readers that turn HTML into text (MailCove's own reading view) keep it compact
+	// instead of one paragraph per line.
+	b.WriteString(`<div style="font-size:12px;color:#57606a;line-height:1.5;">`)
 	for i, ln := range primaryLines {
+		if i > 0 {
+			b.WriteString(`<br>`)
+		}
 		switch {
 		case i == 0:
-			b.WriteString(`<div style="font-size:14px;font-weight:700;color:#1f2328;line-height:1.35;">`)
+			b.WriteString(`<span style="font-size:14px;font-weight:700;color:#1f2328;">`)
 			b.WriteString(html.EscapeString(ln))
-			b.WriteString(`</div>`)
+			b.WriteString(`</span>`)
 		case i == 1 && !looksLikeContactField(ln) && !strings.Contains(ln, "·"):
 			// Company / role subtitle directly under name (e.g. "Acme Corp").
-			b.WriteString(`<div style="font-size:12.5px;font-weight:600;color:#57606a;margin-top:1px;line-height:1.35;">`)
+			b.WriteString(`<span style="font-size:12.5px;font-weight:600;color:#57606a;">`)
 			b.WriteString(html.EscapeString(ln))
-			b.WriteString(`</div>`)
+			b.WriteString(`</span>`)
 		default:
-			b.WriteString(`<div style="font-size:12px;color:#57606a;margin-top:3px;line-height:1.45;">`)
 			b.WriteString(formatSigLineHTML(ln))
-			b.WriteString(`</div>`)
 		}
 	}
+	b.WriteString(`</div>`)
 	if len(legalLines) > 0 {
 		b.WriteString(`<div style="margin-top:10px;padding-top:8px;border-top:1px solid #d0d7de;font-size:11px;color:#6e7781;line-height:1.45;">`)
 		for i, ln := range legalLines {
@@ -240,35 +246,89 @@ func splitLabeledContact(ln string) (label, val string, ok bool) {
 	return "", "", false
 }
 
+// sigFieldSepRE splits a contact line like "T +49 711 1 · M +49 171 2" into its fields, so every
+// number, address and web link gets its own label and link (one tel: link for two numbers
+// cannot be dialed).
+var sigFieldSepRE = regexp.MustCompile(`\s+[·|•]\s+`)
+
+const sigLinkStyle = `color:#9d1140;text-decoration:none;font-weight:500;`
+
 func formatSigLineHTML(ln string) string {
-	if lbl, val, ok := splitLabeledContact(ln); ok {
+	seps := sigFieldSepRE.FindAllStringIndex(ln, -1)
+	if len(seps) == 0 {
+		return formatSigFieldHTML(ln)
+	}
+	var b strings.Builder
+	pos := 0
+	for _, m := range seps {
+		b.WriteString(formatSigFieldHTML(ln[pos:m[0]]))
+		b.WriteString(`<span style="color:#afb8c1;">&nbsp;`)
+		b.WriteString(html.EscapeString(strings.TrimSpace(ln[m[0]:m[1]])))
+		b.WriteString(`&nbsp;</span>`)
+		pos = m[1]
+	}
+	b.WriteString(formatSigFieldHTML(ln[pos:]))
+	return b.String()
+}
+
+// formatSigFieldHTML formats one contact field ("T +49 …", "E a@b.de", "www.x.de", plain text).
+func formatSigFieldHTML(field string) string {
+	field = strings.TrimSpace(field)
+	if lbl, val, ok := splitLabeledContact(field); ok {
 		head := strings.ToUpper(strings.TrimRight(lbl, ".:"))
-		prefix := `<span style="display:inline-block;min-width:18px;color:#6e7781;font-weight:600;">` + html.EscapeString(lbl) + `</span> `
+		prefix := `<span style="color:#6e7781;font-weight:600;">` + html.EscapeString(lbl) + `</span>&nbsp;`
 		switch head {
 		case "T", "TEL", "TELEFON", "PHONE", "M", "MOBIL", "MOBILE":
 			digits := sigPhoneCleanRE.ReplaceAllString(val, "")
 			if len(digits) >= 5 {
-				return prefix + `<a href="tel:` + html.EscapeString(digits) + `" style="color:#9d1140;text-decoration:none;font-weight:500;">` + html.EscapeString(val) + `</a>`
+				return prefix + `<a href="tel:` + html.EscapeString(digits) + `" style="` + sigLinkStyle + `">` + html.EscapeString(val) + `</a>`
 			}
 		case "F", "FAX":
 			return prefix + `<span style="color:#1f2328;">` + html.EscapeString(val) + `</span>`
 		case "E", "EMAIL", "E-MAIL":
-			if em := sigEmailRE.FindString(val); em != "" {
-				return prefix + `<a href="mailto:` + html.EscapeString(em) + `" style="color:#9d1140;text-decoration:none;font-weight:500;">` + html.EscapeString(val) + `</a>`
+			if em := sigEmailRE.FindString(val); em != "" && em == val {
+				return prefix + `<a href="mailto:` + html.EscapeString(em) + `" style="` + sigLinkStyle + `">` + html.EscapeString(val) + `</a>`
 			}
 		case "W", "WEB":
-			if u := sigURLRE.FindString(val); u != "" {
-				return prefix + `<a href="` + html.EscapeString(u) + `" style="color:#9d1140;text-decoration:none;font-weight:500;">` + html.EscapeString(val) + `</a>`
+			href := sigWebHref(val)
+			if href == "" && sigBareDomainRE.MatchString(val) {
+				href = "https://" + val // labeled as web: a bare "example.com" is the site
+			}
+			if href != "" {
+				return prefix + `<a href="` + html.EscapeString(href) + `" style="` + sigLinkStyle + `">` + html.EscapeString(val) + `</a>`
 			}
 		}
-		return prefix + html.EscapeString(val)
+		return prefix + formatSigPlainHTML(val)
 	}
-	if sigURLRE.MatchString(ln) {
-		return linkifyHTMLText(ln)
-	}
-	if em := sigEmailRE.FindString(ln); em != "" && em == strings.TrimSpace(ln) {
-		esc := html.EscapeString(em)
-		return `<a href="mailto:` + esc + `" style="color:#9d1140;text-decoration:none;font-weight:500;">` + esc + `</a>`
-	}
-	return html.EscapeString(ln)
+	return formatSigPlainHTML(field)
 }
+
+// formatSigPlainHTML links a bare URL, www. host or e-mail address; other text is escaped.
+func formatSigPlainHTML(s string) string {
+	if sigURLRE.MatchString(s) {
+		return linkifyHTMLText(s)
+	}
+	if em := sigEmailRE.FindString(s); em != "" && em == s {
+		esc := html.EscapeString(em)
+		return `<a href="mailto:` + esc + `" style="` + sigLinkStyle + `">` + esc + `</a>`
+	}
+	if href := sigWebHref(s); href != "" {
+		return `<a href="` + html.EscapeString(href) + `" style="` + sigLinkStyle + `">` + html.EscapeString(s) + `</a>`
+	}
+	return html.EscapeString(s)
+}
+
+// sigWebHref returns the link for a web field: a full http(s) URL, or "www.host…" as https.
+func sigWebHref(val string) string {
+	if u := sigURLRE.FindString(val); u != "" && u == val {
+		return u
+	}
+	if sigWWWRE.MatchString(val) {
+		return "https://" + val
+	}
+	return ""
+}
+
+var sigBareDomainRE = regexp.MustCompile(`^[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}(/[^\s<>()"]*)?$`)
+
+var sigWWWRE = regexp.MustCompile(`^www\.[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)+(/[^\s<>()"]*)?$`)
