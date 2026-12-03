@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/diver80/mailcove/internal/backend"
 	"github.com/diver80/mailcove/internal/triage"
@@ -199,7 +198,7 @@ func (a *App) renderConversationMail(c *ui.Context, m backend.ConversationMessag
 				if strings.TrimSpace(md) == "" {
 					ui.Text(c, a.tr("(Kein Textinhalt)", "(No text content)")).FontSize(12).TextColor(t.TextMuted)
 				} else {
-					markdown.View(c.Key("conv-body-"+m.ID), md, a.bodyMarkdownOpts()).FillWidth().MaxWidth(900)
+					a.renderBodyMarkdown(c, "conv-body-"+m.ID, md, it.body.MarkdownSig)
 				}
 				ui.Row(c).Gap(6).Children(func() {
 					if ui.Button(c.Key("conv-open-"+m.ID), a.tr("Öffnen", "Open")).Clicked() {

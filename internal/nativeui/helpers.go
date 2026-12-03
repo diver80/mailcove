@@ -44,6 +44,7 @@ type uiWidgetsState struct {
 	activityScroll       ui.ScrollState
 	mdInspector          markdown.Options
 	mdBody               markdown.Options
+	mdSig                markdown.Options // signatures in the reading view: smaller, muted
 	mdChat               map[string]*markdown.Options
 }
 

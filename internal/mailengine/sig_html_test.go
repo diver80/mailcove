@@ -51,3 +51,43 @@ func TestBuildStyledEmailHTML(t *testing.T) {
 		t.Fatal("divider line should be replaced by left accent bar in HTML signature")
 	}
 }
+
+// Contact lines with several fields ("T … · M …", "E … · W …") get one label and one link per
+// field: a single tel: link over two numbers cannot be dialed, and a mailto: over the web
+// address hid the website link (seen by recipients).
+func TestStyledSignatureSplitsCombinedContactFields(t *testing.T) {
+	plain := "Hi\n\n-- \nFrank Muster\nAcme AG\nT +49 711 123456 · M +49 171 1234567\nE frank@example.com | W www.example.com\n\nAcme AG · HRB 1"
+	h := BuildStyledEmailHTML(plain)
+	for _, want := range []string{
+		`href="tel:+49711123456"`,
+		`href="tel:+491711234567"`,
+		`href="mailto:frank@example.com"`,
+		`>frank@example.com</a>`,
+		`href="https://www.example.com"`,
+	} {
+		if !strings.Contains(h, want) {
+			t.Fatalf("signature HTML misses %q:\n%s", want, h)
+		}
+	}
+	for _, bad := range []string{`tel:+49711123456+49`, `>frank@example.com | W`} {
+		if strings.Contains(h, bad) {
+			t.Fatalf("signature HTML still merges fields (%q):\n%s", bad, h)
+		}
+	}
+	// Name, company and contact lines share one block (no <div> per line), so text renderers
+	// keep the signature compact; the legal footer stays its own block.
+	sig := h[strings.Index(h, "border-left:3px"):]
+	if n := strings.Count(sig, "<div"); n != 2 {
+		t.Fatalf("want one lines block + one legal block inside the container, got %d divs:\n%s", n, sig)
+	}
+	if strings.Count(sig, "<br>") < 3 {
+		t.Fatalf("signature lines should be joined with <br>:\n%s", sig)
+	}
+}
+
+func TestStyledSignatureLinksBareWebDomain(t *testing.T) {
+	h := BuildStyledEmailHTML("Hi\n\n-- \nFrank\nAcme\nW avono.de")
+	if !strings.Contains(h, `href="https://avono.de"`) {
+		t.Fatalf("labeled bare domain should link:\n%s", h)
+	}
+}

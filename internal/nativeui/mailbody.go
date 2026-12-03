@@ -54,6 +54,10 @@ type readerBody struct {
 	RemoteImages   int    // total non-pixel remote http(s) images in this mail
 	TrackingPixels int    // remote 1x1 tracking pixels / spacers stripped from HTML
 	ShowRemote     bool   // whether Markdown was built with remote images enabled
+
+	// MarkdownSig / PlainSig cut Markdown / Plain around the sender's signature (empty when
+	// none was recognized), so the view shows it smaller and muted.
+	MarkdownSig, PlainSig sigSplit
 }
 
 func buildReaderBody(msg *backend.MessageDetail) readerBody {
@@ -62,11 +66,12 @@ func buildReaderBody(msg *backend.MessageDetail) readerBody {
 
 func buildReaderBodyWithImages(msg *backend.MessageDetail, showRemote bool) readerBody {
 	b := readerBody{MsgID: msg.ID, Plain: plainMailMarkdown(msg.BodyText), ShowRemote: showRemote}
-	b.Markdown = b.Plain
+	b.PlainSig = plainMailSigSplit(msg.BodyText)
+	b.Markdown, b.MarkdownSig = b.Plain, b.PlainSig
 	if h := msg.BodyHtml; strings.TrimSpace(h) != "" && len(h) <= maxBodyHTMLBytes {
-		if md, blocked, remote, pixels := htmlMailMarkdownFull(h, showRemote); strings.TrimSpace(md) != "" || pixels > 0 {
+		if md, split, blocked, remote, pixels := htmlMailMarkdownSig(h, showRemote); strings.TrimSpace(md) != "" || pixels > 0 {
 			if strings.TrimSpace(md) != "" {
-				b.Markdown, b.FromHTML = md, true
+				b.Markdown, b.MarkdownSig, b.FromHTML = md, split, true
 			}
 			b.BlockedImages, b.RemoteImages, b.TrackingPixels = blocked, remote, pixels
 		}
@@ -103,6 +108,12 @@ type mdWriter struct {
 	remoteImgs     int
 	trackingPixels int
 	showRemote     bool
+
+	// markSig records where the sender's signature (isSignatureNode) is written to out, so
+	// the reading view can show it apart; sigState: 0 not seen, 1 inside, 2 done.
+	markSig          bool
+	sigState         int
+	sigStart, sigEnd int
 
 	// Where the last link ended: a link right after it (whitespace aside) gets " · " between
 	// them, so that "Manage Notifications Give feedback" stays two links.
@@ -546,14 +557,27 @@ func htmlMailMarkdownWithImages(src string, showRemote bool) (string, int, int) 
 }
 
 func htmlMailMarkdownFull(src string, showRemote bool) (string, int, int, int) {
+	md, _, blocked, remote, pixels := htmlMailMarkdownSig(src, showRemote)
+	return md, blocked, remote, pixels
+}
+
+// htmlMailMarkdownSig is htmlMailMarkdownFull that also cuts the Markdown around the sender's
+// signature, when the HTML marks one (isSignatureNode).
+func htmlMailMarkdownSig(src string, showRemote bool) (string, sigSplit, int, int, int) {
 	root, err := xhtml.Parse(strings.NewReader(src))
 	if err != nil {
-		return "", 0, 0, 0
+		return "", sigSplit{}, 0, 0, 0
 	}
 	m := newMDWriter(true)
 	m.showRemote = showRemote
+	m.markSig = true
 	m.node(root)
-	return m.result(), m.blocked, m.remoteImgs, m.trackingPixels
+	md := m.result()
+	var split sigSplit
+	if m.sigState == 2 && m.sigEnd <= len(md) && m.sigStart <= m.sigEnd {
+		split = newSigSplit(md[:m.sigStart], md[m.sigStart:m.sigEnd], md[m.sigEnd:])
+	}
+	return md, split, m.blocked, m.remoteImgs, m.trackingPixels
 }
 
 func (m *mdWriter) children(n *xhtml.Node) {
@@ -575,6 +599,14 @@ func (m *mdWriter) node(n *xhtml.Node) {
 		return
 	}
 	if skipTags[n.DataAtom] || hiddenNode(n) {
+		return
+	}
+	if m.markSig && m.sigState == 0 && m.quote == 0 && !m.inline() && isSignatureNode(n) {
+		m.flush()
+		m.sigState, m.sigStart = 1, m.out.Len()
+		m.node(n) // sigState 1: not detected again
+		m.flush()
+		m.sigState, m.sigEnd = 2, m.out.Len()
 		return
 	}
 	switch n.DataAtom {
@@ -1179,10 +1211,10 @@ func (a *App) renderMailBody(c *ui.Context, msg *backend.MessageDetail) {
 		a.readerBody = buildReaderBodyWithImages(msg, showRemote)
 	}
 	body := &a.readerBody
-	md := body.Markdown
+	md, split := body.Markdown, body.MarkdownSig
 	plain := body.FromHTML && a.readerPlain && !a.readerSource
 	if plain {
-		md = body.Plain
+		md, split = body.Plain, body.PlainSig
 	}
 	a.renderSecurityNote(c, msg)
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Wrap().Children(func() {
@@ -1260,7 +1292,7 @@ func (a *App) renderMailBody(c *ui.Context, msg *backend.MessageDetail) {
 		ui.Text(c, a.tr("(Kein Textinhalt)", "(No text content)")).FontSize(13).TextColor(t.TextMuted)
 		return
 	}
-	mv := markdown.View(c.Key("mail-body-"+msg.ID), md, a.bodyMarkdownOpts()).FillWidth().MaxWidth(900)
+	mv := a.renderBodyMarkdown(c, "mail-body-"+msg.ID, md, split)
 	if a.isPhone() {
 		// Keep the first line clear of the view-mode buttons above (> 14 DIPs touchReach).
 		mv.Padding(8, 0, 0, 0)
