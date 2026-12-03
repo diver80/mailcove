@@ -22,7 +22,7 @@ import (
 	"github.com/diver80/mailcove/internal/triage"
 )
 
-var version = "0.8.6-dev"
+var version = "0.9.0-dev"
 
 // endCrashLog removes this run's crash log after a normal return. It must not be deferred: a
 // panic runs deferred calls before the runtime writes the crash, which would delete the log.
@@ -69,8 +69,9 @@ func run() error {
 
 	// A crash (Go panic) leaves its message and stacks in <StateDir>/crashes; started from
 	// Finder/Dock, stderr is lost otherwise.
+	var crashLogPath string
 	if dir, err := config.StateDir(); err == nil {
-		_, endCrashLog = startCrashLog(filepath.Join(dir, "crashes"), version)
+		crashLogPath, endCrashLog = startCrashLog(filepath.Join(dir, "crashes"), version)
 	}
 
 	// Passwords on Android: sealed with a key of the Android keystore.
@@ -124,6 +125,9 @@ func run() error {
 		StartHidden:   *minimized,
 		DisableTray:   *noTray,
 		InitialMailto: initialMailto,
+		OnReady: func() {
+			rearmCrashLog(crashLogPath)
+		},
 	}
 
 	if err := nativeui.Run(ctx, uiOpts); err != nil {

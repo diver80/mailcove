@@ -54,7 +54,7 @@ func (a *App) modalOpen() bool {
 	}
 	return a.evDetailOpen || a.quickRuleOpen || a.calDelOpen || a.helpOpen || a.moveOpen ||
 		a.arch.open || a.settings.open || a.direct.open || a.subs.open || a.outboxOpen ||
-		a.attPreview.open || a.sendLater.open
+		a.attPreview.open || a.sendLater.open || a.cmdPalette.Open
 }
 
 func (a *App) currentKeyContext() keyContext {
@@ -141,6 +141,9 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	ctx := context.Background()
 
 	if c.Shortcut(ui.Cmd, ui.KeyK) {
+		a.ToggleCommandPalette()
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyF) {
 		a.focusSearch = true
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyJ) {
@@ -572,7 +575,8 @@ func (a *App) shortcutHelpRows() []keyHint {
 		h("f", "Weiterleiten", "Forward"),
 		h("q", "Quick-Regel aus Auswahl", "Quick rule from selection"),
 		h("esc", "Auswahl aufheben / Mail schließen", "Clear selection / close email"),
-		h("/  ·  ⌘K", "Suche", "Search"),
+		h("⌘K", "Befehlspalette", "Command Palette"),
+		h("/  ·  ⌘F", "Suche", "Search"),
 		h("c  ·  ⌘N", "Neue E-Mail", "New email"),
 		h("n", "Neuer Termin (Kalender) / Kontakt (Kontakte)", "New event (Calendar) / contact (Contacts)"),
 		h("⌘R", "Aktualisieren", "Refresh"),

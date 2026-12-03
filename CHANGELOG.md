@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0 (2026-12-03)
+
+### New Features & Platform Upgrades
+- **Command Palette (`⌘K` / `Ctrl+K`):** added a searchable native command palette (`mygo/ui/command`) for instant keyboard access to compose/mail actions, AI tools, marked-mail summaries, workspaces, accounts, mailbox folders, language switching, and themes (while `/` and `⌘F` focus mail search).
+- **Android Live QR Scanner:** integrated `mygo/plugins/camera` (`CameraX` + `ZXing` on Android, `AVFoundation` on iOS) for instant live in-app QR scanning during encrypted LAN device transfer, with automatic fallback to the photo/screenshot picker if camera access is unavailable.
+- **Strict `json_schema` Structured Output for AI:** upgraded `any-llm-go` to `v0.10.0` (including `anthropic-sdk-go v1.61`, `google.golang.org/genai v1.66`, `ollama v0.32.5`, and redirect-credential protection) and added strict JSON Schema structured outputs for triage classification and Inspector AI modes (`extract_events`, `extract_contacts`, `suggest_filter`, `review_draft`, `quick_replies`, `summarize`), with automatic `json_schema` → `json_object` → plain-text fallback for older or local servers.
+- **MyGo `v0.11.1` Upgrade & UI Polish:**
+  - Upgraded `mygo` to `v0.11.1`, `modernc.org/sqlite` to `v1.64.0`, `purego` to `v0.11.3`, and `golang.org/x/{net,image,text}` (bringing Metal hidden-window drawable release, faster long-paragraph layout on macOS, macOS WebView drag-and-drop, Android static-frame battery savings, hardware keyboard input, and 16 KB page alignment).
+  - Added a live visual file-drop highlight (`FileDragOver()`) in the Compose window, informative tooltips on disabled Read-Only reader toolbar buttons, opaque themed `FlyoutOptions.BackgroundColor` for the menu bar status widget, `ListState.Emphasized` unread-dot contrast on unfocused lists, and `App.WhenReady` crash-log re-arming so packaged builds keep writing to `<StateDir>/crashes/`.
+
 ## 0.8.6 (2026-12-02)
 
 ### AI Assistant

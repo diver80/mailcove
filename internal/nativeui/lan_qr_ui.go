@@ -17,11 +17,68 @@ import (
 	"github.com/diver80/mailcove/internal/secretstore"
 )
 
+// LiveQRScannerHost bridges mygo/plugins/camera live QR code scanning on mobile devices
+// (Android CameraX + ZXing, iOS AVFoundation) into the native UI.
+type LiveQRScannerHost interface {
+	Start(onCode func(text string)) error
+	Widget() ui.NativeWebView
+	Stop()
+}
+
 func (a *App) stopLANQRSession() {
+	a.StopLiveQRScan()
 	if a.settings.lanSession != nil {
 		a.settings.lanSession.Close()
 		a.settings.lanSession = nil
 		a.settings.lanQRImg = nil
+	}
+}
+
+// StartLiveQRScan opens the live in-app camera QR scanner (mygo/plugins/camera on Android/iOS).
+// If unavailable or permission is denied, it falls back seamlessly to ScanPairingQR (photo/screenshot).
+func (a *App) StartLiveQRScan(ctx context.Context) {
+	if a.settings.lanBusy {
+		return
+	}
+	if a.liveQRHost == nil {
+		a.ScanPairingQR(ctx)
+		return
+	}
+	a.StopLiveQRScan()
+	var handled bool
+	err := a.liveQRHost.Start(func(code string) {
+		a.emitUpdate(func() {
+			if handled || !a.settings.lanLiveScanOpen {
+				return
+			}
+			uri := strings.TrimSpace(code)
+			if !strings.HasPrefix(uri, "mailcove-pair://") {
+				a.settings.lanMsg = a.tr("Erkannter QR-Code ist kein MailCove-Übertragungscode.", "Scanned QR code is not a MailCove transfer code.")
+				a.settings.lanErr = true
+				return
+			}
+			handled = true
+			a.StopLiveQRScan()
+			a.settings.lanImportURI = uri
+			a.importLANPairingURI(ctx)
+		})
+	})
+	if err != nil {
+		// Camera permission denied or unsupported: fall back cleanly to photo/screenshot picker.
+		a.toast(a.tr("Live-Kamera nicht verfügbar — wechsle auf Foto/Screenshot-Scan.", "Live camera unavailable — falling back to photo/screenshot scan."), "info")
+		a.ScanPairingQR(ctx)
+		return
+	}
+	a.settings.lanLiveScanOpen = true
+	a.settings.lanMsg = a.tr("Halte die Kamera auf den MailCove-QR-Code am Desktop…", "Point your camera at the MailCove QR code on your desktop…")
+	a.settings.lanErr = false
+}
+
+// StopLiveQRScan stops the live camera preview and releases the camera hardware immediately.
+func (a *App) StopLiveQRScan() {
+	a.settings.lanLiveScanOpen = false
+	if a.liveQRHost != nil {
+		a.liveQRHost.Stop()
 	}
 }
 
@@ -181,8 +238,34 @@ func (a *App) renderSettingsLANQRSection(c *ui.Context) {
 			}
 		})
 		if isMobileOS() {
-			if iconLabelBtn(c.Key("lan-scan"), iconCamera, a.tr("QR-Code mit Kamera scannen", "Scan QR code with camera"), true, "").Disabled(s.lanBusy).FillWidth().Clicked() {
-				a.ScanPairingQR(context.Background())
+			if s.lanLiveScanOpen && a.liveQRHost != nil {
+				if wv := a.liveQRHost.Widget(); wv != nil {
+					ui.Column(c.Key("lan-live-cam")).FillWidth().Gap(6).Children(func() {
+						ui.WebView(c.Key("lan-cam-wv"), wv).FillWidth().Height(260).Radius(8)
+						ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+							if ui.Button(c.Key("lan-cam-stop"), a.tr("Kamera schließen", "Close camera")).Grow(1).Clicked() {
+								a.StopLiveQRScan()
+							}
+							if ui.Button(c.Key("lan-cam-photo"), a.tr("Foto/Screenshot…", "Photo/Screenshot…")).Grow(1).Clicked() {
+								a.StopLiveQRScan()
+								a.ScanPairingQR(context.Background())
+							}
+						})
+					})
+				}
+			} else {
+				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+					if a.liveQRHost != nil {
+						if iconLabelBtn(c.Key("lan-scan-live"), iconCamera, a.tr("QR-Code live scannen", "Scan QR code live"), true, "").Disabled(s.lanBusy).Grow(1).Clicked() {
+							a.StartLiveQRScan(context.Background())
+						}
+						if ui.Button(c.Key("lan-scan-photo"), a.tr("Foto…", "Photo…")).Disabled(s.lanBusy).Clicked() {
+							a.ScanPairingQR(context.Background())
+						}
+					} else if iconLabelBtn(c.Key("lan-scan"), iconCamera, a.tr("QR-Code mit Kamera scannen", "Scan QR code with camera"), true, "").Disabled(s.lanBusy).FillWidth().Clicked() {
+						a.ScanPairingQR(context.Background())
+					}
+				})
 			}
 		}
 

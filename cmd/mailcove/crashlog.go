@@ -58,6 +58,21 @@ func startCrashLog(dir, version string) (path string, done func()) {
 	}
 }
 
+// rearmCrashLog re-binds debug.SetCrashOutput to path after mygo.App.Run (which since mygo
+// v0.11 installs its own PathLogs/crash.log before WhenReady) so packaged builds keep writing
+// crashes to MailCove's per-run crash log.
+func rearmCrashLog(path string) {
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	_ = debug.SetCrashOutput(f, debug.CrashOptions{})
+	_ = f.Close()
+}
+
 func crashLogPID(path string) int {
 	base := strings.TrimSuffix(filepath.Base(path), ".log")
 	idx := strings.LastIndexByte(base, '-')

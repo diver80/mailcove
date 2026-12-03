@@ -39,6 +39,28 @@ func (a *AnyLLMCompleter) ModelName() string {
 }
 
 func (a *AnyLLMCompleter) Complete(ctx context.Context, systemPrompt, userPrompt string, expectJSON bool) (string, error) {
+	var rf *anyllm.ResponseFormat
+	if expectJSON {
+		rf = &anyllm.ResponseFormat{Type: "json_object"}
+	}
+	return a.completeWithFormat(ctx, systemPrompt, userPrompt, rf)
+}
+
+// CompleteWithSchema requests a schema-validated JSON output via any-llm-go's json_schema
+// ResponseFormat, automatically falling back to json_object and plain text on servers that
+// do not support structured output schemas.
+func (a *AnyLLMCompleter) CompleteWithSchema(ctx context.Context, systemPrompt, userPrompt string, schema *anyllm.JSONSchema) (string, error) {
+	if schema == nil {
+		return a.Complete(ctx, systemPrompt, userPrompt, true)
+	}
+	rf := &anyllm.ResponseFormat{
+		Type:       "json_schema",
+		JSONSchema: schema,
+	}
+	return a.completeWithFormat(ctx, systemPrompt, userPrompt, rf)
+}
+
+func (a *AnyLLMCompleter) completeWithFormat(ctx context.Context, systemPrompt, userPrompt string, rf *anyllm.ResponseFormat) (string, error) {
 	p, spec, model, err := buildProvider(a.cfg, true, nil)
 	if err != nil {
 		return "", err
@@ -50,16 +72,14 @@ func (a *AnyLLMCompleter) Complete(ctx context.Context, systemPrompt, userPrompt
 	defer cancel()
 	temp := 0.2
 	params := anyllm.CompletionParams{
-		Model:       model,
-		Temperature: &temp,
-		MaxTokens:   clampMaxTokens(nil),
+		Model:          model,
+		Temperature:    &temp,
+		MaxTokens:      clampMaxTokens(nil),
+		ResponseFormat: rf,
 		Messages: []anyllm.Message{
 			{Role: anyllm.RoleSystem, Content: systemPrompt},
 			{Role: anyllm.RoleUser, Content: userPrompt},
 		},
-	}
-	if expectJSON {
-		params.ResponseFormat = &anyllm.ResponseFormat{Type: "json_object"}
 	}
 	resp, err := completeWithJSONFallback(ctx, p, params)
 	if err != nil {
@@ -72,7 +92,8 @@ func (a *AnyLLMCompleter) Complete(ctx context.Context, systemPrompt, userPrompt
 }
 
 // isUnsupportedResponseFormatError reports whether a server rejected response_format=json_object
-// (e.g. local servers like MTPLX without optional llguidance or older OpenAI-compatible servers).
+// or response_format=json_schema (e.g. local servers like MTPLX without optional llguidance or
+// older OpenAI-compatible servers).
 func isUnsupportedResponseFormatError(err error) bool {
 	if err == nil {
 		return false
@@ -81,6 +102,7 @@ func isUnsupportedResponseFormatError(err error) bool {
 	for _, needle := range []string{
 		"response_format",
 		"json_object",
+		"json_schema",
 		"structured output",
 		"json mode",
 		"guided_json",
@@ -97,6 +119,14 @@ func isUnsupportedResponseFormatError(err error) bool {
 func completeWithJSONFallback(ctx context.Context, p anyllm.Provider, params anyllm.CompletionParams) (*anyllm.ChatCompletion, error) {
 	resp, err := p.Completion(ctx, params)
 	if err != nil && params.ResponseFormat != nil && isUnsupportedResponseFormatError(err) && ctx.Err() == nil {
+		if params.ResponseFormat.Type == "json_schema" {
+			retryObj := params
+			retryObj.ResponseFormat = &anyllm.ResponseFormat{Type: "json_object"}
+			resp, err = p.Completion(ctx, retryObj)
+			if err == nil || !isUnsupportedResponseFormatError(err) || ctx.Err() != nil {
+				return resp, err
+			}
+		}
 		retryParams := params
 		retryParams.ResponseFormat = nil
 		return p.Completion(ctx, retryParams)

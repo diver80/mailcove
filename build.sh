@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 DIST_DIR="$ROOT_DIR/dist"
 VERSION="${VERSION:-$(cat "$ROOT_DIR/VERSION")}"
-MYGO_VERSION="v0.10.0"
+MYGO_VERSION="v0.11.1"
 
 BUILD_PACKAGES=false
 BUILD_UNIVERSAL=false

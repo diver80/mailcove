@@ -177,6 +177,7 @@ func (a *App) renderDialogs(c *ui.Context) {
 	a.renderSettingsModal(c)
 	a.renderDirectModal(c)
 	a.renderHelpModal(c)
+	a.renderCommandPalette(c)
 }
 
 func (a *App) themeLabelList() []string {
@@ -703,7 +704,7 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 						ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
 							if m.Unread {
 								dotClr := t.Accent
-								if selected {
+								if selected && ls.Emphasized(c) {
 									dotClr = t.AccentText
 								}
 								statusDot(c, dotClr, 6)
@@ -932,11 +933,19 @@ func (a *App) renderMessageInspector(c *ui.Context) {
 					if iconBtn(c.Key("act-forward"), iconForward, a.tr("Weiterleiten (f)", "Forward (f)"), ui.Color{}, false).Clicked() {
 						a.OpenComposeForward(msg)
 					}
+					ui.Box(c).Size(1, 18).Background(t.Border).Margin(0, 2)
+					roTip := a.tr("Im Read-Only-Modus deaktiviert (Einstellungen → Konten)", "Disabled in read-only mode (Settings → Accounts)")
+					archTip := a.tr("Archivieren (e)", "Archive (e)")
+					if a.readOnly {
+						archTip = roTip
+					}
+					archBtn := iconBtn(c.Key("act-archive"), iconArchive, archTip, ui.Color{}, false)
+					if a.readOnly {
+						archBtn.Disabled(true)
+					} else if archBtn.Clicked() {
+						a.performMessageAction(context.Background(), msg.ID, backend.MessageActionsRequest{Archive: true}, a.tr("Archiviert", "Archived"), a.neighborAfterRemoval(msg.ID))
+					}
 					if !a.readOnly {
-						ui.Box(c).Size(1, 18).Background(t.Border).Margin(0, 2)
-						if iconBtn(c.Key("act-archive"), iconArchive, a.tr("Archivieren (e)", "Archive (e)"), ui.Color{}, false).Clicked() {
-							a.performMessageAction(context.Background(), msg.ID, backend.MessageActionsRequest{Archive: true}, a.tr("Archiviert", "Archived"), a.neighborAfterRemoval(msg.ID))
-						}
 						snoozeClr := ui.Color{}
 						snoozeActive := msg.SnoozedUntil > time.Now().Unix()
 						if snoozeActive {
@@ -951,28 +960,47 @@ func (a *App) renderMessageInspector(c *ui.Context) {
 								a.actSnoozeOpen = false
 							})
 						})
-						if iconBtn(c.Key("act-move"), iconFolderInput, a.tr("Verschieben nach… (v)", "Move to… (v)"), ui.Color{}, false).Clicked() {
-							a.OpenMovePicker()
-						}
-						trashTip := a.tr("In Papierkorb verschieben (d)", "Move to Trash (d)")
-						if a.isTrashFolder(msg.FolderID) {
-							trashTip = a.tr("Endgültig löschen (d)", "Delete permanently (d)")
-						}
-						if iconBtn(c.Key("act-trash"), iconTrash, trashTip, t.Danger, false).Clicked() {
-							a.trashMails(context.Background(), nil, msg.ID)
-						}
+					}
+					moveTip := a.tr("Verschieben nach… (v)", "Move to… (v)")
+					if a.readOnly {
+						moveTip = roTip
+					}
+					moveBtn := iconBtn(c.Key("act-move"), iconFolderInput, moveTip, ui.Color{}, false)
+					if a.readOnly {
+						moveBtn.Disabled(true)
+					} else if moveBtn.Clicked() {
+						a.OpenMovePicker()
+					}
+					trashTip := a.tr("In Papierkorb verschieben (d)", "Move to Trash (d)")
+					if a.isTrashFolder(msg.FolderID) {
+						trashTip = a.tr("Endgültig löschen (d)", "Delete permanently (d)")
+					}
+					if a.readOnly {
+						trashTip = roTip
+					}
+					trashBtn := iconBtn(c.Key("act-trash"), iconTrash, trashTip, t.Danger, false)
+					if a.readOnly {
+						trashBtn.Disabled(true)
+					} else if trashBtn.Clicked() {
+						a.trashMails(context.Background(), nil, msg.ID)
 					}
 					starIcon := iconStar
-					starTip := a.tr("Mit Stern markieren", "Add star")
+					starTip := a.tr("Mit Stern markieren", "Add star") + " (s)"
 					starClr := ui.Color{}
 					targetFlag := true
 					if msg.Flagged {
 						starIcon = iconStarFilled
-						starTip = a.tr("Markierung entfernen", "Remove star")
+						starTip = a.tr("Markierung entfernen", "Remove star") + " (s)"
 						starClr = t.Warning
 						targetFlag = false
 					}
-					if iconBtn(c.Key("act-star"), starIcon, starTip+" (s)", starClr, msg.Flagged).Clicked() {
+					if a.readOnly {
+						starTip = roTip
+					}
+					starBtn := iconBtn(c.Key("act-star"), starIcon, starTip, starClr, msg.Flagged)
+					if a.readOnly {
+						starBtn.Disabled(true)
+					} else if starBtn.Clicked() {
 						a.PerformMessageAction(context.Background(), msg.ID, backend.MessageActionsRequest{Flagged: &targetFlag}, a.tr("Markierung aktualisiert", "Star updated"))
 					}
 					if a.isDirectMode() && !a.readOnly && a.isJunkMessage(msg) {
@@ -1623,6 +1651,10 @@ func (a *App) renderComposeContent(c *ui.Context, inWindow bool) {
 	if inWindow {
 		cmpWrap.Fill()
 	}
+	dragOver := !a.readOnly && cmpWrap.FileDragOver()
+	if dragOver {
+		cmpWrap.Border(2, t.Accent).Radius(8).Padding(4)
+	}
 	if dropped := cmpWrap.DroppedFiles(); len(dropped) > 0 && !a.readOnly {
 		added := 0
 		for _, p := range dropped {
@@ -1640,6 +1672,13 @@ func (a *App) renderComposeContent(c *ui.Context, inWindow bool) {
 		a.pasteClipboardIntoCompose(true)
 	}
 	cmpWrap.Children(func() {
+		if dragOver {
+			ui.Row(c.Key("cmp-drop-hint")).FillWidth().Padding(8, 12).Gap(8).AlignItems(ui.Center).Radius(8).
+				Background(withAlpha(t.Accent, 0.16)).Border(1, t.Accent).Children(func() {
+				ui.Icon(c, iconPaperclip).Size(14, 14).TextColor(t.Accent)
+				ui.Text(c, a.tr("Dateien hier ablegen, um sie als Anhang hinzuzufügen", "Drop files here to attach them")).FontSize(12.5).Bold().TextColor(t.Accent)
+			})
+		}
 		if !inWindow {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
 				ui.Text(c, title).FontSize(15).Bold().Grow(1)
@@ -2845,7 +2884,7 @@ func (a *App) renderHelpModal(c *ui.Context) {
 						helpSection(c, iconShieldChk, t.Success,
 							a.tr("1. 100% Lokal · Keine KI, 0 Tokens", "1. 100% Local · No AI, 0 Tokens"),
 							[]string{
-								a.tr("• Postfach-Sync (IMAP IDLE), Senden (SMTP), Anhänge, Ordner, Quick-Filter, Suche (⌘K), Multi-Select, Schnellantwort (manuell), Aktivitäten-Log & Quelltext-Ansicht laufen komplett lokal.", "• Mailbox sync (IMAP IDLE), SMTP sending, attachments, folders, quick filters, search (⌘K), multi-select, manual Quick Reply, Activity log, and raw source view run 100% locally."),
+								a.tr("• Postfach-Sync (IMAP IDLE), Senden (SMTP), Anhänge, Ordner, Quick-Filter, Suche (⌘F), Befehlspalette (⌘K), Multi-Select, Schnellantwort (manuell), Aktivitäten-Log & Quelltext-Ansicht laufen komplett lokal.", "• Mailbox sync (IMAP IDLE), SMTP sending, attachments, folders, quick filters, search (⌘F), Command Palette (⌘K), multi-select, manual Quick Reply, Activity log, and raw source view run 100% locally."),
 								a.tr("• Zurückstellen (Snooze), „Wartet auf Antwort“ (eigene gesendete Threads nach 2–30 Tagen), „Abos aufräumen“ (List-Unsubscribe), Tracking-Pixel-Blocker & S/MIME/OpenPGP arbeiten ohne KI-Tokens.", "• Snooze, Waiting-for-Reply (unanswered Sent threads after 2–30 days), Subscriptions cleanup (List-Unsubscribe), tracking-pixel blocking, and S/MIME/OpenPGP work with 0 AI tokens."),
 								a.tr("• Quick-Regel-Assistent & Live-Preview prüfen Absender-/Betreff-/Header-Muster komplett lokal ohne KI-Tokens.", "• Quick-Rule Wizard & live preview evaluate sender/subject/header patterns completely locally without AI tokens."),
 								a.tr("• Kalender (Google, CalDAV & .ics-Einladungen inkl. Frei/Belegt-Prüfung & Live-Meeting-Pill), Kontakte (vCard, CardDAV, Google Sync, Dubletten-Merge) & Benachrichtigungen kosten 0 Tokens.", "• Calendar (Google, CalDAV & .ics invites incl. free/busy check & live-meeting pill), Contacts (vCard, CardDAV, Google Sync, duplicate merge) & alerts cost 0 tokens."),
