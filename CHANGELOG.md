@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.2 (2026-12-03)
+
+### Fixes
+- **Signature links for recipients:** contact lines with several fields (`T … · M …`, `E … · W …`) no longer become one link — previously two phone numbers were glued into one undialable `tel:` link and the website was hidden inside the `mailto:` link. Every field now gets its own label and link (`www.` addresses are linked too).
+- **Compact signature:** name, company and contact lines are sent as one block, so text-based readers no longer show one paragraph per line.
+
+### Improvements
+- **Signatures in the reading view:** the sender's signature (MailCove, Thunderbird, Gmail, Outlook or a plain-text `-- ` delimiter) is shown smaller and muted with an accent bar — on desktop, phone and in conversations.
+
 ## 0.9.1 (2026-12-03)
 
 ### Fixes & Usability
