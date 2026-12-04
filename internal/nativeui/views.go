@@ -2121,7 +2121,7 @@ func (a *App) renderComposeContent(c *ui.Context, inWindow bool) {
 					aiW = min(340, max(240, cw*0.36))
 				}
 				ui.Box(c).Width(1).FillHeight().Background(t.Border)
-				aiCol := ui.Scroll(c.Key("cmp-ai-col")).Width(aiW).Shrink(0)
+				aiCol := ui.Column(c.Key("cmp-ai-col")).Width(aiW).Shrink(0)
 				if inWindow {
 					aiCol.FillHeight()
 				} else {

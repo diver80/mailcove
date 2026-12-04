@@ -423,7 +423,7 @@ func TestComposeAIPromptGrowsAndReturnBreaksTheLine(t *testing.T) {
 	if !ok {
 		t.Fatalf("generate button missing, texts=%v", tt.Texts())
 	}
-	tt.ClickAt(gen.X-150, gen.Y+gen.H/2) // the prompt field left of it
+	tt.ClickAt(gen.X-40, gen.Y-30) // the prompt field above it (side-panel composer)
 	tt.Type("Freitag passt")
 	for _, line := range []string{"ab 14 Uhr", "Agenda vorab schicken", "Raum buchen"} {
 		tt.Key(0, ui.KeyEnter)
@@ -433,8 +433,14 @@ func TestComposeAIPromptGrowsAndReturnBreaksTheLine(t *testing.T) {
 	if app.composeAILoading || strings.Count(app.composeAIPrompt, "\n") != 3 {
 		t.Fatalf("Return must break the line, not generate: loading=%v prompt=%q", app.composeAILoading, app.composeAIPrompt)
 	}
-	after, _ := tt.Find("Antwort entwerfen")
-	if after.Y < before.Y+40 {
-		t.Fatalf("the prompt field should grow with its lines: quick actions at %v, before %v", after.Y, before.Y)
+	// The prompt composer is pinned to the panel's bottom and grows upward: the Generate button
+	// stays put and the quick actions stay reachable above it.
+	after, ok := tt.Find("Antwort entwerfen")
+	if !ok || after.Y != before.Y {
+		t.Fatalf("quick actions should stay in place while the prompt grows: at %v (found %v), before %v", after.Y, ok, before.Y)
+	}
+	gen2, ok := tt.Find("Generieren")
+	if !ok || gen2.Y != gen.Y {
+		t.Fatalf("Generate should stay pinned at the bottom: at %v, before %v", gen2.Y, gen.Y)
 	}
 }

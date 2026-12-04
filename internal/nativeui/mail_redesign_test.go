@@ -274,7 +274,7 @@ func TestComposeAIDockShortcutIsolationAndCalendarHiding(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected Generate button in Compose AI dock; texts=%v", tt.Texts())
 	}
-	tt.ClickAt(gen.X-60, gen.Y+gen.H/2)
+	tt.ClickAt(gen.X-60, gen.Y-30) // the prompt field sits above the Generate button
 	tt.Type("Kurz zusagen")
 	if app.composeAIPrompt != "Kurz zusagen" {
 		t.Fatalf("expected cmp-ai-prompt focused and typed, got %q", app.composeAIPrompt)
