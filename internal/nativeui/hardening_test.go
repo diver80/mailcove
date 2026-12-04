@@ -725,3 +725,11 @@ func TestReplyGoesToReplyTo(t *testing.T) {
 		t.Fatalf("without Reply-To: %q", got)
 	}
 }
+
+func TestLocalizeGCalReauth(t *testing.T) {
+	de := localizeError(errors.New("gcal_reauth"), "de")
+	en := localizeError(errors.New("gcal_reauth"), "en")
+	if !strings.Contains(de, "Mit Google verbinden") || !strings.Contains(en, "Connect Google Calendar") {
+		t.Fatalf("reauth hint must point to the reconnect button: de=%q en=%q", de, en)
+	}
+}

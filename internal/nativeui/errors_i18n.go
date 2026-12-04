@@ -69,6 +69,11 @@ func localizeError(err error, lang string) string {
 	case "outcome_unknown":
 		base = trLang(lang, "Zeitüberschreitung — Ergebnis unbekannt, bitte im Postfach prüfen", "Timed out — outcome unknown, please check your mailbox")
 		detail = ""
+	case "gcal_reauth":
+		base = trLang(lang,
+			"Google-Anmeldung abgelaufen oder widerrufen — bitte unter Einstellungen → Konten → Kalender „Mit Google verbinden“ erneut ausführen",
+			"Google sign-in expired or was revoked — reconnect under Settings → Accounts → Calendar (“Connect Google Calendar”)")
+		detail = ""
 	case "engine_offline":
 		base = trLang(lang, "Mail-Engine ist nicht verbunden", "Mail engine is not connected")
 		detail = ""

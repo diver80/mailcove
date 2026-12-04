@@ -39,6 +39,7 @@ var knownErrorCodes = map[string]bool{
 	"read_only": true, "account_not_enabled": true, "feature_disabled": true, "cross_account_move": true,
 	"not_found": true, "invalid_argument": true, "ambiguous": true,
 	"message_changed": true, "conflict": true, "outcome_unknown": true,
+	"gcal_reauth": true,
 }
 
 // ParseErrorCode splits "code: detail" / "feature_disabled:name" into a known code and its detail.
