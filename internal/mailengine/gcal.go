@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -248,6 +249,20 @@ func (e *Engine) DisconnectGoogleCal(ctx context.Context) error {
 	return nil
 }
 
+// errGCalReauth reports that the Google sign-in must be renewed; the UI turns the code into a
+// hint to reconnect (Settings → Accounts → Calendar).
+var errGCalReauth = errors.New("gcal_reauth")
+
+// gcalNeedsReauth reports whether a token refresh failed because Google no longer accepts the
+// refresh token (OAuth "invalid_grant"), as opposed to a network or server error.
+func gcalNeedsReauth(err error) bool {
+	var re *oauth2.RetrieveError
+	if errors.As(err, &re) && re.ErrorCode == "invalid_grant" {
+		return true
+	}
+	return strings.Contains(err.Error(), "invalid_grant")
+}
+
 func (e *Engine) saveGCalToken(tok *oauth2.Token) error {
 	b, err := json.Marshal(tok)
 	if err != nil {
@@ -276,6 +291,11 @@ func (e *Engine) loadGCalHTTPClient(ctx context.Context) (*http.Client, error) {
 	ts := oauthCfg.TokenSource(tokCtx, &tok)
 	fresh, err := ts.Token()
 	if err != nil {
+		if gcalNeedsReauth(err) {
+			// The refresh token is dead (revoked, password change, or a Google Cloud app still
+			// in "Testing", whose refresh tokens expire after 7 days): only a new sign-in helps.
+			return nil, errGCalReauth
+		}
 		return nil, fmt.Errorf("Google Token-Aktualisierung fehlgeschlagen: %w", err)
 	}
 	if fresh.AccessToken != tok.AccessToken || !fresh.Expiry.Equal(tok.Expiry) {
@@ -382,15 +402,15 @@ type gcalEventPayload struct {
 			Label          string `json:"label,omitempty"`
 		} `json:"entryPoints,omitempty"`
 	} `json:"conferenceData,omitempty"`
-	ETag              string   `json:"etag,omitempty"`
-	RecurringEventID  string   `json:"recurringEventId,omitempty"`
+	ETag              string `json:"etag,omitempty"`
+	RecurringEventID  string `json:"recurringEventId,omitempty"`
 	OriginalStartTime *struct {
 		DateTime string `json:"dateTime,omitempty"`
 		Date     string `json:"date,omitempty"`
 		TimeZone string `json:"timeZone,omitempty"`
 	} `json:"originalStartTime,omitempty"`
 	Recurrence []string `json:"recurrence,omitempty"`
-	Start            struct {
+	Start      struct {
 		DateTime string `json:"dateTime,omitempty"`
 		Date     string `json:"date,omitempty"`
 		TimeZone string `json:"timeZone,omitempty"`

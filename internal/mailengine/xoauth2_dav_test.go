@@ -3,6 +3,7 @@ package mailengine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -11,6 +12,8 @@ import (
 	"time"
 
 	"golang.org/x/oauth2"
+
+	"github.com/diver80/mailcove/internal/backend"
 
 	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/secretstore"
@@ -156,5 +159,19 @@ END:VCARD</card:address-data>
 	cts, err := eng.ListContacts(context.Background(), "erika")
 	if err != nil || len(cts) != 1 || cts[0].Email != "erika@example.org" {
 		t.Fatalf("expected CardDAV contact stored, got %+v err=%v", cts, err)
+	}
+}
+
+// A dead Google refresh token (revoked, or a "Testing" Cloud app after 7 days) becomes the
+// gcal_reauth code, so the UI can ask for a new sign-in instead of showing the raw OAuth error.
+func TestGCalInvalidGrantNeedsReauth(t *testing.T) {
+	if !gcalNeedsReauth(&oauth2.RetrieveError{ErrorCode: "invalid_grant", ErrorDescription: "Token has been expired or revoked."}) {
+		t.Fatal("invalid_grant must ask for a new sign-in")
+	}
+	if gcalNeedsReauth(&oauth2.RetrieveError{ErrorCode: "temporarily_unavailable"}) || gcalNeedsReauth(errors.New("dial tcp: timeout")) {
+		t.Fatal("network/server errors must not ask for a new sign-in")
+	}
+	if code, _ := backend.ParseErrorCode(errGCalReauth.Error()); code != "gcal_reauth" {
+		t.Fatalf("errGCalReauth must carry the gcal_reauth code, got %q", code)
 	}
 }
