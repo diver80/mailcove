@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.3 (2026-12-04)
+
+### Improvements
+- **Calmer side panels:** the AI Assistant and the AI writing assistant while composing share one look — a header with the active model as a small pill (provider and model settings fold away until you click it), quick prompts and quick actions as a clear list with icons and short hints, and a prominent, accent-tinted input pinned to the bottom so it is no longer overlooked. The web preview uses the same close button.
+
+### Fixes
+- **Expired Google sign-in:** when Google no longer accepts the stored sign-in (`invalid_grant`, e.g. a Google Cloud app still in “Testing”, whose sign-ins expire after 7 days), MailCove now explains how to reconnect (Settings → Accounts → Calendar) instead of showing the raw OAuth error.
+
 ## 0.9.2 (2026-12-03)
 
 ### Fixes
