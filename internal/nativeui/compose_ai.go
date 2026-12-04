@@ -393,6 +393,10 @@ func (a *App) renderComposeAIAssist(c *ui.Context) {
 	if !a.composeAIOpen {
 		return
 	}
+	if !a.isPhone() {
+		a.renderComposeAIPanel(c)
+		return
+	}
 	t := c.Theme()
 	hasReplySource := a.composeSourceMsg != nil || a.composeReplyTo != ""
 	modelHint := strings.TrimSpace(a.agentModel)
@@ -472,51 +476,131 @@ func (a *App) renderComposeAIAssist(c *ui.Context) {
 			}
 		})
 
-		if a.composeAILoading {
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Padding(4, 0).Children(func() {
-				ui.Spinner(c)
-				ui.Text(c, a.tr("KI formuliert Vorschlag…", "AI is drafting suggestion…")).FontSize(11.5).TextColor(t.TextMuted)
+		a.renderComposeAIOutput(c)
+	})
+}
+
+// renderComposeAIPanel is the desktop compose window's AI side panel, in the shared side-panel
+// look: header with the model pill, quick actions as a list, the result, and the prompt
+// composer pinned to the bottom.
+func (a *App) renderComposeAIPanel(c *ui.Context) {
+	t := c.Theme()
+	hasReplySource := a.composeSourceMsg != nil || a.composeReplyTo != ""
+	busy := a.composeAILoading
+	ui.Column(c.Key("cmp-ai-box")).Fill().Background(t.Surface).Children(func() {
+		a.sidePanelHeader(c, "cmp-ai-hd", iconSparkles, a.tr("KI-Hilfe beim Schreiben", "AI Writing Assistant"),
+			func() { a.renderCopilotModelPill(c, "cmp-ai-model-pill") },
+			func() {
+				if a.composeAIUndoReady && !busy {
+					if iconBtn(c.Key("cmp-ai-undo"), iconUndo, a.tr("KI-Text rückgängig", "Undo AI text"), t.TextMuted, false).Clicked() {
+						a.undoComposeAIApply()
+					}
+				}
+			},
+			"", func() { a.composeAIOpen = false })
+		if a.copilotModelOpen {
+			ui.Column(c.Key("cmp-ai-settings")).FillWidth().Padding(10, 12).Gap(8).Background(t.Background).
+				BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
+				a.renderCopilotModelSettings(c)
 			})
 		}
-
-		if a.composeAIError != "" {
-			ui.Text(c, a.composeAIError).FontSize(11.5).TextColor(t.Danger)
-		}
-
-		if len(a.composeAIReview) > 0 {
-			ui.Column(c.Key("cmp-ai-review-box")).FillWidth().Padding(6, 8).Radius(6).
-				Background(withAlpha(t.Warning, 0.12)).Border(1, withAlpha(t.Warning, 0.40)).Gap(3).Children(func() {
-				ui.Text(c, a.tr("KI-Prüfhinweise:", "AI review notes:")).FontSize(11.5).Bold().TextColor(t.Warning)
-				for _, issue := range a.composeAIReview {
-					ui.Text(c, "• "+issue).FontSize(11.5).TextColor(t.Text)
+		ui.Scroll(c.Key("cmp-ai-scroll")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Padding(12).Gap(8).Children(func() {
+				a.renderComposeAIOutput(c)
+				sidePanelSectionLabel(c, a.tr("Schnellaktionen", "Quick actions"))
+				if hasReplySource {
+					if sidePanelSuggestion(c, "cmp-ai-reply", iconReply, a.tr("Antwort entwerfen", "Draft Reply"), a.tr("Antwort auf die Original-Mail", "Reply to the original email"), busy) {
+						a.RunComposeAI(context.Background(), "draft_reply", "")
+					}
+				}
+				if sidePanelSuggestion(c, "cmp-ai-improve", iconSparkles, a.tr("Verbessern", "Polish"), a.tr("Klarer und flüssiger formulieren", "Clearer, smoother wording"), busy) {
+					a.RunComposeAI(context.Background(), "improve_draft", "")
+				}
+				if sidePanelSuggestion(c, "cmp-ai-short", iconPen, a.tr("Kürzer", "Shorter"), a.tr("Auf das Wesentliche kürzen", "Cut to the essentials"), busy) {
+					a.RunComposeAI(context.Background(), "improve_draft", "kurz")
+				}
+				if sidePanelSuggestion(c, "cmp-ai-formal", iconPen, a.tr("Formeller", "More Formal"), a.tr("Höflicher, geschäftlicher Ton", "Polite, business tone"), busy) {
+					a.RunComposeAI(context.Background(), "improve_draft", "formal")
+				}
+				if sidePanelSuggestion(c, "cmp-ai-trans", iconGlobe, "DE ⇄ EN", a.tr("Entwurf zwischen Deutsch und Englisch übersetzen", "Translate draft between German and English"), busy) {
+					a.RunComposeAI(context.Background(), "translate_draft", "")
+				}
+				if sidePanelSuggestion(c, "cmp-ai-review", iconShieldChk, a.tr("Prüfen", "Review"), a.tr("Fehlende Punkte, Tonfall, vergessene Anhänge", "Missed questions, tone, forgotten attachments"), busy) {
+					a.RunComposeAI(context.Background(), "review_draft", "")
 				}
 			})
+		})
+		goLabel := a.tr("Generieren", "Generate")
+		if busy {
+			goLabel = a.tr("Läuft…", "Working…")
 		}
-
-		if a.composeAIResult != "" {
-			ui.Column(c.Key("cmp-ai-preview")).FillWidth().Padding(8, 10).Radius(6).
-				Background(t.Background).Border(1, t.Border).Gap(6).Children(func() {
-				if a.composeAISubject != "" {
-					ui.Text(c, a.tr("Betreff: ", "Subject: ")+a.composeAISubject).FontSize(11.5).Bold().TextColor(t.Accent).Selectable()
-				}
-				ui.Scroll(c.Key("cmp-ai-prev-scroll")).FillWidth().MaxHeight(140).Children(func() {
-					ui.Text(c, a.composeAIResult).FontSize(12).TextColor(t.Text).Selectable()
-				})
-				ui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
-					if ui.PrimaryButton(c.Key("cmp-ai-apply"), a.tr("Übernehmen", "Use Draft")).Tooltip(a.tr("Ersetzt deinen Entwurfstext (Signatur & Zitat bleiben erhalten)", "Replaces your draft text (keeps signature & reply quote)")).Clicked() {
-						a.applyComposeAIResult(true)
-					}
-					if ui.Button(c.Key("cmp-ai-insert"), a.tr("Einfügen", "Insert")).Tooltip(a.tr("Fügt den Text zusätzlich an der Cursorposition ein", "Inserts text without replacing existing draft")).Clicked() {
-						a.applyComposeAIResult(false)
-					}
-					ui.Spacer(c)
-					if ui.Button(c.Key("cmp-ai-discard"), a.tr("Verwerfen", "Dismiss")).Clicked() {
-						a.composeAIResult = ""
-						a.composeAISubject = ""
-						a.composeAIReview = nil
-					}
-				})
-			})
+		res := sidePanelComposer(c, sidePanelComposerOpts{
+			Key:         "cmp-ai-prompt",
+			Text:        &a.composeAIPrompt,
+			Placeholder: a.tr("Was soll die KI schreiben oder ändern?", "What should the AI write or change?"),
+			Focus:       &a.focusComposeAI,
+			Busy:        busy,
+			SendLabel:   goLabel,
+			SendIcon:    iconSparkles,
+			SendTip:     a.tr("Generieren (⌘↩)", "Generate (⌘↩)"),
+			Hint:        a.tr("⌘↩ zum Generieren", "⌘↩ to generate"),
+		})
+		if res.Shortcut {
+			a.composeAIHandledEnter = true
+		}
+		if res.Submitted() && !busy {
+			a.RunComposeAI(context.Background(), "", "")
 		}
 	})
+}
+
+// renderComposeAIOutput shows progress, errors, review notes and the suggested text.
+func (a *App) renderComposeAIOutput(c *ui.Context) {
+	t := c.Theme()
+	if a.composeAILoading {
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Padding(4, 0).Children(func() {
+			ui.Spinner(c)
+			ui.Text(c, a.tr("KI formuliert Vorschlag…", "AI is drafting suggestion…")).FontSize(11.5).TextColor(t.TextMuted)
+		})
+	}
+
+	if a.composeAIError != "" {
+		ui.Text(c, a.composeAIError).FontSize(11.5).TextColor(t.Danger)
+	}
+
+	if len(a.composeAIReview) > 0 {
+		ui.Column(c.Key("cmp-ai-review-box")).FillWidth().Padding(6, 8).Radius(6).
+			Background(withAlpha(t.Warning, 0.12)).Border(1, withAlpha(t.Warning, 0.40)).Gap(3).Children(func() {
+			ui.Text(c, a.tr("KI-Prüfhinweise:", "AI review notes:")).FontSize(11.5).Bold().TextColor(t.Warning)
+			for _, issue := range a.composeAIReview {
+				ui.Text(c, "• "+issue).FontSize(11.5).TextColor(t.Text)
+			}
+		})
+	}
+
+	if a.composeAIResult != "" {
+		ui.Column(c.Key("cmp-ai-preview")).FillWidth().Padding(8, 10).Radius(6).
+			Background(t.Background).Border(1, t.Border).Gap(6).Children(func() {
+			if a.composeAISubject != "" {
+				ui.Text(c, a.tr("Betreff: ", "Subject: ")+a.composeAISubject).FontSize(11.5).Bold().TextColor(t.Accent).Selectable()
+			}
+			ui.Scroll(c.Key("cmp-ai-prev-scroll")).FillWidth().MaxHeight(140).Children(func() {
+				ui.Text(c, a.composeAIResult).FontSize(12).TextColor(t.Text).Selectable()
+			})
+			ui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
+				if ui.PrimaryButton(c.Key("cmp-ai-apply"), a.tr("Übernehmen", "Use Draft")).Tooltip(a.tr("Ersetzt deinen Entwurfstext (Signatur & Zitat bleiben erhalten)", "Replaces your draft text (keeps signature & reply quote)")).Clicked() {
+					a.applyComposeAIResult(true)
+				}
+				if ui.Button(c.Key("cmp-ai-insert"), a.tr("Einfügen", "Insert")).Tooltip(a.tr("Fügt den Text zusätzlich an der Cursorposition ein", "Inserts text without replacing existing draft")).Clicked() {
+					a.applyComposeAIResult(false)
+				}
+				ui.Spacer(c)
+				if ui.Button(c.Key("cmp-ai-discard"), a.tr("Verwerfen", "Dismiss")).Clicked() {
+					a.composeAIResult = ""
+					a.composeAISubject = ""
+					a.composeAIReview = nil
+				}
+			})
+		})
+	}
 }

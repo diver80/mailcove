@@ -15,27 +15,17 @@ import (
 func (a *App) renderCopilotPane(c *ui.Context) {
 	t := c.Theme()
 	ui.Column(c).Fill().MinWidth(280).Background(t.Surface).Children(func() {
-		// AI Assistant header + provider/model controls
-		ui.Column(c).FillWidth().Padding(10, 12).Gap(8).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Icon(c, iconSparkles).Size(15, 15).TextColor(t.Accent)
-				ui.Text(c, a.tr("KI-Assistent", "AI Assistant")).FontSize(13.5).Bold().Grow(1)
-				if a.chatStreaming {
-					ui.Spinner(c)
-					if iconBtn(c.Key("cp-stop"), iconStop, a.tr("Generierung stoppen", "Stop generating"), t.Danger, false).Clicked() && a.chatCancel != nil {
-						a.chatCancel()
-					}
-				} else if len(a.chatEntries) > 0 {
-					if iconBtn(c.Key("cp-clear"), iconTrash, a.tr("Chat leeren", "Clear chat"), t.TextMuted, false).Clicked() {
-						a.ClearChat()
-					}
-				}
-				if ui.Button(c.Key("cp-close"), "✕").Padding(2, 6).Tooltip(a.tr("KI-Assistent schließen (⌘J)", "Close AI Assistant (⌘J)")).Clicked() {
-					a.showCopilot = false
-				}
+		a.sidePanelHeader(c, "cp-hd", iconSparkles, a.tr("KI-Assistent", "AI Assistant"),
+			func() { a.renderCopilotModelPill(c, "cp-model-pill") },
+			func() { a.renderCopilotHeaderActions(c, false) },
+			a.tr("KI-Assistent schließen (⌘J)", "Close AI Assistant (⌘J)"),
+			func() { a.showCopilot = false })
+		if a.copilotModelOpen {
+			ui.Column(c.Key("cp-settings")).FillWidth().Padding(10, 12).Gap(8).Background(t.Background).
+				BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
+				a.renderCopilotModelSettings(c)
 			})
-			a.renderCopilotControls(c, false)
-		})
+		}
 		if !a.isPhone() && isMailNav(a.navID) && a.selectedMsg != nil && a.hasInspectorAIContent() {
 			ui.Scroll(c.Key("cp-insp-scroll")).FillWidth().MaxHeight(340).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 				ui.Column(c).FillWidth().Padding(10, 12).Children(func() {
@@ -47,11 +37,59 @@ func (a *App) renderCopilotPane(c *ui.Context) {
 	})
 }
 
-// renderCopilotControls shows the provider and model choice and the quick prompts (the phone's
-// with the daily briefing, which the desktop has in its toolbar).
+// renderCopilotHeaderActions shows stop (while streaming) or clear chat in the panel header.
+func (a *App) renderCopilotHeaderActions(c *ui.Context, phone bool) {
+	t := c.Theme()
+	if a.chatStreaming {
+		ui.Spinner(c)
+		if iconBtn(c.Key("cp-stop"), iconStop, a.tr("Generierung stoppen", "Stop generating"), t.Danger, false).Clicked() && a.chatCancel != nil {
+			a.chatCancel()
+		}
+	} else if len(a.chatEntries) > 0 {
+		if iconBtn(c.Key("cp-clear"), iconTrash, a.tr("Chat leeren", "Clear chat"), t.TextMuted, false).Clicked() {
+			a.ClearChat()
+		}
+	}
+}
+
+// copilotModelLabel is the short "backend · model" text of the model pill.
+func (a *App) copilotModelLabel() string {
+	backend := strings.TrimSpace(a.providerLabel)
+	if backend == "" {
+		backend = strings.TrimSpace(a.agentBackend)
+	}
+	model := strings.TrimSpace(a.agentModel)
+	if model == "" {
+		model = a.tr("Standard", "Default")
+	}
+	if backend == "" {
+		return truncateText(model, 34)
+	}
+	return truncateText(backend+" · "+model, 34)
+}
+
+// renderCopilotModelPill shows the active backend/model under the panel title; a click
+// unfolds the provider and model settings, which stay out of the way otherwise.
+func (a *App) renderCopilotModelPill(c *ui.Context, key string) {
+	if sidePanelPill(c, key, a.copilotModelLabel(), a.tr("KI-Anbieter und Modell wählen", "Choose AI provider and model"), a.copilotModelOpen) {
+		a.copilotModelOpen = !a.copilotModelOpen
+	}
+}
+
+// renderCopilotControls is the phone's settings strip: the model pill and, unfolded, the
+// provider and model choice (the quick prompts live in the chat's empty state).
 func (a *App) renderCopilotControls(c *ui.Context, phone bool) {
+	a.renderCopilotModelPill(c, "ph-cp-model-pill")
+	if a.copilotModelOpen {
+		a.renderCopilotModelSettings(c)
+	}
+}
+
+// renderCopilotModelSettings shows the provider and model choice.
+func (a *App) renderCopilotModelSettings(c *ui.Context) {
 	t := c.Theme()
 	cliHint, hasCLIHint := ai.CLIModelHints(a.agentBackend)
+	sidePanelSectionLabel(c, a.tr("Anbieter & Modell", "Provider & model"))
 	ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
 		if len(a.providerLabels) > 0 {
 			label := a.providerLabel
@@ -84,31 +122,15 @@ func (a *App) renderCopilotControls(c *ui.Context, phone bool) {
 	if a.modelsError != "" {
 		ui.Text(c, a.tr("Modelle nicht ladbar: ", "Could not load models: ")+a.modelsError).FontSize(11).TextColor(t.Warning)
 	}
-	// Quick prompt chips
-	ui.Row(c).FillWidth().Gap(6).Wrap().Children(func() {
-		if ui.Button(c.Key("qp-action"), a.tr("Action-Mails", "Action Mail")).Clicked() {
-			a.SendCopilotPrompt(context.Background(), a.tr(
-				"Welche ungelesenen Mails erfordern heute eine Antwort oder Entscheidung von mir?",
-				"Which unread emails require a reply or decision from me today?",
-			))
-		}
-		if ui.Button(c.Key("qp-free"), a.tr("Freie Slots", "Free Slots")).Clicked() {
-			a.SendCopilotPrompt(context.Background(), a.tr(
-				"Prüfe meinen Kalender für heute und morgen und nenne freie Zeitfenster.",
-				"Check my calendar for today and tomorrow and list free time slots.",
-			))
-		}
-		if ui.Button(c.Key("qp-followup"), a.tr("Follow-ups", "Follow-ups")).Clicked() {
-			a.SendCopilotPrompt(context.Background(), a.tr(
-				"Prüfe meine letzten Mails der vergangenen 7 Tage: Wo warte ich noch auf eine Rückmeldung oder sollte nachfassen? Liste konkrete offene Threads mit Empfänger und schlage bei Bedarf Nachfass-Entwürfe vor.",
-				"Check my recent emails from the last 7 days: where am I still waiting for a reply or need to follow up? List open threads with recipients and offer follow-up drafts if helpful.",
-			))
-		}
-		if ui.Button(c.Key("qp-brief"), a.tr("Tagesbriefing", "Daily briefing")).Clicked() {
-			a.OpenDayBriefing(context.Background())
-		}
+}
+
+// renderCopilotSuggestions lists the quick prompts as full-width rows.
+func (a *App) renderCopilotSuggestions(c *ui.Context) {
+	busy := a.chatStreaming
+	ui.Column(c.Key("cp-sugg")).FillWidth().Gap(6).Children(func() {
 		if a.selectedMsg != nil {
-			if ui.Button(c.Key("qp-sel"), a.tr("Diese Mail", "This Email")).Clicked() {
+			if sidePanelSuggestion(c, "qp-sel", iconMail, a.tr("Diese Mail", "This email"),
+				a.tr("Zusammenfassen und nächsten Schritt vorschlagen", "Summarize and suggest the next step"), busy) {
 				a.SendCopilotPrompt(context.Background(), a.tr(
 					"Fasse die aktuell ausgewählte Mail zusammen und schlage die nächste sinnvolle Aktion oder einen Antwort-Entwurf vor.",
 					"Summarize the currently selected email and suggest the next best action or reply draft.",
@@ -116,15 +138,39 @@ func (a *App) renderCopilotControls(c *ui.Context, phone bool) {
 			}
 		}
 		if checkedCount := len(a.CheckedMessageIDs()); checkedCount > 0 {
-			lbl := a.trf("%d Markierte", "%d Selected", checkedCount)
-			btn := ui.Button(c.Key("qp-checked"), lbl).Border(1, withAlpha(t.Accent, 0.65)).Background(withAlpha(t.Accent, 0.14))
-			if btn.Clicked() {
+			if sidePanelSuggestion(c, "qp-checked", iconCheck, a.trf("%d markierte Mails", "%d selected emails", checkedCount),
+				a.tr("Zusammenhänge und offene Aktionen", "Connections and open action items"), busy) {
 				a.SendCopilotPrompt(context.Background(), a.trf(
 					"Fasse die %d markierten Mails kurz zusammen, zeige Zusammenhänge und nenne offene Aktionen.",
 					"Briefly summarize the %d marked emails, highlight connections, and list open action items.",
 					checkedCount,
 				))
 			}
+		}
+		if sidePanelSuggestion(c, "qp-action", iconBolt, a.tr("Action-Mails", "Action emails"),
+			a.tr("Was braucht heute eine Antwort von mir?", "What needs a reply from me today?"), busy) {
+			a.SendCopilotPrompt(context.Background(), a.tr(
+				"Welche ungelesenen Mails erfordern heute eine Antwort oder Entscheidung von mir?",
+				"Which unread emails require a reply or decision from me today?",
+			))
+		}
+		if sidePanelSuggestion(c, "qp-free", iconCal, a.tr("Freie Slots", "Free slots"),
+			a.tr("Freie Zeitfenster heute und morgen", "Free time today and tomorrow"), busy) {
+			a.SendCopilotPrompt(context.Background(), a.tr(
+				"Prüfe meinen Kalender für heute und morgen und nenne freie Zeitfenster.",
+				"Check my calendar for today and tomorrow and list free time slots.",
+			))
+		}
+		if sidePanelSuggestion(c, "qp-followup", iconReply, a.tr("Follow-ups", "Follow-ups"),
+			a.tr("Wo warte ich noch auf Rückmeldung?", "Where am I still waiting for a reply?"), busy) {
+			a.SendCopilotPrompt(context.Background(), a.tr(
+				"Prüfe meine letzten Mails der vergangenen 7 Tage: Wo warte ich noch auf eine Rückmeldung oder sollte nachfassen? Liste konkrete offene Threads mit Empfänger und schlage bei Bedarf Nachfass-Entwürfe vor.",
+				"Check my recent emails from the last 7 days: where am I still waiting for a reply or need to follow up? List open threads with recipients and offer follow-up drafts if helpful.",
+			))
+		}
+		if sidePanelSuggestion(c, "qp-brief", iconBookOpen, a.tr("Tagesbriefing", "Daily briefing"),
+			a.tr("Mails, Termine und offene Punkte von heute", "Today's mail, events and open items"), busy) {
+			a.OpenDayBriefing(context.Background())
 		}
 	})
 }
@@ -139,12 +185,16 @@ func (a *App) renderCopilotChat(c *ui.Context, phone bool) {
 	ui.Scroll(c.Key("cp-scroll")).TrackScroll(&a.widgets.chatScroll).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Column(c).FillWidth().Padding(12).Gap(10).Children(func() {
 			if len(a.chatEntries) == 0 {
-				ui.Column(c).FillWidth().Padding(14).Radius(10).Background(t.Background).Border(1, t.Border).Gap(6).Children(func() {
-					ui.Text(c, a.tr("Direkter Live-Zugriff auf Mail & Kalender", "Direct Live Access to Mail & Calendar")).FontSize(12.5).Bold()
-					ui.Text(c, a.tr(
-						"Frage nach Postfach-Prioritäten, offenen Terminen, Antwort-Entwürfen oder starte ein Tages-Briefing. Schreibende Aktionen (Entwurf, Termin, Gelesen-Status) schlägt der Assistent nur vor — ausgeführt wird erst nach deinem Klick.",
-						"Ask about inbox priorities, upcoming events, reply drafts, or start a daily briefing. Write actions (draft, event, read status) are only proposed — nothing runs until you click.",
-					)).FontSize(12).TextColor(t.TextMuted)
+				ui.Column(c.Key("cp-empty")).FillWidth().Gap(12).Children(func() {
+					ui.Column(c).FillWidth().Gap(4).Padding(4, 2).Children(func() {
+						ui.Text(c, a.tr("Wie kann ich helfen?", "How can I help?")).FontSize(15).Bold()
+						ui.Text(c, a.tr(
+							"Live-Zugriff auf Mail & Kalender. Schreibende Aktionen schlage ich nur vor — ausgeführt wird erst nach deinem Klick.",
+							"Live access to mail & calendar. Write actions are only proposed — nothing runs until you click.",
+						)).FontSize(11.5).TextColor(t.TextMuted)
+					})
+					sidePanelSectionLabel(c, a.tr("Vorschläge", "Suggestions"))
+					a.renderCopilotSuggestions(c)
 				})
 			}
 			for _, entry := range a.chatEntries {
@@ -199,14 +249,27 @@ func (a *App) renderCopilotChat(c *ui.Context, phone bool) {
 		})
 	})
 
-	// Composer input at bottom
-	ui.Divider(c)
-	ui.Column(c).FillWidth().Padding(10, 12).Gap(8).Children(func() {
-		ph := a.tr("Frage deinen KI-Assistenten (⌘Enter zum Senden)…", "Ask your AI Assistant (⌘Enter to send)…")
-		if phone {
-			ph = a.tr("Frage deinen KI-Assistenten…", "Ask your AI Assistant…")
-		}
-		if checkedCount := len(a.CheckedMessageIDs()); checkedCount > 0 {
+	// Composer pinned at the bottom.
+	ph := a.tr("Frag deinen KI-Assistenten…", "Ask your AI Assistant…")
+	hint := a.tr("⌘↩ zum Senden", "⌘↩ to send")
+	if phone {
+		hint = ""
+	}
+	res := sidePanelComposer(c, sidePanelComposerOpts{
+		Key:         "cp-input",
+		Text:        &a.chatInput,
+		Placeholder: ph,
+		Focus:       &a.focusChat,
+		Busy:        a.chatStreaming,
+		SendLabel:   a.tr("Senden", "Send"),
+		SendIcon:    iconSend,
+		SendTip:     a.tr("Nachricht senden (⌘Enter)", "Send message (⌘Enter)"),
+		Hint:        hint,
+		Above: func() {
+			checkedCount := len(a.CheckedMessageIDs())
+			if checkedCount == 0 {
+				return
+			}
 			ui.Row(c.Key("cp-ctx-checked")).FillWidth().AlignItems(ui.Center).Gap(6).Padding(4, 8).Radius(6).Background(withAlpha(t.Accent, 0.12)).Border(1, withAlpha(t.Accent, 0.35)).Children(func() {
 				ui.Icon(c, iconCheck).Size(12, 12).TextColor(t.Accent).Shrink(0)
 				ctxLbl := a.trf("Kontext: %d markierte Mails", "Context: %d marked emails", checkedCount)
@@ -217,26 +280,11 @@ func (a *App) renderCopilotChat(c *ui.Context, phone bool) {
 				}
 				ui.Text(c, ctxLbl).FontSize(11).TextColor(t.Accent).Grow(1).SingleLine()
 			})
-		}
-		ta := ui.TextArea(c.Key("cp-input"), &a.chatInput).Placeholder(ph).FillWidth().Height(68).CaretWidth(2)
-		if a.focusChat {
-			ta.Focus()
-			a.focusChat = false
-		}
-		if ta.Shortcut(ui.Cmd, ui.KeyEnter) {
-			a.SendCopilotPrompt(context.Background(), a.chatInput)
-		}
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, a.agentBackend).FontSize(11).TextColor(t.TextMuted).Grow(1).SingleLine()
-			btn := iconLabelBtn(c.Key("cp-send"), iconSend, a.tr("Senden", "Send"), true, a.tr("Nachricht senden (⌘Enter)", "Send message (⌘Enter)"))
-			if a.chatStreaming {
-				btn.Disabled(true)
-			}
-			if btn.Clicked() {
-				a.SendCopilotPrompt(context.Background(), a.chatInput)
-			}
-		})
+		},
 	})
+	if res.Shortcut || (res.Clicked && !a.chatStreaming) {
+		a.SendCopilotPrompt(context.Background(), a.chatInput)
+	}
 }
 
 // renderActionCard shows a proposed write action with every detail and Execute/Discard buttons.

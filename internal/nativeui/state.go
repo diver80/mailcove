@@ -399,6 +399,7 @@ type App struct {
 	hiddenCalsLoaded   bool            // whether hiddenCalendars was initialized from config.json
 	calFilterOpen      bool            // multi-select calendar popover state
 	showCopilot        bool
+	copilotModelOpen   bool // the AI panel's provider/model settings are unfolded
 	hideSidebar        bool
 	notifyEnabled      bool
 

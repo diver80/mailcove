@@ -298,6 +298,7 @@ func TestReviewSecuritySanitizerSSRFAndDailyUXFixes(t *testing.T) {
 	if app.modelsError != "" {
 		t.Fatalf("claude-cli must not set modelsError, got %q", app.modelsError)
 	}
+	app.copilotModelOpen = true // the model chips live in the folded-away model settings
 	tt := ui.NewTester(app.RenderMain, 1400, 900)
 	tt.Frame()
 	if _, ok := tt.Find("opus"); !ok {

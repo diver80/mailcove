@@ -660,7 +660,7 @@ func (a *App) renderWebPreviewPane(c *ui.Context) {
 			if iconBtn(c.Key("wp-cfg"), iconSettings, a.tr("Auto-Link-Regeln konfigurieren", "Configure Auto-Link rules"), ui.Color{}, false).Clicked() {
 				a.OpenSettings()
 			}
-			if ui.Button(c.Key("wp-close"), "✕").Padding(2, 7).Clicked() {
+			if iconBtn(c.Key("wp-close"), iconX, a.tr("Web-Vorschau schließen", "Close web preview"), t.TextMuted, false).Clicked() {
 				p.open = false
 				p.autoOpened = false
 			}
