@@ -333,8 +333,10 @@ func (a *App) renderContactsWorkspace(c *ui.Context) {
 
 	ui.Column(c).Fill().Background(t.Background).Children(func() {
 		// Top header bar
-		ui.Row(c).FillWidth().Padding(10, 14).Gap(8).Wrap().AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-			ui.Icon(c, iconUsers).Size(17, 17).TextColor(t.Accent)
+		ui.Row(c).FillWidth().Padding(10, 14).Gap(10).Wrap().AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
+			ui.Box(c).Size(28, 28).Radius(8).Background(withAlpha(t.Accent, 0.14)).Center().Shrink(0).Children(func() {
+				ui.Icon(c, iconUsers).Size(15, 15).TextColor(t.Accent)
+			})
 			ui.Text(c, a.tr("Kontakte", "Contacts")).FontSize(15).Bold().Grow(1)
 			ui.Text(c, a.trf("%d Einträge", "%d entries", len(ct.list))).FontSize(11.5).TextColor(t.TextMuted).Shrink(0)
 			if iconLabelBtn(c.Key("ct-new"), iconUserPlus, a.tr("Neuer Kontakt", "New Contact"), true, a.tr("Neuen Kontakt anlegen", "Create new contact")).Clicked() {
@@ -412,9 +414,9 @@ func (a *App) renderContactsWorkspace(c *ui.Context) {
 			if ct.statusErr {
 				clr = t.Danger
 			}
-			ui.Row(c).FillWidth().Padding(6, 14).Background(withAlpha(clr, 0.12)).BorderWidth(0, 0, 1, 0).BorderColor(withAlpha(clr, 0.35)).Children(func() {
+			ui.Row(c).FillWidth().Padding(6, 14).Gap(8).AlignItems(ui.Center).Background(withAlpha(clr, 0.12)).BorderWidth(0, 0, 1, 0).BorderColor(withAlpha(clr, 0.35)).Children(func() {
 				ui.Text(c, ct.statusMsg).FontSize(12).TextColor(clr).Grow(1)
-				if ui.Button(c.Key("ct-st-x"), "✕").Padding(2, 6).Clicked() {
+				if iconBtn(c.Key("ct-st-x"), iconX, a.tr("Schließen", "Close"), clr, false).Padding(3, 5).Clicked() {
 					ct.statusMsg = ""
 				}
 			})
@@ -431,15 +433,21 @@ func (a *App) renderContactsWorkspace(c *ui.Context) {
 				})
 
 				if len(ct.list) == 0 {
-					ui.Column(c).Fill().Center().Padding(24).Gap(8).Children(func() {
-						ui.Text(c, a.tr("Keine Kontakte gefunden", "No contacts found")).FontSize(13).Bold()
-						ui.Text(c, a.tr("Lege einen Kontakt an, importiere eine .vcf-Datei oder synchronisiere Google Kontakte.", "Create a contact, import a .vcf file, or sync Google Contacts.")).FontSize(12).TextColor(t.TextMuted)
-					})
+					emptyStateView(c, iconUsers,
+						a.tr("Keine Kontakte gefunden", "No contacts found"),
+						a.tr("Lege einen Kontakt an, importiere eine .vcf-Datei oder synchronisiere Google Kontakte.", "Create a contact, import a .vcf file, or sync Google Contacts."),
+						nil,
+					)
 					return
 				}
 
 				// A virtual list: only the visible rows are built, so thousands of contacts stay fast.
 				ls := &ct.listState
+				selAlpha := float32(0.15)
+				if !t.Dark {
+					selAlpha = 0.11
+				}
+				ls.SelectionColor = withAlpha(t.Accent, selAlpha)
 				ls.Key = func(row int) any {
 					if row >= 0 && row < len(ct.list) {
 						return ct.list[row].ID
@@ -452,37 +460,58 @@ func (a *App) renderContactsWorkspace(c *ui.Context) {
 					}
 					r := ct.list[i]
 					sel := !ct.editingNew && r.ID == ct.selectedID
-					bg := t.Background
-					if sel {
-						bg = withAlpha(t.Accent, 0.14)
+					title := r.DisplayName
+					if title == "" {
+						title = r.Email
 					}
-					row := ui.Column(c.Key("ct-row-"+r.ID)).FillWidth().Padding(9, 12).Gap(2).Background(bg).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-						ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-							title := r.DisplayName
-							if title == "" {
-								title = r.Email
+					seed := r.Email
+					if title != "" && r.Email != "" && title != r.Email {
+						seed = title + " <" + r.Email + ">"
+					} else if seed == "" {
+						seed = title
+					}
+					row := ui.Row(c.Key("ct-row-"+r.ID)).FillWidth().Padding(8, 8).Gap(10).Radius(7).AlignItems(ui.Center)
+					if sel {
+						row.Background(withAlpha(t.Accent, selAlpha))
+					} else if row.Hovered() {
+						row.Background(t.SurfaceHover)
+					}
+					row.Children(func() {
+						barColor := ui.Color{}
+						if sel {
+							barColor = t.Accent
+						}
+						ui.Box(c).Size(3, 32).Radius(2).Background(barColor).Shrink(0)
+						a.renderSenderAvatar(c, seed, 32)
+						ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+							ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+								txt := ui.Text(c, title).FontSize(13).SingleLine().Grow(1).MinWidth(0)
+								if sel {
+									txt.Bold()
+								} else {
+									txt.FontWeight(500)
+								}
+								if r.AddressBookID == mailengine.GoogleAddressBookID {
+									miniTag(c, "Google", t.Accent, withAlpha(t.Accent, 0.14))
+								}
+							})
+							sub := r.Email
+							if r.Company != "" {
+								if sub != "" {
+									sub += " · " + r.Company
+								} else {
+									sub = r.Company
+								}
 							}
-							ui.Text(c, title).FontSize(13).Bold().SingleLine().Grow(1)
-							if r.AddressBookID == mailengine.GoogleAddressBookID {
-								miniTag(c, "Google", t.Accent, withAlpha(t.Accent, 0.14))
+							if sub != "" {
+								ui.Text(c, sub).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
 							}
 						})
-						sub := r.Email
-						if r.Company != "" {
-							if sub != "" {
-								sub += " · " + r.Company
-							} else {
-								sub = r.Company
-							}
-						}
-						if sub != "" {
-							ui.Text(c, sub).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
-						}
 					})
 					if row.Clicked() {
 						a.selectContact(r)
 					}
-				}).Fill()
+				}).Fill().Padding(4, 6)
 			})
 		}
 
@@ -521,63 +550,114 @@ func (a *App) renderContactDetail(c *ui.Context) {
 		return
 	}
 	if !ct.editingNew && ct.selectedID == "" {
-		ui.Column(c).Fill().Center().Padding(28).Gap(10).Children(func() {
-			ui.Icon(c, iconUsers).Size(28, 28).TextColor(t.TextMuted)
-			ui.Text(c, a.tr("Kontakt auswählen oder neu anlegen", "Select or create a contact")).FontSize(14).Bold()
-			ui.Text(c, a.tr(
+		emptyStateView(c, iconUsers,
+			a.tr("Kontakt auswählen oder neu anlegen", "Select or create a contact"),
+			a.tr(
 				"Tipp: Kontakte aus E-Mail-Signaturen lassen sich direkt beim Lesen einer Mail über „KI → Kontakte“ übernehmen. Alle gespeicherten Kontakte stehen automatisch als Autocomplete im Verfassen-Fenster bereit.",
 				"Tip: Contacts from email footers can be imported right from any email via “AI → Contacts”. All saved contacts automatically appear as autocomplete suggestions when composing.",
-			)).FontSize(12).TextColor(t.TextMuted)
-			if iconLabelBtn(c.Key("ct-empty-new"), iconUserPlus, a.tr("Neuer Kontakt", "New Contact"), true, "").Clicked() {
-				a.startNewContact()
-			}
-		})
+			),
+			func() {
+				if iconLabelBtn(c.Key("ct-empty-new"), iconUserPlus, a.tr("Neuer Kontakt", "New Contact"), true, "").Clicked() {
+					a.startNewContact()
+				}
+			},
+		)
 		return
 	}
 
 	ui.Scroll(c.Key("ct-detail-scroll")).TrackScroll(&a.widgets.contactsDetailScroll).Fill().Children(func() {
-		ui.Column(c).FillWidth().Padding(18).Gap(10).Children(func() {
-			heading := a.tr("Kontakt bearbeiten", "Edit Contact")
-			if ct.editingNew {
-				heading = a.tr("Neuer Kontakt", "New Contact")
+		ui.Column(c).FillWidth().Padding(18).Gap(12).Children(func() {
+			displayName := strings.TrimSpace(ct.editDisplay)
+			if displayName == "" {
+				displayName = strings.TrimSpace(strings.TrimSpace(ct.editFirst) + " " + strings.TrimSpace(ct.editLast))
 			}
-			ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-				ui.Text(c, heading).FontSize(16).Bold().Grow(1)
-				if strings.TrimSpace(ct.editEmail) != "" {
-					if iconLabelBtn(c.Key("ct-mail"), iconMail, a.tr("E-Mail schreiben", "Write Email"), false, a.tr("Neue E-Mail an diesen Kontakt verfassen", "Compose a new email to this contact")).Clicked() {
-						target := formatEmailAddress(ct.editDisplay, ct.editEmail)
-						a.OpenComposeTo(target)
+			heading := displayName
+			if heading == "" {
+				if ct.editingNew {
+					heading = a.tr("Neuer Kontakt", "New Contact")
+				} else {
+					heading = strings.TrimSpace(ct.editEmail)
+					if heading == "" {
+						heading = a.tr("Kontakt bearbeiten", "Edit Contact")
 					}
 				}
-				if !ct.editingNew && ct.selectedID != "" && strings.TrimSpace(ct.editEmail+ct.editEmail2) != "" {
-					aiBusy := ct.aiBusyID == ct.selectedID
-					lbl := a.tr("Mit KI vervollständigen", "Complete with AI")
-					if aiBusy {
-						lbl = a.tr("KI liest…", "AI reading…")
+			}
+			var subParts []string
+			if em := strings.TrimSpace(ct.editEmail); em != "" && em != heading {
+				subParts = append(subParts, em)
+			}
+			if comp := strings.TrimSpace(ct.editCompany); comp != "" {
+				subParts = append(subParts, comp)
+			}
+			heroSub := strings.Join(subParts, " · ")
+
+			ui.Row(c).FillWidth().Gap(12).Wrap().AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Grow(1).MinWidth(0).Gap(12).AlignItems(ui.Center).Children(func() {
+					seed := strings.TrimSpace(ct.editEmail)
+					if displayName != "" && seed != "" {
+						seed = displayName + " <" + seed + ">"
+					} else if seed == "" {
+						seed = displayName
 					}
-					aiBtn := iconLabelBtn(c.Key("ct-ai"), iconSparkles, lbl, false, a.tr("Leere Felder aus den Signaturen der letzten Mails dieser Person ergänzen (verschlüsselte Mails werden nicht gelesen). Danach prüfen und speichern.", "Fill empty fields from the signatures of this person's latest mails (encrypted mails are not read). Then check and save."))
-					if aiBusy {
-						aiBtn.Disabled(true)
+					if ct.editingNew && seed == "" {
+						ui.Box(c).Size(44, 44).Radius(22).Background(withAlpha(t.Accent, 0.14)).Center().Shrink(0).Children(func() {
+							ui.Icon(c, iconUserPlus).Size(20, 20).TextColor(t.Accent)
+						})
+					} else {
+						a.renderSenderAvatar(c, seed, 44)
 					}
-					if aiBtn.Clicked() && !aiBusy {
-						a.enrichContactWithAI(context.Background())
-					}
-				}
-				if !ct.editingNew && ct.selectedID != "" {
-					armed := ct.delArmID == ct.selectedID && time.Since(ct.delArmAt) < 5*time.Second
-					if armed {
-						btn := ui.Button(c.Key("ct-del-confirm"), a.tr("Wirklich löschen?", "Confirm delete?")).Padding(4, 9).
-							Background(withAlpha(t.Danger, 0.18)).Border(1, t.Danger)
-						if btn.Clicked() {
-							ct.delArmID = ""
-							a.deleteSelectedContact(context.Background())
+					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+						eyebrow := a.tr("Kontakt bearbeiten", "Edit Contact")
+						if ct.editingNew {
+							eyebrow = a.tr("Neuer Kontakt", "New Contact")
 						}
-					} else if iconBtn(c.Key("ct-del"), iconTrash, a.tr("Kontakt löschen", "Delete contact"), t.Danger, false).Clicked() {
-						ct.delArmID = ct.selectedID
-						ct.delArmAt = time.Now()
+						if eyebrow != heading {
+							ui.Text(c, eyebrow).FontSize(11).FontWeight(500).TextColor(t.Accent).SingleLine()
+						}
+						ui.Text(c, heading).FontSize(17).Bold().SingleLine()
+						if heroSub != "" {
+							ui.Text(c, heroSub).FontSize(12).TextColor(t.TextMuted).SingleLine()
+						}
+					})
+				})
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					if strings.TrimSpace(ct.editEmail) != "" {
+						if iconLabelBtn(c.Key("ct-mail"), iconMail, a.tr("E-Mail schreiben", "Write Email"), false, a.tr("Neue E-Mail an diesen Kontakt verfassen", "Compose a new email to this contact")).Clicked() {
+							target := formatEmailAddress(ct.editDisplay, ct.editEmail)
+							a.OpenComposeTo(target)
+						}
 					}
-				}
+					if !ct.editingNew && ct.selectedID != "" && strings.TrimSpace(ct.editEmail+ct.editEmail2) != "" {
+						aiBusy := ct.aiBusyID == ct.selectedID
+						lbl := a.tr("Mit KI vervollständigen", "Complete with AI")
+						if aiBusy {
+							lbl = a.tr("KI liest…", "AI reading…")
+						}
+						aiBtn := iconLabelBtn(c.Key("ct-ai"), iconSparkles, lbl, false, a.tr("Leere Felder aus den Signaturen der letzten Mails dieser Person ergänzen (verschlüsselte Mails werden nicht gelesen). Danach prüfen und speichern.", "Fill empty fields from the signatures of this person's latest mails (encrypted mails are not read). Then check and save."))
+						if aiBusy {
+							aiBtn.Disabled(true)
+						}
+						if aiBtn.Clicked() && !aiBusy {
+							a.enrichContactWithAI(context.Background())
+						}
+					}
+					if !ct.editingNew && ct.selectedID != "" {
+						armed := ct.delArmID == ct.selectedID && time.Since(ct.delArmAt) < 5*time.Second
+						if armed {
+							btn := ui.Button(c.Key("ct-del-confirm"), a.tr("Wirklich löschen?", "Confirm delete?")).Padding(4, 9).
+								Background(withAlpha(t.Danger, 0.18)).Border(1, t.Danger)
+							if btn.Clicked() {
+								ct.delArmID = ""
+								a.deleteSelectedContact(context.Background())
+							}
+						} else if iconBtn(c.Key("ct-del"), iconTrash, a.tr("Kontakt löschen", "Delete contact"), t.Danger, false).Clicked() {
+							ct.delArmID = ct.selectedID
+							ct.delArmAt = time.Now()
+						}
+					}
+				})
 			})
+			ui.Divider(c)
 
 			// Fields the AI just filled carry a ✦ until the contact is saved or another one opened.
 			mark := func(label string, keys ...string) string {

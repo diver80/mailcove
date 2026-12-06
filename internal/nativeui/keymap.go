@@ -96,11 +96,11 @@ func (a *App) footerHints() []keyHint {
 		if !ro {
 			out = append(out, h("n", "Neuer Termin", "new event"))
 		}
-		out = append(out, h("c", "Verfassen", "compose"), h("⌘R", "Aktualisieren", "refresh"), h("h", "Hilfe", "help"))
+		out = append(out, h("c", "Verfassen", "compose"), h("⌘R", "Aktualisieren", "refresh"), h("⌘K", "Befehle", "commands"), h("h", "Hilfe", "help"))
 	case keyCtxContacts:
-		out = append(out, h("n", "Neuer Kontakt", "new contact"), h("c", "Verfassen", "compose"), h("⌘R", "Aktualisieren", "refresh"), h("h", "Hilfe", "help"))
+		out = append(out, h("n", "Neuer Kontakt", "new contact"), h("c", "Verfassen", "compose"), h("⌘R", "Aktualisieren", "refresh"), h("⌘K", "Befehle", "commands"), h("h", "Hilfe", "help"))
 	case keyCtxActivity:
-		out = append(out, h("c", "Verfassen", "compose"), h("⌘R", "Aktualisieren", "refresh"), h("h", "Hilfe", "help"))
+		out = append(out, h("c", "Verfassen", "compose"), h("⌘R", "Aktualisieren", "refresh"), h("⌘K", "Befehle", "commands"), h("h", "Hilfe", "help"))
 	case keyCtxSelection:
 		out = append(out, h("x", "Markieren", "check"), h("shift+x", "Bereich", "range"), h("⌘A", "Alle", "all"))
 		if !ro {
@@ -112,7 +112,7 @@ func (a *App) footerHints() []keyHint {
 		if !ro {
 			out = append(out, h("e", "Archivieren", "archive"), h("d/⌫", "Papierkorb", "trash"), h("v", "Verschieben", "move"), h("s", "Stern", "star"), h("u", "Gelesen/Ungelesen", "read/unread"))
 		}
-		out = append(out, h("shift+j/k", "Scrollen", "scroll"), h("x", "Markieren", "check"), h("esc", "Zurück", "back"))
+		out = append(out, h("shift+j/k", "Scrollen", "scroll"), h("x", "Markieren", "check"), h("⌘K", "Befehle", "commands"), h("esc", "Zurück", "back"))
 	default:
 		out = append(out, h("j/k", "Auswählen", "select"), h("x", "Markieren", "check"), h("/", "Suchen", "search"), h("c", "Verfassen", "compose"), h("h", "Hilfe", "help"))
 	}

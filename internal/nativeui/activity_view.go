@@ -283,8 +283,10 @@ func (a *App) renderActivityWorkspace(c *ui.Context) {
 	}
 	ui.Column(c).Fill().Background(t.Background).Children(func() {
 		ui.Column(c).FillWidth().Padding(10, 14).Gap(8).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-			ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, iconActivity).Size(17, 17).TextColor(t.Accent)
+			ui.Row(c).FillWidth().Gap(10).Wrap().AlignItems(ui.Center).Children(func() {
+				ui.Box(c).Size(28, 28).Radius(8).Background(withAlpha(t.Accent, 0.14)).Center().Shrink(0).Children(func() {
+					ui.Icon(c, iconActivity).Size(15, 15).TextColor(t.Accent)
+				})
 				ui.Text(c, a.tr("Aktivität", "Activity")).FontSize(15).Bold().Grow(1)
 				sf := ui.SearchField(c.Key("act-search"), &ac.search).Placeholder(a.tr("Betreff, Absender, Regel…", "Subject, sender, rule…")).Width(260)
 				if sf.Submitted() || strings.TrimSpace(ac.search) != ac.lastQuery {
@@ -296,12 +298,12 @@ func (a *App) renderActivityWorkspace(c *ui.Context) {
 			})
 			// What the log covers, so nobody looks here for what happened elsewhere.
 			ui.Row(c.Key("act-scope")).FillWidth().Gap(8).Padding(6, 10).Radius(6).AlignItems(ui.Center).
-				Background(withAlpha(t.Accent, 0.10)).Border(1, withAlpha(t.Accent, 0.30)).Children(func() {
-				ui.Icon(c, iconHelp).Size(14, 14).TextColor(t.Accent).Shrink(0)
+				Background(t.Surface).Border(1, t.Border).Children(func() {
+				ui.Icon(c, iconHelp).Size(14, 14).TextColor(t.TextMuted).Shrink(0)
 				ui.Text(c, a.tr(
 					"Zeigt nur die Mail-Aktivitäten in MailCove auf diesem Gerät. Was in anderen Mail-Programmen, im Webmail oder auf anderen Geräten passiert, erscheint hier nicht. Einträge werden nach 90 Tagen gelöscht.",
 					"Shows only the mail activity in MailCove on this device. What happens in other mail apps, webmail or on other devices does not appear here. Entries are deleted after 90 days.",
-				)).FontSize(12).TextColor(t.Text).Grow(1).MinWidth(0)
+				)).FontSize(11.5).TextColor(t.TextMuted).Grow(1).MinWidth(0)
 			})
 			ui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
 				a.activityKinds() // makes sure the defaults are set

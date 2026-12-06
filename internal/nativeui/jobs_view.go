@@ -349,11 +349,8 @@ func (a *App) renderArchiveModal(c *ui.Context) {
 	ar := &a.arch
 	a.modal(c, &ar.open, func() {
 		ui.Column(c).Width(a.modalW(600)).Padding(18).Radius(12).Background(t.Surface).Border(1, t.Border).Gap(10).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-				ui.Text(c, a.tr("Archiv & Aufräumen", "Archive & Cleanup")).FontSize(15).Bold().Grow(1)
-				if ui.Button(c.Key("ar-x"), "✕").Clicked() {
-					ar.open = false
-				}
+			a.modalHeader(c, "ar-x", iconArchive, a.tr("Archiv & Aufräumen", "Archive & Cleanup"), "", nil, func() {
+				ar.open = false
 			})
 			ui.Text(c, a.tr("Sichert alte Mails als geprüfte .eml-Dateien (SHA-256) und räumt danach auf Wunsch das Postfach auf. Verschlüsselte Mails bleiben verschlüsselt.",
 				"Backs up old emails as verified .eml files (SHA-256) and then, if you want, cleans up the mailbox. Encrypted emails stay encrypted.")).FontSize(11.5).TextColor(t.TextMuted)

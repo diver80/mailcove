@@ -570,11 +570,15 @@ func (a *App) SaveSettings() bool {
 }
 
 func (a *App) settingsSection(c *ui.Context, title string) {
-	ui.Text(c, title).FontSize(13).Bold().Margin(8, 0, 0, 0)
+	t := c.Theme()
+	ui.Column(c).FillWidth().Margin(10, 0, 2, 0).Gap(4).Children(func() {
+		ui.Text(c, title).FontSize(12).Bold().TextColor(t.Accent)
+		ui.Box(c).FillWidth().Height(1).Background(withAlpha(t.Border, 0.7))
+	})
 }
 
 func (a *App) settingsLabel(c *ui.Context, label string) {
-	ui.Text(c, label).FontSize(12).Width(150)
+	ui.Text(c, label).FontSize(12).Width(150).TextColor(c.Theme().TextMuted)
 }
 
 func (a *App) renderSettingsModal(c *ui.Context) {
@@ -587,15 +591,13 @@ func (a *App) renderSettingsModal(c *ui.Context) {
 	}
 	a.modal(c, &s.open, func() {
 		ui.Column(c).Width(a.modalW(760)).Padding(18).Radius(12).Background(t.Surface).Border(1, t.Border).Gap(10).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Text(c, a.tr("Einstellungen", "Settings")).FontSize(15).Bold().Grow(1)
+			a.modalHeader(c, "set-x", iconSettings, a.tr("Einstellungen", "Settings"), "", func() {
 				if v := a.versionTag(); v != "" {
 					ui.Text(c, v).FontSize(10.5).TextColor(withAlpha(t.TextMuted, 0.72)).SingleLine()
 				}
-				if ui.Button(c.Key("set-x"), "✕").Clicked() {
-					a.stopLANQRSession()
-					s.open = false
-				}
+			}, func() {
+				a.stopLANQRSession()
+				s.open = false
 			})
 			type tabSpec struct {
 				id    int

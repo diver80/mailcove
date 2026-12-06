@@ -41,6 +41,38 @@ func (a *App) sidePanelHeader(c *ui.Context, key string, icon *ui.SVG, title str
 	})
 }
 
+// modalHeader renders a consistent dialog header with an accent-tinted icon tile, bold title,
+// optional muted subtitle, optional trailing widgets (e.g. badges/refresh), and a vector close button.
+func (a *App) modalHeader(c *ui.Context, closeKey string, icon *ui.SVG, title, subtitle string, trailing func(), onClose func()) {
+	t := c.Theme()
+	ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+		if icon != nil {
+			ui.Column(c).Size(28, 28).Radius(8).Background(withAlpha(t.Accent, 0.14)).
+				AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
+				ui.Icon(c, icon).Size(15, 15).TextColor(t.Accent)
+			})
+		}
+		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+			ui.Text(c, title).FontSize(15.5).Bold().SingleLine()
+			if subtitle != "" {
+				ui.Text(c, subtitle).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+			}
+		})
+		if trailing != nil {
+			trailing()
+		}
+		if onClose != nil {
+			closeBtn := iconBtn(c.Key(closeKey), iconX, a.tr("Schließen", "Close"), t.TextMuted, false)
+			if a.isPhone() {
+				closeBtn.MinHeight(40).Padding(8, 10)
+			}
+			if closeBtn.Clicked() {
+				onClose()
+			}
+		}
+	})
+}
+
 // sidePanelPill is a small clickable chip under a panel title (e.g. the active AI model); it
 // shows a chevron and reports a click.
 func sidePanelPill(c *ui.Context, key, label, tooltip string, open bool) bool {

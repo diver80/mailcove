@@ -261,13 +261,11 @@ func (a *App) renderAttachmentPreviewModal(c *ui.Context) {
 	t := c.Theme()
 	a.modal(c, &p.open, func() {
 		ui.Column(c).Width(a.modalW(720)).MaxHeight(a.modalH(c, 720)).Padding(18).Radius(12).Background(t.Surface).Border(1, t.Border).Gap(10).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
-				ui.Icon(c, iconPaperclip).Size(17, 17).TextColor(t.Accent).Shrink(0)
-				title := p.filename
-				if title == "" {
-					title = a.tr("Anhang-Vorschau", "Attachment Preview")
-				}
-				ui.Text(c, title).FontSize(15).Bold().Grow(1).MinWidth(120).SingleLine()
+			title := p.filename
+			if title == "" {
+				title = a.tr("Anhang-Vorschau", "Attachment Preview")
+			}
+			a.modalHeader(c, "attpv-x", iconPaperclip, title, "", func() {
 				if p.sizeBytes > 0 {
 					pillBadge(c, fmt.Sprintf("%d KB", max(1, p.sizeBytes/1024)), t.Background, t.TextMuted)
 				}
@@ -292,10 +290,9 @@ func (a *App) renderAttachmentPreviewModal(c *ui.Context) {
 						a.SaveAttachmentCopy(context.Background(), p.msgID, p.partName, p.filename)
 					}
 				}
-				if ui.Button(c.Key("attpv-x"), "✕").Clicked() {
-					p.open = false
-					p.resetMedia()
-				}
+			}, func() {
+				p.open = false
+				p.resetMedia()
 			})
 
 			switch {

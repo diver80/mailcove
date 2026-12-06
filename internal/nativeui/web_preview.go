@@ -614,14 +614,14 @@ func (a *App) renderWebPreviewPane(c *ui.Context) {
 		// Mini browser chrome bar
 		ui.Row(c).FillWidth().Padding(6, 10).Gap(6).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 			if p.host != nil {
-				backBtn := ui.Button(c.Key("wp-back"), "‹").Padding(2, 7)
+				backBtn := iconBtn(c.Key("wp-back"), iconChevronLt, a.tr("Zurück", "Back"), ui.Color{}, false)
 				if !p.host.CanGoBack() {
 					backBtn.Disabled(true)
 				}
 				if backBtn.Clicked() {
 					p.host.GoBack()
 				}
-				fwdBtn := ui.Button(c.Key("wp-fwd"), "›").Padding(2, 7)
+				fwdBtn := iconBtn(c.Key("wp-fwd"), iconChevronRt, a.tr("Vorwärts", "Forward"), ui.Color{}, false)
 				if !p.host.CanGoForward() {
 					fwdBtn.Disabled(true)
 				}

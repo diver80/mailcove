@@ -82,13 +82,23 @@ func (a *App) renderCalendarSidebar(c *ui.Context) {
 				monthName = monthNamesEN[mini.Month()]
 				weekdays = weekdayShortEN
 			}
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(2).Children(func() {
 				ui.Text(c, fmt.Sprintf("%s %d", monthName, mini.Year())).FontSize(12.5).Bold().Grow(1).SingleLine()
-				if ui.Button(c.Key("cal-mini-prev"), "‹").Padding(1, 6).Background(ui.Color{}).Border(0, ui.Color{}).TextColor(t.TextMuted).Clicked() {
+				prevBtn := ui.ButtonBase(c.Key("cal-mini-prev")).Padding(4).Radius(5).Label(a.tr("Vorheriger Monat", "Previous month"))
+				if prevBtn.Hovered() {
+					prevBtn.Background(t.SurfaceHover)
+				}
+				prevBtn.Children(func() { ui.Icon(c, iconChevronLt).Size(13, 13).TextColor(t.TextMuted) })
+				if prevBtn.Clicked() {
 					a.calMiniCursor = time.Date(mini.Year(), mini.Month()-1, 1, 12, 0, 0, 0, loc)
 					a.RefreshAll(context.Background())
 				}
-				if ui.Button(c.Key("cal-mini-next"), "›").Padding(1, 6).Background(ui.Color{}).Border(0, ui.Color{}).TextColor(t.TextMuted).Clicked() {
+				nextBtn := ui.ButtonBase(c.Key("cal-mini-next")).Padding(4).Radius(5).Label(a.tr("Nächster Monat", "Next month"))
+				if nextBtn.Hovered() {
+					nextBtn.Background(t.SurfaceHover)
+				}
+				nextBtn.Children(func() { ui.Icon(c, iconChevronRt).Size(13, 13).TextColor(t.TextMuted) })
+				if nextBtn.Clicked() {
 					a.calMiniCursor = time.Date(mini.Year(), mini.Month()+1, 1, 12, 0, 0, 0, loc)
 					a.RefreshAll(context.Background())
 				}
@@ -342,8 +352,12 @@ func (a *App) renderLiveMeetingPill(c *ui.Context) {
 		info := ui.ButtonBase(c.Key("tb-live-info")).Gap(6).Padding(1, 2).AlignItems(ui.Center).Label(ev.Title).
 			Tooltip(ev.Title + " · " + formatEventRangeLang(false, ev.Start, ev.End, a.uiLang()))
 		info.Children(func() {
+			titleMax := 22
+			if a.winW > 0 && a.winW < 1380 {
+				titleMax = 16
+			}
 			ui.Box(c).Size(6, 6).Radius(3).Background(dotClr).Shrink(0)
-			ui.Text(c, truncateText(ev.Title, 22)).FontSize(11.5).Bold().TextColor(t.Text).SingleLine()
+			ui.Text(c, truncateText(ev.Title, titleMax)).FontSize(11.5).Bold().TextColor(t.Text).SingleLine()
 			ui.Text(c, status).FontSize(11).FontFeatures("tnum").TextColor(t.TextMuted).SingleLine()
 		})
 		if info.Clicked() {

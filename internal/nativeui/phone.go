@@ -167,7 +167,7 @@ func (a *App) renderPhoneUndoBars(c *ui.Context) {
 			if ui.Button(c.Key("ph-undo-do"), a.tr("Rückgängig", "Undo")).Clicked() && !a.undoBusy {
 				a.PerformUndo(context.Background())
 			}
-			if ui.Button(c.Key("ph-undo-x"), "✕").Padding(2, 6).Clicked() {
+			if iconBtn(c.Key("ph-undo-x"), iconX, a.tr("Schließen", "Close"), t.TextMuted, false).Padding(4, 6).Clicked() {
 				a.undo = nil
 			}
 		})
@@ -680,8 +680,8 @@ func (a *App) phoneComposeButton(c *ui.Context) {
 		return
 	}
 	b := ui.ButtonBase(c.Key("ph-compose-fab")).Absolute().Right(18).Bottom(22).Size(58, 58).Radius(29).
-		Background(t.Accent).Center().Label(a.tr("Neue E-Mail", "New email"))
-	b.Children(func() { ui.Icon(c, iconCompose).Size(24, 24).TextColor(t.Background) })
+		Background(t.Accent).Shadow(0, 6, 16, 0, ui.RGBA(0, 0, 0, 0.28)).Center().Label(a.tr("Neue E-Mail", "New email"))
+	b.Children(func() { ui.Icon(c, iconCompose).Size(24, 24).TextColor(t.AccentText) })
 	if b.Clicked() {
 		a.OpenComposeNew()
 	}
@@ -822,16 +822,21 @@ func (a *App) renderPhoneList(c *ui.Context) {
 			return
 		}
 		if len(visibleIdx) == 0 {
-			ui.Column(c).Fill().Center().Padding(24).Gap(8).Children(func() {
-				ui.Text(c, a.tr("Keine Nachrichten in dieser Ansicht", "No messages in this view")).FontSize(15).Bold()
-				if a.mailListFilter != 0 && len(a.messages) > 0 {
-					if ui.Button(c.Key("ph-lf-reset"), a.tr("Filter zurücksetzen", "Reset filter")).MinHeight(44).Padding(10, 16).Clicked() {
-						a.setMailListFilter(0)
+			emptyStateView(c, iconFocus,
+				a.tr("Keine Nachrichten in dieser Ansicht", "No messages in this view"),
+				func() string {
+					if a.mailListFilter != 0 && len(a.messages) > 0 {
+						return a.tr("Für den aktiven Filter liegen aktuell keine passenden Mails vor.", "No emails match the active filter right now.")
 					}
-				} else {
-					ui.Text(c, a.tr("Zum Aktualisieren nach unten ziehen.", "Pull down to refresh.")).FontSize(13).TextColor(t.TextMuted)
-				}
-			})
+					return a.tr("Zum Aktualisieren nach unten ziehen.", "Pull down to refresh.")
+				}(),
+				func() {
+					if a.mailListFilter != 0 && len(a.messages) > 0 {
+						if ui.Button(c.Key("ph-lf-reset"), a.tr("Filter zurücksetzen", "Reset filter")).MinHeight(44).Padding(10, 16).Clicked() {
+							a.setMailListFilter(0)
+						}
+					}
+				})
 			if !selecting {
 				a.phoneComposeButton(c)
 			}
@@ -1057,32 +1062,40 @@ func (a *App) renderPhoneMailRow(c *ui.Context, idx int, m backend.MessageHeader
 					if m.HasAttachments {
 						ui.Icon(c, iconPaperclip).Size(12, 12).TextColor(t.TextMuted).Shrink(0)
 					}
-					ui.Text(c, formatRelTimeLang(m.Date, a.uiLang())).FontSize(12.5).TextColor(t.TextMuted).Shrink(0)
+					if m.ThreadCount > 1 {
+						threadBadge(c, m.ThreadCount)
+					}
+					ui.Text(c, formatRelTimeLang(m.Date, a.uiLang())).FontSize(12.5).FontFeatures("tnum").TextColor(t.TextMuted).Shrink(0)
 				})
 				subj := m.Subject
 				if subj == "" {
 					subj = a.tr("(Kein Betreff)", "(No Subject)")
 				}
-				ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-					st := ui.Text(c, subj).FontSize(14).Grow(1).MinWidth(0).SingleLine()
-					if !m.Unread {
-						st.TextColor(t.TextMuted)
-					}
-					if m.ThreadCount > 1 {
-						threadBadge(c, m.ThreadCount)
-					}
-					if m.SnoozedUntil > time.Now().Unix() {
-						miniTag(c, formatSnoozeWake(m.SnoozedUntil, a.uiLang()), t.Accent, withAlpha(t.Accent, 0.14))
-					}
-					if a.waitingReplyIDs[m.ID] {
-						miniTag(c, a.tr("Wartet", "Waiting"), t.Warning, withAlpha(t.Warning, 0.16))
-					}
-					if crossFolder && m.Folder != "" {
-						miniTag(c, m.Folder, t.TextMuted, t.Surface)
-					}
-				})
-				if m.Snippet != "" && a.cfg.App.EffectiveListSnippets() {
-					ui.Text(c, m.Snippet).FontSize(13).TextColor(t.TextMuted).FillWidth().MinWidth(0).SingleLine()
+				subTxt := ui.Text(c, subj).FontSize(14).FillWidth().MinWidth(0).SingleLine()
+				if !m.Unread {
+					subTxt.TextColor(t.TextMuted)
+				}
+				hasSnooze := m.SnoozedUntil > time.Now().Unix()
+				hasWaiting := a.waitingReplyIDs[m.ID]
+				hasFolder := crossFolder && m.Folder != ""
+				showSnippet := m.Snippet != "" && a.cfg.App.EffectiveListSnippets()
+				if showSnippet || hasSnooze || hasWaiting || hasFolder {
+					ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+						if showSnippet {
+							ui.Text(c, m.Snippet).FontSize(13).TextColor(t.TextMuted).Grow(1).MinWidth(0).SingleLine()
+						} else {
+							ui.Spacer(c)
+						}
+						if hasSnooze {
+							miniTag(c, formatSnoozeWake(m.SnoozedUntil, a.uiLang()), t.Accent, withAlpha(t.Accent, 0.14))
+						}
+						if hasWaiting {
+							miniTag(c, a.tr("Wartet", "Waiting"), t.Warning, withAlpha(t.Warning, 0.16))
+						}
+						if hasFolder {
+							miniTag(c, m.Folder, t.TextMuted, withAlpha(t.TextMuted, 0.12))
+						}
+					})
 				}
 			})
 		})
@@ -1170,9 +1183,16 @@ func (a *App) renderPhoneMail(c *ui.Context) {
 				ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
 					a.renderSenderAvatar(c, msg.From, 34)
 					ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-						ui.Text(c, msg.From).FontSize(14).Bold().Selectable()
+						senderName := strings.TrimSpace(shortSender(msg.From))
+						senderEmail := strings.TrimSpace(extractSenderEmail(msg.From))
+						if senderName != "" && senderEmail != "" && !strings.EqualFold(senderName, senderEmail) {
+							ui.Text(c, senderName).FontSize(14).Bold().Selectable()
+							ui.Text(c, "<"+senderEmail+">").FontSize(12).TextColor(t.TextMuted).SingleLine().Selectable()
+						} else {
+							ui.Text(c, msg.From).FontSize(14).Bold().Selectable()
+						}
 						ui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
-							ui.Text(c, formatDateTimeLang(msg.Date, a.uiLang())).FontSize(12.5).TextColor(t.TextMuted)
+							ui.Text(c, formatDateTimeLang(msg.Date, a.uiLang())).FontSize(12.5).FontFeatures("tnum").TextColor(t.TextMuted)
 							if msg.SnoozedUntil > time.Now().Unix() {
 								pillBadge(c, a.tr("Bis ", "Until ")+formatSnoozeWake(msg.SnoozedUntil, a.uiLang()), withAlpha(t.Accent, 0.14), t.Accent)
 							}
