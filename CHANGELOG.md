@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.4 (2026-12-06)
+
+### Improvements
+- **Calmer visual hierarchy & contrast:** converted competing AI/preview toggles into tinted pills (`togglePillBtn`), fixed dark-on-accent contrast on multi-select checkmarks and the phone Compose FAB, and added a `⌘K` Command Palette button with responsive toolbar sizing on narrower desktop windows.
+- **Cleaner mail list & reader:** upgraded desktop and phone mail rows to a 3-tier hierarchy (sender/meta/time, unobstructed subject line, snippet + quiet tags) with a 3 px left accent selection bar, grouped reader AI actions cleanly when wrapping, refined S/MIME & OpenPGP security banners, and aligned sidebar Today cards & footer state persistence.
+- **Compose, Contacts, Activity & unified modals:** aligned Compose labels with a framed formatting bar and collapsible path-attachment field, added avatars and a hero header to Contacts, toned down the Activity scope banner, replaced raw ASCII close/chevron buttons with vector icons, and unified modal headers across Settings, Subscriptions, Outbox, Jobs, Calendar, Web Preview, and Attachment Preview.
+
 ## 0.9.3 (2026-12-04)
 
 ### Improvements

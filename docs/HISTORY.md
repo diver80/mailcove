@@ -36,3 +36,4 @@ version range under “Polish & fixes”. Every detail is in the [CHANGELOG](../
 | 0.9.1 | Dec 3 | *Usability*: right-click link context menu in email bodies & AI Assistant (`Copy Link Address`, `Copy Email Address`, `Open in Browser`, `Open in Web Preview`) |
 | 0.9.2 | Dec 3 | *Fixes*: one link per signature contact field (no more merged `tel:`/`mailto:` links), compact signature block, muted signature display in the reading view |
 | 0.9.3 | Dec 4 | *Polish*: calmer AI side panels with a pinned, prominent input; actionable hint when the Google sign-in expired |
+| 0.9.4 | Dec 6 | *UI polish*: tinted AI/preview toggles, 3-tier mail list hierarchy (desktop & phone), checkmark & phone FAB contrast fixes, toolbar `⌘K` shortcut & responsive layout, aligned Compose header, Contacts avatars & hero header, and unified vector modal chrome |

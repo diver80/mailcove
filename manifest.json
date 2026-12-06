@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "mailcove",
   "name": "MailCove",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "author": "diver80",
   "license": "MIT",
   "description": "Standalone native IMAP/SMTP mail, calendar, contacts and AI assistant desktop app.",
