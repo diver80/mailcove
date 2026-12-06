@@ -314,7 +314,7 @@ func (a *App) renderEventDetailModal(c *ui.Context) {
 					}
 					ui.Text(c, sub).FontSize(12).TextColor(t.TextMuted).Selectable()
 				})
-				if ui.Button(c.Key("evd-x"), "✕").Clicked() {
+				if iconBtn(c.Key("evd-x"), iconX, a.tr("Schließen", "Close"), t.TextMuted, false).Clicked() {
 					a.evDetailOpen = false
 				}
 			})

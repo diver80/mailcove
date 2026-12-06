@@ -154,7 +154,7 @@ func (a *App) renderSelectionSummaryCard(c *ui.Context) {
 			if a.selSum.loading {
 				ui.Spinner(c)
 			}
-			if ui.Button(c.Key("selsum-x"), "✕").Padding(2, 6).Tooltip(a.tr("Schließen", "Close")).Clicked() {
+			if iconBtn(c.Key("selsum-x"), iconX, a.tr("Schließen", "Close"), t.TextMuted, false).Padding(3, 5).Clicked() {
 				a.closeSelectionSummary()
 			}
 		})

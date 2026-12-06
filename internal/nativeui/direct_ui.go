@@ -1292,12 +1292,8 @@ func (a *App) renderDirectModal(c *ui.Context) {
 	d := &a.direct
 	a.modal(c, &d.open, func() {
 		ui.Column(c).Width(a.modalW(760)).MaxHeight(a.modalH(c, 780)).Padding(18).Radius(12).Background(t.Surface).Border(1, t.Border).Gap(12).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Icon(c, iconMail).Size(18, 18).TextColor(t.Accent)
-				ui.Text(c, a.tr("Konten, Kalender, Regeln & Import", "Accounts, Calendars, Rules & Import")).FontSize(16).Bold().Grow(1)
-				if ui.Button(c.Key("dir-x"), "✕").Clicked() {
-					d.open = false
-				}
+			a.modalHeader(c, "dir-x", iconMail, a.tr("Konten, Kalender, Regeln & Import", "Accounts, Calendars, Rules & Import"), "", nil, func() {
+				d.open = false
 			})
 
 			ui.Scroll(c.Key("dir-scroll")).TrackScroll(&a.widgets.directScroll).Grow(1).MinHeight(0).MaxHeight(590).FillWidth().Children(func() {

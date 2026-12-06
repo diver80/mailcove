@@ -522,7 +522,7 @@ func (a *App) renderComposeAIPanel(c *ui.Context) {
 				if sidePanelSuggestion(c, "cmp-ai-formal", iconPen, a.tr("Formeller", "More Formal"), a.tr("Höflicher, geschäftlicher Ton", "Polite, business tone"), busy) {
 					a.RunComposeAI(context.Background(), "improve_draft", "formal")
 				}
-				if sidePanelSuggestion(c, "cmp-ai-trans", iconGlobe, "DE ⇄ EN", a.tr("Entwurf zwischen Deutsch und Englisch übersetzen", "Translate draft between German and English"), busy) {
+				if sidePanelSuggestion(c, "cmp-ai-trans", iconGlobe, "DE ⇄ EN", a.tr("Zwischen Deutsch & Englisch übersetzen", "Translate draft between German & English"), busy) {
 					a.RunComposeAI(context.Background(), "translate_draft", "")
 				}
 				if sidePanelSuggestion(c, "cmp-ai-review", iconShieldChk, a.tr("Prüfen", "Review"), a.tr("Fehlende Punkte, Tonfall, vergessene Anhänge", "Missed questions, tone, forgotten attachments"), busy) {

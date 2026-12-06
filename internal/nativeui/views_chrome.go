@@ -30,8 +30,13 @@ func (a *App) renderToolbar(c *ui.Context) {
 		// Context-aware search & filter (Calendar search + multi-select calendars in Calendar view;
 		// Mail search + account filter otherwise).
 		ui.Row(c).Grow(1).MinWidth(0).Gap(8).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			wideSearchHint := a.winW == 0 || a.winW >= 1340
 			if a.navID == "calendar" {
-				sf := ui.SearchField(c.Key("tb-cal-search"), &a.calSearchQuery).Placeholder(a.tr("Termine durchsuchen  ( / )", "Search calendar  ( / )")).Grow(1).MinWidth(150).MaxWidth(560)
+				calPH := a.tr("Termine durchsuchen", "Search calendar")
+				if wideSearchHint {
+					calPH += "  ( / )"
+				}
+				sf := ui.SearchField(c.Key("tb-cal-search"), &a.calSearchQuery).Placeholder(calPH).Grow(1).MinWidth(100).MaxWidth(560)
 				if a.focusSearch {
 					sf.Focus()
 					a.focusSearch = false
@@ -45,7 +50,7 @@ func (a *App) renderToolbar(c *ui.Context) {
 					a.renderCalendarFilterButton(c)
 				}
 			} else {
-				sf := ui.SearchField(c.Key("tb-mail-search"), &a.searchQuery).Placeholder(a.searchPlaceholder(true)).Grow(1).MinWidth(150).MaxWidth(560).CaretWidth(2)
+				sf := ui.SearchField(c.Key("tb-mail-search"), &a.searchQuery).Placeholder(a.searchPlaceholder(wideSearchHint)).Grow(1).MinWidth(100).MaxWidth(560).CaretWidth(2)
 				if a.focusSearch {
 					sf.Focus()
 					a.focusSearch = false
@@ -62,7 +67,7 @@ func (a *App) renderToolbar(c *ui.Context) {
 					a.clearSearch()
 					a.LoadMessages(context.Background())
 				}
-				if len(a.accountLabels) > 1 {
+				if isMailNav(a.navID) && len(a.accountLabels) > 1 {
 					accLabel := allAccountsLabelLang(a.uiLang())
 					for lbl, id := range a.accountIDByLabel {
 						if id == a.selectedAccount {
@@ -70,7 +75,7 @@ func (a *App) renderToolbar(c *ui.Context) {
 							break
 						}
 					}
-					if ui.Select(c.Key("tb-acc"), &accLabel, a.accountLabels).Width(150).Changed() {
+					if ui.Select(c.Key("tb-acc"), &accLabel, a.accountLabels).Width(122).Changed() {
 						a.selectedAccount = a.accountIDByLabel[accLabel]
 						if a.selectedAccount != "" && strings.HasPrefix(a.navID, "folder:") {
 							fid := strings.TrimPrefix(a.navID, "folder:")
@@ -91,6 +96,20 @@ func (a *App) renderToolbar(c *ui.Context) {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
 			if a.winW == 0 || a.winW >= 960 {
 				a.renderLiveMeetingPill(c)
+			}
+			if a.winW == 0 || a.winW >= 900 {
+				cmdTip := a.tr("Befehlspalette öffnen (⌘K)", "Open Command Palette (⌘K)")
+				cmdBtn := ui.ButtonBase(c.Key("tb-cmdk")).Padding(4, 8).Radius(7).Background(t.Background).
+					Border(1, t.Border).AlignItems(ui.Center).Label(cmdTip).Tooltip(cmdTip)
+				if cmdBtn.Hovered() {
+					cmdBtn.Background(t.SurfaceHover)
+				}
+				cmdBtn.Children(func() {
+					ui.Text(c, formatShortcuts("⌘K")).Font("monospace").FontSize(11).Bold().TextColor(t.TextMuted).SingleLine()
+				})
+				if cmdBtn.Clicked() {
+					a.OpenCommandPalette()
+				}
 			}
 			if iconBtn(c.Key("tb-refresh"), iconRefresh, a.tr("Aktualisieren (⌘R)", "Refresh (⌘R)"), ui.Color{}, false).Clicked() {
 				if a.isDirectMode() {
@@ -121,7 +140,7 @@ func (a *App) renderToolbar(c *ui.Context) {
 					a.OpenComposeNew()
 				}
 			}
-			if iconLabelBtn(c.Key("tb-copilot"), iconSparkles, a.tr("KI", "AI"), a.showCopilot, a.tr("KI-Assistent ein/aus (⌘J)", "Toggle AI Assistant (⌘J)")).Clicked() {
+			if togglePillBtn(c.Key("tb-copilot"), iconSparkles, a.tr("KI", "AI"), a.showCopilot, a.tr("KI-Assistent ein/aus (⌘J)", "Toggle AI Assistant (⌘J)")).Clicked() {
 				a.showCopilot = !a.showCopilot
 				a.persistLayoutPrefs()
 			}
@@ -358,17 +377,21 @@ func (a *App) renderFooter(c *ui.Context) {
 	}
 
 	// Rough width of the left part, so the legend never overlaps it.
-	left := float32(60) + float32(len([]rune(status)))*6.5
+	left := float32(72) + float32(len([]rune(status)))*6.5
 	if a.readOnly {
 		left += 80
 	}
 	if checked > 0 {
-		left += 90
+		left += 96
 	}
-	left += float32(len([]rune(account))+len([]rune(sync)))*6.5 + 40
+	left += float32(len([]rune(account))+len([]rune(sync)))*6.5 + 56
 	hints := fitHints(a.footerHints(), w-left-24)
 
-	ui.Row(c.Key("footer")).FillWidth().Padding(4, 10).Gap(10).AlignItems(ui.Center).Background(t.Surface).Children(func() {
+	metaSep := func() {
+		ui.Text(c, "·").FontSize(11).TextColor(withAlpha(t.TextMuted, 0.45)).Shrink(0)
+	}
+
+	ui.Row(c.Key("footer")).FillWidth().Padding(4, 10).Gap(8).AlignItems(ui.Center).Background(t.Surface).Children(func() {
 		sb := ui.Button(c.Key("ft-sidebar"), "").Padding(3, 4).Label(a.tr("Seitenleiste ein/aus", "Toggle sidebar")).Tooltip(a.tr("Seitenleiste ein/aus", "Toggle sidebar"))
 		sb.Children(func() {
 			ic := ui.Icon(c, iconPanelLeft).Size(14, 14)
@@ -378,6 +401,7 @@ func (a *App) renderFooter(c *ui.Context) {
 		})
 		if sb.Clicked() {
 			a.hideSidebar = !a.hideSidebar
+			a.persistLayoutPrefs()
 		}
 
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
@@ -385,6 +409,7 @@ func (a *App) renderFooter(c *ui.Context) {
 			ui.Text(c, status).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
 		})
 		if acc, msg := a.firstSyncError(); acc != "" {
+			metaSep()
 			b := ui.Button(c.Key("ft-sync-error"), "").Padding(2, 6).Tooltip(msg).Label(msg)
 			b.Children(func() {
 				ui.Text(c, a.tr("Sync-Fehler: ", "Sync error: ")+a.accountDisplayName(acc)).FontSize(11.5).Bold().TextColor(t.Danger).SingleLine()
@@ -397,13 +422,16 @@ func (a *App) renderFooter(c *ui.Context) {
 			pillBadge(c, a.tr("Nur lesen", "Read-only"), withAlpha(t.Warning, 0.20), t.Warning)
 		}
 		if checked > 0 {
+			metaSep()
 			ui.Text(c, a.trf("%d markiert", "%d selected", checked)).FontSize(11.5).Bold().TextColor(t.Accent).SingleLine().Shrink(0)
 		}
 		if account != "" {
+			metaSep()
 			ui.Text(c, account).FontSize(11.5).TextColor(t.TextMuted).SingleLine().Shrink(1).MinWidth(0)
 		}
 		if sync != "" {
-			ui.Text(c, sync).FontSize(11.5).TextColor(t.TextMuted).SingleLine().Shrink(0)
+			metaSep()
+			ui.Text(c, sync).FontSize(11.5).FontFeatures("tnum").TextColor(t.TextMuted).SingleLine().Shrink(0)
 		}
 
 		ui.Spacer(c)

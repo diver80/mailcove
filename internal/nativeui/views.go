@@ -255,7 +255,18 @@ func (a *App) renderSidebar(c *ui.Context) {
 
 		if a.engineReady {
 			ui.Row(c).FillWidth().Padding(4, 10).Children(func() {
-				if iconLabelBtn(c.Key("sb-subs"), iconMailOpen, a.tr("Abos aufräumen", "Subscriptions"), false, a.tr("Wiederkehrende Newsletter verwalten & abmelden", "Review and unsubscribe from newsletters")).FillWidth().Clicked() {
+				subsLbl := a.tr("Abos aufräumen", "Subscriptions")
+				b := ui.ButtonBase(c.Key("sb-subs")).FillWidth().Padding(6, 10).Radius(6).Gap(8).
+					AlignItems(ui.Center).Label(subsLbl).
+					Tooltip(a.tr("Wiederkehrende Newsletter verwalten & abmelden", "Review and unsubscribe from newsletters"))
+				if b.Hovered() {
+					b.Background(t.SurfaceHover)
+				}
+				b.Children(func() {
+					ui.Icon(c, iconMailOpen).Size(14, 14).TextColor(t.TextMuted).Shrink(0)
+					ui.Text(c, subsLbl).FontSize(12).TextColor(t.TextMuted).Grow(1).MinWidth(0).SingleLine()
+				})
+				if b.Clicked() {
 					a.OpenSubscriptionsModal(context.Background())
 				}
 			})
@@ -267,24 +278,30 @@ func (a *App) renderSidebar(c *ui.Context) {
 		if len(today) == 0 {
 			ui.Row(c).FillWidth().Padding(8, 12).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, a.tr("Heute · Keine Termine", "Today · No events")).FontSize(11.5).TextColor(t.TextMuted).Grow(1).SingleLine()
-				if ui.Button(c.Key("sb-cal"), a.tr("Kalender", "Calendar")).Padding(2, 7).Clicked() {
+				if ui.Button(c.Key("sb-cal"), a.tr("Kalender", "Calendar")).Padding(1, 6).Background(ui.Color{}).Border(0, ui.Color{}).TextColor(t.Accent).Clicked() {
 					a.setNav("calendar")
 				}
 			})
 		} else {
 			ui.Column(c).FillWidth().Padding(10, 12).Gap(6).Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-					ui.Text(c, a.tr("Heute", "Today")).FontSize(11.5).Bold().TextColor(t.TextMuted).Grow(1)
-					if ui.Button(c.Key("sb-cal"), a.tr("Alle", "All")).Padding(2, 7).Clicked() {
+					sidePanelSectionLabel(c, a.tr("Heute", "Today"))
+					ui.Spacer(c)
+					if ui.Button(c.Key("sb-cal"), a.tr("Alle", "All")).Padding(1, 6).Background(ui.Color{}).Border(0, ui.Color{}).TextColor(t.Accent).Clicked() {
 						a.setNav("calendar")
 					}
 				})
 				maxShow := min(len(today), 3)
 				for i := 0; i < maxShow; i++ {
 					ev := today[i]
-					row := ui.ButtonBase(c.Key(fmt.Sprintf("sb-today-%d", i))).FillWidth().Padding(4, 6).Radius(6).Background(t.Background).Border(1, t.Border).Gap(6).AlignItems(ui.Center).Label(ev.Title)
+					evClr := a.calColorForEvent(ev, t.Accent)
+					row := ui.ButtonBase(c.Key(fmt.Sprintf("sb-today-%d", i))).FillWidth().Padding(5, 7).Radius(6).Background(t.Background).Border(1, t.Border).Gap(6).AlignItems(ui.Center).Label(ev.Title)
+					if row.Hovered() {
+						row.Background(t.SurfaceHover)
+					}
 					row.Children(func() {
-						ui.Text(c, formatEventRangeLang(ev.AllDay, ev.Start, "", a.uiLang())).FontSize(11).Bold().TextColor(t.Accent).Shrink(0)
+						ui.Box(c).Size(3, 14).Radius(2).Background(evClr).Shrink(0)
+						ui.Text(c, formatEventRangeLang(ev.AllDay, ev.Start, "", a.uiLang())).FontSize(11).FontFeatures("tnum").Bold().TextColor(t.Accent).Shrink(0)
 						ui.Text(c, ev.Title).FontSize(11.5).SingleLine().Grow(1)
 					})
 					if row.Clicked() {
@@ -372,7 +389,7 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 					selAllBtn.Children(func() {
 						ui.Box(c).Size(15, 15).Radius(4).Background(chkBg).Border(1.2, chkBorder).Center().Children(func() {
 							if allChecked {
-								ui.Icon(c, iconCheck).Size(11, 11).TextColor(t.Background)
+								ui.Icon(c, iconCheck).Size(11, 11).TextColor(t.AccentText)
 							} else if someChecked {
 								ui.Box(c).Size(7, 2).Radius(1).Background(t.Accent)
 							}
@@ -516,7 +533,7 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 					if undoBtn.Clicked() && !a.undoBusy {
 						a.PerformUndo(context.Background())
 					}
-					if ui.Button(c.Key("undo-dismiss"), "✕").Padding(2, 6).Clicked() {
+					if iconBtn(c.Key("undo-dismiss"), iconX, a.tr("Schließen", "Close"), t.TextMuted, false).Padding(3, 5).Clicked() {
 						a.undo = nil
 					}
 				})
@@ -533,7 +550,7 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 						if ui.Button(c.Key("bulk-select-all"), allBtnLbl).Padding(2, 7).Tooltip(a.tr("Alle sichtbaren Mails auswählen / abwählen (⌘A)", "Select / deselect all visible emails (⌘A)")).Clicked() {
 							a.ToggleSelectAllVisibleMails()
 						}
-						if ui.Button(c.Key("bulk-clear"), "✕").Padding(2, 7).Tooltip(a.tr("Auswahl aufheben (esc)", "Clear selection (esc)")).Clicked() {
+						if iconBtn(c.Key("bulk-clear"), iconX, a.tr("Auswahl aufheben (esc)", "Clear selection (esc)"), t.TextMuted, false).Padding(3, 5).Clicked() {
 							a.ClearMailSelection()
 						}
 					})
@@ -630,20 +647,30 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 				return
 			}
 			if len(visibleIdx) == 0 {
-				ui.Column(c).Fill().Center().Padding(24).Gap(8).Children(func() {
-					ui.Text(c, a.tr("Keine Nachrichten in dieser Ansicht", "No messages in this view")).FontSize(13).Bold()
-					if a.mailListFilter != 0 && len(a.messages) > 0 {
-						if ui.Button(c.Key("lf-reset"), a.tr("Filter zurücksetzen", "Reset filter")).Clicked() {
-							a.setMailListFilter(0)
+				emptyStateView(c, iconFocus,
+					a.tr("Keine Nachrichten in dieser Ansicht", "No messages in this view"),
+					func() string {
+						if a.mailListFilter != 0 && len(a.messages) > 0 {
+							return a.tr("Für den aktiven Filter liegen aktuell keine passenden Mails vor.", "No emails match the active filter right now.")
 						}
-					} else {
-						ui.Text(c, a.tr("Prüfe Filter, Konto oder klicke auf ↻ Aktualisieren.", "Check filters, account, or click ↻ Refresh.")).FontSize(12).TextColor(t.TextMuted)
-					}
-				})
+						return a.tr("Prüfe Filter, Konto oder klicke auf Aktualisieren.", "Check filters, account, or click Refresh.")
+					}(),
+					func() {
+						if a.mailListFilter != 0 && len(a.messages) > 0 {
+							if ui.Button(c.Key("lf-reset"), a.tr("Filter zurücksetzen", "Reset filter")).Clicked() {
+								a.setMailListFilter(0)
+							}
+						}
+					})
 				return
 			}
 
 			ls := a.ensureListState()
+			selAlpha := float32(0.15)
+			if !t.Dark {
+				selAlpha = 0.11
+			}
+			ls.SelectionColor = withAlpha(t.Accent, selAlpha)
 			// Rows say where a mail lies when the list spans folders; across accounts, also which.
 			crossFolder := !strings.HasPrefix(a.navID, "folder:") || (a.searchActive() && a.effectiveSearchScope() != searchFolder)
 			crossAccount := len(a.accounts) > 1 && (a.selectedAccount == "" && !strings.HasPrefix(a.navID, "folder:") || a.searchActive() && a.effectiveSearchScope() == searchEverywhere)
@@ -665,12 +692,6 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 				m := a.messages[origIdx]
 				selected := m.ID == a.selectedID
 				isChecked := a.IsMailChecked(m.ID)
-				bg := t.Background
-				if isChecked {
-					bg = withAlpha(t.Accent, 0.18)
-				} else if selected {
-					bg = withAlpha(t.Accent, 0.11)
-				}
 
 				peerForAvatar := m.From
 				if outboundView && len(m.To) > 0 {
@@ -679,14 +700,23 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 
 				// Right-click: the row's actions, on the checked selection when the row is in it.
 				mRow := m
-				ui.Row(c.Key("mail-"+m.ID)).FillWidth().Margin(1, 6).Radius(8).Background(bg).AlignItems(ui.Center).ContextMenu(func(menu *ui.Menu) {
+				rowOuter := ui.Row(c.Key("mail-"+m.ID)).FillWidth().Radius(7).AlignItems(ui.Center).ContextMenu(func(menu *ui.Menu) {
 					a.buildMailRowMenu(menu, mRow)
-				}).Children(func() {
-					chkTap := ui.Row(c.Key("chk-"+m.ID)).Padding(10, 4, 10, 10).AlignItems(ui.Center).Shrink(0)
+				})
+				if isChecked {
+					rowOuter.Background(withAlpha(t.Accent, 0.16)).Border(1, withAlpha(t.Accent, 0.42))
+				}
+				rowOuter.Children(func() {
+					if selected && !isChecked {
+						ui.Box(c).Size(3, 38).Radius(2).Margin(0, 0, 0, 3).Background(t.Accent).Shrink(0)
+					} else {
+						ui.Box(c).Size(3, 38).Margin(0, 0, 0, 3).Shrink(0)
+					}
+					chkTap := ui.Row(c.Key("chk-"+m.ID)).Padding(10, 4, 10, 5).AlignItems(ui.Center).Shrink(0)
 					chkTap.Children(func() {
 						if isChecked {
 							ui.Box(c).Size(30, 30).Radius(15).Background(t.Accent).Center().Children(func() {
-								ui.Icon(c, iconCheck).Size(14, 14).TextColor(t.Background)
+								ui.Icon(c, iconCheck).Size(14, 14).TextColor(t.AccentText)
 							})
 						} else if len(checked) > 0 {
 							ui.Box(c).Size(30, 30).Radius(15).Background(t.Surface).Border(1.5, withAlpha(t.Border, 0.85))
@@ -698,18 +728,19 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 						a.ToggleMailChecked(origIdx, c.Modifiers()&ui.Shift != 0)
 					}
 
-					// Clean two-line row with generous breathing room (Apple Mail / Canary style).
+					// Clean 3-tier row: Sender + Meta, unobstructed Subject, Snippet + quiet tags.
 					starClicked := false
-					row := ui.Column(c.Key("mail-body-"+m.ID)).Grow(1).MinWidth(0).Padding(9, 12, 9, 6).Gap(3).Children(func() {
+					hasFocusRead := a.navID == "focus" && m.ID == a.selectedID && a.focusReadIDs[m.ID] && !m.Unread && !m.Flagged
+					hasWaiting := a.waitingReplyIDs[m.ID]
+					hasSnooze := m.SnoozedUntil > nowUnix
+					hasFolder := crossFolder && m.Folder != ""
+					triageCol := a.triageColumnFor(m.ID)
+					hasTags := hasSnooze || hasFocusRead || hasWaiting || hasFolder || triageCol != ""
+					row := ui.Column(c.Key("mail-body-"+m.ID)).Grow(1).MinWidth(0).Padding(9, 10, 9, 6).Gap(3).Children(func() {
 						ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
 							if m.Unread {
-								dotClr := t.Accent
-								if selected && ls.Emphasized(c) {
-									dotClr = t.AccentText
-								}
-								statusDot(c, dotClr, 6)
+								statusDot(c, t.Accent, 6)
 							}
-							// Muted only on plain rows: the highlighted row brings its own text color.
 							peerLabel := shortSender(m.From)
 							if outboundView {
 								if len(m.To) > 0 {
@@ -721,7 +752,7 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 							st := ui.Text(c, peerLabel).FontSize(12).Grow(1).MinWidth(0).SingleLine()
 							if m.Unread {
 								st.Bold()
-							} else if !selected {
+							} else {
 								st.TextColor(t.TextMuted)
 							}
 							if m.Flagged {
@@ -741,45 +772,48 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 							if m.HasAttachments {
 								ui.Icon(c, iconPaperclip).Size(11, 11).TextColor(t.TextMuted).Shrink(0)
 							}
-							tm := ui.Text(c, formatRelTimeLang(m.Date, a.uiLang())).FontSize(11).Shrink(0)
-							if !selected {
-								tm.TextColor(t.TextMuted)
+							if m.ThreadCount > 1 {
+								threadBadge(c, m.ThreadCount)
 							}
+							ui.Text(c, formatRelTimeLang(m.Date, a.uiLang())).FontSize(11).FontFeatures("tnum").TextColor(t.TextMuted).Shrink(0)
 						})
 						subj := m.Subject
 						if subj == "" {
 							subj = a.tr("(Kein Betreff)", "(No Subject)")
 						}
-						ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-							subTxt := ui.Text(c, subj).FontSize(13).Grow(1).MinWidth(0).SingleLine()
-							if m.Unread {
-								subTxt.Bold()
-							}
-							if m.ThreadCount > 1 {
-								threadBadge(c, m.ThreadCount)
-							}
-							if m.SnoozedUntil > nowUnix {
-								miniTag(c, formatSnoozeWake(m.SnoozedUntil, a.uiLang()), t.Accent, withAlpha(t.Accent, 0.14))
-							}
-							if a.navID == "focus" && m.ID == a.selectedID && a.focusReadIDs[m.ID] && !m.Unread && !m.Flagged {
-								miniTag(c, a.tr("Gelesen", "Read"), t.TextMuted, t.Surface)
-							}
-							if a.waitingReplyIDs[m.ID] {
-								miniTag(c, a.tr("Wartet", "Waiting"), t.Warning, withAlpha(t.Warning, 0.16))
-							}
-							if crossFolder && m.Folder != "" {
-								tag := m.Folder
-								if crossAccount && m.AccountID != "" {
-									tag += " · " + a.accountShortLabel(m.AccountID)
+						subTxt := ui.Text(c, subj).FontSize(13).FillWidth().MinWidth(0).SingleLine()
+						if m.Unread {
+							subTxt.Bold()
+						} else {
+							subTxt.TextColor(withAlpha(t.Text, 0.90))
+						}
+						if (showSnippet && m.Snippet != "") || hasTags {
+							ui.Row(c).FillWidth().Gap(5).AlignItems(ui.Center).Children(func() {
+								if showSnippet && m.Snippet != "" {
+									ui.Text(c, m.Snippet).FontSize(11.5).TextColor(t.TextMuted).Grow(1).MinWidth(0).SingleLine()
+								} else {
+									ui.Spacer(c)
 								}
-								miniTag(c, tag, t.TextMuted, t.Surface)
-							}
-							if col := a.triageColumnFor(m.ID); col != "" {
-								miniTag(c, strings.ToUpper(col), t.Accent, withAlpha(t.Accent, 0.16))
-							}
-						})
-						if showSnippet && m.Snippet != "" {
-							ui.Text(c, m.Snippet).FontSize(11.5).TextColor(t.TextMuted).FillWidth().MinWidth(0).SingleLine()
+								if hasSnooze {
+									miniTag(c, formatSnoozeWake(m.SnoozedUntil, a.uiLang()), t.Accent, withAlpha(t.Accent, 0.14))
+								}
+								if hasFocusRead {
+									miniTag(c, a.tr("Gelesen", "Read"), t.TextMuted, withAlpha(t.TextMuted, 0.14))
+								}
+								if hasWaiting {
+									miniTag(c, a.tr("Wartet", "Waiting"), t.Warning, withAlpha(t.Warning, 0.16))
+								}
+								if hasFolder {
+									tag := m.Folder
+									if crossAccount && m.AccountID != "" {
+										tag += " · " + a.accountShortLabel(m.AccountID)
+									}
+									miniTag(c, tag, t.TextMuted, withAlpha(t.TextMuted, 0.12))
+								}
+								if triageCol != "" {
+									miniTag(c, strings.ToUpper(triageCol), t.Accent, withAlpha(t.Accent, 0.14))
+								}
+							})
 						}
 					})
 					// Dragging the row onto a sidebar folder moves it (or the checked selection).
@@ -798,7 +832,7 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 						}
 					}
 				})
-			}).Fill()
+			}).Fill().Padding(4, 6)
 
 			if openID != "" {
 				a.SelectMessage(context.Background(), openID)
@@ -899,13 +933,19 @@ func (a *App) renderMessageInspector(c *ui.Context) {
 			return
 		}
 		if a.selectedMsg == nil {
-			ui.Column(c).Fill().Center().Padding(28).Gap(8).Children(func() {
-				ui.Text(c, a.tr("Keine Mail ausgewählt", "No Email Selected")).FontSize(15).Bold()
-				ui.Text(c, a.tr(
+			emptyStateView(c, iconMail,
+				a.tr("Keine Mail ausgewählt", "No Email Selected"),
+				a.tr(
 					"Wähle links eine Nachricht aus, um Details, KI-Zusammenfassung, Antwort-Entwurf, Termin- oder Kontakterkennung zu starten.",
 					"Select an email on the left to view details or trigger AI summary, reply draft, event, or contact extraction.",
-				)).FontSize(12.5).TextColor(t.TextMuted)
-			})
+				),
+				func() {
+					ui.Row(c).Gap(14).Wrap().AlignItems(ui.Center).Padding(6, 0, 0, 0).Children(func() {
+						keycapHint(c, "j/k", a.tr("Auswählen", "Select"))
+						keycapHint(c, "c", a.tr("Verfassen", "Compose"))
+						keycapHint(c, "⌘K", a.tr("Befehle", "Commands"))
+					})
+				})
 			return
 		}
 		msg := a.selectedMsg
@@ -916,7 +956,7 @@ func (a *App) renderMessageInspector(c *ui.Context) {
 		renderMailPane := func() {
 			ui.Column(c).Fill().Children(func() {
 				// Sticky clean action bar above scroll area
-				ui.Row(c.Key("insp-action-bar")).FillWidth().Padding(8, 18).Gap(6).Wrap().AlignItems(ui.Center).
+				ui.Row(c.Key("insp-action-bar")).FillWidth().Padding(7, 16).Gap(5).Wrap().AlignItems(ui.Center).
 					Background(t.Surface).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Shrink(0).Children(func() {
 					if a.isDraftsMessage(msg) {
 						if iconLabelBtn(c.Key("act-edit-draft"), iconPen, a.tr("Entwurf weiterbearbeiten", "Edit Draft"), true, a.tr("Gespeicherten Entwurf im Editor öffnen", "Open saved draft in compose editor")).Clicked() {
@@ -1011,106 +1051,108 @@ func (a *App) renderMessageInspector(c *ui.Context) {
 
 					ui.Spacer(c)
 
-					if a.preview.open {
-						if iconLabelBtn(c.Key("act-preview"), iconLink, a.tr("Web-Vorschau", "Web Preview"), true, a.tr("Eingebettete Browser-Vorschau schließen", "Close embedded browser preview")).Clicked() {
-							a.ToggleWebPreview()
+					ui.Row(c).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
+						if a.preview.open {
+							if togglePillBtn(c.Key("act-preview"), iconLink, a.tr("Web-Vorschau", "Web Preview"), true, a.tr("Eingebettete Browser-Vorschau schließen", "Close embedded browser preview")).Clicked() {
+								a.ToggleWebPreview()
+							}
 						}
-					}
 
-					if iconLabelBtn(c.Key("act-summarize"), iconSparkles, a.tr("Zusammenfassen", "Summarize"), false, a.tr("Thread per KI zusammenfassen", "Summarize thread with AI")).Clicked() {
-						a.RunInspectorAI(context.Background(), "summarize")
-					}
-					if iconLabelBtn(c.Key("act-translate"), iconGlobe, a.tr("Übersetzen", "Translate"), false, a.tr("E-Mail in deine Sprache übersetzen", "Translate email into your language")).Clicked() {
-						a.RunInspectorAI(context.Background(), "translate")
-					}
-
-					iconLabelBtn(c.Key("act-ai-menu"), iconSparkles, a.tr("KI ▾", "AI ▾"), false, a.tr("KI-Aktionen für diese Mail (Zusammenfassen, Übersetzen, Antwort-Entwurf, Termin, Kontakte)", "AI actions for this email (Summarize, Translate, Draft reply, Event, Contacts)")).PopoverMenuButton(func(m *ui.Menu) {
-						if m.Item(a.tr("Zusammenfassen", "Summarize")).Chosen() {
+						if iconLabelBtn(c.Key("act-summarize"), iconSparkles, a.tr("Zusammenfassen", "Summarize"), false, a.tr("Thread per KI zusammenfassen", "Summarize thread with AI")).Padding(4, 9).Clicked() {
 							a.RunInspectorAI(context.Background(), "summarize")
 						}
-						if m.Item(a.tr("Übersetzen", "Translate")).Chosen() {
+						if iconBtn(c.Key("act-translate"), iconGlobe, a.tr("Übersetzen", "Translate"), ui.Color{}, false).Clicked() {
 							a.RunInspectorAI(context.Background(), "translate")
 						}
-						if m.Item(a.tr("Antwort-Entwurf erstellen", "Draft reply")).Chosen() {
-							a.RunInspectorAI(context.Background(), "draft_reply")
-						}
-						if m.Item(a.tr("Termin erkennen", "Extract event")).Chosen() {
-							a.RunInspectorAI(context.Background(), "extract_events")
-						}
-						if m.Item(a.tr("Kontakte erkennen", "Extract contacts")).Chosen() {
-							a.RunInspectorAI(context.Background(), "extract_contacts")
-						}
-						m.Separator()
-						if m.Item(a.tr("Im KI-Assistent fragen…", "Ask AI Assistant…")).Shortcut(ui.Cmd, ui.KeyJ).Chosen() {
-							a.showCopilot = true
-							a.persistLayoutPrefs()
-							a.SendCopilotPrompt(context.Background(), a.tr(
-								"Fasse die aktuell ausgewählte Mail zusammen und schlage die nächste sinnvolle Aktion oder einen Antwort-Entwurf vor.",
-								"Summarize the currently selected email and suggest the next best action or reply draft.",
-							))
-						}
-					})
 
-					iconBtn(c.Key("act-more"), iconDots, a.tr("Weitere Aktionen", "More actions"), ui.Color{}, false).PopoverMenuButton(func(m *ui.Menu) {
-						readLbl := a.tr("Als gelesen markieren", "Mark as read")
-						targetRead := true
-						if !msg.Unread {
-							readLbl = a.tr("Als ungelesen markieren", "Mark as unread")
-							targetRead = false
-						}
-						if m.Item(readLbl).Chosen() {
-							a.PerformMessageAction(context.Background(), msg.ID, backend.MessageActionsRequest{Read: &targetRead}, a.tr("Lesestatus aktualisiert", "Read status updated"))
-						}
-						if !a.readOnly && a.isDirectMode() && !a.isJunkMessage(msg) {
-							if m.Item(a.tr("Als Spam markieren", "Mark as Spam")).Chosen() {
-								a.MarkMailSpam(context.Background(), msg.ID)
+						iconLabelBtn(c.Key("act-ai-menu"), iconSparkles, a.tr("KI ▾", "AI ▾"), false, a.tr("KI-Aktionen für diese Mail (Zusammenfassen, Übersetzen, Antwort-Entwurf, Termin, Kontakte)", "AI actions for this email (Summarize, Translate, Draft reply, Event, Contacts)")).PopoverMenuButton(func(m *ui.Menu) {
+							if m.Item(a.tr("Zusammenfassen", "Summarize")).Chosen() {
+								a.RunInspectorAI(context.Background(), "summarize")
 							}
-						}
-						if unsubHTTPS, unsubMailto, _ := parseUnsubscribeTargets(msg); unsubHTTPS != "" || unsubMailto != "" {
-							if m.Item(a.tr("Vom Newsletter abmelden", "Unsubscribe from newsletter")).Chosen() {
-								a.PerformUnsubscribe(context.Background(), msg)
+							if m.Item(a.tr("Übersetzen", "Translate")).Chosen() {
+								a.RunInspectorAI(context.Background(), "translate")
 							}
-						}
-						m.Separator()
-						prevLbl := a.tr("Web-Vorschau ein/aus", "Toggle Web Preview")
-						if len(a.preview.links) > 0 && !a.preview.open {
-							prevLbl = fmt.Sprintf("%s (%d)", a.tr("Web-Vorschau öffnen", "Open Web Preview"), len(a.preview.links))
-						}
-						if m.Item(prevLbl).Checked(a.preview.open).Chosen() {
-							a.ToggleWebPreview()
-						}
-						if m.Item(a.tr("Filterregel erstellen…", "Create filter rule…")).Chosen() {
-							a.OpenQuickRuleWizard()
-						}
-						m.Separator()
-						if m.Item(a.tr("Mail inkl. Bildern kopieren", "Copy email with images")).Chosen() {
-							a.CopyMessageWithImages(context.Background(), msg)
-						}
-						if m.Item(a.tr("Drucken", "Print")).Shortcut(ui.Cmd, ui.KeyP).Chosen() {
-							a.PrintSelectedMessage(context.Background())
-						}
-						if a.isDirectMode() {
-							if m.Item(a.tr("Als .eml speichern", "Save as .eml")).Chosen() {
-								a.SaveSelectedMessageEML(context.Background())
+							if m.Item(a.tr("Antwort-Entwurf erstellen", "Draft reply")).Chosen() {
+								a.RunInspectorAI(context.Background(), "draft_reply")
 							}
-						}
-						m.Submenu(a.tr("Unterhaltung öffnen in", "Open conversation in"), func(sm *ui.Menu) {
-							if sm.Item(a.tr("Claude Code (Terminal)", "Claude Code (terminal)")).Chosen() {
-								a.OpenConversationIn(context.Background(), msg, handoffClaudeCode)
+							if m.Item(a.tr("Termin erkennen", "Extract event")).Chosen() {
+								a.RunInspectorAI(context.Background(), "extract_events")
 							}
-							if sm.Item(a.tr("Antigravity (App)", "Antigravity (app)")).Chosen() {
-								a.OpenConversationIn(context.Background(), msg, handoffAntigravity)
+							if m.Item(a.tr("Kontakte erkennen", "Extract contacts")).Chosen() {
+								a.RunInspectorAI(context.Background(), "extract_contacts")
 							}
-							if sm.Item(a.tr("Antigravity-Agent (Terminal)", "Antigravity agent (terminal)")).Chosen() {
-								a.OpenConversationIn(context.Background(), msg, handoffAgy)
+							m.Separator()
+							if m.Item(a.tr("Im KI-Assistent fragen…", "Ask AI Assistant…")).Shortcut(ui.Cmd, ui.KeyJ).Chosen() {
+								a.showCopilot = true
+								a.persistLayoutPrefs()
+								a.SendCopilotPrompt(context.Background(), a.tr(
+									"Fasse die aktuell ausgewählte Mail zusammen und schlage die nächste sinnvolle Aktion oder einen Antwort-Entwurf vor.",
+									"Summarize the currently selected email and suggest the next best action or reply draft.",
+								))
 							}
-							if sm.Item(a.tr("Claude (App, über Zwischenablage)", "Claude (app, via clipboard)")).Chosen() {
-								a.OpenConversationIn(context.Background(), msg, handoffClaudeApp)
+						})
+
+						iconBtn(c.Key("act-more"), iconDots, a.tr("Weitere Aktionen", "More actions"), ui.Color{}, false).PopoverMenuButton(func(m *ui.Menu) {
+							readLbl := a.tr("Als gelesen markieren", "Mark as read")
+							targetRead := true
+							if !msg.Unread {
+								readLbl = a.tr("Als ungelesen markieren", "Mark as unread")
+								targetRead = false
 							}
-							sm.Separator()
-							if sm.Item(a.tr("Als Markdown kopieren", "Copy as Markdown")).Chosen() {
-								a.OpenConversationIn(context.Background(), msg, handoffCopy)
+							if m.Item(readLbl).Chosen() {
+								a.PerformMessageAction(context.Background(), msg.ID, backend.MessageActionsRequest{Read: &targetRead}, a.tr("Lesestatus aktualisiert", "Read status updated"))
 							}
+							if !a.readOnly && a.isDirectMode() && !a.isJunkMessage(msg) {
+								if m.Item(a.tr("Als Spam markieren", "Mark as Spam")).Chosen() {
+									a.MarkMailSpam(context.Background(), msg.ID)
+								}
+							}
+							if unsubHTTPS, unsubMailto, _ := parseUnsubscribeTargets(msg); unsubHTTPS != "" || unsubMailto != "" {
+								if m.Item(a.tr("Vom Newsletter abmelden", "Unsubscribe from newsletter")).Chosen() {
+									a.PerformUnsubscribe(context.Background(), msg)
+								}
+							}
+							m.Separator()
+							prevLbl := a.tr("Web-Vorschau ein/aus", "Toggle Web Preview")
+							if len(a.preview.links) > 0 && !a.preview.open {
+								prevLbl = fmt.Sprintf("%s (%d)", a.tr("Web-Vorschau öffnen", "Open Web Preview"), len(a.preview.links))
+							}
+							if m.Item(prevLbl).Checked(a.preview.open).Chosen() {
+								a.ToggleWebPreview()
+							}
+							if m.Item(a.tr("Filterregel erstellen…", "Create filter rule…")).Chosen() {
+								a.OpenQuickRuleWizard()
+							}
+							m.Separator()
+							if m.Item(a.tr("Mail inkl. Bildern kopieren", "Copy email with images")).Chosen() {
+								a.CopyMessageWithImages(context.Background(), msg)
+							}
+							if m.Item(a.tr("Drucken", "Print")).Shortcut(ui.Cmd, ui.KeyP).Chosen() {
+								a.PrintSelectedMessage(context.Background())
+							}
+							if a.isDirectMode() {
+								if m.Item(a.tr("Als .eml speichern", "Save as .eml")).Chosen() {
+									a.SaveSelectedMessageEML(context.Background())
+								}
+							}
+							m.Submenu(a.tr("Unterhaltung öffnen in", "Open conversation in"), func(sm *ui.Menu) {
+								if sm.Item(a.tr("Claude Code (Terminal)", "Claude Code (terminal)")).Chosen() {
+									a.OpenConversationIn(context.Background(), msg, handoffClaudeCode)
+								}
+								if sm.Item(a.tr("Antigravity (App)", "Antigravity (app)")).Chosen() {
+									a.OpenConversationIn(context.Background(), msg, handoffAntigravity)
+								}
+								if sm.Item(a.tr("Antigravity-Agent (Terminal)", "Antigravity agent (terminal)")).Chosen() {
+									a.OpenConversationIn(context.Background(), msg, handoffAgy)
+								}
+								if sm.Item(a.tr("Claude (App, über Zwischenablage)", "Claude (app, via clipboard)")).Chosen() {
+									a.OpenConversationIn(context.Background(), msg, handoffClaudeApp)
+								}
+								sm.Separator()
+								if sm.Item(a.tr("Als Markdown kopieren", "Copy as Markdown")).Chosen() {
+									a.OpenConversationIn(context.Background(), msg, handoffCopy)
+								}
+							})
 						})
 					})
 				})
@@ -1126,23 +1168,35 @@ func (a *App) renderMessageInspector(c *ui.Context) {
 							ui.Text(c, subj).FontSize(19).Bold().Selectable()
 							ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
 								a.renderSenderAvatar(c, msg.From, 36)
-								ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-									ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-										ui.Text(c, msg.From).FontSize(12.5).Bold().Selectable()
-										ui.Text(c, "· "+formatDateTimeLang(msg.Date, a.uiLang())).FontSize(12).TextColor(t.TextMuted)
-										if msg.Folder != "" {
-											pillBadge(c, msg.Folder, t.Surface, t.TextMuted)
+								ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
+									senderName := strings.TrimSpace(shortSender(msg.From))
+									senderEmail := strings.TrimSpace(extractSenderEmail(msg.From))
+									ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+										if senderName != "" && senderEmail != "" && !strings.EqualFold(senderName, senderEmail) {
+											ui.Text(c, senderName).FontSize(13).Bold().Selectable()
+											ui.Text(c, "<"+senderEmail+">").FontSize(12).TextColor(t.TextMuted).SingleLine().Grow(1).MinWidth(0).Selectable()
+										} else {
+											ui.Text(c, msg.From).FontSize(13).Bold().SingleLine().Grow(1).MinWidth(0).Selectable()
 										}
-										if msg.SnoozedUntil > time.Now().Unix() {
-											pillBadge(c, a.tr("Bis ", "Until ")+formatSnoozeWake(msg.SnoozedUntil, a.uiLang()), withAlpha(t.Accent, 0.14), t.Accent)
-										}
-										a.renderReaderPrivacyPill(c, msg)
+										ui.Text(c, formatDateTimeLang(msg.Date, a.uiLang())).FontSize(12).FontFeatures("tnum").TextColor(t.TextMuted).Shrink(0)
 									})
 									if len(msg.To) > 0 {
 										ui.Text(c, a.tr("An: ", "To: ")+strings.Join(msg.To, ", ")).FontSize(11.5).TextColor(t.TextMuted).Selectable()
 									}
 									if len(msg.CC) > 0 {
 										ui.Text(c, "CC: "+strings.Join(msg.CC, ", ")).FontSize(11.5).TextColor(t.TextMuted).Selectable()
+									}
+									hasPrivPill := a.readerBody.MsgID == msg.ID && (a.readerBody.TrackingPixels > 0 || a.readerBody.BlockedImages > 0)
+									if msg.Folder != "" || msg.SnoozedUntil > time.Now().Unix() || hasPrivPill {
+										ui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
+											if msg.Folder != "" {
+												pillBadge(c, msg.Folder, t.Surface, t.TextMuted)
+											}
+											if msg.SnoozedUntil > time.Now().Unix() {
+												pillBadge(c, a.tr("Bis ", "Until ")+formatSnoozeWake(msg.SnoozedUntil, a.uiLang()), withAlpha(t.Accent, 0.14), t.Accent)
+											}
+											a.renderReaderPrivacyPill(c, msg)
+										})
 									}
 								})
 							})
@@ -1469,7 +1523,7 @@ func (a *App) renderInspectorAIResult(c *ui.Context, msg *backend.MessageDetail)
 				if a.inspectorLoading {
 					ui.Spinner(c)
 				}
-				if ui.Button(c.Key("insp-ai-close"), "✕").Padding(1, 6).Clicked() {
+				if iconBtn(c.Key("insp-ai-close"), iconX, a.tr("Schließen", "Close"), t.TextMuted, false).Padding(3, 5).Clicked() {
 					a.clearInspectorAI()
 				}
 			})
@@ -1680,11 +1734,8 @@ func (a *App) renderComposeContent(c *ui.Context, inWindow bool) {
 			})
 		}
 		if !inWindow {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-				ui.Text(c, title).FontSize(15).Bold().Grow(1)
-				if ui.Button(c.Key("cmp-x"), "✕").Tooltip(a.tr("Schließen (esc)", "Close (esc)")).Clicked() {
-					a.composeOpen = false
-				}
+			a.modalHeader(c, "cmp-x", iconCompose, title, "", nil, func() {
+				a.composeOpen = false
 			})
 		}
 		if a.composeCloseAsk {
@@ -1720,7 +1771,7 @@ func (a *App) renderComposeContent(c *ui.Context, inWindow bool) {
 				a.composeFromName = choices[0].Name
 			}
 			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, a.tr("Von:", "From:")).FontSize(12).Width(42).TextColor(t.TextMuted)
+				ui.Text(c, a.tr("Von:", "From:")).FontSize(12).Width(48).TextColor(t.TextMuted).Shrink(0)
 				if ui.Select(c.Key("cmp-from"), &a.composeAccountLabel, labels).Grow(1).Changed() {
 					oldPlain, _, _ := a.composeSignatureParts(a.composeAccountID, a.composeFromEmail)
 					oldSig := stripSignatureDelim(oldPlain)
@@ -1758,8 +1809,11 @@ func (a *App) renderComposeContent(c *ui.Context, inWindow bool) {
 		}
 
 		// To field + Contacts picker + autocomplete suggestions
-		ui.Row(c.Key("cmp-to-row")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.TextInput(c.Key("cmp-to"), &a.composeTo).Placeholder(a.tr("An (Komma-getrennt)…", "To (comma-separated)…")).Grow(1).CaretWidth(2)
+		ui.Row(c.Key("cmp-to-row")).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			if !a.isPhone() {
+				ui.Text(c, a.tr("An:", "To:")).FontSize(12).Width(48).TextColor(t.TextMuted).Shrink(0)
+			}
+			ui.TextInput(c.Key("cmp-to"), &a.composeTo).Placeholder(a.tr("Empfänger (Komma-getrennt)…", "Recipients (comma-separated)…")).Grow(1).CaretWidth(2)
 			if a.isDirectMode() {
 				if ui.Button(c.Key("cmp-pick-contacts"), a.tr("Kontakte…", "Contacts…")).Padding(5, 9).Clicked() {
 					a.composeContactPickerOpen = !a.composeContactPickerOpen
@@ -1776,7 +1830,10 @@ func (a *App) renderComposeContent(c *ui.Context, inWindow bool) {
 		a.renderComposeSuggestions(c, "to", a.composeSuggestTo)
 
 		// CC & BCC row + autocomplete suggestions
-		ui.Row(c).FillWidth().Gap(8).Children(func() {
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			if !a.isPhone() {
+				ui.Text(c, "CC:").FontSize(12).Width(48).TextColor(t.TextMuted).Shrink(0)
+			}
 			ui.TextInput(c.Key("cmp-cc"), &a.composeCC).Placeholder(a.tr("CC (optional)…", "CC (optional)…")).Grow(1).CaretWidth(2)
 			ui.TextInput(c.Key("cmp-bcc"), &a.composeBCC).Placeholder(a.tr("BCC (optional)…", "BCC (optional)…")).Grow(1).CaretWidth(2)
 		})
@@ -1785,9 +1842,12 @@ func (a *App) renderComposeContent(c *ui.Context, inWindow bool) {
 		a.refreshComposeSuggestions("bcc", a.composeBCC)
 		a.renderComposeSuggestions(c, "bcc", a.composeSuggestBCC)
 
-		ui.Row(c.Key("cmp-sub-row")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Row(c.Key("cmp-sub-row")).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			if !a.isPhone() {
+				ui.Text(c, a.tr("Betreff:", "Subject:")).FontSize(12).Width(48).TextColor(t.TextMuted).Shrink(0)
+			}
 			ui.TextInput(c.Key("cmp-sub"), &a.composeSubject).Placeholder(a.tr("Betreff…", "Subject…")).Grow(1).CaretWidth(2)
-			if iconLabelBtn(c.Key("cmp-ai-btn"), iconSparkles, a.tr("KI-Hilfe", "AI Assist"), a.composeAIOpen, a.tr("KI-Assistent zum Entwerfen, Verbessern, Übersetzen & Prüfen (⌘J)", "AI assistant to draft, polish, translate & review (⌘J)")).Clicked() {
+			if togglePillBtn(c.Key("cmp-ai-btn"), iconSparkles, a.tr("KI-Hilfe", "AI Assist"), a.composeAIOpen, a.tr("KI-Assistent zum Entwerfen, Verbessern, Übersetzen & Prüfen (⌘J)", "AI assistant to draft, polish, translate & review (⌘J)")).Clicked() {
 				a.composeAIOpen = !a.composeAIOpen
 				if a.composeAIOpen {
 					a.focusComposeAI = true
@@ -1856,8 +1916,8 @@ func (a *App) renderComposeContent(c *ui.Context, inWindow bool) {
 				goto afterComposeEditor
 			}
 		}
-		ui.Row(c.Key("cmp-fmt-bar")).FillWidth().Gap(4).Wrap().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, a.tr("Format:", "Format:")).FontSize(11).TextColor(t.TextMuted)
+		ui.Row(c.Key("cmp-fmt-bar")).FillWidth().Padding(4, 8).Radius(7).Background(t.Background).Border(1, t.Border).Gap(4).Wrap().AlignItems(ui.Center).Children(func() {
+			ui.Text(c, a.tr("Format:", "Format:")).FontSize(11).TextColor(t.TextMuted).Padding(0, 4, 0, 2)
 			if ui.Button(c.Key("cmp-fmt-b"), "B").Padding(1, 7).Tooltip(a.tr("Fett (**Text**)", "Bold (**text**)")).Clicked() {
 				a.insertComposeText(a.tr("**fett**", "**bold**"))
 			}
@@ -1909,11 +1969,11 @@ func (a *App) renderComposeContent(c *ui.Context, inWindow bool) {
 			ui.Checkbox(c.Key("cmp-keep-html"), &a.composeKeepHTML, a.tr("Original-Formatierung (HTML) beim Weiterleiten beibehalten", "Keep original HTML formatting when forwarding"))
 		}
 
-		// Outgoing attachments bar (native file picker + clipboard paste + manual path input + carried-over draft/forward attachments)
+		// Outgoing attachments bar (native file picker + clipboard paste + optional path input + carried-over draft/forward attachments)
 		ui.Column(c).FillWidth().Gap(6).Children(func() {
 			ui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, iconPaperclip).Size(14, 14).TextColor(t.TextMuted)
-				if ui.Button(c.Key("cmp-att-browse"), a.tr("Datei wählen…", "Browse…")).Clicked() {
+				browseBtn := iconLabelBtn(c.Key("cmp-att-browse"), iconPaperclip, a.tr("Datei wählen…", "Attach File…"), false, a.tr("Dateien als Anhang auswählen", "Choose files to attach")).Padding(4, 9)
+				if browseBtn.Clicked() {
 					a.pickFile(FilePickRequest{
 						Mode:  "open-multi",
 						Title: a.tr("Anhänge auswählen", "Select Attachments"),
@@ -1924,16 +1984,24 @@ func (a *App) renderComposeContent(c *ui.Context, inWindow bool) {
 					})
 				}
 				if !a.isPhone() {
-					if ui.Button(c.Key("cmp-att-paste"), a.tr("Einfügen (Zwischenablage)", "Paste Clipboard")).Tooltip(a.tr("Kopierte Dateien oder Bilder als Anhang einfügen (oder Dateien hierher ziehen)", "Attach copied files or images from clipboard (or drag & drop files)")).Clicked() {
+					if iconLabelBtn(c.Key("cmp-att-paste"), iconCopy, a.tr("Zwischenablage", "Paste Clipboard"), false, a.tr("Kopierte Dateien oder Bilder als Anhang einfügen (oder Dateien hierher ziehen)", "Attach copied files or images from clipboard (or drag & drop files)")).Padding(4, 9).Clicked() {
 						a.pasteClipboardIntoCompose(false)
 					}
-					attIn := ui.TextInput(c.Key("cmp-att-in"), &a.composeAttachInput).Placeholder(a.tr("Oder Pfad eingeben (z. B. ~/Downloads/datei.pdf)…", "Or type path (e.g. ~/Downloads/file.pdf)…")).Grow(1)
-					addClicked := ui.Button(c.Key("cmp-att-add"), a.tr("Anhängen", "Attach")).Clicked()
+					if ui.Button(c.Key("cmp-att-path-tog"), a.tr("Pfad…", "Path…")).Padding(4, 8).Tooltip(a.tr("Dateipfad direkt eingeben", "Type file path directly")).Clicked() {
+						a.composeAttachPathOpen = !a.composeAttachPathOpen
+					}
+					ui.Text(c, a.tr("oder Dateien hierher ziehen", "or drop files here")).FontSize(11).TextColor(t.TextMuted).SingleLine()
+				}
+			})
+			if !a.isPhone() && (a.composeAttachPathOpen || strings.TrimSpace(a.composeAttachInput) != "") {
+				ui.Row(c.Key("cmp-att-path-row")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+					attIn := ui.TextInput(c.Key("cmp-att-in"), &a.composeAttachInput).Placeholder(a.tr("Dateipfad eingeben (z. B. ~/Downloads/datei.pdf)…", "Type file path (e.g. ~/Downloads/file.pdf)…")).Grow(1)
+					addClicked := ui.Button(c.Key("cmp-att-add"), a.tr("Anhängen", "Attach")).Padding(4, 9).Clicked()
 					if (addClicked || attIn.Submitted()) && strings.TrimSpace(a.composeAttachInput) != "" {
 						a.addComposeAttachment(a.composeAttachInput)
 					}
-				}
-			})
+				})
+			}
 			if len(a.composeSourceAttachments) > 0 || len(a.composeAttachments) > 0 {
 				removeSrcIdx := -1
 				removeIdx := -1
@@ -2064,6 +2132,7 @@ func (a *App) renderComposeContent(c *ui.Context, inWindow bool) {
 			})
 		}
 
+		ui.Divider(c)
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 			if inWindow {
 				if ui.Button(c.Key("cmp-win-close"), a.tr("Schließen", "Close")).Clicked() {
@@ -2380,11 +2449,8 @@ func (a *App) renderOutboxModal(c *ui.Context) {
 	t := c.Theme()
 	a.modal(c, &a.outboxOpen, func() {
 		ui.Column(c).Width(a.modalW(620)).MaxHeight(a.modalH(c, 520)).Padding(18).Radius(12).Background(t.Surface).Border(1, t.Border).Gap(10).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Text(c, a.tr("Postausgang", "Outbox")).FontSize(16).Bold().Grow(1)
-				if ui.Button(c.Key("ob-x"), "✕").Clicked() {
-					a.outboxOpen = false
-				}
+			a.modalHeader(c, "ob-x", iconSend, a.tr("Postausgang", "Outbox"), "", nil, func() {
+				a.outboxOpen = false
 			})
 			if len(a.outboxItems) == 0 {
 				ui.Text(c, a.tr("Der Postausgang ist leer.", "The Outbox is empty.")).FontSize(13).TextColor(t.TextMuted)
@@ -2461,13 +2527,10 @@ func (a *App) renderQuickRuleModal(c *ui.Context) {
 	a.modal(c, &a.quickRuleOpen, func() {
 		preview := a.QuickRulePreview()
 		ui.Column(c).Width(a.modalW(740)).MaxHeight(a.modalH(c, 760)).Padding(18).Radius(12).Background(t.Surface).Border(1, t.Border).Gap(10).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Icon(c, iconFilter).Size(18, 18).TextColor(t.Accent)
-				ui.Text(c, a.tr("Quick-Regel-Assistent · Filterregel", "Quick-Rule Wizard · Filter Rule")).FontSize(16).Bold().Grow(1)
+			a.modalHeader(c, "qr-x", iconFilter, a.tr("Quick-Regel-Assistent · Filterregel", "Quick-Rule Wizard · Filter Rule"), "", func() {
 				pillBadge(c, a.tr("Vorschlag & Preview: 0 Tokens", "Draft & Preview: 0 Tokens"), withAlpha(t.Success, 0.18), t.Success)
-				if ui.Button(c.Key("qr-x"), "✕").Clicked() {
-					a.quickRuleOpen = false
-				}
+			}, func() {
+				a.quickRuleOpen = false
 			})
 
 			// Context (account scope) & optional AI refinement bar
@@ -2796,15 +2859,12 @@ func (a *App) renderHelpModal(c *ui.Context) {
 	t := c.Theme()
 	a.modal(c, &a.helpOpen, func() {
 		ui.Column(c).Width(a.modalW(720)).MaxHeight(a.modalH(c, 760)).Padding(18).Radius(12).Background(t.Surface).Border(1, t.Border).Gap(10).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Icon(c, iconHelp).Size(18, 18).TextColor(t.Accent)
-				ui.Text(c, a.tr("Hilfe · Überblick, Filterregeln & KI-Transparenz", "Help · Overview, Filter Rules & AI Transparency")).FontSize(16).Bold().Grow(1)
+			a.modalHeader(c, "help-x", iconHelp, a.tr("Hilfe · Überblick, Filterregeln & KI-Transparenz", "Help · Overview, Filter Rules & AI Transparency"), "", func() {
 				if v := a.versionTag(); v != "" {
 					ui.Text(c, v).FontSize(10.5).TextColor(withAlpha(t.TextMuted, 0.72)).SingleLine()
 				}
-				if ui.Button(c.Key("help-x"), "✕").Clicked() {
-					a.helpOpen = false
-				}
+			}, func() {
+				a.helpOpen = false
 			})
 
 			// Current configuration status bar

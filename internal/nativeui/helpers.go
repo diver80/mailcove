@@ -157,6 +157,64 @@ func iconBtn(c *ui.Context, svg *ui.SVG, tooltip string, fg ui.Color, active boo
 	return b
 }
 
+// togglePillBtn renders a calm stateful toggle pill (e.g., AI panel open, Web Preview active)
+// using a soft accent tint when active instead of competing with solid primary CTAs.
+func togglePillBtn(c *ui.Context, svg *ui.SVG, label string, active bool, tooltip string) ui.Element {
+	t := c.Theme()
+	b := ui.Button(c, "").Padding(5, 10).Gap(6).AlignItems(ui.Center).Label(label)
+	if tooltip != "" {
+		b.Tooltip(tooltip)
+	}
+	fg := t.Text
+	if active {
+		b.Background(withAlpha(t.Accent, 0.16)).Border(1, withAlpha(t.Accent, 0.50))
+		fg = t.Accent
+	}
+	b.Children(func() {
+		if svg != nil {
+			ui.Icon(c, svg).Size(14, 14).TextColor(fg)
+		}
+		txt := ui.Text(c, label).FontSize(12.5).TextColor(fg).SingleLine()
+		if active {
+			txt.Bold()
+		}
+	})
+	return b
+}
+
+// keycapHint renders a subtle [key] label hint matching the footer's keyboard legend.
+func keycapHint(c *ui.Context, keys, label string) {
+	t := c.Theme()
+	ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, formatShortcuts(keys)).Font("monospace").FontSize(10.5).Bold().SingleLine().
+			Padding(1, 5).Radius(4).Background(t.Surface).Border(1, t.Border).TextColor(t.TextMuted)
+		ui.Text(c, label).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+	})
+}
+
+// emptyStateView renders a calm centered empty state with a tinted icon tile, title,
+// optional subtitle, and optional footer content (buttons or keyboard hints).
+func emptyStateView(c *ui.Context, icon *ui.SVG, title, subtitle string, extra func()) {
+	t := c.Theme()
+	ui.Column(c).Fill().Center().Padding(28).Gap(10).Children(func() {
+		if icon != nil {
+			ui.Column(c).Size(48, 48).Radius(14).Background(withAlpha(t.Accent, 0.12)).
+				Border(1, withAlpha(t.Accent, 0.25)).Center().Children(func() {
+				ui.Icon(c, icon).Size(22, 22).TextColor(t.Accent)
+			})
+		}
+		ui.Text(c, title).FontSize(15.5).Bold()
+		if subtitle != "" {
+			ui.Column(c).MaxWidth(360).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, subtitle).FontSize(12.5).TextColor(t.TextMuted)
+			})
+		}
+		if extra != nil {
+			extra()
+		}
+	})
+}
+
 func iconLabelBtn(c *ui.Context, svg *ui.SVG, label string, primary bool, tooltip string) ui.Element {
 	var b ui.Element
 	if primary {
@@ -312,7 +370,7 @@ func truncateText(s string, maxLen int) string {
 
 // miniTag is a small rounded label for list rows (folder, triage column).
 func miniTag(c *ui.Context, text string, fg, bg ui.Color) {
-	ui.Row(c).Padding(1, 6).Radius(999).Background(bg).AlignItems(ui.Center).Shrink(0).MaxWidth(120).Children(func() {
+	ui.Row(c).Padding(1, 6).Radius(999).Background(bg).AlignItems(ui.Center).Shrink(0).MaxWidth(130).Children(func() {
 		ui.Text(c, text).FontSize(10).Bold().TextColor(fg).SingleLine()
 	})
 }

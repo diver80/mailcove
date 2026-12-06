@@ -710,29 +710,21 @@ func (a *App) renderSubscriptionsModal(c *ui.Context) {
 	phone := a.isPhone()
 	a.modal(c, &a.subs.open, func() {
 		ui.Column(c.Key("subs-modal")).Width(a.modalW(660)).MaxHeight(a.modalH(c, 560)).Padding(18).Radius(12).Background(t.Surface).Border(1, t.Border).Gap(10).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Icon(c, iconMailOpen).Size(16, 16).TextColor(t.Accent)
-				ui.Text(c, a.tr("Abos & Newsletter aufräumen", "Subscriptions & Newsletter Cleanup")).FontSize(15).Bold().Grow(1).MinWidth(0)
-				refBtn := ui.Button(c.Key("subs-refresh"), "↻")
-				closeBtn := ui.Button(c.Key("subs-close"), "✕")
-				if phone {
-					refBtn.MinHeight(40).Padding(8, 12)
-					closeBtn.MinHeight(40).Padding(8, 12)
-				} else {
-					refBtn.Padding(2, 8)
-					closeBtn.Padding(2, 8)
-				}
-				if refBtn.Clicked() && !a.subs.loading {
-					a.OpenSubscriptionsModal(context.Background())
-				}
-				if closeBtn.Clicked() {
+			a.modalHeader(c, "subs-close", iconMailOpen,
+				a.tr("Abos & Newsletter aufräumen", "Subscriptions & Newsletter Cleanup"),
+				a.tr("Absender in deinem Postfach mit aktivem List-Unsubscribe-Header.", "Senders in your mailbox with a List-Unsubscribe header."),
+				func() {
+					refBtn := iconBtn(c.Key("subs-refresh"), iconRefresh, a.tr("Aktualisieren", "Refresh"), ui.Color{}, false)
+					if phone {
+						refBtn.MinHeight(40).Padding(8, 10)
+					}
+					if refBtn.Clicked() && !a.subs.loading {
+						a.OpenSubscriptionsModal(context.Background())
+					}
+				}, func() {
 					a.subs.open = false
-				}
-			})
-			ui.Text(c, a.tr(
-				"Absender in deinem Postfach mit aktivem List-Unsubscribe-Header. Abmelden oder alte Ausgaben direkt archivieren.",
-				"Senders in your mailbox with a List-Unsubscribe header. Unsubscribe in one click or archive existing issues.",
-			)).FontSize(12).TextColor(t.TextMuted)
+				})
+			ui.Divider(c)
 
 			if a.subs.loading {
 				ui.Row(c).FillWidth().Padding(24).Center().Gap(8).Children(func() {

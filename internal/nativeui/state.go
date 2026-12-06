@@ -196,6 +196,7 @@ type composeState struct {
 	composeAttachments       []string
 	composeSourceAttachments []backend.SourceAttachment
 	composeAttachInput       string
+	composeAttachPathOpen    bool
 	composeSuggestTo         []mailengine.RecipientSuggestion
 	composeSuggestCC         []mailengine.RecipientSuggestion
 	composeSuggestBCC        []mailengine.RecipientSuggestion
@@ -3312,6 +3313,7 @@ func (a *App) initComposeCommon(accountID string) {
 	a.composeAttachments = nil
 	a.composeSourceAttachments = nil
 	a.composeAttachInput = ""
+	a.composeAttachPathOpen = false
 	a.composeSuggestTo = nil
 	a.composeSuggestCC = nil
 	a.composeSuggestBCC = nil

@@ -1591,22 +1591,37 @@ func (a *App) renderSecurityNote(c *ui.Context, msg *backend.MessageDetail) {
 			lines = append(lines, a.tr("Signiert (PGP/S/MIME).", "Signed (PGP/S/MIME)."))
 		}
 	}
-	ui.Row(c.Key("sec-note")).FillWidth().AlignItems(ui.Center).Gap(8).Padding(6, 10).Radius(8).Border(1, t.Border).Children(func() {
-		switch {
-		case (sec.SMIME || sec.PGP) && sec.Signed && (!sec.SignatureValid || sec.SignerAddressMismatch):
-			ui.Icon(c, iconSignature).Size(14, 14).TextColor(t.Danger)
-		case sec.Encrypted && !sec.Readable():
-			ui.Icon(c, iconLock).Size(14, 14).TextColor(t.Warning)
-		case sec.Encrypted || (sec.SignatureValid && (sec.SignatureTrusted || sec.PGP)):
-			ui.Icon(c, iconLock).Size(14, 14).TextColor(t.Success)
-		case sec.SMIME && sec.SignatureValid:
-			ui.Icon(c, iconSignature).Size(14, 14).TextColor(t.Warning)
-		default:
-			ui.Icon(c, iconSignature).Size(14, 14).TextColor(t.TextMuted)
+	secTint := ui.Color{}
+	secIcon := iconSignature
+	switch {
+	case (sec.SMIME || sec.PGP) && sec.Signed && (!sec.SignatureValid || sec.SignerAddressMismatch):
+		secTint = t.Danger
+	case sec.Encrypted && !sec.Readable():
+		secTint = t.Warning
+		secIcon = iconLock
+	case sec.Encrypted || (sec.SignatureValid && (sec.SignatureTrusted || sec.PGP)):
+		secTint = t.Success
+		secIcon = iconLock
+	case sec.SMIME && sec.SignatureValid:
+		secTint = t.Warning
+	}
+	boxBg := t.Surface
+	boxBorder := t.Border
+	iconClr := t.TextMuted
+	lineClr := t.TextMuted
+	if secTint.A > 0 {
+		boxBg = withAlpha(secTint, 0.08)
+		boxBorder = withAlpha(secTint, 0.32)
+		iconClr = secTint
+		if secTint == t.Danger || secTint == t.Warning {
+			lineClr = t.Text
 		}
+	}
+	ui.Row(c.Key("sec-note")).FillWidth().AlignItems(ui.Center).Gap(8).Padding(7, 10).Radius(8).Background(boxBg).Border(1, boxBorder).Children(func() {
+		ui.Icon(c, secIcon).Size(14, 14).TextColor(iconClr).Shrink(0)
 		ui.Column(c).Grow(1).Gap(2).Children(func() {
 			for _, line := range lines {
-				ui.Text(c, line).FontSize(11.5).TextColor(t.TextMuted)
+				ui.Text(c, line).FontSize(11.5).TextColor(lineClr)
 			}
 		})
 	})

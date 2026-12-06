@@ -164,7 +164,7 @@ func TestRenderVideo(t *testing.T) {
 		}
 	})
 	v.hold(2.4)
-	v.click("✕")
+	v.click("Schließen")
 	app.subs.open = false
 	v.active.tt.Frame()
 	v.click("Fokus (Ungelesen & ★)")

@@ -384,7 +384,7 @@ func (a *App) renderCalendarWorkspace(c *ui.Context) {
 			// Navigation buttons (Month / Week / Day)
 			if a.calViewMode == 0 || a.calViewMode == 1 || a.calViewMode == 2 {
 				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-					if ui.Button(c.Key("cal-prev"), "‹").Padding(4, 9).Clicked() {
+					if iconBtn(c.Key("cal-prev"), iconChevronLt, a.tr("Zurück", "Previous"), ui.Color{}, false).Padding(5, 7).Clicked() {
 						a.stepCalendar(context.Background(), -1)
 					}
 					if ui.Button(c.Key("cal-today"), a.tr("Heute", "Today")).Padding(4, 10).Clicked() {
@@ -393,7 +393,7 @@ func (a *App) renderCalendarWorkspace(c *ui.Context) {
 						a.calDayScrolledKey = ""
 						a.RefreshAll(context.Background())
 					}
-					if ui.Button(c.Key("cal-next"), "›").Padding(4, 9).Clicked() {
+					if iconBtn(c.Key("cal-next"), iconChevronRt, a.tr("Weiter", "Next"), ui.Color{}, false).Padding(5, 7).Clicked() {
 						a.stepCalendar(context.Background(), 1)
 					}
 				})
@@ -1511,11 +1511,8 @@ func (a *App) renderEventFormContent(c *ui.Context, inWindow bool) {
 	t := c.Theme()
 	isEdit := a.eventEditingID != ""
 	if !inWindow {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, a.EventWindowTitle()).FontSize(15).Bold().Grow(1)
-			if ui.Button(c.Key("ev-x"), "✕").Clicked() {
-				a.CloseEventDialog()
-			}
+		a.modalHeader(c, "ev-x", iconCal, a.EventWindowTitle(), "", nil, func() {
+			a.CloseEventDialog()
 		})
 	}
 	if len(a.eventCalLabels) > 0 && !isEdit {
