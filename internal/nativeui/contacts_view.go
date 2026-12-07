@@ -454,7 +454,7 @@ func (a *App) renderContactsWorkspace(c *ui.Context) {
 					}
 					return row
 				}
-				ui.List(c, ls, len(ct.list), func(i int) {
+				ui.List(c.Key("ct-list"), ls, len(ct.list), func(i int) {
 					if i < 0 || i >= len(ct.list) {
 						return
 					}
@@ -511,7 +511,7 @@ func (a *App) renderContactsWorkspace(c *ui.Context) {
 					if row.Clicked() {
 						a.selectContact(r)
 					}
-				}).Fill().Padding(4, 6)
+				}).FillWidth().Grow(1).MinHeight(0).Padding(4, 6)
 			})
 		}
 
