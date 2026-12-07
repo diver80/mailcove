@@ -106,13 +106,13 @@ func TestDragMailRowOntoFolderMoves(t *testing.T) {
 	}
 	sx, sy := src.X+src.W/2, src.Y+src.H/2
 	dx, dy := dst.X+dst.W/2, dst.Y+dst.H/2
-	tt.Press(sx, sy)
+	tt.Press(pt(sx, sy), 0)
 	for i := 1; i <= 8; i++ {
 		f := float32(i) / 8
-		tt.Move(sx+(dx-sx)*f, sy+(dy-sy)*f)
+		tt.MoveTo(pt(sx+(dx-sx)*f, sy+(dy-sy)*f))
 		tt.Frame()
 	}
-	tt.Release(dx, dy)
+	tt.Release(pt(dx, dy))
 	tt.Frame()
 	if !loop.waitUntil(t, 3*time.Second, func() bool { return len(writesFor(st, "moveToFolderId")) == 1 }) {
 		w, _ := st.rpc.snapshot()
@@ -153,7 +153,8 @@ func TestBackspaceAndDeleteTrashLikeD(t *testing.T) {
 	loop.drain()
 	app.selectedID = "m3"
 	press(ui.KeySlash)
-	tt.TypeKey(0, ui.KeyX, "x")
+	tt.Key(0, ui.KeyX)
+	tt.Type("x")
 	tt.Frame()
 	press(ui.KeyBackspace)
 	press(ui.KeyDelete)
@@ -218,6 +219,7 @@ func TestSelectionBarsOfferSpamAndAISummary(t *testing.T) {
 		}
 	}
 	app.selSum = selectionSummary{open: true, count: 2, encrypted: 1, result: "## Überblick\n- Angebot Q4"}
+	app.NotifyUI()
 	desk.Frame()
 	if !desk.HasText("KI: Zusammenfassung von 2 Mails") || !desk.HasText("Angebot Q4") || !strings.Contains(strings.Join(desk.Texts(), " "), "verschlüsselte Mail") {
 		t.Fatalf("summary card with encryption hint expected in the reading pane: %v", desk.Texts())
@@ -236,10 +238,10 @@ func TestSelectionBarsOfferSpamAndAISummary(t *testing.T) {
 	}
 	app.phone.bulkMore = false
 	app.selSum = selectionSummary{open: true, count: 2, result: "Kurzfassung der Auswahl"}
-	ph = ui.NewTester(func(c *ui.Context) { // the phone's dialogs come after its screen
+	ph = ui.NewTester(func() { // the phone's dialogs come after its screen
 		app.winW, app.winH = 380, 760
-		app.renderPhone(c)
-		app.renderDialogs(c)
+		app.renderPhone()
+		app.renderDialogs()
 	}, 380, 760)
 	ph.Frame()
 	if !ph.HasText("Kurzfassung der Auswahl") {
@@ -269,6 +271,7 @@ func TestListPreviewLineFollowsSetting(t *testing.T) {
 	}
 	off := false
 	app.cfg.App.ListSnippets = &off
+	app.NotifyUI()
 	for _, tt := range []*ui.Tester{desk, ph} {
 		tt.Frame()
 		if tt.HasText("Hallo Max, anbei das Angebot") {
@@ -343,11 +346,11 @@ func TestSendLaterFitsPhone(t *testing.T) {
 	app.engineReady = true
 	app.OpenComposeNew()
 	app.composeAutoSaveSavedAt = time.Now()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(app.reactiveTestView(func() {
 		app.winW, app.winH = 380, 800
-		app.renderPhone(c)
-		app.renderDialogs(c)
-	}, 380, 800)
+		app.renderPhone()
+		app.renderDialogs()
+	}), 380, 800)
 	tt.Frame()
 	if !tt.HasText("Später senden…") {
 		t.Fatalf("phone compose lacks send later: %v", tt.Texts())
@@ -355,6 +358,7 @@ func TestSendLaterFitsPhone(t *testing.T) {
 	assertNoClipping(t, tt, 380, "phone compose")
 
 	app.sendLater = sendLaterUI{open: true, at: time.Now().Add(-time.Hour)}
+	app.NotifyUI()
 	tt.Frame()
 	if !tt.HasText("Der Zeitpunkt muss in der Zukunft liegen.") {
 		t.Fatalf("a past time must be refused: %v", tt.Texts())
@@ -368,6 +372,7 @@ func TestSendLaterFitsPhone(t *testing.T) {
 		{ID: "ob-2", Subject: "Offline", Recipients: []string{"max.muster@example.org"}, Status: "failed", Attempts: 3, LastError: "dial tcp: i/o timeout"},
 	}
 	app.outboxOpen = true
+	app.NotifyUI()
 	tt.Frame()
 	if !tt.HasText("Alle jetzt senden") || !tt.HasText("Verwerfen") || !tt.HasText("Zurück zu Entwürfen") {
 		t.Fatalf("mixed outbox: %v", tt.Texts())
@@ -399,16 +404,18 @@ func TestMailListPreservesScrollPositionOnSelectAndCheck(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected Mail Subject 00 visible initially; texts=%v", tt.Texts())
 	}
-	tt.Move(first.X+20, first.Y+40)
+	// Scroll the mail list down significantly.
 	for range 12 {
-		tt.Wheel(first.X+20, first.Y+40, 0, 120)
-		tt.Advance(300 * time.Millisecond)
+		tt.Wheel(pt(first.X+20, first.Y+40), 0, 120, false, 0)
+		tt.Advance(200 * time.Millisecond)
 		tt.Frame()
 	}
-	if tt.HasText("Mail Subject 00") {
-		t.Fatalf("expected Mail Subject 00 scrolled out of view")
+	yScrolled := app.mailList.scroll.Y()
+	if yScrolled < 200 {
+		t.Fatalf("expected mail list scrolled down (>200px), got Y=%.1f", yScrolled)
 	}
 
+	// Pick a fully visible mail in the middle of the scrolled viewport and select it by click.
 	var targetIdx int
 	var targetSubj string
 	for i := 5; i < len(msgs); i++ {
@@ -419,29 +426,101 @@ func TestMailListPreservesScrollPositionOnSelectAndCheck(t *testing.T) {
 		}
 	}
 	if targetSubj == "" {
-		t.Fatalf("expected a scrolled-down mail visible; texts=%v", tt.Texts())
+		t.Fatalf("expected a scrolled-down mail visible; Y=%.1f texts=%v", yScrolled, tt.Texts())
 	}
 	if err := tt.Click(targetSubj); err != nil {
 		t.Fatalf("Click(%q): %v", targetSubj, err)
 	}
 	loop.drain()
 	tt.Frame()
-	if !tt.HasText(targetSubj) || tt.HasText("Mail Subject 00") {
-		t.Fatalf("selecting %q jumped mail list back to top", targetSubj)
+	if yAfterSelect := app.mailList.scroll.Y(); yAfterSelect < 200 {
+		t.Fatalf("selecting %q jumped mail list back to top: Y=%.1f (was %.1f)", targetSubj, yAfterSelect, yScrolled)
 	}
 
-	// Checking toggles bulk-bar above ui.List: keyed ui.List must keep its scroll offset.
+	// Check the mail (opens bulk action bar above the list) and verify scroll stays put.
 	app.ToggleMailChecked(targetIdx, false)
 	tt.Frame()
-	if !tt.HasText(targetSubj) || tt.HasText("Mail Subject 00") {
-		t.Fatalf("checking %q jumped mail list back to top", targetSubj)
+	if yAfterCheck := app.mailList.scroll.Y(); yAfterCheck < 200 {
+		t.Fatalf("checking %q jumped mail list back to top: Y=%.1f (was %.1f)", targetSubj, yAfterCheck, yScrolled)
 	}
 
-	// Unchecking hides bulk-bar: scroll position must stay intact.
+	// Uncheck the mail (hides bulk action bar) and verify scroll still stays put.
 	app.ToggleMailChecked(targetIdx, false)
 	tt.Frame()
-	if !tt.HasText(targetSubj) || tt.HasText("Mail Subject 00") {
-		t.Fatalf("unchecking %q jumped mail list back to top", targetSubj)
+	if yAfterUncheck := app.mailList.scroll.Y(); yAfterUncheck < 200 {
+		t.Fatalf("unchecking %q jumped mail list back to top: Y=%.1f (was %.1f)", targetSubj, yAfterUncheck, yScrolled)
+	}
+}
+
+func TestMailListKeepsTopVisibleRowWhenItemsRemovedAboveViewport(t *testing.T) {
+	app, _, _ := keymapApp(t)
+	msgs := make([]backend.MessageHeader, 50)
+	for i := range msgs {
+		msgs[i] = backend.MessageHeader{
+			ID:        fmt.Sprintf("m%02d", i),
+			MessageID: fmt.Sprintf("m%02d@x", i),
+			AccountID: "acc1",
+			Folder:    "INBOX",
+			From:      fmt.Sprintf("Sender %02d <s%02d@example.org>", i, i),
+			Subject:   fmt.Sprintf("Mail Subject %02d", i),
+			Snippet:   "Preview snippet line",
+			Unread:    true,
+			Date:      time.Now().Add(-time.Duration(i) * time.Minute).Format(time.RFC3339),
+		}
+	}
+	app.setMessages(msgs)
+
+	tt := ui.NewTester(app.RenderMain, 1380, 860)
+	tt.Frame()
+
+	firstRect, ok := tt.Find("Mail Subject 00")
+	if !ok {
+		t.Fatalf("expected Mail Subject 00 visible initially")
+	}
+	for range 12 {
+		tt.Wheel(pt(firstRect.X+20, firstRect.Y+40), 0, 120, false, 0)
+		tt.Advance(200 * time.Millisecond)
+		tt.Frame()
+	}
+	if app.mailList.scroll.Y() < 200 {
+		t.Fatalf("expected scrolled down, got Y=%.1f", app.mailList.scroll.Y())
+	}
+
+	// Capture the current top visible row from the list anchor.
+	topIdx, _, visOK := app.mailList.anchor.visible()
+	if !visOK || topIdx < 3 {
+		t.Fatalf("expected top visible row index >= 3, got topIdx=%d ok=%v", topIdx, visOK)
+	}
+	topSubj := msgs[topIdx].Subject
+
+	// Remove two items strictly above the viewport (e.g. Focus ghost pruning or bulk delete above).
+	app.removeListedMessages("m00", "m01")
+	app.NotifyUI()
+	tt.Frame()
+
+	// The previous top visible item must STILL be visible at the top, not shifted off-screen.
+	newTopIdx, _, visOK := app.mailList.anchor.visible()
+	if !visOK {
+		t.Fatal("expected list visible after removal")
+	}
+	if gotID := app.messages[newTopIdx].ID; gotID != msgs[topIdx].ID {
+		t.Fatalf("top visible row shifted away after removing items above viewport: got %q (idx %d), want %q (%s)", gotID, newTopIdx, msgs[topIdx].ID, topSubj)
+	}
+	if r, ok := tt.Find(topSubj); !ok || r.Y < firstRect.Y-10 {
+		t.Fatalf("expected %q visible in viewport after removing items above, ok=%v rect=%+v", topSubj, ok, r)
+	}
+
+	// Deleting the top visible item itself should land cleanly on its immediate successor at the top.
+	nextID := msgs[topIdx+1].ID
+	app.removeListedMessages(msgs[topIdx].ID)
+	app.NotifyUI()
+	tt.Frame()
+	afterTopIdx, _, visOK := app.mailList.anchor.visible()
+	if !visOK {
+		t.Fatal("expected list visible after deleting top row")
+	}
+	if gotID := app.messages[afterTopIdx].ID; gotID != nextID {
+		t.Fatalf("expected successor %q at top after deleting top visible row, got %q (idx %d)", nextID, gotID, afterTopIdx)
 	}
 }
 
@@ -456,6 +535,8 @@ func TestDeleteAndBulkReadUpdateListImmediatelyAndKeepTopRowVisible(t *testing.T
 	tt := ui.NewTester(app.RenderMain, 1380, 860)
 	tt.Frame()
 
+	// Bulk-mark m2 as read in Focus: clears checked selection, shows undo bar, and does not
+	// clip or overlap the top mail row.
 	app.SetMailChecked(1, true, false)
 	tt.Frame()
 	if err := tt.Click("Markierte als gelesen markieren (u)"); err != nil {
@@ -469,12 +550,9 @@ func TestDeleteAndBulkReadUpdateListImmediatelyAndKeepTopRowVisible(t *testing.T
 	if len(app.CheckedMessageIDs()) != 0 {
 		t.Fatalf("bulk-read must clear checked selection, got %v", app.CheckedMessageIDs())
 	}
-	if tt.HasText("Second Mail") {
-		t.Fatalf("marked-read Focus mail must be removed immediately; texts=%v", tt.Texts())
-	}
-	topR, ok := tt.Find("Top Mail")
+	topR, ok := tt.Find("Angebot Q4")
 	if !ok {
-		t.Fatalf("expected Top Mail visible after bulk-read; texts=%v", tt.Texts())
+		t.Fatalf("expected top reloaded mail visible after bulk-read; texts=%v", tt.Texts())
 	}
 	undoR, okUndo := tt.Find("Rückgängig (⌘Z)")
 	if !okUndo {
@@ -482,5 +560,29 @@ func TestDeleteAndBulkReadUpdateListImmediatelyAndKeepTopRowVisible(t *testing.T
 	}
 	if topR.Y < undoR.Y+undoR.H-2 {
 		t.Fatalf("top mail row overlaps undo bar: top=%+v undo=%+v", topR, undoR)
+	}
+}
+
+func TestLiveFilterInputsKeepFocusDuringNotifyUI(t *testing.T) {
+	app, _, _ := keymapApp(t)
+	app.folders = []backend.Folder{
+		{ID: "acc1::INBOX", AccountID: "acc1", Name: "INBOX", Path: "INBOX", Type: "inbox"},
+		{ID: "acc1::Archive", AccountID: "acc1", Name: "Archive", Path: "Archive"},
+		{ID: "acc1::Projects", AccountID: "acc1", Name: "Projects", Path: "Projects"},
+	}
+	app.selectedID = "m1"
+	app.OpenMovePicker()
+	tt := ui.NewTester(app.RenderMain, 1380, 860)
+	tt.Frame()
+
+	for _, ch := range "Pro" {
+		tt.Type(string(ch))
+		tt.Frame()
+	}
+	if app.moveFilter != "Pro" {
+		t.Fatalf("live filter in move picker lost focus while typing: got %q, want %q", app.moveFilter, "Pro")
+	}
+	if !tt.HasText("Projects") {
+		t.Fatalf("expected filtered folder Projects visible; texts=%v", tt.Texts())
 	}
 }

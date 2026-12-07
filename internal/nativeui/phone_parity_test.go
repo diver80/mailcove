@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/backend"
@@ -131,9 +132,12 @@ func (a *parityApp) waitFor(t *testing.T, what string, cond func() bool) {
 }
 
 func (a *parityApp) phoneTester() *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) {
-		a.winW, a.winH = 380, 760
-		a.renderPhone(c)
+	return ui.NewTester(func() {
+		ui.DynamicOn(func() uint64 { return a.revSignal().Get() }, func(_ uint64) {
+			a.syncSignals()
+			a.winW, a.winH = 380, 760
+			a.renderPhone()
+		})
 	}, 380, 760)
 }
 
@@ -146,10 +150,10 @@ func mustClick(t *testing.T, tt *ui.Tester, label string) {
 }
 
 func longPress(tt *ui.Tester, r ui.Rect) {
-	x, y := r.X+r.W/2, r.Y+r.H/2
-	tt.FingerDown(x, y)
+	p := pt(r.X+r.W/2, r.Y+r.H/2)
+	tt.FingerDown(p)
 	swipeSettle(tt, 600*time.Millisecond)
-	tt.FingerUp(x, y)
+	tt.FingerUp(p)
 	swipeSettle(tt, 400*time.Millisecond)
 }
 
@@ -338,6 +342,7 @@ func TestPhoneFolderLongPressRenamesAndDeletes(t *testing.T) {
 	}
 	assertNoClipping(t, tt, 380, "rename dialog")
 	app.phone.folderNewName = "Projekte 2026"
+	app.NotifyUI()
 	tt.Frame()
 	mustClick(t, tt, "Umbenennen")
 	app.waitFor(t, "rename", func() bool { n, _ := fd.counts(); return n == 1 })
@@ -477,10 +482,10 @@ func TestPhoneEventFormPickersReminderAndValidation(t *testing.T) {
 	app.OpenNewEventModal(nil)
 	app.eventTitle = "Planung"
 	app.eventRecurrence = 4
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(app.reactiveTestView(func() {
 		app.winW, app.winH = 380, 760
-		app.renderEventModal(c)
-	}, 380, 760)
+		app.renderEventModal()
+	}), 380, 760)
 	tt.Frame()
 	for _, want := range []string{"Jährlich", "Beginn", "Ende", "15 Minuten vorher"} {
 		if !tt.HasText(want) {
@@ -490,6 +495,7 @@ func TestPhoneEventFormPickersReminderAndValidation(t *testing.T) {
 	assertNoClipping(t, tt, 380, "event form")
 
 	app.eventStart, app.eventEnd = "2026-11-24T10:00", "2026-11-24T09:30"
+	app.NotifyUI()
 	tt.Frame()
 	if !tt.HasText("Das Ende muss nach dem Beginn liegen.") {
 		t.Fatalf("no inline error: %v", tt.Texts())
@@ -499,6 +505,7 @@ func TestPhoneEventFormPickersReminderAndValidation(t *testing.T) {
 		t.Fatal("an end before the start must not be saved")
 	}
 	app.eventEnd = "2026-11-24T11:00"
+	app.NotifyUI()
 	tt.Frame()
 	if tt.HasText("Das Ende muss nach dem Beginn liegen.") {
 		t.Fatal("the error stays after fixing the end")
@@ -531,11 +538,11 @@ func TestPhoneDialogsFitAt380(t *testing.T) {
 		{AccountID: "acc2", Name: "Privat mit langem Kontonamen", Email: "max.muster.privat@example.org", State: "error", LastError: "Anmeldung fehlgeschlagen"},
 	}
 	shots := os.Getenv("MAILCOVE_RENDER")
-	shot := func(name string, view func(*ui.Context)) {
+	shot := func(name string, view func()) {
 		t.Helper()
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
 			app.winW, app.winH = 380, 800
-			view(c)
+			view()
 		}, 380, 800)
 		tt.Frame()
 		tt.Advance(120 * time.Millisecond)
@@ -570,7 +577,7 @@ func TestPhoneDialogsFitAt380(t *testing.T) {
 	d.ruleEditMove = true
 	d.ruleEditMoveFolder = "INBOX/Rechnungen"
 	shot("mailcove-phone-rule-editor.png", app.renderDirectModal)
-	app.widgets.directScroll.Y = 900 // the editor's actions further down
+	ensureScroll(&app.widgets.directScroll).ScrollTo(0, 900) // the editor's actions further down
 	shot("mailcove-phone-rule-editor-actions.png", app.renderDirectModal)
 	d.open = false
 
@@ -607,24 +614,25 @@ func TestPhoneMailLinkTap(t *testing.T) {
 		BodyHtml: `<p>Hallo,</p><p>bitte öffne <a href="https://example.org/ticket/42">diesen Link</a> im Browser.</p>` +
 			strings.Repeat("<p>Mehr Text zum Scrollen auf Android.</p>", 25),
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
 		app.winW, app.winH = 380, 700
-		ui.Scroll(c.Key("ph-mail-scroll-" + msg.ID)).Fill().Children(func() {
-			ui.Column(c).FillWidth().Padding(14, 16, 24, 16).Gap(12).Children(func() {
-				app.renderMailBody(c, msg)
+		ui.ScrollView().Key("ph-mail-scroll-"+msg.ID).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16, 24, 16), style.Gap(12)).Children(func() {
+				app.renderMailBody(msg)
 			})
 		})
 	}, 380, 700)
 	tt.Frame()
-	r, ok := tt.Find("diesen Link")
+	link, ok := tt.AccessByRole(ui.RoleLink, "diesen Link")
 	if !ok {
 		t.Fatalf("link not found; texts=%v", tt.Texts())
 	}
+	r := link.Bounds
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
 
 	// 1. Quick finger tap (< 100ms pressDelay, typical Android tap inside a Scroll container).
-	tt.FingerDown(cx, cy)
-	tt.FingerUp(cx, cy)
+	tt.FingerDown(pt(cx, cy))
+	tt.FingerUp(pt(cx, cy))
 	tt.Frame()
 	app.waitFor(t, "quick tap opens link", func() bool {
 		mu.Lock()
@@ -637,9 +645,9 @@ func TestPhoneMailLinkTap(t *testing.T) {
 	opened = nil
 	mu.Unlock()
 	tt.Advance(400 * time.Millisecond)
-	tt.FingerDown(cx, cy)
+	tt.FingerDown(pt(cx, cy))
 	tt.Advance(150 * time.Millisecond)
-	tt.FingerUp(cx, cy)
+	tt.FingerUp(pt(cx, cy))
 	tt.Frame()
 	app.waitFor(t, "150ms tap opens link", func() bool {
 		mu.Lock()

@@ -41,10 +41,10 @@ func TestStartupShowsLoadingInsteadOfOnboarding(t *testing.T) {
 	const onboarding = "IMAP/SMTP-Konto verbinden"
 	const loadingAccounts = "MailCove lädt deine Konten…"
 	desk := ui.NewTester(app.RenderMain, 1280, 820)
-	phone := ui.NewTester(func(c *ui.Context) {
+	phone := ui.NewTester(app.reactiveTestView(func() {
 		app.winW, app.winH = 380, 760
-		app.renderPhone(c)
-	}, 380, 760)
+		app.renderPhone()
+	}), 380, 760)
 
 	for name, tt := range map[string]*ui.Tester{"desktop": desk, "phone": phone} {
 		tt.Frame()
@@ -60,6 +60,7 @@ func TestStartupShowsLoadingInsteadOfOnboarding(t *testing.T) {
 	app.refreshing = false
 	app.loading = false
 	app.lastLoadWarning = "Konten: timeout"
+	app.NotifyUI()
 	for name, tt := range map[string]*ui.Tester{"desktop": desk, "phone": phone} {
 		tt.Frame()
 		if !tt.HasText("Erneut versuchen") || !tt.HasText("Konten: timeout") {

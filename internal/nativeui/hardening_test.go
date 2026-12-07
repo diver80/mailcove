@@ -214,26 +214,29 @@ func (s *testStack) newApp() *App {
 
 // uiLoop simulates mygo's single UI thread: closures posted via emitUpdate run here only.
 type uiLoop struct {
+	app   *App
 	queue chan func()
 }
 
 func attachUILoop(a *App, onNotify func(AlertItem)) *uiLoop {
-	l := &uiLoop{queue: make(chan func(), 4096)}
+	l := &uiLoop{app: a, queue: make(chan func(), 4096)}
 	a.SetHooks(func(fn func()) { l.queue <- fn }, func() { _ = a.TrayTitle() }, nil, nil, onNotify)
 	return l
 }
 
 func (l *uiLoop) drain() {
-	for {
-		select {
-		case fn := <-l.queue:
-			if fn != nil {
-				fn()
+	l.app.batchUI(func() {
+		for {
+			select {
+			case fn := <-l.queue:
+				if fn != nil {
+					fn()
+				}
+			default:
+				return
 			}
-		default:
-			return
 		}
-	}
+	})
 }
 
 func (l *uiLoop) waitUntil(t *testing.T, d time.Duration, cond func() bool) bool {
@@ -320,41 +323,56 @@ func TestRenderWhileBackgroundWorkAndSSERun(t *testing.T) {
 		loop.drain()
 		main.Frame()
 		fly.Frame()
-		if len(app.messages) > 0 {
-			app.ToggleMailChecked(0, i%2 == 0)
-			if i%7 == 0 {
-				readTrue := true
-				app.PerformBatchAction(ctx, app.CheckedMessageIDs(), backend.MessageActionsRequest{Read: &readTrue}, "ok")
+		app.batchUI(func() {
+			if len(app.messages) > 0 {
+				app.ToggleMailChecked(0, i%2 == 0)
+				if i%7 == 0 {
+					readTrue := true
+					app.PerformBatchAction(ctx, app.CheckedMessageIDs(), backend.MessageActionsRequest{Read: &readTrue}, "ok")
+				}
+				if i%11 == 0 {
+					app.SelectMessage(ctx, app.messages[0].ID)
+				}
+				if i%13 == 0 {
+					app.OpenQuickRuleWizard()
+					_ = app.QuickRulePreview()
+					app.quickRuleOpen = false
+				}
 			}
-			if i%11 == 0 {
-				app.SelectMessage(ctx, app.messages[0].ID)
+			if i%17 == 0 {
+				app.SendCopilotPrompt(ctx, "Status?")
 			}
-			if i%13 == 0 {
-				app.OpenQuickRuleWizard()
-				_ = app.QuickRulePreview()
-				app.quickRuleOpen = false
+			// UI-thread writes to fields background code used to read directly (every frame, so an
+			// unsynchronized background read is very likely to overlap a write).
+			app.setNav([]string{"focus", "recent", "action"}[i%3])
+			app.searchQuery = fmt.Sprintf("q%d", i%2)
+			app.selectedAccount = []string{"", "acc1"}[i%2]
+			app.calDays = []int{7, 14}[i%2]
+			app.agentModel = []string{"gpt-4o-mini", "gpt-4o"}[i%2]
+			app.notifyEnabled = i%10 != 5
+			if i%23 == 0 {
+				app.SetLanguage([]string{"de", "en"}[i%2])
 			}
-		}
-		if i%17 == 0 {
-			app.SendCopilotPrompt(ctx, "Status?")
-		}
-		// UI-thread writes to fields background code used to read directly (every frame, so an
-		// unsynchronized background read is very likely to overlap a write).
-		app.setNav([]string{"focus", "recent", "action"}[i%3])
-		app.searchQuery = fmt.Sprintf("q%d", i%2)
-		app.selectedAccount = []string{"", "acc1"}[i%2]
-		app.calDays = []int{7, 14}[i%2]
-		app.agentModel = []string{"gpt-4o-mini", "gpt-4o"}[i%2]
-		app.notifyEnabled = i%10 != 5
-		if i%23 == 0 {
-			app.SetLanguage([]string{"de", "en"}[i%2])
-		}
+			app.setNav(app.navID)
+			app.searchQuery += ""
+		})
 		time.Sleep(time.Millisecond)
-		app.setNav(app.navID)
-		app.searchQuery += ""
 	}
 	close(stop)
-	wg.Wait()
+	wgDone := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(wgDone)
+	}()
+	for waiting := true; waiting; {
+		loop.drain()
+		select {
+		case <-wgDone:
+			waiting = false
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
 	loop.waitUntil(t, 3*time.Second, func() bool { return !app.chatStreaming && !app.refreshing })
 	main.Frame()
 

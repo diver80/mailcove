@@ -2,9 +2,10 @@ package nativeui
 
 import (
 	"context"
-	"fmt"
+
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/mailengine"
@@ -14,59 +15,69 @@ import (
 // the status bar at the bottom (connection, selection, account, sync time, keyboard legend).
 // Settings that are not used daily (language, theme, alerts, panels) live in the ☰ menu.
 
-func (a *App) renderToolbar(c *ui.Context) {
-	t := c.Theme()
-	ui.Row(c).FillWidth().Padding(8, 14).Gap(10).AlignItems(ui.Center).Background(t.Surface).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-			a.renderAppMenuButton(c)
-			ui.Text(c, "MailCove").FontSize(14).Bold().SingleLine()
+func (a *App) renderToolbar() {
+	ui.Row().Style(s.Width(s.Fill), s.Padding(8, 14), s.Gap(10), s.Align(s.Center), s.Background(s.Palette.Surface)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			a.renderAppMenuButton()
+			ui.Text("MailCove").Style(s.FontSize(14), s.FontWeight(s.Bold), s.SingleLine(true))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if v := a.versionTag(); v != "" {
-				ui.Text(c, v).FontSize(9.5).TextColor(withAlpha(t.TextMuted, 0.68)).Margin(2, 0, 0, 0).SingleLine()
+				ui.Text(v).Style(s.FontSize(9.5), s.TextColor(withAlpha(s.Palette.TextMuted, 0.68)), s.Margin(2, 0, 0, 0), s.SingleLine(true))
 			}
-			ui.Box(c).Size(1, 18).Background(t.Border).Margin(0, 4)
-			a.renderWorkspaceSwitcher(c)
+			ui.Box().Style(s.Width(1), s.Height(18), s.Background(s.Palette.Border), s.Margin(0, 4))
+			a.renderWorkspaceSwitcher()
 		})
 
 		// Context-aware search & filter (Calendar search + multi-select calendars in Calendar view;
 		// Mail search + account filter otherwise).
-		ui.Row(c).Grow(1).MinWidth(0).Gap(8).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(8), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
 			wideSearchHint := a.winW == 0 || a.winW >= 1340
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.navID == "calendar" {
 				calPH := a.tr("Termine durchsuchen", "Search calendar")
 				if wideSearchHint {
 					calPH += "  ( / )"
 				}
-				sf := ui.SearchField(c.Key("tb-cal-search"), &a.calSearchQuery).Placeholder(calPH).Grow(1).MinWidth(100).MaxWidth(560)
+				sf := a.searchField(&a.calSearchQuery, func(v string) {
+					curQ := strings.TrimSpace(v)
+					if (curQ != "" && a.lastCalSearch == "") || (curQ == "" && a.lastCalSearch != "") {
+						a.lastCalSearch = curQ
+						a.RefreshAll(context.Background())
+					}
+				}).Placeholder(calPH)
+				sf.Key("tb-cal-search").Style(s.Grow(1), s.MinWidth(100), s.MaxWidth(560))
 				if a.focusSearch {
-					sf.Focus()
+					sf.AutoFocus()
 					a.focusSearch = false
 				}
-				curQ := strings.TrimSpace(a.calSearchQuery)
-				if sf.Submitted() || (sf.Changed() && ((curQ != "" && a.lastCalSearch == "") || (curQ == "" && a.lastCalSearch != ""))) {
-					a.lastCalSearch = curQ
+				sf.OnSubmit(func() {
+					a.lastCalSearch = strings.TrimSpace(a.calSearchQuery)
 					a.RefreshAll(context.Background())
-				}
+				})
 				if len(a.calendars) > 0 && a.hideSidebar {
-					a.renderCalendarFilterButton(c)
+					a.renderCalendarFilterButton()
 				}
 			} else {
-				sf := ui.SearchField(c.Key("tb-mail-search"), &a.searchQuery).Placeholder(a.searchPlaceholder(wideSearchHint)).Grow(1).MinWidth(100).MaxWidth(560).CaretWidth(2)
+				sf := a.searchField(&a.searchQuery, func(v string) {
+					if strings.TrimSpace(v) == "" && a.lastSearchQuery != "" {
+						a.clearSearch()
+						a.LoadMessages(context.Background())
+					}
+				}).Placeholder(a.searchPlaceholder(wideSearchHint))
+				sf.Key("tb-mail-search").Style(s.Grow(1), s.MinWidth(100), s.MaxWidth(560), s.CaretWidth(2))
 				if a.focusSearch {
-					sf.Focus()
+					sf.AutoFocus()
 					a.focusSearch = false
 				}
-				if sf.Submitted() {
+				sf.OnSubmit(func() {
 					if !isMailNav(a.navID) && a.navID != "calendar" {
 						a.setNav("recent")
 					}
 					a.lastSearchQuery = strings.TrimSpace(a.searchQuery)
 					a.lastCheckedIndex = -1
 					a.LoadMessages(context.Background())
-				} else if strings.TrimSpace(a.searchQuery) == "" && a.lastSearchQuery != "" {
-					// Automatically reload full view when the user clears the search box.
-					a.clearSearch()
-					a.LoadMessages(context.Background())
-				}
+					a.notifyUI()
+				})
 				if isMailNav(a.navID) && len(a.accountLabels) > 1 {
 					accLabel := allAccountsLabelLang(a.uiLang())
 					for lbl, id := range a.accountIDByLabel {
@@ -75,8 +86,8 @@ func (a *App) renderToolbar(c *ui.Context) {
 							break
 						}
 					}
-					if ui.Select(c.Key("tb-acc"), &accLabel, a.accountLabels).Width(122).Changed() {
-						a.selectedAccount = a.accountIDByLabel[accLabel]
+					a.selectValue(accLabel, a.accountLabels, func(picked string) {
+						a.selectedAccount = a.accountIDByLabel[picked]
 						if a.selectedAccount != "" && strings.HasPrefix(a.navID, "folder:") {
 							fid := strings.TrimPrefix(a.navID, "folder:")
 							for _, f := range a.folders {
@@ -88,30 +99,27 @@ func (a *App) renderToolbar(c *ui.Context) {
 						}
 						a.lastCheckedIndex = -1
 						a.RefreshAll(context.Background())
-					}
+					}).Key("tb-acc").Style(s.Width(122))
 				}
 			}
 		})
 
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 			if a.winW == 0 || a.winW >= 960 {
-				a.renderLiveMeetingPill(c)
+				a.renderLiveMeetingPill()
 			}
 			if a.winW == 0 || a.winW >= 900 {
 				cmdTip := a.tr("Befehlspalette öffnen (⌘K)", "Open Command Palette (⌘K)")
-				cmdBtn := ui.ButtonBase(c.Key("tb-cmdk")).Padding(4, 8).Radius(7).Background(t.Background).
-					Border(1, t.Border).AlignItems(ui.Center).Label(cmdTip).Tooltip(cmdTip)
-				if cmdBtn.Hovered() {
-					cmdBtn.Background(t.SurfaceHover)
-				}
+				cmdBtn := ui.ButtonBase().Key("tb-cmdk").Style(s.Padding(4, 8), s.Radius(7), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.
+					Border), s.Align(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).Label(cmdTip).Tooltip(cmdTip)
 				cmdBtn.Children(func() {
-					ui.Text(c, formatShortcuts("⌘K")).Font("monospace").FontSize(11).Bold().TextColor(t.TextMuted).SingleLine()
+					ui.Text(formatShortcuts("⌘K")).Style(s.Font("monospace"), s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 				})
-				if cmdBtn.Clicked() {
+				cmdBtn.OnClick(func() {
 					a.OpenCommandPalette()
-				}
+				})
 			}
-			if iconBtn(c.Key("tb-refresh"), iconRefresh, a.tr("Aktualisieren (⌘R)", "Refresh (⌘R)"), ui.Color{}, false).Clicked() {
+			iconBtn("tb-refresh", iconRefresh, a.tr("Aktualisieren (⌘R)", "Refresh (⌘R)"), s.Color{}, false).OnClick(func() {
 				if a.isDirectMode() {
 					if a.navID == "calendar" {
 						a.syncDirectCalendarsNow(context.Background())
@@ -121,29 +129,33 @@ func (a *App) renderToolbar(c *ui.Context) {
 				} else {
 					a.RefreshAll(context.Background())
 				}
-			}
+				a.notifyUI()
+			})
 			if a.isDirectMode() {
 				if len(a.outboxItems) > 0 {
 					obLbl, onlyLater := a.outboxLabel()
-					obClr := t.Warning
+					obClr := s.Palette.Warning
 					if onlyLater {
-						obClr = t.Accent // mails sent later are planned, not a problem
+						obClr = s.Palette.Accent // mails sent later are planned, not a problem
 					}
-					if ui.Button(c.Key("tb-outbox"), obLbl).TextColor(obClr).Tooltip(a.tr("Wartende und geplante E-Mails im Postausgang anzeigen & senden", "View & send queued and scheduled Outbox emails")).Clicked() {
+					ui.Button(obLbl).Key("tb-outbox").Style(s.TextColor(obClr)).Tooltip(a.tr("Wartende und geplante E-Mails im Postausgang anzeigen & senden", "View & send queued and scheduled Outbox emails")).OnClick(func() {
 						a.outboxOpen = true
 						a.LoadOutbox(context.Background())
-					}
+						a.notifyUI()
+					})
 				}
 			}
 			if a.hideSidebar && isMailNav(a.navID) {
-				if iconLabelBtn(c.Key("tb-compose"), iconCompose, a.tr("Verfassen", "Compose"), false, a.tr("Neue E-Mail (c / ⌘N)", "New email (c / ⌘N)")).Clicked() {
+				iconLabelBtn("tb-compose", iconCompose, a.tr("Verfassen", "Compose"), false, a.tr("Neue E-Mail (c / ⌘N)", "New email (c / ⌘N)")).OnClick(func() {
 					a.OpenComposeNew()
-				}
+					a.notifyUI()
+				})
 			}
-			if togglePillBtn(c.Key("tb-copilot"), iconSparkles, a.tr("KI", "AI"), a.showCopilot, a.tr("KI-Assistent ein/aus (⌘J)", "Toggle AI Assistant (⌘J)")).Clicked() {
+			togglePillBtn("tb-copilot", iconSparkles, a.tr("KI", "AI"), a.showCopilot, a.tr("KI-Assistent ein/aus (⌘J)", "Toggle AI Assistant (⌘J)")).OnClick(func() {
 				a.showCopilot = !a.showCopilot
 				a.persistLayoutPrefs()
-			}
+				a.notifyUI()
+			})
 		})
 	})
 }
@@ -156,37 +168,43 @@ func isMailNav(nav string) bool {
 
 // renderWorkspaceSwitcher separates top-level app modes (Mail, Calendar, Contacts) cleanly in
 // the toolbar so Calendar and Contacts do not get lost among mail folders in the sidebar.
-func (a *App) renderWorkspaceSwitcher(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderWorkspaceSwitcher() {
 	isCal := a.navID == "calendar"
 	isContacts := a.navID == "contacts"
 	isActivity := a.navID == "activity"
 	isMail := isMailNav(a.navID)
 
-	modeTab := func(key string, svg *ui.SVG, label string, badge int, active bool) bool {
-		b := ui.ButtonBase(c.Key(key)).Padding(4, 10).Radius(6).Gap(5).AlignItems(ui.Center).Shrink(0).Label(label)
-		fg := t.TextMuted
+	modeTab := func(key string, svg *ui.SVG, label string, badge int, active bool, onClick func()) {
+		fg := s.Palette.TextMuted
+		btnAttrs := []s.Attr{s.Padding(4, 10), s.Radius(6), s.Gap(5), s.Align(s.Center), s.NoShrink(true)}
 		if active {
-			b.Background(withAlpha(t.Accent, 0.16))
-			fg = t.Accent
+			btnAttrs = append(btnAttrs, s.Background(withAlpha(s.Palette.Accent, 0.16)))
+			fg = s.Palette.Accent
 		}
+		b := ui.ButtonBase().Key(key).Style(btnAttrs...).Label(label)
 		b.Children(func() {
-			ui.Icon(c, svg).Size(14, 14).TextColor(fg)
-			txt := ui.Text(c, label).FontSize(12).TextColor(fg).SingleLine()
+			ui.Icon(svg).Style(s.Width(14), s.Height(14), s.TextColor(fg))
+			txtAttrs := []s.Attr{s.FontSize(12), s.TextColor(fg), s.SingleLine(true)}
 			if active {
-				txt.Bold()
+				txtAttrs = append(txtAttrs, s.FontWeight(s.Bold))
 			}
+			ui.Text(label).Style(txtAttrs...)
 			if badge > 0 {
-				bBg := withAlpha(t.TextMuted, 0.16)
-				bFg := t.TextMuted
+				bBg := withAlpha(s.Palette.TextMuted, 0.16)
+				bFg := s.Palette.TextMuted
 				if active {
-					bBg = withAlpha(t.Accent, 0.22)
-					bFg = t.Accent
+					bBg = withAlpha(s.Palette.Accent, 0.22)
+					bFg = s.Palette.Accent
 				}
-				ui.Text(c, fmt.Sprintf("%d", badge)).FontSize(10).Bold().TextColor(bFg).Padding(1, 5).Radius(999).Background(bBg).SingleLine()
+				ui.Textf("%d", badge).Style(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(bFg), s.Padding(1, 5), s.Radius(999), s.Background(bBg), s.SingleLine(true))
 			}
 		})
-		return b.Clicked()
+		b.OnClick(func() {
+			if !active && onClick != nil {
+				onClick()
+				a.notifyUI()
+			}
+		})
 	}
 
 	mailBadge := 0
@@ -195,72 +213,82 @@ func (a *App) renderWorkspaceSwitcher(c *ui.Context) {
 	}
 	calBadge := len(a.todayEvents())
 
-	ui.Row(c.Key("tb-mode")).Padding(2).Gap(2).Radius(8).Background(t.Background).Border(1, t.Border).AlignItems(ui.Center).Shrink(0).Children(func() {
-		if modeTab("tb-mode-mail", iconMail, a.tr("Mail", "Mail"), mailBadge, isMail) && !isMail {
+	ui.Row().Key("tb-mode").Style(s.Padding(2), s.Gap(2), s.Radius(8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		modeTab("tb-mode-mail", iconMail, a.tr("Mail", "Mail"), mailBadge, isMail, func() {
 			target := a.lastMailNavID
 			if target == "" || !isMailNav(target) {
 				target = "focus"
 			}
 			a.setNav(target)
 			a.LoadMessages(context.Background())
-		}
-		if modeTab("tb-mode-cal", iconCal, a.tr("Kalender", "Calendar"), calBadge, isCal) && !isCal {
+		})
+		modeTab("tb-mode-cal", iconCal, a.tr("Kalender", "Calendar"), calBadge, isCal, func() {
 			a.setNav("calendar")
-		}
+		})
 		if a.isDirectMode() {
-			if modeTab("tb-mode-contacts", iconUsers, a.tr("Kontakte", "Contacts"), 0, isContacts) && !isContacts {
+			modeTab("tb-mode-contacts", iconUsers, a.tr("Kontakte", "Contacts"), 0, isContacts, func() {
 				a.setNav("contacts")
 				a.LoadContacts(context.Background())
-			}
-			if modeTab("tb-mode-activity", iconActivity, a.tr("Aktivität", "Activity"), 0, isActivity) && !isActivity {
+			})
+			modeTab("tb-mode-activity", iconActivity, a.tr("Aktivität", "Activity"), 0, isActivity, func() {
 				a.setNav("activity")
 				a.LoadActivity(context.Background(), false)
-			}
+			})
 		}
 	})
 }
 
 // renderAppMenuButton is the ☰ menu: view toggles, language, theme, alerts and help.
-func (a *App) renderAppMenuButton(c *ui.Context) {
-	iconBtn(c.Key("tb-menu"), iconMenu, a.tr("Menü", "Menu"), ui.Color{}, false).PopoverMenuButton(func(m *ui.Menu) {
+func (a *App) renderAppMenuButton() {
+	iconBtn("tb-menu", iconMenu, a.tr("Menü", "Menu"), s.Color{}, false).PopoverMenuButton(func(m *ui.Menu) {
 		if a.isDirectMode() {
-			if m.Item(a.tr("Konten & Kalender…", "Accounts & Calendars…")).Chosen() {
+			m.Item(a.tr("Konten & Kalender…", "Accounts & Calendars…")).OnClick(func() {
 				a.OpenDirectModal(0)
-			}
+				a.notifyUI()
+			})
 			m.Separator()
 		}
-		if m.Item(a.tr("Seitenleiste", "Sidebar")).Checked(!a.hideSidebar).Chosen() {
+		m.Item(a.tr("Seitenleiste", "Sidebar")).Checked(!a.hideSidebar).OnClick(func() {
 			a.hideSidebar = !a.hideSidebar
 			a.persistLayoutPrefs()
-		}
-		if m.Item(a.tr("KI-Assistent", "AI Assistant")).Checked(a.showCopilot).Shortcut(ui.Cmd, ui.KeyJ).Chosen() {
+			a.notifyUI()
+		})
+		m.Item(a.tr("KI-Assistent", "AI Assistant")).Checked(a.showCopilot).Shortcut(ui.Cmd, ui.KeyJ).OnClick(func() {
 			a.showCopilot = !a.showCopilot
 			a.persistLayoutPrefs()
-		}
-		if m.Item(a.tr("Tages-Briefing (KI)", "Daily Briefing (AI)")).Chosen() {
+			a.notifyUI()
+		})
+		m.Item(a.tr("Tages-Briefing (KI)", "Daily Briefing (AI)")).OnClick(func() {
 			a.OpenDayBriefing(context.Background())
-		}
-		if m.Item(a.tr("Web-Vorschau (automatisch)", "Web preview (auto)")).Checked(a.cfg.App.LinkPreview.Enabled).Chosen() {
+			a.notifyUI()
+		})
+		m.Item(a.tr("Web-Vorschau (automatisch)", "Web preview (auto)")).Checked(a.cfg.App.LinkPreview.Enabled).OnClick(func() {
 			a.ToggleWebPreviewAuto()
-		}
-		if m.Item(a.tr("Desktop-Meldungen", "Desktop alerts")).Checked(a.notifyEnabled).Chosen() {
+			a.notifyUI()
+		})
+		m.Item(a.tr("Desktop-Meldungen", "Desktop alerts")).Checked(a.notifyEnabled).OnClick(func() {
 			a.notifyEnabled = !a.notifyEnabled
 			a.persistLayoutPrefs()
-		}
+			a.notifyUI()
+		})
 		m.Separator()
 		m.Submenu(a.tr("Sprache", "Language"), func(m *ui.Menu) {
 			for _, lbl := range langChoiceLabels() {
-				if m.Item(lbl).Radio(a.langLabel == lbl).Chosen() {
-					a.langLabel = lbl
-					a.applyLanguageChoice(lbl)
-				}
+				lblCopy := lbl
+				m.Item(lblCopy).Radio(a.langLabel == lblCopy).OnClick(func() {
+					a.langLabel = lblCopy
+					a.applyLanguageChoice(lblCopy)
+					a.notifyUI()
+				})
 			}
 		})
 		m.Submenu(a.tr("Design", "Theme"), func(m *ui.Menu) {
 			for _, lbl := range a.themeLabelList() {
-				if m.Item(lbl).Radio(a.themeLabel == lbl).Chosen() {
-					a.applyThemeChoice(lbl)
-				}
+				lblCopy := lbl
+				m.Item(lblCopy).Radio(a.themeLabel == lblCopy).OnClick(func() {
+					a.applyThemeChoice(lblCopy)
+					a.notifyUI()
+				})
 			}
 		})
 		m.Separator()
@@ -268,28 +296,35 @@ func (a *App) renderAppMenuButton(c *ui.Context) {
 		if a.scanRunning {
 			scanLbl = a.tr("Triage-Scan läuft…", "Triage scan running…")
 		}
-		if m.Item(scanLbl).Disabled(!a.engineReady || a.scanRunning || !a.cfg.Features.Triage).Chosen() {
+		m.Item(scanLbl).Disabled(!a.engineReady || a.scanRunning || !a.cfg.Features.Triage).OnClick(func() {
 			a.StartTriageScan(context.Background())
-		}
-		if m.Item(a.tr("Archiv & Aufräumen…", "Archive & cleanup…")).Disabled(!a.engineReady).Chosen() {
+			a.notifyUI()
+		})
+		m.Item(a.tr("Archiv & Aufräumen…", "Archive & cleanup…")).Disabled(!a.engineReady).OnClick(func() {
 			a.OpenArchiveDialog(context.Background())
-		}
-		if m.Item(a.tr("Filterregeln verwalten…", "Manage filter rules…")).Disabled(!a.engineReady).Chosen() {
+			a.notifyUI()
+		})
+		m.Item(a.tr("Filterregeln verwalten…", "Manage filter rules…")).Disabled(!a.engineReady).OnClick(func() {
 			a.OpenFilterRules(context.Background())
-		}
-		if m.Item(a.tr("Abos & Newsletter aufräumen…", "Subscriptions & cleanup…")).Disabled(!a.engineReady).Chosen() {
+			a.notifyUI()
+		})
+		m.Item(a.tr("Abos & Newsletter aufräumen…", "Subscriptions & cleanup…")).Disabled(!a.engineReady).OnClick(func() {
 			a.OpenSubscriptionsModal(context.Background())
-		}
+			a.notifyUI()
+		})
 		m.Separator()
-		if m.Item(a.tr("Einstellungen…", "Settings…")).Shortcut(ui.Cmd, ui.KeyComma).Chosen() {
+		m.Item(a.tr("Einstellungen…", "Settings…")).Shortcut(ui.Cmd, ui.KeyComma).OnClick(func() {
 			a.OpenSettings()
-		}
-		if m.Item(a.tr("Tastenkürzel…", "Keyboard shortcuts…")).Shortcut(0, ui.KeyH).Chosen() {
+			a.notifyUI()
+		})
+		m.Item(a.tr("Tastenkürzel…", "Keyboard shortcuts…")).Shortcut(0, ui.KeyH).OnClick(func() {
 			a.toggleHelp("shortcuts")
-		}
-		if m.Item(a.tr("Hilfe…", "Help…")).Shortcut(ui.Cmd, ui.KeySlash).Chosen() {
+			a.notifyUI()
+		})
+		m.Item(a.tr("Hilfe…", "Help…")).Shortcut(ui.Cmd, ui.KeySlash).OnClick(func() {
 			a.toggleHelp("all")
-		}
+			a.notifyUI()
+		})
 		if v := a.versionTag(); v != "" {
 			m.Separator()
 			m.Item("MailCove " + v).Disabled(true)
@@ -298,7 +333,7 @@ func (a *App) renderAppMenuButton(c *ui.Context) {
 }
 
 // footerStatus returns the connection label and its dot color.
-func (a *App) footerStatus(t *ui.Theme) (string, ui.Color) {
+func (a *App) footerStatus(t *ui.Theme) (string, s.Color) {
 	if a.networkOffline {
 		return a.tr("Offline (kein Netz)", "Offline (no network)"), t.Warning
 	}
@@ -365,9 +400,10 @@ func (a *App) footerAccount() string {
 	return ""
 }
 
-func (a *App) renderFooter(c *ui.Context) {
+func (a *App) renderFooter() {
+	c := ui.Current()
 	t := c.Theme()
-	w, _ := c.Size()
+	w := c.Size().Peek().Width
 	status, dot := a.footerStatus(t)
 	checked := len(a.CheckedMessageIDs())
 	account := a.footerAccount()
@@ -388,59 +424,66 @@ func (a *App) renderFooter(c *ui.Context) {
 	hints := fitHints(a.footerHints(), w-left-24)
 
 	metaSep := func() {
-		ui.Text(c, "·").FontSize(11).TextColor(withAlpha(t.TextMuted, 0.45)).Shrink(0)
+		ui.Text("·").Style(s.FontSize(11), s.TextColor(withAlpha(s.Palette.TextMuted, 0.45)), s.NoShrink(true))
 	}
 
-	ui.Row(c.Key("footer")).FillWidth().Padding(4, 10).Gap(8).AlignItems(ui.Center).Background(t.Surface).Children(func() {
-		sb := ui.Button(c.Key("ft-sidebar"), "").Padding(3, 4).Label(a.tr("Seitenleiste ein/aus", "Toggle sidebar")).Tooltip(a.tr("Seitenleiste ein/aus", "Toggle sidebar"))
+	ui.Row().Key("footer").Style(s.Width(s.Fill), s.Padding(4, 10), s.Gap(8), s.Align(s.Center), s.Background(s.Palette.Surface)).Children(func() {
+		sb := ui.Button("").Key("ft-sidebar").Style(s.Padding(3, 4)).Label(a.tr("Seitenleiste ein/aus", "Toggle sidebar")).Tooltip(a.tr("Seitenleiste ein/aus", "Toggle sidebar"))
 		sb.Children(func() {
-			ic := ui.Icon(c, iconPanelLeft).Size(14, 14)
+			icAttrs := []s.Attr{s.Width(14), s.Height(14)}
 			if a.hideSidebar {
-				ic.TextColor(t.TextMuted)
+				icAttrs = append(icAttrs, s.TextColor(s.Palette.TextMuted))
 			}
+			ui.Icon(iconPanelLeft).Style(icAttrs...)
 		})
-		if sb.Clicked() {
+		sb.OnClick(func() {
 			a.hideSidebar = !a.hideSidebar
 			a.persistLayoutPrefs()
-		}
-
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
-			statusDot(c, dot, 7)
-			ui.Text(c, status).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+			a.notifyUI()
 		})
+
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			statusDot(dot, 7)
+			ui.Text(status).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if acc, msg := a.firstSyncError(); acc != "" {
 			metaSep()
-			b := ui.Button(c.Key("ft-sync-error"), "").Padding(2, 6).Tooltip(msg).Label(msg)
+			b := ui.Button("").Key("ft-sync-error").Style(s.Padding(2, 6)).Tooltip(msg).Label(msg)
 			b.Children(func() {
-				ui.Text(c, a.tr("Sync-Fehler: ", "Sync error: ")+a.accountDisplayName(acc)).FontSize(11.5).Bold().TextColor(t.Danger).SingleLine()
+				ui.Text(a.tr("Sync-Fehler: ", "Sync error: ")+a.accountDisplayName(acc)).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.Danger), s.SingleLine(true))
 			})
-			if b.Clicked() {
+			b.OnClick(func() {
 				a.OpenDirectModal(0)
-			}
+			})
 		}
 		if a.readOnly {
-			pillBadge(c, a.tr("Nur lesen", "Read-only"), withAlpha(t.Warning, 0.20), t.Warning)
+			pillBadge(a.tr("Nur lesen", "Read-only"), withAlpha(s.Palette.Warning, 0.20), s.Palette.Warning)
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if checked > 0 {
 			metaSep()
-			ui.Text(c, a.trf("%d markiert", "%d selected", checked)).FontSize(11.5).Bold().TextColor(t.Accent).SingleLine().Shrink(0)
+			ui.Text(a.trf("%d markiert", "%d selected", checked)).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent), s.SingleLine(true), s.NoShrink(true))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if account != "" {
 			metaSep()
-			ui.Text(c, account).FontSize(11.5).TextColor(t.TextMuted).SingleLine().Shrink(1).MinWidth(0)
+			ui.Text(account).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
 		}
 		if sync != "" {
 			metaSep()
-			ui.Text(c, sync).FontSize(11.5).FontFeatures("tnum").TextColor(t.TextMuted).SingleLine().Shrink(0)
+			ui.Text(sync).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.NoShrink(true))
 		}
 
-		ui.Spacer(c)
-		ui.Row(c.Key("footer-hints")).Gap(12).AlignItems(ui.Center).Shrink(0).Children(func() {
+		ui.Spacer()
+		ui.Row().Key("footer-hints").Style(s.Gap(12), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, h := range hints {
-				ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, h.Keys).Font("monospace").FontSize(10.5).Bold().SingleLine().
-						Padding(1, 5).Radius(4).Background(t.Background).Border(1, t.Border)
-					ui.Text(c, h.Label).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+				ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+					ui.Text(h.Keys).Style(s.Font("monospace"), s.FontSize(10.5), s.FontWeight(s.Bold), s.SingleLine(true), s.Padding(1, 5), s.Radius(4), s.Background(s.Palette.
+						Background), s.BorderWidth(1), s.BorderColor(s.Palette.
+						Border))
+					ui.Text(h.Label).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 				})
 			}
 		})

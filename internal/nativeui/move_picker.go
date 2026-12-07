@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/backend"
@@ -190,77 +191,94 @@ func (a *App) archiveKey(ctx context.Context) {
 	a.performMessageAction(ctx, a.selectedID, archive, a.tr("Archiviert", "Archived"), a.neighborAfterRemoval(a.selectedID))
 }
 
-func (a *App) renderMovePicker(c *ui.Context) {
-	t := c.Theme()
-	a.modal(c, &a.moveOpen, func() {
+func (a *App) renderMovePicker() {
+	a.modal(&a.moveOpen, func() {
 		rows := a.moveFolderRows()
 		if a.moveCursor >= len(rows) {
 			a.moveCursor = max(len(rows)-1, 0)
 		}
 		src := a.moveSourceFolderID()
-		ui.Column(c).Width(a.modalW(440)).MaxHeight(a.modalH(c, 560)).Padding(16).Radius(12).Background(t.Surface).Border(1, t.Border).Gap(10).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Icon(c, iconFolderInput).Size(16, 16).TextColor(t.Accent)
+		// TODO(mygo 1.0): .Width(a.modalW(440)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .MaxHeight(a.modalH(560)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(a.modalW(440)), s.MaxHeight(a.modalH(560)), s.Padding(16), s.Radius(12), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(10)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Icon(iconFolderInput).Style(s.Width(16), s.Height(16), s.TextColor(s.Palette.Accent))
 				title := a.tr("Verschieben nach…", "Move to…")
 				if len(a.moveIDs) > 1 {
 					title = a.trf("%d Mails verschieben nach…", "Move %d emails to…", len(a.moveIDs))
 				}
-				ui.Text(c, title).FontSize(15).Bold().Grow(1)
-				ui.Text(c, a.accountDisplayName(a.moveAccount)).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+				ui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Bold), s.Grow(1))
+				ui.Text(a.accountDisplayName(a.moveAccount)).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 			})
-			ti := ui.TextInput(c.Key("move-filter"), &a.moveFilter).Placeholder(a.tr("Ordner filtern…", "Filter folders…")).FillWidth()
+			ti := a.textInput(&a.moveFilter, func(string) {
+				a.moveCursor = 0
+				a.notifyUI()
+			}).Placeholder(a.tr("Ordner filtern…", "Filter folders…"))
+			ti.Key("move-filter").Style(s.Width(s.Fill))
 			if a.moveFocus {
-				ti.Focus()
+				ti.AutoFocus()
 				a.moveFocus = false
 			}
-			if ti.Changed() {
-				a.moveCursor = 0
-			}
-			if ti.Shortcut(0, ui.KeyDown) && a.moveCursor < len(rows)-1 {
-				a.moveCursor++
-			}
-			if ti.Shortcut(0, ui.KeyUp) && a.moveCursor > 0 {
-				a.moveCursor--
-			}
-			if ti.Submitted() && a.moveCursor < len(rows) && rows[a.moveCursor].Folder.ID != src {
-				a.MoveTo(context.Background(), rows[a.moveCursor].Folder)
-				return
-			}
+			ti.OnShortcut(0, ui.KeyDown, func() {
+				if a.moveCursor < len(rows)-1 {
+					a.moveCursor++
+					a.notifyUI()
+				}
+			})
+			ti.OnShortcut(0, ui.KeyUp, func() {
+				if a.moveCursor > 0 {
+					a.moveCursor--
+					a.notifyUI()
+				}
+			})
+			ti.OnSubmit(func() {
+				if a.moveCursor < len(rows) && rows[a.moveCursor].Folder.ID != src {
+					a.MoveTo(context.Background(), rows[a.moveCursor].Folder)
+					a.notifyUI()
+				}
+			})
 
-			ui.Scroll(c.Key("move-scroll")).Grow(1).MinHeight(0).FillWidth().MaxHeight(380).Children(func() {
-				ui.Column(c).FillWidth().Gap(2).Children(func() {
+			ui.ScrollView().Key("move-scroll").TrackScroll(a.scrollState("move-scroll")).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.MaxHeight(380)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 					if len(rows) == 0 {
-						ui.Text(c, a.tr("Kein passender Ordner", "No matching folder")).FontSize(12).TextColor(t.TextMuted).Padding(8)
+						ui.Text(a.tr("Kein passender Ordner", "No matching folder")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8))
 					}
 					for i, r := range rows {
 						f := r.Folder
 						current := f.ID == src
-						btn := ui.ButtonBase(c.Key("move-"+f.ID)).FillWidth().Padding(6, 8, 6, 8+float32(r.Depth)*14).Radius(6).Gap(8).AlignItems(ui.Center).Label(f.Name)
+						btnAttrs := []s.Attr{s.Width(s.Fill), s.Padding(6, 8, 6, 8+float32(r.Depth)*14), s.Radius(6), s.Gap(8), s.Align(s.Center)}
 						if i == a.moveCursor {
-							btn.Background(withAlpha(t.Accent, 0.16))
+							btnAttrs = append(btnAttrs, s.Background(withAlpha(s.Palette.Accent, 0.16)))
 						}
+						btn := ui.ButtonBase().Key("move-" + f.ID).Style(btnAttrs...).Label(f.Name)
 						btn.Children(func() {
-							ui.Icon(c, folderIcon(f)).Size(14, 14).TextColor(t.Accent)
+							ui.Icon(folderIcon(f)).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.Accent))
 							label := f.Name
 							if a.moveFilter != "" {
 								label = cleanFolderPath(f.Path)
 							}
-							txt := ui.Text(c, label).FontSize(12.5).SingleLine().Grow(1).MinWidth(0)
+							txtAttrs := []s.Attr{s.FontSize(12.5), s.SingleLine(true), s.Grow(1), s.MinWidth(0)}
 							if current {
-								txt.TextColor(t.TextMuted)
-								ui.Text(c, a.tr("aktueller Ordner", "current folder")).FontSize(11).TextColor(t.TextMuted)
+								txtAttrs = append(txtAttrs, s.TextColor(s.Palette.TextMuted))
+							}
+							ui.Text(label).Style(txtAttrs...)
+							if current {
+								ui.Text(a.tr("aktueller Ordner", "current folder")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 							}
 						})
 						if current {
 							btn.Disabled(true)
 						}
-						if btn.Clicked() && !current {
-							a.MoveTo(context.Background(), f)
-						}
+						btn.OnClick(func() {
+							if !current {
+								a.MoveTo(context.Background(), f)
+								a.notifyUI()
+							}
+						})
 					}
 				})
 			})
-			ui.Text(c, a.tr("Nur Ordner desselben Kontos — die Bridge verschiebt nie kontoübergreifend.", "Only folders of the same account — the bridge never moves across accounts.")).FontSize(11).TextColor(t.TextMuted)
+			ui.Text(a.tr("Nur Ordner desselben Kontos — die Bridge verschiebt nie kontoübergreifend.", "Only folders of the same account — the bridge never moves across accounts.")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 		})
 	})
 }

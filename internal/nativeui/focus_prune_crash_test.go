@@ -34,9 +34,9 @@ func TestFocusClickAfterAutoReadDoesNotCrash(t *testing.T) {
 		var tt *ui.Tester
 		if phone {
 			app.phoneRouter().Push(phoneRouteList)
-			tt = ui.NewTester(func(c *ui.Context) {
+			tt = ui.NewTester(func() {
 				app.winW, app.winH = 380, 760
-				app.renderPhone(c)
+				app.renderPhone()
 			}, 380, 760)
 		} else {
 			tt = ui.NewTester(app.RenderMain, 1280, 820)

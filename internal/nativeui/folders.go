@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/backend"
@@ -438,6 +439,7 @@ func (a *App) toggleMoreFolders(accountID string) {
 		a.secMoreFoldersOpen = make(map[string]bool)
 	}
 	a.secMoreFoldersOpen[accountID] = !a.secMoreFoldersOpen[accountID]
+	a.notifyUI()
 }
 
 // groupFoldersByAccount splits folders per account in the configured a.accounts order (falling
@@ -701,48 +703,56 @@ func (a *App) accountSectionOpen(accountID string) *bool {
 // renderFolderSections draws the folder tree inside the sidebar: one section per account, or a
 // single "Folders" section when only one account is listed. When multiple accounts exist, each
 // account header can be dragged and dropped to reorder the accounts persistently.
-func (a *App) renderFolderSections(c *ui.Context) {
+func (a *App) renderFolderSections() {
 	groups := a.groupFoldersByAccount()
 	if len(groups) == 0 {
 		return
 	}
-	t := c.Theme()
+
 	renderNewFolder := func(gCopy folderAccountGroup) {
 		if !a.isDirectMode() || a.readOnly {
 			return
 		}
 		if a.direct.newFolderAccountID == gCopy.AccountID {
-			ui.Row(c.Key("nf-row-"+gCopy.AccountID)).FillWidth().Padding(4, 8).Gap(4).AlignItems(ui.Center).Children(func() {
-				inp := ui.TextInput(c.Key("nf-in-"+gCopy.AccountID), &a.direct.newFolderName).Placeholder(a.tr("Ordnername…", "Folder name…")).Grow(1)
-				okBtn := ui.Button(c.Key("nf-ok-"+gCopy.AccountID), "✓").Padding(3, 6)
+			ui.Row().Key("nf-row-"+gCopy.AccountID).Style(s.Width(s.Fill), s.Padding(4, 8), s.Gap(4), s.Align(s.Center)).Children(func() {
+				submitNew := func() {
+					if !a.direct.newFolderBusy && strings.TrimSpace(a.direct.newFolderName) != "" {
+						a.CreateIMAPFolder(context.Background(), gCopy.AccountID, a.direct.newFolderName)
+						a.notifyUI()
+					}
+				}
+				inp := a.textInput(&a.direct.newFolderName).Placeholder(a.tr("Ordnername…", "Folder name…"))
+				inp.Key("nf-in-" + gCopy.AccountID).Style(s.Grow(1))
+				inp.OnSubmit(submitNew)
+				okBtn := ui.Button("✓").Key("nf-ok-" + gCopy.AccountID).Style(s.Padding(3, 6))
 				if a.direct.newFolderBusy {
 					okBtn.Disabled(true)
 				}
-				if (okBtn.Clicked() || inp.Submitted()) && !a.direct.newFolderBusy && strings.TrimSpace(a.direct.newFolderName) != "" {
-					a.CreateIMAPFolder(context.Background(), gCopy.AccountID, a.direct.newFolderName)
-				}
-				if ui.Button(c.Key("nf-x-"+gCopy.AccountID), "✕").Padding(3, 6).Clicked() {
+				okBtn.OnClick(submitNew)
+				ui.Button("✕").Key("nf-x-" + gCopy.AccountID).Style(s.Padding(3, 6)).OnClick(func() {
 					a.direct.newFolderAccountID = ""
 					a.direct.newFolderName = ""
-				}
-			})
-		} else {
-			btn := ui.ButtonBase(c.Key("nf-add-"+gCopy.AccountID)).FillWidth().Padding(4, 10).Radius(6).Label(a.tr("Neuer Ordner", "New Folder"))
-			btn.Children(func() {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, iconFolderPlus).Size(13, 13).TextColor(t.TextMuted)
-					ui.Text(c, a.tr("Neuer Ordner…", "New Folder…")).FontSize(11.5).TextColor(t.TextMuted)
+					a.notifyUI()
 				})
 			})
-			if btn.Clicked() {
+		} else {
+			btn := ui.ButtonBase().Key("nf-add-"+gCopy.AccountID).Style(s.Width(s.Fill), s.Padding(4, 10), s.Radius(6)).Label(a.tr("Neuer Ordner", "New Folder"))
+			btn.Children(func() {
+				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+					ui.Icon(iconFolderPlus).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
+					ui.Text(a.tr("Neuer Ordner…", "New Folder…")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+				})
+			})
+			btn.OnClick(func() {
 				a.direct.newFolderAccountID = gCopy.AccountID
 				a.direct.newFolderName = ""
-			}
+				a.notifyUI()
+			})
 		}
 	}
 	renderRows := func(gCopy folderAccountGroup) {
 		for _, row := range gCopy.PrimaryRows {
-			a.renderFolderRow(c, row)
+			a.renderFolderRow(row)
 		}
 		if len(gCopy.OtherRows) > 0 {
 			moreOpen := a.moreFoldersOpen(gCopy.AccountID)
@@ -751,23 +761,23 @@ func (a *App) renderFolderSections(c *ui.Context) {
 				chev = iconChevronDn
 			}
 			lbl := a.trf("Weitere Ordner (%d)", "More folders (%d)", gCopy.OtherTopCount)
-			moreBtn := ui.ButtonBase(c.Key("sb-more-"+gCopy.AccountID)).FillWidth().Padding(5, 10).Radius(6).Label(lbl).
+			moreBtn := ui.ButtonBase().Key("sb-more-"+gCopy.AccountID).Style(s.Width(s.Fill), s.Padding(5, 10), s.Radius(6)).Label(lbl).
 				Tooltip(a.tr("Archiv, Entwürfe, Gesendet, Papierkorb & weitere Ordner ein-/ausklappen", "Expand/collapse Archives, Drafts, Sent, Trash & other folders"))
 			moreBtn.Children(func() {
-				ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, chev).Size(12, 12).TextColor(t.TextMuted).Shrink(0)
-					ui.Text(c, lbl).FontSize(11.5).TextColor(t.TextMuted).Grow(1).MinWidth(0).SingleLine()
+				ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+					ui.Icon(chev).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+					ui.Text(lbl).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 					if !moreOpen && gCopy.OtherUnreadCount > 0 {
-						ui.Badge(c, fmt.Sprintf("%d", gCopy.OtherUnreadCount))
+						ui.Badge(fmt.Sprintf("%d", gCopy.OtherUnreadCount))
 					}
 				})
 			})
-			if moreBtn.Clicked() {
+			moreBtn.OnClick(func() {
 				a.toggleMoreFolders(gCopy.AccountID)
-			}
+			})
 			if moreOpen {
 				for _, row := range gCopy.OtherRows {
-					a.renderFolderRow(c, row)
+					a.renderFolderRow(row)
 				}
 				renderNewFolder(gCopy)
 			}
@@ -778,8 +788,11 @@ func (a *App) renderFolderSections(c *ui.Context) {
 
 	if len(groups) == 1 {
 		gCopy := groups[0]
-		ui.SidebarSection(c, a.tr("Ordner", "Folders"), &a.secFoldersOpen, func() {
+		openSig := a.boolSig(&a.secFoldersOpen)
+		ui.SidebarSection(a.tr("Ordner", "Folders"), openSig, func() {
 			renderRows(gCopy)
+		}).OnChange(func() {
+			a.secFoldersOpen = openSig.Peek()
 		})
 		return
 	}
@@ -787,36 +800,51 @@ func (a *App) renderFolderSections(c *ui.Context) {
 	for _, g := range groups {
 		gCopy := g
 		open := a.accountSectionOpen(gCopy.AccountID)
-		sec := ui.Column(c.Key("sb-acc-"+gCopy.AccountID)).FillWidth().Gap(2).Padding(6, 0, 2, 0)
-		if src, ok := ui.DragOver[draggedAccount](sec); ok && string(src) != gCopy.AccountID {
-			sec.BorderWidth(2, 0, 0, 0).BorderColor(t.Accent).Background(withAlpha(t.Accent, 0.08)).Radius(6)
-		}
-		if src, ok := ui.Drop[draggedAccount](sec); ok && string(src) != gCopy.AccountID {
-			a.ReorderAccounts(string(src), gCopy.AccountID)
-		}
+		dragOver := ui.NewSignal(false)
+		sec := ui.Column().Key("sb-acc-"+gCopy.AccountID).Style(s.Width(s.Fill), s.Gap(2), s.Padding(6, 0, 2, 0), s.Dynamic(func() s.Attr {
+			if !dragOver.Get() {
+				return s.Of()
+			}
+			return s.Of(s.BorderWidth(2, 0, 0, 0), s.BorderColor(s.Palette.Accent), s.Background(withAlpha(s.Palette.Accent, 0.08)), s.Radius(6))
+		}))
+		sec.OnDragOver(func(src draggedAccount, in bool) {
+			dragOver.Set(in && string(src) != gCopy.AccountID)
+		})
+		sec.OnDrop(func(src draggedAccount, _ ui.Point) {
+			dragOver.Set(false)
+			if string(src) != gCopy.AccountID {
+				a.ReorderAccounts(string(src), gCopy.AccountID)
+				a.notifyUI()
+			}
+		})
 		sec.Children(func() {
-			hdr := ui.ButtonBase(c.Key("sb-acc-hdr-"+gCopy.AccountID)).FillWidth().Padding(5, 8).Radius(6).
+			dragging := ui.NewSignal(false)
+			hdr := ui.ButtonBase().Key("sb-acc-hdr-"+gCopy.AccountID).Style(s.Width(s.Fill), s.Padding(5, 8), s.Radius(6), s.Dynamic(func() s.Attr {
+				if dragging.Get() {
+					return ui.LiveOpacity(0.45)
+				}
+				return s.Of()
+			})).
 				Label(gCopy.Name).
 				Tooltip(a.tr("Klicken zum Ein-/Ausklappen · Ziehen zum Sortieren", "Click to collapse/expand · Drag to reorder")).
 				Drag(draggedAccount(gCopy.AccountID))
-			if hdr.Dragging() {
-				hdr.Opacity(0.45)
-			}
+			hdr.OnDragging(func(d bool) { dragging.Set(d) })
 			hdr.Children(func() {
-				ui.Row(c).FillWidth().Gap(5).AlignItems(ui.Center).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(5), s.Align(s.Center)).Children(func() {
 					chev := iconChevronDn
 					if !*open {
 						chev = iconChevronRt
 					}
-					ui.Icon(c, chev).Size(12, 12).TextColor(t.TextMuted).Shrink(0)
-					ui.Text(c, gCopy.Name).FontSize(11.5).Bold().TextColor(t.TextMuted).SingleLine().Grow(1)
-					ui.Text(c, "⋮⋮").FontSize(11).TextColor(withAlpha(t.TextMuted, 0.55)).Shrink(0)
+					ui.Icon(chev).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+					ui.Text(gCopy.Name).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1))
+					ui.Text("⋮⋮").Style(s.FontSize(11), s.TextColor(withAlpha(s.Palette.TextMuted, 0.55)), s.NoShrink(true))
 				})
 			})
-			if hdr.Clicked() {
+			hdr.OnClick(func() {
 				*open = !*open
 				a.persistCollapsedAccounts()
-			}
+				a.notifyUI()
+			})
 			if *open {
 				renderRows(gCopy)
 			}
@@ -824,24 +852,32 @@ func (a *App) renderFolderSections(c *ui.Context) {
 	}
 }
 
-func (a *App) renderFolderRow(c *ui.Context, row folderRow) {
+func (a *App) renderFolderRow(row folderRow) {
+	c := ui.Current()
 	t := c.Theme()
 	f := row.Folder
 	if a.direct.renameFolderID == f.ID && a.isDirectMode() && !a.readOnly {
-		ui.Row(c.Key("rf-row-"+f.ID)).FillWidth().Padding(4, 8, 4, 8+float32(row.Depth)*14).Gap(4).AlignItems(ui.Center).Children(func() {
-			inp := ui.TextInput(c.Key("rf-in-"+f.ID), &a.direct.renameFolderName).Placeholder(a.tr("Neuer Name…", "New name…")).Grow(1)
-			okBtn := ui.Button(c.Key("rf-ok-"+f.ID), "✓").Padding(3, 6)
+		ui.Row().Key("rf-row-"+f.ID).Style(s.Width(s.Fill), s.Padding(4, 8, 4, 8+float32(row.Depth)*14), s.Gap(4), s.Align(s.Center)).Children(func() {
+			submitRename := func() {
+				if !a.direct.newFolderBusy && strings.TrimSpace(a.direct.renameFolderName) != "" {
+					a.RenameIMAPFolder(context.Background(), f.AccountID, f.ID, a.direct.renameFolderName)
+					a.notifyUI()
+				}
+			}
+			inp := a.textInput(&a.direct.renameFolderName).Placeholder(a.tr("Neuer Name…", "New name…"))
+			inp.Key("rf-in-" + f.ID).Style(s.Grow(1))
+			inp.OnSubmit(submitRename)
+			okBtn := ui.Button("✓").Key("rf-ok-" + f.ID).Style(s.Padding(3, 6))
 			if a.direct.newFolderBusy {
 				okBtn.Disabled(true)
 			}
-			if (okBtn.Clicked() || inp.Submitted()) && !a.direct.newFolderBusy && strings.TrimSpace(a.direct.renameFolderName) != "" {
-				a.RenameIMAPFolder(context.Background(), f.AccountID, f.ID, a.direct.renameFolderName)
-			}
-			if ui.Button(c.Key("rf-x-"+f.ID), "✕").Padding(3, 6).Clicked() {
+			okBtn.OnClick(submitRename)
+			ui.Button("✕").Key("rf-x-" + f.ID).Style(s.Padding(3, 6)).OnClick(func() {
 				a.direct.renameFolderID = ""
 				a.direct.renameFolderAccID = ""
 				a.direct.renameFolderName = ""
-			}
+				a.notifyUI()
+			})
 		})
 		return
 	}
@@ -851,47 +887,56 @@ func (a *App) renderFolderRow(c *ui.Context, row folderRow) {
 	}
 	isCustom := a.isDirectMode() && !a.readOnly && isUserManageableFolder(f)
 	isActive := a.navID == "folder:"+f.ID
-	item := ui.SidebarItem(c, "folder:"+f.ID, folderIcon(f), label)
-	item.Padding(t.Space(1.5), t.Space(2), t.Space(1.5), t.Space(2)+float32(row.Depth)*14)
-	a.acceptMailDrop(c, item, f)
+	item := ui.SidebarItem("folder:"+f.ID, folderIcon(f), label)
+	item.Style(s.Padding(t.Space(1.5), t.Space(2), t.Space(1.5), t.Space(2)+float32(row.Depth)*14))
+	a.acceptMailDrop(item, f)
 	if !row.HasKids && f.UnreadCount <= 0 && !isCustom {
 		return
 	}
-	hovered := isActive || item.Hovered()
+	hoveredSig := ui.NewSignal(false)
+	if isCustom {
+		item.OnHover(func(in bool) { hoveredSig.Set(in) })
+	}
 	item.Children(func() {
-		ui.Spacer(c)
-		if isCustom && (hovered || a.direct.delFolderArmID == f.ID) {
-			if a.direct.delFolderArmID == f.ID && time.Since(a.direct.delFolderArmAt) < 4*time.Second {
-				if ui.Button(c.Key("fd-del-yes-"+f.ID), a.tr("Löschen?", "Delete?")).Padding(2, 6).TextColor(t.Danger).Clicked() {
-					a.DeleteIMAPFolder(context.Background(), f.AccountID, f.ID)
+		ui.Spacer()
+		if isCustom {
+			ui.Show(func() bool { return isActive || hoveredSig.Get() || a.direct.delFolderArmID == f.ID }, func() {
+				if a.direct.delFolderArmID == f.ID && time.Since(a.direct.delFolderArmAt) < 4*time.Second {
+					ui.Button(a.tr("Löschen?", "Delete?")).Key("fd-del-yes-"+f.ID).Style(s.Padding(2, 6), s.TextColor(s.Palette.Danger)).OnClick(func() {
+						a.DeleteIMAPFolder(context.Background(), f.AccountID, f.ID)
+						a.notifyUI()
+					})
+				} else {
+					iconBtn("fd-menu-"+f.ID, iconDots, a.tr("Ordner verwalten", "Manage folder"), s.Color{}, false).PopoverMenuButton(func(m *ui.Menu) {
+						m.Item(a.tr("Umbenennen…", "Rename…")).OnClick(func() {
+							a.direct.renameFolderID = f.ID
+							a.direct.renameFolderAccID = f.AccountID
+							a.direct.renameFolderName = label
+							a.notifyUI()
+						})
+						m.Item(a.tr("Ordner löschen", "Delete folder")).OnClick(func() {
+							a.direct.delFolderArmID = f.ID
+							a.direct.delFolderArmAt = time.Now()
+							a.notifyUI()
+						})
+					})
 				}
-			} else {
-				iconBtn(c.Key("fd-menu-"+f.ID), iconDots, a.tr("Ordner verwalten", "Manage folder"), ui.Color{}, false).PopoverMenuButton(func(m *ui.Menu) {
-					if m.Item(a.tr("Umbenennen…", "Rename…")).Chosen() {
-						a.direct.renameFolderID = f.ID
-						a.direct.renameFolderAccID = f.AccountID
-						a.direct.renameFolderName = label
-					}
-					if m.Item(a.tr("Ordner löschen", "Delete folder")).Chosen() {
-						a.direct.delFolderArmID = f.ID
-						a.direct.delFolderArmAt = time.Now()
-					}
-				})
-			}
+			})
 		}
 		if f.UnreadCount > 0 && !isTrashOrJunkFolder(f) {
-			ui.Badge(c, fmt.Sprintf("%d", f.UnreadCount))
+			ui.Badge(fmt.Sprintf("%d", f.UnreadCount))
 		}
 		if row.HasKids {
 			icon, tip := iconChevronDn, a.tr("Unterordner einklappen", "Collapse subfolders")
 			if row.Collapsed {
 				icon, tip = iconChevronRt, a.tr("Unterordner ausklappen", "Expand subfolders")
 			}
-			btn := ui.ButtonBase(c.Key("fold-" + row.Key)).Padding(2).Radius(4).Label(tip).Tooltip(tip)
-			btn.Children(func() { ui.Icon(c, icon).Size(13, 13).TextColor(t.TextMuted) })
-			if btn.Clicked() {
+			btn := ui.ButtonBase().Key("fold-"+row.Key).Style(s.Padding(2), s.Radius(4)).Label(tip).Tooltip(tip)
+			btn.Children(func() { ui.Icon(icon).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted)) })
+			btn.OnClick(func() {
 				a.toggleFolderCollapsed(row.Key)
-			}
+				a.notifyUI()
+			})
 		}
 	})
 }

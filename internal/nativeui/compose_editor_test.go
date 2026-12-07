@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/backend"
@@ -21,7 +22,7 @@ import (
 
 type fakeComposeEditorHost struct {
 	mu       sync.Mutex
-	widget   *fakeComposeWidget
+	ensured  bool
 	loaded   []string
 	sigs     []string
 	inserted []string
@@ -29,23 +30,19 @@ type fakeComposeEditorHost struct {
 	outText  string
 }
 
-type fakeComposeWidget struct{ ui.NativeWebView }
-
 func (f *fakeComposeEditorHost) Widget() ui.NativeWebView {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.widget == nil {
+	if !f.ensured {
 		return nil
 	}
-	return f.widget
+	return (*mygo.WebView)(nil)
 }
 
 func (f *fakeComposeEditorHost) Ensure() error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.widget == nil {
-		f.widget = &fakeComposeWidget{}
-	}
+	f.ensured = true
 	return nil
 }
 
@@ -162,17 +159,17 @@ func TestComposeWYSIWYGSendAndFileDrop(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
 		app.winW = 1280
 		app.winH = 820
-		app.renderComposeContent(c, true)
+		app.renderComposeContent(true)
 	}, 900, 680)
 	tt.Frame()
 
 	if len(host.loaded) != 1 {
 		t.Fatalf("expected WebView editor loaded once on first frame, got %d", len(host.loaded))
 	}
-	if !tt.DropFiles(400, 300, tmpFile) {
+	if !tt.DropFiles(pt(400, 300), tmpFile) {
 		t.Fatal("compose container did not accept dropped file")
 	}
 	tt.Frame()
@@ -225,10 +222,10 @@ func TestSettingsModelFieldRendersDropdownWhenModelsAvailable(t *testing.T) {
 	app.settings.agentModelsKey = "ollama|"
 	app.settings.agentModels = []string{"example-mini:latest", "example-pro:latest"}
 
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
 		app.winW = 1280
 		app.winH = 820
-		app.renderSettingsModal(c)
+		app.renderSettingsModal()
 	}, 900, 760)
 	tt.Frame()
 	if !tt.HasText("example-mini:latest") {
@@ -295,10 +292,10 @@ func TestVersionDisplayedInUIAndCSVPreview(t *testing.T) {
 		Store:        triage.NewStoreAt(t.TempDir()),
 		Version:      "0.7.13",
 	})
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
 		app.winW = 1280
 		app.winH = 820
-		app.renderToolbar(c)
+		app.renderToolbar()
 	}, 1280, 120)
 	tt.Frame()
 	if !tt.HasText("MailCove") || !tt.HasText("v0.7.13") {
@@ -423,7 +420,7 @@ func TestComposeAIPromptGrowsAndReturnBreaksTheLine(t *testing.T) {
 	if !ok {
 		t.Fatalf("generate button missing, texts=%v", tt.Texts())
 	}
-	tt.ClickAt(gen.X-40, gen.Y-30) // the prompt field above it (side-panel composer)
+	tt.ClickAt(pt(gen.X-40, gen.Y-30)) // the prompt field above it (side-panel composer)
 	tt.Type("Freitag passt")
 	for _, line := range []string{"ab 14 Uhr", "Agenda vorab schicken", "Raum buchen"} {
 		tt.Key(0, ui.KeyEnter)
@@ -442,5 +439,54 @@ func TestComposeAIPromptGrowsAndReturnBreaksTheLine(t *testing.T) {
 	gen2, ok := tt.Find("Generieren")
 	if !ok || gen2.Y != gen.Y {
 		t.Fatalf("Generate should stay pinned at the bottom: at %v, before %v", gen2.Y, gen.Y)
+	}
+}
+
+type suggestStubDirect struct {
+	DirectController
+}
+
+func (suggestStubDirect) SuggestRecipients(_ context.Context, q string, _ int) []mailengine.RecipientSuggestion {
+	if strings.Contains(strings.ToLower(q), "al") {
+		return []mailengine.RecipientSuggestion{
+			{DisplayName: "Alice Meyer", Email: "alice@acme.de"},
+		}
+	}
+	return nil
+}
+
+func TestComposeRecipientInputKeepsFocusDuringLookupAndNotifyUI(t *testing.T) {
+	cfg := config.Default()
+	cfg.Language = "de"
+	app := NewApp(Options{
+		ConfigLoader: func() (config.Config, error) { return cfg, nil },
+		Direct:       suggestStubDirect{},
+	})
+	app.OpenComposeNew()
+
+	tt := ui.NewTester(app.RenderComposeWindow, 900, 680)
+	tt.Frame()
+
+	toLabel, ok := tt.Find("An:")
+	if !ok {
+		t.Fatalf("expected To label; texts=%v", tt.Texts())
+	}
+	tt.ClickAt(pt(toLabel.X+toLabel.W+60, toLabel.Y+toLabel.H/2))
+	tt.Frame()
+
+	for i, ch := range "alice@acme.de" {
+		tt.Type(string(ch))
+		tt.Frame()
+		// Simulate an unrelated background sync rebuild mid-typing.
+		if i == 3 {
+			app.NotifyUI()
+			tt.Frame()
+		}
+	}
+	if app.composeTo != "alice@acme.de" {
+		t.Fatalf("typing email address lost focus during lookup/rebuild: composeTo=%q", app.composeTo)
+	}
+	if !tt.HasText("Alice Meyer <alice@acme.de>") {
+		t.Fatalf("expected live autocomplete suggestion chip rendered; texts=%v", tt.Texts())
 	}
 }

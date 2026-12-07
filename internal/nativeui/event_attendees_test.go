@@ -100,6 +100,7 @@ func TestEventFormAttendeesEndToEnd(t *testing.T) {
 	}
 	app.eventAttendees = replaceLastRecipient(app.eventAttendees, "Erika Mustermann <erika@beispiel.de>")
 	app.eventAttSuggest = nil
+	app.NotifyUI()
 	tt.Frame()
 	if _, ok := tt.Find("Einladung an die Teilnehmer senden"); !ok {
 		t.Fatalf("invite checkbox not shown; texts=%v", tt.Texts())
@@ -212,7 +213,7 @@ func TestSettingsWarnWhenMacOSHidesNotifications(t *testing.T) {
 	app.SetSystemNotifyProbe(func() sysNotifyStatus { return sysNotifyNoAlerts },
 		func(focus bool) { opened = map[bool]string{false: "notifications", true: "focus"}[focus] })
 	app.OpenSettings()
-	tt := ui.NewTester(func(c *ui.Context) { app.renderSettingsBody(c) }, 900, 1400)
+	tt := ui.NewTester(app.reactiveTestView(func() { app.renderSettingsBody() }), 900, 1400)
 	tt.Frame()
 	(<-updates)() // the probe's answer, on the UI thread
 	tt.Frame()
@@ -227,6 +228,7 @@ func TestSettingsWarnWhenMacOSHidesNotifications(t *testing.T) {
 		t.Fatalf("button should open the notification settings, got %q", opened)
 	}
 	app.sysNotify = sysNotifyAlerts
+	app.NotifyUI()
 	tt.Frame()
 	if tt.HasText("macOS zeigt Mitteilungen von MailCove ohne Banner an (Stil „Ohne“): Termin-Erinnerungen gehen so unter. Stil „Hinweise“ wählen.") {
 		t.Fatal("no warning once alerts show")
@@ -280,7 +282,7 @@ func TestICSBannerShowsTimeRangeAndDuration(t *testing.T) {
 			Organizer: "Dominik <dominik@example.org>",
 		},
 	}
-	tt := ui.NewTester(func(c *ui.Context) { app.renderICSBanner(c, msg) }, 900, 300)
+	tt := ui.NewTester(func() { app.renderICSBanner(msg) }, 900, 300)
 	tt.Frame()
 	wantMeta := "Fri, 2026-11-27 13:00–13:30 (30 min) · Microsoft Teams-Besprechung · Organizer: Dominik <dominik@example.org>"
 	if !tt.HasText(wantMeta) {
@@ -298,7 +300,7 @@ func TestICSBannerShowsTimeRangeAndDuration(t *testing.T) {
 			End:    end,
 		},
 	}
-	tt2 := ui.NewTester(func(c *ui.Context) { app.renderICSBanner(c, cancelMsg) }, 900, 300)
+	tt2 := ui.NewTester(func() { app.renderICSBanner(cancelMsg) }, 900, 300)
 	tt2.Frame()
 	wantCancel := "The organizer cancelled this event. · Fri, 2026-11-27 13:00–13:30 (30 min)"
 	if !tt2.HasText(wantCancel) {

@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	xhtml "golang.org/x/net/html"
@@ -103,8 +104,7 @@ func plainMailSigSplit(src string) sigSplit {
 }
 
 // sigMarkdownOpts is the reading view's Markdown look, smaller and muted, for signatures.
-func (a *App) sigMarkdownOpts(c *ui.Context) *markdown.Options {
-	t := c.Theme()
+func (a *App) sigMarkdownOpts() *markdown.Options {
 	base := a.bodyMarkdownOpts()
 	o := &a.widgets.mdSig
 	o.Extensions = base.Extensions
@@ -115,27 +115,32 @@ func (a *App) sigMarkdownOpts(c *ui.Context) *markdown.Options {
 	if o.Theme == nil {
 		o.Theme = &markdown.Theme{}
 	}
-	*o.Theme = markdown.Theme{FontSize: 12, BlockSpacing: 0.45, LineHeight: 1.45, Text: t.TextMuted, Strong: t.TextMuted}
+	*o.Theme = markdown.Theme{FontSize: 12, BlockSpacing: 0.45, LineHeight: 1.45, Text: style.Palette.TextMuted, Strong: style.Palette.TextMuted}
 	return o
 }
 
 // renderBodyMarkdown draws a mail body: as one Markdown view, or, with a recognized signature,
 // the text, the signature (smaller, muted, with an accent bar) and what follows it.
-func (a *App) renderBodyMarkdown(c *ui.Context, key, md string, split sigSplit) ui.Element {
+func (a *App) renderBodyMarkdown(key, md string, split sigSplit) ui.Element {
 	if !split.ok() {
-		return markdown.View(c.Key(key), md, a.bodyMarkdownOpts()).FillWidth().MaxWidth(900)
+		v := markdown.View(md, a.bodyMarkdownOpts())
+		v.Key(key).Style(style.Width(style.Fill), style.MaxWidth(900))
+		return v.Element
 	}
-	t := c.Theme()
-	return ui.Column(c.Key(key+"-parts")).FillWidth().MaxWidth(900).Gap(12).Children(func() {
+
+	return ui.Column().Key(key+"-parts").Style(style.Width(style.Fill), style.MaxWidth(900), style.Gap(12)).Children(func() {
 		if split.Before != "" {
-			markdown.View(c.Key(key), split.Before, a.bodyMarkdownOpts()).FillWidth()
+			v := markdown.View(split.Before, a.bodyMarkdownOpts())
+			v.Key(key).Style(style.Width(style.Fill))
 		}
-		ui.Row(c.Key(key+"-sig")).FillWidth().Gap(10).AlignItems(ui.Stretch).Children(func() {
-			ui.Box(c).Width(2).FillHeight().Background(t.Accent).Shrink(0)
-			markdown.View(c.Key(key+"-sig-md"), split.Sig, a.sigMarkdownOpts(c)).Grow(1)
+		ui.Row().Key(key+"-sig").Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Stretch)).Children(func() {
+			ui.Box().Style(style.Width(2), style.Height(style.Fill), style.Background(style.Palette.Accent), style.NoShrink(true))
+			v := markdown.View(split.Sig, a.sigMarkdownOpts())
+			v.Key(key + "-sig-md").Style(style.Grow(1))
 		})
 		if split.After != "" {
-			markdown.View(c.Key(key+"-after"), split.After, a.bodyMarkdownOpts()).FillWidth()
+			v := markdown.View(split.After, a.bodyMarkdownOpts())
+			v.Key(key + "-after").Style(style.Width(style.Fill))
 		}
 	})
 }

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/mailengine"
@@ -51,7 +52,7 @@ func (a *App) composeUsingWYSIWYG() bool {
 	return !a.isPhone() && a.composeEditor != nil
 }
 
-func hexOfColor(c ui.Color) string {
+func hexOfColor(c s.Color) string {
 	return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
 }
 

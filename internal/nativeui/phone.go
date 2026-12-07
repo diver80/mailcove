@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/mobile"
 
@@ -33,10 +34,25 @@ const (
 // checked). The same path with a query is the same page to the router, keeping its state.
 const phoneDetailQuery = "detail"
 
+type phoneRefreshState struct {
+	Refreshing bool
+}
+
+type phoneListHolder struct {
+	Selected []int
+	scrollTo func(int)
+}
+
+func (h *phoneListHolder) ScrollIntoView(idx int) {
+	if h.scrollTo != nil {
+		h.scrollTo(idx)
+	}
+}
+
 type phoneUI struct {
 	router  *ui.Router
-	list    ui.ListState // the mail list, without the desktop's highlighted row
-	refresh ui.RefreshState
+	list    phoneListHolder // the mail list, without the desktop's highlighted row
+	refresh phoneRefreshState
 	swipes  phoneSwipes // mail rows slid aside
 	more    bool        // the open mail's sheet of further actions
 	search  bool        // the search field above the list
@@ -76,32 +92,54 @@ func (a *App) modalW(w float32) float32 {
 
 // modalH is a dialog's greatest height: h on desktops, at most the screen within the system
 // bars on phones.
-func (a *App) modalH(c *ui.Context, h float32) float32 {
+func (a *App) modalH(h float32) float32 {
+	c := ui.Current()
 	if !a.isPhone() || a.winH <= 0 {
 		return h
 	}
-	top, _, bottom, _ := c.SafeArea()
-	return max(min(h, a.winH-top-bottom), 200)
+	sa := c.SafeArea().Peek()
+	return max(min(h, a.winH-sa.Top-sa.Bottom), 200)
 }
 
 // modal shows a dialog centered over a dimmed backdrop. Every caller renders its own styled
 // Surface card (Radius 12 + Border), so we use DialogBase directly instead of ui.Modal's outer
 // 20pt padded Background slab + heavy shadow, avoiding a clunky double frame around dialogs.
-func (a *App) modal(c *ui.Context, open *bool, fn func()) ui.Element {
+func (a *App) modal(open *bool, fn func(), onClose ...func()) {
+	if open == nil || !*open {
+		return
+	}
+	c := ui.Current()
+	openSig := a.boolSig(open)
+	watchChange(openSig, func(v bool) {
+		if !v && *open {
+			*open = false
+			for _, cb := range onClose {
+				if cb != nil {
+					cb()
+				}
+			}
+			a.notifyUI()
+		}
+	})
 	if !a.isPhone() {
-		return ui.DialogBase(c, open, func(back, panel ui.Element) {
-			w, h := c.Size()
-			back.Background(ui.RGBA(0, 0, 0, 0.36))
-			panel.Radius(12).MaxWidth(max(w-48, 320)).MaxHeight(max(h-48, 240))
-			panel.Shadow(0, 8, 22, 0, ui.RGBA(0, 0, 0, 0.22))
+		ui.DialogBase(openSig, func(back, panel ui.Element) {
+			sz := c.Size().Peek()
+			back.Style(s.Background(s.RGBA(0, 0, 0, 0.36)))
+			panel.Style(
+				s.Radius(12),
+				s.MaxWidth(max(sz.Width-48, 320)),
+				s.MaxHeight(max(sz.Height-48, 240)),
+				s.Shadow(s.BoxShadow{X: 0, Y: 8, Blur: 22, Spread: 0, Color: s.RGBA(0, 0, 0, 0.22)}),
+			)
 			fn()
 		})
+		return
 	}
-	return ui.DialogBase(c, open, func(back, panel ui.Element) {
-		top, _, bottom, _ := c.SafeArea()
-		_, h := c.Size()
-		back.Background(ui.RGBA(0, 0, 0, 0.4)).Padding(top, 0, bottom, 0)
-		panel.MaxWidth(a.winW).MaxHeight(max(h-top-bottom, 200))
+	ui.DialogBase(openSig, func(back, panel ui.Element) {
+		sa := c.SafeArea().Peek()
+		sz := c.Size().Peek()
+		back.Style(s.Background(s.RGBA(0, 0, 0, 0.4)), s.Padding(sa.Top, 0, sa.Bottom, 0))
+		panel.Style(s.MaxWidth(a.winW), s.MaxHeight(max(sz.Height-sa.Top-sa.Bottom, 200)))
 		fn()
 	})
 }
@@ -114,18 +152,18 @@ func (a *App) phoneRouter() *ui.Router {
 }
 
 // renderPhone builds the phone layout (UI thread).
-func (a *App) renderPhone(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderPhone() {
 	if a.composeOpen && !a.detachedAuxWindows {
 		// Compose fills the screen; back (Escape) closes it, asking first when it was changed.
-		if c.Shortcut(0, ui.KeyEscape) {
+		ui.Shortcut(0, ui.KeyEscape, func() {
 			a.composeOpen = false
-		}
+			a.notifyUI()
+		})
 		a.guardComposeClose()
 		if a.composeOpen {
-			ui.Scroll(c.Key("ph-compose")).Fill().Background(t.Surface).Children(func() {
-				ui.Column(c).FillWidth().Padding(12).Gap(10).Children(func() {
-					a.renderComposeContent(c, false)
+			ui.ScrollView().Key("ph-compose").TrackScroll(a.scrollState("ph-compose")).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Surface)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(10)).Children(func() {
+					a.renderComposeContent(false)
 				})
 			})
 			return
@@ -133,76 +171,97 @@ func (a *App) renderPhone(c *ui.Context) {
 	}
 	r := a.phoneRouter()
 	a.phoneSyncDetailRoute()
-	ui.Column(c.Key("ph-root")).Fill().Children(func() {
-		a.renderPhoneLiveMeetingBar(c)
-		r.View(c, func(rt *ui.Route) {
+	ui.Watch(func() string {
+		return r.Location()
+	}, func(cur, prev string) {
+		if prev != "" && cur != prev {
+			a.phoneSyncDetailRoute()
+			a.notifyUI()
+		}
+	})
+	ui.Column().Key("ph-root").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		a.renderPhoneLiveMeetingBar()
+		r.View(func(rt *ui.Route) {
 			switch {
 			case rt.Match(phoneRouteAssistant):
 				rt.Title(a.tr("KI-Assistent", "AI Assistant"))
-				a.renderPhoneAssistant(c)
+				ui.DynamicOn(func() uint64 { return a.revSignal().Get() }, func(_ uint64) {
+					a.syncSignals()
+					a.renderPhoneAssistant()
+				})
 			case rt.Match(phoneRouteMail):
 				rt.Title(a.tr("Mail", "Email"))
-				a.renderPhoneMail(c)
+				ui.DynamicOn(func() uint64 { return a.revSignal().Get() }, func(_ uint64) {
+					a.syncSignals()
+					a.renderPhoneMail()
+				})
 			case rt.Match(phoneRouteList):
 				rt.Title(a.currentViewTitle())
-				a.renderPhoneList(c)
+				ui.DynamicOn(func() uint64 { return a.revSignal().Get() }, func(_ uint64) {
+					a.syncSignals()
+					a.renderPhoneList()
+				})
 			default:
 				rt.Title("MailCove")
-				a.renderPhoneMailboxes(c)
+				ui.DynamicOn(func() uint64 { return a.revSignal().Get() }, func(_ uint64) {
+					a.syncSignals()
+					a.renderPhoneMailboxes()
+				})
 			}
-		}).FillWidth().Grow(1).MinHeight(0)
+		}).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
 		// Below every screen: a mail sent from the open mail or archived from it must stay
 		// undoable after the screen changed.
-		a.renderPhoneUndoBars(c)
+		a.renderPhoneUndoBars()
 	})
 }
 
 // renderPhoneUndoBars shows the undo-send countdowns and the undo of the last move/archive.
-func (a *App) renderPhoneUndoBars(c *ui.Context) {
-	t := c.Theme()
-	a.renderUndoSendBar(c)
+func (a *App) renderPhoneUndoBars() {
+	a.renderUndoSendBar()
 	if a.undo != nil && time.Since(a.undo.CreatedAt) <= undoExpiry {
-		ui.Row(c.Key("ph-undo")).FillWidth().Padding(6, 14).Gap(8).AlignItems(ui.Center).Background(withAlpha(t.Accent, 0.10)).Shrink(0).Children(func() {
-			ui.Text(c, a.undo.Label).FontSize(13).Grow(1).MinWidth(0).SingleLine()
-			if ui.Button(c.Key("ph-undo-do"), a.tr("Rückgängig", "Undo")).Clicked() && !a.undoBusy {
-				a.PerformUndo(context.Background())
-			}
-			if iconBtn(c.Key("ph-undo-x"), iconX, a.tr("Schließen", "Close"), t.TextMuted, false).Padding(4, 6).Clicked() {
+		ui.Row().Key("ph-undo").Style(s.Width(s.Fill), s.Padding(6, 14), s.Gap(8), s.Align(s.Center), s.Background(withAlpha(s.Palette.Accent, 0.10)), s.NoShrink(true)).Children(func() {
+			ui.Text(a.undo.Label).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+			ui.Button(a.tr("Rückgängig", "Undo")).Key("ph-undo-do").OnClick(func() {
+				if !a.undoBusy {
+					a.PerformUndo(context.Background())
+				}
+			})
+			iconBtn("ph-undo-x", iconX, a.tr("Schließen", "Close"), s.Palette.TextMuted, false).Style(s.Padding(4, 6)).OnClick(func() {
 				a.undo = nil
-			}
+				a.notifyUI()
+			})
 		})
 	}
 }
 
 // phoneBar is the bar on top of a phone screen: back (when there is a screen to go back to), the
 // title and actions.
-func (a *App) phoneBar(c *ui.Context, title string, back bool, trailing func()) {
-	t := c.Theme()
-	bg := t.Surface
-	mobile.TopBar(c, mobile.TopBarOptions{
+func (a *App) phoneBar(title string, back bool, trailing func()) {
+	mobile.TopBar(mobile.TopBarOptions{
 		Title:      title,
-		Background: &bg,
+		Background: s.Palette.Surface,
 		Leading: func() {
 			if back {
-				b := ui.ButtonBase(c.Key("ph-back")).Padding(10).Radius(20).Label(a.tr("Zurück", "Back"))
-				b.Children(func() { ui.Icon(c, iconChevronLt).Size(22, 22) })
-				if b.Clicked() {
+				b := ui.ButtonBase().Key("ph-back").Style(s.Padding(10), s.Radius(20)).Label(a.tr("Zurück", "Back"))
+				b.Children(func() { ui.Icon(iconChevronLt).Style(s.Width(22), s.Height(22)) })
+				b.OnClick(func() {
 					a.phoneRouter().Back()
-				}
+					a.notifyUI()
+				})
 			}
 		},
 		Trailing: trailing,
 	})
-	ui.Divider(c)
+	ui.Divider()
 }
 
 // phoneIconButton is an icon a finger can tap (44 points).
-func phoneIconButton(c *ui.Context, svg *ui.SVG, label string, fg ui.Color) ui.Element {
-	b := ui.ButtonBase(c).Padding(11).Radius(22).Label(label)
+func phoneIconButton(svg *ui.SVG, label string, fg s.Color) ui.Element {
+	b := ui.ButtonBase().Style(s.Padding(11), s.Radius(22)).Label(label)
 	b.Children(func() {
-		ic := ui.Icon(c, svg).Size(21, 21)
-		if fg.A > 0 {
-			ic.TextColor(fg)
+		ic := ui.Icon(svg).Style(s.Width(21), s.Height(21))
+		if fg.IsSet() {
+			ic.Style(s.TextColor(fg))
 		}
 	})
 	return b
@@ -312,9 +371,8 @@ func (a *App) phonePopMailIfOpen() {
 	}
 }
 
-func (a *App) renderPhoneMailboxes(c *ui.Context) {
-	t := c.Theme()
-	ui.Column(c).Fill().Background(t.Background).Children(func() {
+func (a *App) renderPhoneMailboxes() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
 		barH := float32(44)
 		titleSz := float32(17)
 		verTop := float32(3)
@@ -323,84 +381,94 @@ func (a *App) renderPhoneMailboxes(c *ui.Context) {
 			titleSz = 20
 			verTop = 5
 		}
-		ui.Row(c.Key("ph-home-bar")).FillWidth().Height(barH).Background(t.Surface).Padding(0, 6, 0, 16).Gap(6).AlignItems(ui.Center).Shrink(0).Role(ui.RoleGroup).Children(func() {
-			ui.Text(c, "MailCove").FontSize(titleSz).FontWeight(600).SingleLine().Role(ui.RoleHeading).Level(1)
+		ui.Row().Key("ph-home-bar").Style(s.Width(s.Fill), s.Height(barH), s.Background(s.Palette.Surface), s.Padding(0, 6, 0, 16), s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Role(ui.RoleGroup).Children(func() {
+			ui.Text("MailCove").Style(s.FontSize(titleSz), s.FontWeight(600), s.SingleLine(true)).Role(ui.RoleHeading).Level(1)
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if v := a.versionTag(); v != "" {
-				ui.Text(c, v).FontSize(10.5).TextColor(withAlpha(t.TextMuted, 0.70)).Margin(verTop, 0, 0, 0).SingleLine()
+				ui.Text(v).Style(s.FontSize(10.5), s.TextColor(withAlpha(s.Palette.TextMuted, 0.70)), s.Margin(verTop, 0, 0, 0), s.SingleLine(true))
 			}
-			ui.Spacer(c)
-			if phoneIconButton(c.Key("ph-settings"), iconSettings, a.tr("Einstellungen", "Settings"), ui.Color{}).Clicked() {
+			ui.Spacer()
+			// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
+			phoneIconButton(iconSettings, a.tr("Einstellungen", "Settings"), s.Color{}).OnClick(func() {
 				a.OpenSettings()
-			}
+			})
 		})
-		ui.Divider(c)
+		ui.Divider()
 		if !a.engineReady {
-			a.renderOfflineBanner(c)
+			a.renderOfflineBanner()
 			return
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.isDirectMode() && len(a.accounts) == 0 {
 			if !a.accountsLoaded {
-				a.renderStartupLoading(c)
+				a.renderStartupLoading()
 				return
 			}
-			ui.Scroll(c).Fill().Children(func() { a.renderDirectOnboarding(c) })
+			ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.renderDirectOnboarding() })
 			return
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.networkOffline {
-			ui.Row(c.Key("ph-offline-bar")).FillWidth().Padding(9, 16).Gap(8).AlignItems(ui.Center).Background(withAlpha(t.Warning, 0.14)).Children(func() {
-				statusDot(c, t.Warning, 8)
-				ui.Text(c, a.tr("Offline — warte auf Netzwerkverbindung", "Offline — waiting for network")).FontSize(13.5).Bold().TextColor(t.Warning).Grow(1)
+			ui.Row().Key("ph-offline-bar").Style(s.Width(s.Fill), s.Padding(9, 16), s.Gap(8), s.Align(s.Center), s.Background(withAlpha(s.Palette.Warning, 0.14))).Children(func() {
+				statusDot(s.Palette.Warning, 8)
+				ui.Text(a.tr("Offline — warte auf Netzwerkverbindung", "Offline — waiting for network")).Style(s.FontSize(13.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.Warning), s.Grow(1))
 			})
 		} else if acc, msg := a.firstSyncError(); acc != "" {
 			// Phones have no status bar: a failing account shows here.
-			b := ui.ButtonBase(c.Key("ph-sync-err")).FillWidth().Padding(10, 16).Gap(4).Background(withAlpha(t.Danger, 0.14)).Label(msg)
+			b := ui.ButtonBase().Key("ph-sync-err").Style(s.Width(s.Fill), s.Padding(10, 16), s.Gap(4), s.Background(withAlpha(s.Palette.Danger, 0.14))).Label(msg)
 			b.Children(func() {
-				ui.Column(c).FillWidth().Gap(2).Children(func() {
-					ui.Text(c, a.tr("Sync-Fehler: ", "Sync error: ")+a.accountDisplayName(acc)).FontSize(14).Bold().TextColor(t.Danger)
-					ui.Text(c, msg).FontSize(12.5).TextColor(t.TextMuted).MaxLines(3)
+				ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+					ui.Text(a.tr("Sync-Fehler: ", "Sync error: ")+a.accountDisplayName(acc)).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(s.Palette.Danger))
+					ui.Text(msg).Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted), s.MaxLines(3))
 				})
 			})
-			if b.Clicked() && a.isDirectMode() {
-				a.OpenDirectModal(0)
-			}
+			b.OnClick(func() {
+				if a.isDirectMode() {
+					a.OpenDirectModal(0)
+					a.notifyUI()
+				}
+			})
 		}
-		box := ui.Scroll(c.Key("ph-boxes")).Fill()
-		if box.PullToRefresh(&a.phone.refresh) {
+		box := ui.ScrollView().Key("ph-boxes").TrackScroll(ensureScroll(&a.widgets.phoneBoxesScroll)).Style(s.Width(s.Fill), s.Height(s.Fill))
+		box.PullToRefresh(a.watchedBoolSig(&a.phone.refresh.Refreshing, true), func() {
 			a.phoneSync()
-		}
+		})
 		box.Children(func() {
-			ui.Column(c).FillWidth().Padding(8, 0, 96, 0).Gap(4).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(8, 0, 96, 0), s.Gap(4)).Children(func() {
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if len(a.outboxItems) > 0 {
 					obLbl, onlyLater := a.outboxLabel()
-					obClr := t.Warning
+					obClr := s.Palette.Warning
 					if onlyLater {
-						obClr = t.Accent
+						obClr = s.Palette.Accent
 					}
-					obRow := ui.ButtonBase(c.Key("ph-outbox-btn")).FillWidth().Padding(10, 16).Gap(8).Background(withAlpha(obClr, 0.14)).Label(obLbl)
+					obRow := ui.ButtonBase().Key("ph-outbox-btn").Style(s.Width(s.Fill), s.Padding(10, 16), s.Gap(8), s.Background(withAlpha(obClr, 0.14))).Label(obLbl)
 					obRow.Children(func() {
-						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-							ui.Icon(c, iconSend).Size(18, 18).TextColor(obClr)
-							ui.Text(c, obLbl).FontSize(14).Bold().TextColor(obClr).Grow(1)
-							ui.Icon(c, iconChevronRt).Size(16, 16).TextColor(obClr)
+						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+							ui.Icon(iconSend).Style(s.Width(18), s.Height(18), s.TextColor(obClr))
+							ui.Text(obLbl).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(obClr), s.Grow(1))
+							ui.Icon(iconChevronRt).Style(s.Width(16), s.Height(16), s.TextColor(obClr))
 						})
 					})
-					if obRow.Clicked() {
+					// TODO(mygo 1.0): this handler changes a.outboxOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+					obRow.OnClick(func() {
 						a.outboxOpen = true
 						a.LoadOutbox(context.Background())
-					}
+					})
 				}
-				mobile.Section(c, a.tr("Arbeitsbereich", "Workspace"), func() {
-					a.phoneBoxRow(c, "focus", iconFocus, a.tr("Fokus (Ungelesen & ★)", "Focus (Unread & ★)"), a.focusCount(), 0)
-					a.phoneBoxRow(c, "recent", iconMail, a.tr("Aktuelle Mails", "Recent Mail"), 0, 0)
-					a.phoneBoxRow(c, "action", iconBolt, a.tr("Action / Warten", "Action / Waiting"), a.actionWaitingCount(), 0)
-					a.phoneBoxRow(c, "snoozed", iconClock, a.tr("Zurückgestellt", "Snoozed"), a.snoozedCount, 0)
-					a.phoneBoxRow(c, "calendar", iconCal, a.tr("Kalender & Termine", "Calendar & Events"), len(a.todayEvents()), 0)
+				mobile.Section(a.tr("Arbeitsbereich", "Workspace"), func() {
+					a.phoneBoxRow("focus", iconFocus, a.tr("Fokus (Ungelesen & ★)", "Focus (Unread & ★)"), a.focusCount(), 0)
+					a.phoneBoxRow("recent", iconMail, a.tr("Aktuelle Mails", "Recent Mail"), 0, 0)
+					a.phoneBoxRow("action", iconBolt, a.tr("Action / Warten", "Action / Waiting"), a.actionWaitingCount(), 0)
+					a.phoneBoxRow("snoozed", iconClock, a.tr("Zurückgestellt", "Snoozed"), a.snoozedCount, 0)
+					a.phoneBoxRow("calendar", iconCal, a.tr("Kalender & Termine", "Calendar & Events"), len(a.todayEvents()), 0)
 					if a.isDirectMode() {
-						a.phoneBoxRow(c, "contacts", iconUsers, a.tr("Kontakte", "Contacts"), 0, 0)
-						a.phoneBoxRow(c, "activity", iconActivity, a.tr("Aktivität", "Activity"), 0, 0)
+						a.phoneBoxRow("contacts", iconUsers, a.tr("Kontakte", "Contacts"), 0, 0)
+						a.phoneBoxRow("activity", iconActivity, a.tr("Aktivität", "Activity"), 0, 0)
 					}
 				})
 				groups := a.groupFoldersByAccount()
+				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for _, g := range groups {
 					gCopy := g
 					accOpen := a.accountSectionOpen(gCopy.AccountID)
@@ -409,55 +477,63 @@ func (a *App) renderPhoneMailboxes(c *ui.Context) {
 							return
 						}
 						if a.direct.newFolderAccountID == gCopy.AccountID {
-							ui.Row(c.Key("ph-nf-row-"+gCopy.AccountID)).FillWidth().Padding(6, 14).Gap(6).AlignItems(ui.Center).Children(func() {
-								inp := ui.TextInput(c.Key("ph-nf-in-"+gCopy.AccountID), &a.direct.newFolderName).Placeholder(a.tr("Ordnername…", "Folder name…")).Grow(1)
-								if (ui.Button(c.Key("ph-nf-ok-"+gCopy.AccountID), "✓").Padding(6, 12).Clicked() || inp.Submitted()) && !a.direct.newFolderBusy && strings.TrimSpace(a.direct.newFolderName) != "" {
-									a.CreateIMAPFolder(context.Background(), gCopy.AccountID, a.direct.newFolderName)
+							ui.Row().Key("ph-nf-row-"+gCopy.AccountID).Style(s.Width(s.Fill), s.Padding(6, 14), s.Gap(6), s.Align(s.Center)).Children(func() {
+								submitNewFolder := func() {
+									if !a.direct.newFolderBusy && strings.TrimSpace(a.direct.newFolderName) != "" {
+										a.CreateIMAPFolder(context.Background(), gCopy.AccountID, a.direct.newFolderName)
+									}
 								}
-								if ui.Button(c.Key("ph-nf-x-"+gCopy.AccountID), "✕").Padding(6, 10).Clicked() {
+								inp := a.textInput(&a.direct.newFolderName).Placeholder(a.tr("Ordnername…", "Folder name…"))
+								inp.OnSubmit(submitNewFolder)
+								inp.Key("ph-nf-in-" + gCopy.AccountID).Style(s.Grow(1))
+								ui.Button("✓").Key("ph-nf-ok-" + gCopy.AccountID).Style(s.Padding(6, 12)).OnClick(submitNewFolder)
+								ui.Button("✕").Key("ph-nf-x-" + gCopy.AccountID).Style(s.Padding(6, 10)).OnClick(func() {
 									a.direct.newFolderAccountID = ""
 									a.direct.newFolderName = ""
-								}
-							})
-						} else {
-							b := ui.ButtonBase(c.Key("ph-nf-add-"+gCopy.AccountID)).FillWidth().Padding(8, 16).Label(a.tr("Neuer Ordner", "New Folder"))
-							b.Children(func() {
-								ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-									ui.Icon(c, iconFolderPlus).Size(16, 16).TextColor(t.TextMuted)
-									ui.Text(c, a.tr("Neuer Ordner…", "New Folder…")).FontSize(13.5).TextColor(t.TextMuted)
+									a.notifyUI()
 								})
 							})
-							if b.Clicked() {
+						} else {
+							b := ui.ButtonBase().Key("ph-nf-add-"+gCopy.AccountID).Style(s.Width(s.Fill), s.Padding(8, 16)).Label(a.tr("Neuer Ordner", "New Folder"))
+							b.Children(func() {
+								ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+									ui.Icon(iconFolderPlus).Style(s.Width(16), s.Height(16), s.TextColor(s.Palette.TextMuted))
+									ui.Text(a.tr("Neuer Ordner…", "New Folder…")).Style(s.FontSize(13.5), s.TextColor(s.Palette.TextMuted))
+								})
+							})
+							b.OnClick(func() {
 								a.direct.newFolderAccountID = gCopy.AccountID
 								a.direct.newFolderName = ""
-							}
+								a.notifyUI()
+							})
 						}
 					}
-					ui.Column(c.Key("ph-acc-"+gCopy.AccountID)).FillWidth().Gap(2).Padding(8, 0, 2, 0).Children(func() {
+					ui.Column().Key("ph-acc-"+gCopy.AccountID).Style(s.Width(s.Fill), s.Gap(2), s.Padding(8, 0, 2, 0)).Children(func() {
 						if len(groups) > 1 {
-							hdr := ui.ButtonBase(c.Key("ph-acc-hdr-"+gCopy.AccountID)).FillWidth().Padding(6, 16).Label(gCopy.Name)
+							hdr := ui.ButtonBase().Key("ph-acc-hdr-"+gCopy.AccountID).Style(s.Width(s.Fill), s.Padding(6, 16)).Label(gCopy.Name)
 							hdr.Children(func() {
-								ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+								ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 									chev := iconChevronDn
 									if !*accOpen {
 										chev = iconChevronRt
 									}
-									ui.Icon(c, chev).Size(15, 15).TextColor(t.Accent).Shrink(0)
-									ui.Text(c, gCopy.Name).FontSize(13.5).Bold().TextColor(t.Accent).Grow(1).MinWidth(0).SingleLine()
+									ui.Icon(chev).Style(s.Width(15), s.Height(15), s.TextColor(s.Palette.Accent), s.NoShrink(true))
+									ui.Text(gCopy.Name).Style(s.FontSize(13.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 								})
 							})
-							if hdr.Clicked() {
+							// TODO(mygo 1.0): this handler changes *accOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+							hdr.OnClick(func() {
 								*accOpen = !*accOpen
 								a.persistCollapsedAccounts()
-							}
+							})
 						} else {
-							ui.Row(c).FillWidth().Padding(6, 16).Children(func() {
-								ui.Text(c, gCopy.Name).FontSize(13.5).Bold().TextColor(t.Accent).SingleLine()
+							ui.Row().Style(s.Width(s.Fill), s.Padding(6, 16)).Children(func() {
+								ui.Text(gCopy.Name).Style(s.FontSize(13.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent), s.SingleLine(true))
 							})
 						}
 						if len(groups) == 1 || *accOpen {
 							for _, row := range gCopy.PrimaryRows {
-								a.phoneFolderRow(c, row)
+								a.phoneFolderRow(row)
 							}
 							if len(gCopy.OtherRows) > 0 {
 								moreOpen := a.moreFoldersOpen(gCopy.AccountID)
@@ -466,20 +542,20 @@ func (a *App) renderPhoneMailboxes(c *ui.Context) {
 									chev = iconChevronDn
 								}
 								lbl := a.trf("Weitere Ordner (%d)", "More folders (%d)", gCopy.OtherTopCount)
-								moreRow := ui.Row(c.Key("ph-more-"+gCopy.AccountID)).FillWidth().MinHeight(44).Padding(6, 16).Gap(12).AlignItems(ui.Center).Role(ui.RoleButton).Label(lbl)
+								moreRow := ui.Row().Key("ph-more-"+gCopy.AccountID).Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(6, 16), s.Gap(12), s.Align(s.Center)).Role(ui.RoleButton).Label(lbl)
 								moreRow.Children(func() {
-									ui.Icon(c, chev).Size(17, 17).TextColor(t.TextMuted).Shrink(0)
-									ui.Text(c, lbl).FontSize(14).TextColor(t.TextMuted).Grow(1).MinWidth(0).SingleLine()
+									ui.Icon(chev).Style(s.Width(17), s.Height(17), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+									ui.Text(lbl).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 									if !moreOpen && gCopy.OtherUnreadCount > 0 {
-										ui.Badge(c, fmt.Sprintf("%d", gCopy.OtherUnreadCount))
+										ui.Badge(fmt.Sprintf("%d", gCopy.OtherUnreadCount))
 									}
 								})
-								if moreRow.Clicked() {
+								moreRow.OnClick(func() {
 									a.toggleMoreFolders(gCopy.AccountID)
-								}
+								})
 								if moreOpen {
 									for _, row := range gCopy.OtherRows {
-										a.phoneFolderRow(c, row)
+										a.phoneFolderRow(row)
 									}
 									renderPhoneNewFolder()
 								}
@@ -489,53 +565,62 @@ func (a *App) renderPhoneMailboxes(c *ui.Context) {
 						}
 					})
 				}
-				mobile.Section(c, a.tr("KI", "AI"), func() {
-					a.phoneToolRow(c, "ph-ai-chat", iconSparkles, t.Accent, a.tr("KI-Assistent", "AI Assistant"), func() {
+				mobile.Section(a.tr("KI", "AI"), func() {
+					a.phoneToolRow("ph-ai-chat", iconSparkles, s.Palette.Accent, a.tr("KI-Assistent", "AI Assistant"), func() {
 						a.phoneRouter().Push(phoneRouteAssistant)
 					})
-					a.phoneToolRow(c, "ph-ai-brief", iconBookOpen, t.Accent, a.tr("Tagesbriefing", "Daily briefing"), func() {
+					a.phoneToolRow("ph-ai-brief", iconBookOpen, s.Palette.Accent, a.tr("Tagesbriefing", "Daily briefing"), func() {
 						a.OpenDayBriefing(context.Background())
 						a.phoneRouter().Push(phoneRouteAssistant)
 					})
 				})
-				mobile.Section(c, a.tr("Werkzeuge", "Tools"), func() {
+				mobile.Section(a.tr("Werkzeuge", "Tools"), func() {
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if a.cfg.Features.Triage {
 						scanLbl := a.tr("Triage-Scan starten", "Run triage scan")
 						if a.scanRunning {
 							scanLbl = a.tr("Triage-Scan läuft…", "Triage scan running…")
 						}
-						bScan := ui.ButtonBase(c.Key("ph-tool-scan")).FillWidth().Padding(10, 16).Label(scanLbl)
+						bScan := ui.ButtonBase().Key("ph-tool-scan").Style(s.Width(s.Fill), s.Padding(10, 16)).Label(scanLbl)
 						bScan.Children(func() {
-							ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-								ui.Icon(c, iconSparkles).Size(18, 18).TextColor(t.Accent)
-								ui.Text(c, scanLbl).FontSize(14.5)
+							ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+								ui.Icon(iconSparkles).Style(s.Width(18), s.Height(18), s.TextColor(s.Palette.Accent))
+								ui.Text(scanLbl).Style(s.FontSize(14.5))
 							})
 						})
-						if bScan.Clicked() && a.engineReady && !a.scanRunning {
-							a.StartTriageScan(context.Background())
-						}
+						bScan.OnClick(func() {
+							if a.engineReady && !a.scanRunning {
+								a.StartTriageScan(context.Background())
+							}
+						})
 					}
-					bArch := ui.ButtonBase(c.Key("ph-tool-arch")).FillWidth().Padding(10, 16).Label(a.tr("Archiv & Aufräumen", "Archive & cleanup"))
+					bArch := ui.ButtonBase().Key("ph-tool-arch").Style(s.Width(s.Fill), s.Padding(10, 16)).Label(a.tr("Archiv & Aufräumen", "Archive & cleanup"))
 					bArch.Children(func() {
-						ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-							ui.Icon(c, iconArchive).Size(18, 18).TextColor(t.TextMuted)
-							ui.Text(c, a.tr("Archiv & Aufräumen…", "Archive & cleanup…")).FontSize(14.5)
+						ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+							ui.Icon(iconArchive).Style(s.Width(18), s.Height(18), s.TextColor(s.Palette.TextMuted))
+							ui.Text(a.tr("Archiv & Aufräumen…", "Archive & cleanup…")).Style(s.FontSize(14.5))
 						})
 					})
-					if bArch.Clicked() && a.engineReady {
-						a.OpenArchiveDialog(context.Background())
-					}
-					bRules := ui.ButtonBase(c.Key("ph-tool-rules")).FillWidth().Padding(10, 16).Label(a.tr("Filterregeln", "Filter rules"))
+					bArch.OnClick(func() {
+						if a.engineReady {
+							a.OpenArchiveDialog(context.Background())
+							a.notifyUI()
+						}
+					})
+					bRules := ui.ButtonBase().Key("ph-tool-rules").Style(s.Width(s.Fill), s.Padding(10, 16)).Label(a.tr("Filterregeln", "Filter rules"))
 					bRules.Children(func() {
-						ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-							ui.Icon(c, iconFilter).Size(18, 18).TextColor(t.TextMuted)
-							ui.Text(c, a.tr("Filterregeln verwalten…", "Manage filter rules…")).FontSize(14.5)
+						ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+							ui.Icon(iconFilter).Style(s.Width(18), s.Height(18), s.TextColor(s.Palette.TextMuted))
+							ui.Text(a.tr("Filterregeln verwalten…", "Manage filter rules…")).Style(s.FontSize(14.5))
 						})
 					})
-					if bRules.Clicked() && a.engineReady {
-						a.OpenFilterRules(context.Background())
-					}
-					a.phoneToolRow(c, "ph-tool-subs", iconMailOpen, t.TextMuted, a.tr("Abos aufräumen…", "Subscriptions…"), func() {
+					bRules.OnClick(func() {
+						if a.engineReady {
+							a.OpenFilterRules(context.Background())
+							a.notifyUI()
+						}
+					})
+					a.phoneToolRow("ph-tool-subs", iconMailOpen, s.Palette.TextMuted, a.tr("Abos aufräumen…", "Subscriptions…"), func() {
 						if a.engineReady {
 							a.OpenSubscriptionsModal(context.Background())
 						}
@@ -543,121 +628,133 @@ func (a *App) renderPhoneMailboxes(c *ui.Context) {
 				})
 			})
 		})
-		a.phoneComposeButton(c)
+		a.phoneComposeButton()
 	})
-	a.renderPhoneFolderSheets(c)
+	a.renderPhoneFolderSheets()
 }
 
 // phoneToolRow is a row of the mailboxes screen that runs an action.
-func (a *App) phoneToolRow(c *ui.Context, key string, icon *ui.SVG, iconClr ui.Color, label string, run func()) {
-	b := ui.ButtonBase(c.Key(key)).FillWidth().Padding(10, 16).Label(label)
+func (a *App) phoneToolRow(key string, icon *ui.SVG, iconClr s.Color, label string, run func()) {
+	b := ui.ButtonBase().Key(key).Style(s.Width(s.Fill), s.Padding(10, 16)).Label(label)
 	b.Children(func() {
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon).Size(18, 18).TextColor(iconClr)
-			ui.Text(c, label).FontSize(14.5)
+		ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+			ui.Icon(icon).Style(s.Width(18), s.Height(18), s.TextColor(iconClr))
+			ui.Text(label).Style(s.FontSize(14.5))
 		})
 	})
-	if b.Clicked() {
+	b.OnClick(func() {
 		run()
-	}
+	})
 }
 
 // renderPhoneFolderSheets shows what a long press on a user folder offers: rename (in a dialog
 // with its name) and delete (after a confirmation), with the desktop folder menu's calls.
-func (a *App) renderPhoneFolderSheets(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderPhoneFolderSheets() {
 	f := a.phone.folder
 	name := f.Name
 	if name == "" {
 		name = cleanFolderPath(f.Path)
 	}
-	mobile.ActionSheet(c, &a.phone.folderSheet, mobile.ActionSheetOptions{Title: name, Cancel: a.tr("Abbrechen", "Cancel")},
+	mobile.ActionSheet(a.watchedBoolSig(&a.phone.folderSheet, true), mobile.ActionSheetOptions{Title: name, Cancel: a.tr("Abbrechen", "Cancel")},
 		mobile.Action{Label: a.tr("Umbenennen…", "Rename…"), OnTap: func() {
 			a.phone.folderNewName, a.phone.folderRename = name, true
+			a.notifyUI()
 		}},
 		mobile.Action{Label: a.tr("Löschen…", "Delete…"), Destructive: true, OnTap: func() {
 			a.phone.folderDelete = true
+			a.notifyUI()
 		}},
 	)
-	mobile.ActionSheet(c, &a.phone.folderDelete, mobile.ActionSheetOptions{
+	mobile.ActionSheet(a.watchedBoolSig(&a.phone.folderDelete, true), mobile.ActionSheetOptions{
 		Title:   a.trf("Ordner „%s“ löschen?", "Delete folder “%s”?", name),
 		Message: a.tr("Der Ordner wird samt den Mails darin auf dem Server gelöscht.", "The folder and the emails in it are deleted on the server."),
 		Cancel:  a.tr("Abbrechen", "Cancel"),
 	}, mobile.Action{Label: a.tr("Ordner löschen", "Delete folder"), Destructive: true, OnTap: func() {
 		a.DeleteIMAPFolder(context.Background(), f.AccountID, f.ID)
 	}})
-	a.modal(c, &a.phone.folderRename, func() {
-		ui.Column(c.Key("ph-fold-rename")).Width(a.modalW(360)).Padding(18).Radius(12).Background(t.Surface).Gap(12).Children(func() {
-			ui.Text(c, a.tr("Ordner umbenennen", "Rename folder")).FontSize(16).Bold()
-			in := ui.TextInput(c.Key("ph-fold-rename-in"), &a.phone.folderNewName).Placeholder(a.tr("Neuer Name…", "New name…")).FillWidth()
-			ui.Row(c).FillWidth().Gap(8).Children(func() {
-				ui.Spacer(c)
-				if ui.Button(c.Key("ph-fold-rename-x"), a.tr("Abbrechen", "Cancel")).Clicked() {
-					a.phone.folderRename = false
-				}
+	a.modal(&a.phone.folderRename, func() {
+		ui.Column().Key("ph-fold-rename").Style(s.Width(a.modalW(360)), s.Padding(18), s.Radius(12), s.Background(s.Palette.Surface), s.Gap(12)).Children(func() {
+			ui.Text(a.tr("Ordner umbenennen", "Rename folder")).Style(s.FontSize(16), s.FontWeight(s.Bold))
+			renameSig := a.strSig(&a.phone.folderNewName)
+			submitRename := func() {
 				newName := strings.TrimSpace(a.phone.folderNewName)
-				ok := ui.PrimaryButton(c.Key("ph-fold-rename-ok"), a.tr("Umbenennen", "Rename"))
-				if newName == "" || newName == name || a.direct.newFolderBusy {
-					ok.Disabled(true)
-				}
-				if (ok.Clicked() || in.Submitted()) && newName != "" && newName != name && !a.direct.newFolderBusy {
+				if newName != "" && newName != name && !a.direct.newFolderBusy {
 					a.RenameIMAPFolder(context.Background(), f.AccountID, f.ID, newName)
 					a.phone.folderRename = false
+					a.notifyUI()
 				}
+			}
+			in := a.textInput(&a.phone.folderNewName).Placeholder(a.tr("Neuer Name…", "New name…"))
+			in.OnSubmit(submitRename)
+			in.Key("ph-fold-rename-in").Style(s.Width(s.Fill))
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+				ui.Spacer()
+				ui.Button(a.tr("Abbrechen", "Cancel")).Key("ph-fold-rename-x").OnClick(func() {
+					a.phone.folderRename = false
+					a.notifyUI()
+				})
+				ok := ui.PrimaryButton(a.tr("Umbenennen", "Rename")).Key("ph-fold-rename-ok")
+				ok.Disabled(func() bool {
+					newName := strings.TrimSpace(renameSig.Get())
+					return newName == "" || newName == name || a.direct.newFolderBusy
+				})
+				ok.OnClick(submitRename)
 			})
 		})
 	})
 }
 
-func (a *App) phoneBoxRow(c *ui.Context, nav string, icon *ui.SVG, label string, badge, depth int) {
-	t := c.Theme()
-	row := ui.Row(c.Key("ph-box-"+nav)).FillWidth().MinHeight(48).Padding(8, 16, 8, 16+float32(depth)*18).Gap(14).AlignItems(ui.Center).Role(ui.RoleButton).Label(label)
+func (a *App) phoneBoxRow(nav string, icon *ui.SVG, label string, badge, depth int) {
+	row := ui.Row().Key("ph-box-"+nav).Style(s.Width(s.Fill), s.MinHeight(48), s.Padding(8, 16, 8, 16+float32(depth)*18), s.Gap(14), s.Align(s.Center)).Role(ui.RoleButton).Label(label)
 	row.Children(func() {
-		ui.Icon(c, icon).Size(20, 20).TextColor(t.TextMuted).Shrink(0)
-		ui.Text(c, label).FontSize(15.5).Grow(1).MinWidth(0).SingleLine()
+		ui.Icon(icon).Style(s.Width(20), s.Height(20), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+		ui.Text(label).Style(s.FontSize(15.5), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 		if badge > 0 {
-			ui.Badge(c, fmt.Sprintf("%d", badge))
+			ui.Badge(fmt.Sprintf("%d", badge))
 		}
 	})
-	if row.Clicked() {
+	row.OnClick(func() {
 		a.phoneOpenView(nav)
-	}
+	})
 }
 
-func (a *App) phoneFolderRow(c *ui.Context, row folderRow) {
-	t := c.Theme()
+func (a *App) phoneFolderRow(row folderRow) {
 	f := row.Folder
 	label := f.Name
 	if label == "" {
 		label = cleanFolderPath(f.Path)
 	}
-	ui.Row(c.Key("ph-fold-" + row.Key)).FillWidth().AlignItems(ui.Center).Children(func() {
-		el := ui.Row(c.Key("ph-fold-open-"+row.Key)).Grow(1).MinWidth(0).MinHeight(48).Padding(8, 8, 8, 16+float32(row.Depth)*18).Gap(14).AlignItems(ui.Center).Role(ui.RoleButton).Label(label)
+	ui.Row().Key("ph-fold-"+row.Key).Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+		// TODO(mygo 1.0): .Padding(16 + float32(row.Depth)*18) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		el := ui.Row().Key("ph-fold-open-"+row.Key).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(48), s.Padding(8, 8, 8, 16+float32(row.Depth)*18), s.Gap(14), s.Align(s.Center)).Role(ui.RoleButton).Label(label)
 		el.Children(func() {
-			ui.Icon(c, folderIcon(f)).Size(20, 20).TextColor(t.TextMuted).Shrink(0)
-			ui.Text(c, label).FontSize(15.5).Grow(1).MinWidth(0).SingleLine()
+			ui.Icon(folderIcon(f)).Style(s.Width(20), s.Height(20), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+			ui.Text(label).Style(s.FontSize(15.5), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if f.UnreadCount > 0 && !isTrashOrJunkFolder(f) {
-				ui.Badge(c, fmt.Sprintf("%d", f.UnreadCount))
+				ui.Badge(fmt.Sprintf("%d", f.UnreadCount))
 			}
 		})
-		if el.LongPressed() {
+		el.OnLongPress(func() {
 			// As the desktop's folder menu: user folders can be renamed and deleted.
 			if a.isDirectMode() && !a.readOnly && isUserManageableFolder(f) {
 				a.phone.folder, a.phone.folderSheet = f, true
+				a.notifyUI()
 			}
-			return
-		}
-		if el.Clicked() {
+		})
+		el.OnClick(func() {
 			a.phoneOpenView("folder:" + f.ID)
-		}
+			a.notifyUI()
+		})
 		if row.HasKids {
 			icon, tip := iconChevronDn, a.tr("Unterordner einklappen", "Collapse subfolders")
 			if row.Collapsed {
 				icon, tip = iconChevronRt, a.tr("Unterordner ausklappen", "Expand subfolders")
 			}
-			if phoneIconButton(c.Key("ph-fold-tg-"+row.Key), icon, tip, t.TextMuted).Clicked() {
+			// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
+			phoneIconButton(icon, tip, s.Palette.TextMuted).OnClick(func() {
 				a.toggleFolderCollapsed(row.Key)
-			}
+			})
 		}
 	})
 }
@@ -674,57 +771,61 @@ func (a *App) phoneSync() {
 }
 
 // phoneComposeButton is the round button for a new mail in the lower corner.
-func (a *App) phoneComposeButton(c *ui.Context) {
-	t := c.Theme()
+func (a *App) phoneComposeButton() {
 	if a.readOnly {
 		return
 	}
-	b := ui.ButtonBase(c.Key("ph-compose-fab")).Absolute().Right(18).Bottom(22).Size(58, 58).Radius(29).
-		Background(t.Accent).Shadow(0, 6, 16, 0, ui.RGBA(0, 0, 0, 0.28)).Center().Label(a.tr("Neue E-Mail", "New email"))
-	b.Children(func() { ui.Icon(c, iconCompose).Size(24, 24).TextColor(t.AccentText) })
-	if b.Clicked() {
+	b := ui.ButtonBase().Key("ph-compose-fab").Style(s.Position(s.Absolute), s.Right(18), s.Bottom(22), s.Width(58), s.Height(58), s.Radius(29), s.Background(s.Palette.
+		Accent), s.Shadow(s.BoxShadow{X: 0, Y: 6, Blur: 16, Spread: 0, Color: s.RGBA(0, 0, 0, 0.28)}), s.Align(s.Center), s.Justify(s.Center)).
+		Label(a.tr("Neue E-Mail", "New email"))
+	b.Children(func() { ui.Icon(iconCompose).Style(s.Width(24), s.Height(24), s.TextColor(s.Palette.AccentText)) })
+	b.OnClick(func() {
 		a.OpenComposeNew()
-	}
+		a.notifyUI()
+	})
 }
 
 // --- mail list -------------------------------------------------------------------------------
 
-func (a *App) renderPhoneList(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderPhoneList() {
 	checked := a.CheckedMessages()
 	selecting := len(checked) > 0 && isMailNav(a.navID)
-	ui.Column(c).Fill().Background(t.Background).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
 		if selecting {
-			bg := t.Surface
-			mobile.TopBar(c, mobile.TopBarOptions{
+			mobile.TopBar(mobile.TopBarOptions{
 				Title:      fmt.Sprintf(a.tr("%d ausgewählt", "%d selected"), len(checked)),
-				Background: &bg,
+				Background: s.Palette.Surface,
 				Leading: func() {
-					if phoneIconButton(c.Key("ph-sel-clear"), iconX, a.tr("Auswahl aufheben", "Clear selection"), ui.Color{}).Clicked() {
+					phoneIconButton(iconX, a.tr("Auswahl aufheben", "Clear selection"), s.Color{}).OnClick(func() {
 						a.ClearMailSelection()
-					}
+						a.notifyUI()
+					})
 				},
 				Trailing: func() {
 					lbl := a.tr("Alle", "All")
 					if a.AllVisibleMailsChecked() {
 						lbl = a.tr("Keine", "None")
 					}
-					if ui.Button(c.Key("ph-sel-all"), lbl).Padding(6, 10).Clicked() {
+					ui.Button(lbl).Key("ph-sel-all").Style(s.Padding(6, 10)).OnClick(func() {
 						a.ToggleSelectAllVisibleMails()
-					}
+						a.notifyUI()
+					})
 				},
 			})
-			ui.Divider(c)
+			ui.Divider()
 		} else {
-			a.phoneBar(c, a.currentViewTitle(), true, func() {
+			a.phoneBar(a.currentViewTitle(), true, func() {
 				if isMailNav(a.navID) {
 					if !a.readOnly && !a.searchActive() && a.engineReady && (a.navID == "focus" || strings.HasPrefix(a.navID, "folder:")) {
-						if phoneIconButton(c.Key("ph-mark-all-read"), iconMailOpen, a.tr("Alle gelesen", "Mark all read"), ui.Color{}).Clicked() {
+						// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
+						phoneIconButton(iconMailOpen, a.tr("Alle gelesen", "Mark all read"), s.Color{}).OnClick(func() {
 							a.MarkCurrentViewAllRead(context.Background())
-						}
+						})
 					}
 					if trashAcc := a.currentTrashAccountID(); trashAcc != "" && !a.searchActive() && a.isDirectMode() && len(a.messages) > 0 && !a.readOnly {
-						if phoneIconButton(c.Key("ph-empty-trash"), iconTrash, a.tr("Papierkorb leeren", "Empty Trash"), t.Danger).Clicked() {
+						// TODO(mygo 1.0): this handler changes a.direct.emptyTrashArmID, a.direct.emptyTrashArmAt, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+						// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
+						phoneIconButton(iconTrash, a.tr("Papierkorb leeren", "Empty Trash"), s.Palette.Danger).OnClick(func() {
 							if a.direct.emptyTrashArmID == trashAcc && time.Since(a.direct.emptyTrashArmAt) < 5*time.Second {
 								a.EmptyAccountTrash(context.Background(), trashAcc)
 							} else {
@@ -732,10 +833,12 @@ func (a *App) renderPhoneList(c *ui.Context) {
 								a.direct.emptyTrashArmAt = time.Now()
 								a.toast(a.tr("Nochmal tippen zum endgültigen Leeren", "Tap again to empty Trash"), "warning")
 							}
-						}
+						})
 					}
 					if spamAcc := a.currentSpamAccountID(); spamAcc != "" && !a.searchActive() && a.isDirectMode() && len(a.messages) > 0 && !a.readOnly {
-						if phoneIconButton(c.Key("ph-empty-spam"), iconTrash, a.tr("Spam leeren", "Empty Spam"), t.Danger).Clicked() {
+						// TODO(mygo 1.0): this handler changes a.direct.emptySpamArmID, a.direct.emptySpamArmAt, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+						// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
+						phoneIconButton(iconTrash, a.tr("Spam leeren", "Empty Spam"), s.Palette.Danger).OnClick(func() {
 							if a.direct.emptySpamArmID == spamAcc && time.Since(a.direct.emptySpamArmAt) < 5*time.Second {
 								a.EmptyAccountSpam(context.Background(), spamAcc)
 							} else {
@@ -743,72 +846,79 @@ func (a *App) renderPhoneList(c *ui.Context) {
 								a.direct.emptySpamArmAt = time.Now()
 								a.toast(a.tr("Nochmal tippen zum endgültigen Spam-Leeren", "Tap again to empty Spam"), "warning")
 							}
-						}
+						})
 					}
-					if phoneIconButton(c.Key("ph-search"), iconSearch, a.tr("Suchen", "Search"), ui.Color{}).Clicked() {
+					phoneIconButton(iconSearch, a.tr("Suchen", "Search"), s.Color{}).OnClick(func() {
 						a.phone.search = !a.phone.search
 						a.focusSearch = a.phone.search
-					}
+						a.notifyUI()
+					})
 				}
 			})
 		}
 		switch a.navID {
 		case "calendar":
-			a.renderCalendarWorkspace(c)
+			a.renderCalendarWorkspace()
 			return
 		case "contacts":
-			a.renderContactsWorkspace(c)
+			a.renderContactsWorkspace()
 			return
 		case "activity":
-			a.renderActivityWorkspace(c)
+			a.renderActivityWorkspace()
 			return
 		}
 		if a.phone.search || strings.TrimSpace(a.searchQuery) != "" {
-			ui.Column(c).FillWidth().Padding(8, 12).Gap(6).Children(func() {
-				ui.Row(c).FillWidth().Children(func() {
-					sf := ui.SearchField(c.Key("ph-search-field"), &a.searchQuery).Placeholder(a.searchPlaceholder(false)).CaretWidth(2).Grow(1)
-					if a.focusSearch {
-						sf.Focus()
-						a.focusSearch = false
-					}
-					if sf.Submitted() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(8, 12), s.Gap(6)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill)).Children(func() {
+					sf := a.searchField(&a.searchQuery, func(q string) {
+						if strings.TrimSpace(q) == "" && a.lastSearchQuery != "" {
+							a.clearSearch()
+							a.LoadMessages(context.Background())
+							a.notifyUI()
+						}
+					}).Placeholder(a.searchPlaceholder(false))
+					sf.OnSubmit(func() {
 						a.lastSearchQuery = strings.TrimSpace(a.searchQuery)
 						a.LoadMessages(context.Background())
-					} else if strings.TrimSpace(a.searchQuery) == "" && a.lastSearchQuery != "" {
-						a.clearSearch()
-						a.LoadMessages(context.Background())
+						a.notifyUI()
+					})
+					sf.Key("ph-search-field").Style(s.CaretWidth(2), s.Grow(1))
+					if a.focusSearch {
+						sf.AutoFocus()
+						a.focusSearch = false
 					}
 				})
-				a.renderSearchScopeBar(c, "ph-search-scope")
+				a.renderSearchScopeBar("ph-search-scope")
 				if q := strings.TrimSpace(a.searchQuery); q != "" && a.engineReady {
-					ui.Row(c.Key("ph-srv-search-bar")).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Row().Key("ph-srv-search-bar").Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 						if a.serverSearchBusy {
-							ui.Spinner(c)
-							ui.Text(c, a.tr("Suche auf Server…", "Searching server…")).FontSize(12).TextColor(t.TextMuted).Grow(1).SingleLine()
+							ui.Spinner()
+							ui.Text(a.tr("Suche auf Server…", "Searching server…")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.SingleLine(true))
 						} else if a.serverSearchDoneKey == a.serverSearchScopeKey(q) {
-							ui.Text(c, a.trf("Server-Suche: %d Treffer", "Server search: %d matches", a.serverSearchCount)).FontSize(12).TextColor(t.TextMuted).Grow(1).SingleLine()
+							ui.Text(a.trf("Server-Suche: %d Treffer", "Server search: %d matches", a.serverSearchCount)).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.SingleLine(true))
 						} else {
-							ui.Text(c, a.tr("Nur geladene Mails durchsucht.", "Downloaded mail only.")).FontSize(12).TextColor(t.TextMuted).Grow(1).SingleLine()
-							if ui.Button(c.Key("ph-srv-search-go"), a.tr("Auch auf Server", "Search server too")).Padding(4, 10).Clicked() {
+							ui.Text(a.tr("Nur geladene Mails durchsucht.", "Downloaded mail only.")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.SingleLine(true))
+							ui.Button(a.tr("Auch auf Server", "Search server too")).Key("ph-srv-search-go").Style(s.Padding(4, 10)).OnClick(func() {
 								a.SearchMessagesOnServer(context.Background())
-							}
+							})
 						}
 					})
 				}
 			})
 		}
 		if !a.searchActive() && len(a.messages) > 0 {
-			ui.Row(c.Key("ph-list-filters")).FillWidth().Padding(6, 12).Gap(6).Wrap().AlignItems(ui.Center).
-				BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
+			ui.Row().Key("ph-list-filters").Style(s.Width(s.Fill), s.Padding(6, 12), s.Gap(6), s.Wrap(true), s.Align(s.Center), s.NoShrink(true), s.BorderColor(s.Palette.
+				Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 				phFilterPill := func(key, label string, mode int) {
 					active := a.mailListFilter == mode
-					b := ui.Button(c.Key(key), label).MinHeight(40).Padding(8, 12).Radius(999)
+					b := ui.Button(label).Key(key).Style(s.MinHeight(40), s.Padding(8, 12), s.Radius(999))
 					if active {
-						b.Background(withAlpha(t.Accent, 0.16)).Border(1, withAlpha(t.Accent, 0.55)).TextColor(t.Accent).Bold()
+						b.Style(s.Background(withAlpha(s.Palette.Accent, 0.16)), s.BorderWidth(1), s.BorderColor(withAlpha(s.Palette.Accent, 0.55)), s.TextColor(s.Palette.Accent), s.FontWeight(s.Bold))
 					}
-					if b.Clicked() {
+					b.OnClick(func() {
 						a.setMailListFilter(mode)
-					}
+						a.notifyUI()
+					})
 				}
 				phFilterPill("ph-lf-all", a.tr("Alle", "All"), 0)
 				phFilterPill("ph-lf-unread", a.tr("Ungelesen", "Unread"), 1)
@@ -818,11 +928,11 @@ func (a *App) renderPhoneList(c *ui.Context) {
 		}
 		visibleIdx := a.visibleMessageIndices()
 		if len(visibleIdx) == 0 && a.firstLoadPending() {
-			a.renderStartupLoading(c)
+			a.renderStartupLoading()
 			return
 		}
 		if len(visibleIdx) == 0 {
-			emptyStateView(c, iconFocus,
+			emptyStateView(iconFocus,
 				a.tr("Keine Nachrichten in dieser Ansicht", "No messages in this view"),
 				func() string {
 					if a.mailListFilter != 0 && len(a.messages) > 0 {
@@ -832,54 +942,62 @@ func (a *App) renderPhoneList(c *ui.Context) {
 				}(),
 				func() {
 					if a.mailListFilter != 0 && len(a.messages) > 0 {
-						if ui.Button(c.Key("ph-lf-reset"), a.tr("Filter zurücksetzen", "Reset filter")).MinHeight(44).Padding(10, 16).Clicked() {
+						ui.Button(a.tr("Filter zurücksetzen", "Reset filter")).Key("ph-lf-reset").Style(s.MinHeight(44), s.Padding(10, 16)).OnClick(func() {
 							a.setMailListFilter(0)
-						}
+							a.notifyUI()
+						})
 					}
 				})
 			if !selecting {
-				a.phoneComposeButton(c)
+				a.phoneComposeButton()
 			}
 			return
 		}
-		ls := a.phoneListState()
 		crossFolder := !strings.HasPrefix(a.navID, "folder:") || (a.searchActive() && a.effectiveSearchScope() != searchFolder)
 		outbound := a.isCurrentViewOutbound()
-		// A tapped row is opened after the list is drawn (see the desktop list): opening it
-		// mid-list can prune the previous read mail from Focus and shift a.messages.
-		a.phone.openID = ""
-		list := ui.List(c.Key("ph-mail-list"), ls, len(visibleIdx), func(i int) {
-			if i < 0 || i >= len(visibleIdx) {
-				return
+		list := ui.List(visibleIdx, func(origIdx int) string {
+			if origIdx >= 0 && origIdx < len(a.messages) {
+				return a.messages[origIdx].ID
 			}
-			origIdx := visibleIdx[i]
+			return fmt.Sprintf("#%d", origIdx)
+		}, func(origIdx int, lr ui.ListRow) {
 			if origIdx < 0 || origIdx >= len(a.messages) {
 				return
 			}
-			a.renderPhoneMailRow(c, origIdx, a.messages[origIdx], crossFolder, outbound, selecting)
-		}).Grow(1).MinHeight(0).FillWidth()
-		if id := a.phone.openID; id != "" {
-			a.phone.openID = ""
-			a.SelectMessage(context.Background(), id)
-			a.phone.more = false
-			a.phoneRouter().Push(phoneRouteMail)
+			a.renderPhoneMailRow(origIdx, a.messages[origIdx], crossFolder, outbound, selecting)
+		}).NearEnd(15).EndReached(func(int) {
+			a.loadMoreMessages(context.Background())
+		}).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
+		visibleIDs := make([]string, len(visibleIdx))
+		for i, origIdx := range visibleIdx {
+			if origIdx >= 0 && origIdx < len(a.messages) {
+				visibleIDs[i] = a.messages[origIdx].ID
+			}
 		}
-		if list.PullToRefresh(&a.phone.refresh) {
+		list.Key("ph-mail-list")
+		a.widgets.phoneListAnchor.bind(&a.widgets.phoneListScroll, list.Element, list.Valid, list.Visible, list.ScrollTo, visibleIDs)
+		a.phone.list.scrollTo = func(i int) {
+			if i >= 0 && i < len(visibleIdx) {
+				a.widgets.phoneListAnchor.requestScrollTo(i, s.Center)
+				list.ScrollTo(i, s.Center)
+			}
+		}
+		list.PullToRefresh(a.watchedBoolSig(&a.phone.refresh.Refreshing, true), func() {
 			a.phoneSync()
-		}
+		})
 		if selecting {
-			a.renderPhoneBulkBar(c, checked)
+			a.renderPhoneBulkBar(checked)
 		} else {
-			a.phoneComposeButton(c)
+			a.phoneComposeButton()
 		}
 	})
 }
 
-func (a *App) renderPhoneBulkBar(c *ui.Context, checked []backend.MessageHeader) {
+func (a *App) renderPhoneBulkBar(checked []backend.MessageHeader) {
 	if a.readOnly || len(checked) == 0 {
 		return
 	}
-	t := c.Theme()
+
 	ids := make([]string, len(checked))
 	anyUnread := false
 	anyUnflagged := false
@@ -903,31 +1021,32 @@ func (a *App) renderPhoneBulkBar(c *ui.Context, checked []backend.MessageHeader)
 		starIcon = iconStarFilled
 	}
 	bulkBtn := func(key string, svg *ui.SVG, label string, danger bool) ui.Element {
-		fg := t.Text
-		bg := ui.Color{}
+		fg := s.Palette.Text
+		bg := s.Color{}
 		if danger {
-			fg = t.Danger
+			fg = s.Palette.Danger
 			if a.confirmArmed("trash", ids) {
-				bg = withAlpha(t.Danger, 0.14)
+				bg = withAlpha(s.Palette.Danger, 0.14)
 			}
 		}
-		b := ui.ButtonBase(c.Key(key)).Grow(1).MinHeight(46).Padding(6, 6).Radius(8).Background(bg).Center().Role(ui.RoleButton).Label(label)
+		b := ui.ButtonBase().Key(key).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(46), s.Padding(6, 2), s.Radius(8), s.Background(bg), s.Align(s.Center), s.Justify(s.Center)).Role(ui.RoleButton).Label(label)
 		b.Children(func() {
-			ui.Column(c).Center().Gap(3).Children(func() {
-				ui.Icon(c, svg).Size(19, 19).TextColor(fg)
-				ui.Text(c, label).FontSize(12).TextColor(fg).SingleLine()
+			ui.Column().Style(s.Align(s.Center), s.Justify(s.Center), s.Gap(3)).Children(func() {
+				ui.Icon(svg).Style(s.Width(19), s.Height(19), s.TextColor(fg))
+				ui.Text(label).Style(s.FontSize(12), s.TextColor(fg), s.SingleLine(true))
 			})
 		})
 		return b
 	}
-	ui.Divider(c)
-	ui.Row(c.Key("ph-bulk-bar")).FillWidth().Padding(4, 8).Gap(4).Background(t.Surface).Justify(ui.SpaceAround).AlignItems(ui.Center).Children(func() {
-		if bulkBtn("ph-bulk-star", starIcon, a.tr("Stern", "Star"), false).Clicked() {
+	ui.Divider()
+	ui.Row().Key("ph-bulk-bar").Style(s.Width(s.Fill), s.Padding(4, 8), s.Gap(4), s.Background(s.Palette.Surface), s.Justify(s.SpaceAround), s.Align(s.Center)).Children(func() {
+		bulkBtn("ph-bulk-star", starIcon, a.tr("Stern", "Star"), false).OnClick(func() {
 			target := anyUnflagged
 			a.PerformBatchAction(context.Background(), ids, backend.MessageActionsRequest{Flagged: &target}, a.tr("Markierung aktualisiert", "Star updated"))
 			a.ClearMailSelection()
-		}
-		if bulkBtn("ph-bulk-read", readIcon, readLbl, false).Clicked() {
+			a.notifyUI()
+		})
+		bulkBtn("ph-bulk-read", readIcon, readLbl, false).OnClick(func() {
 			target := readTarget
 			msg := a.tr("Als gelesen markiert", "Marked as read")
 			if !target {
@@ -935,20 +1054,25 @@ func (a *App) renderPhoneBulkBar(c *ui.Context, checked []backend.MessageHeader)
 			}
 			a.PerformBatchAction(context.Background(), ids, backend.MessageActionsRequest{Read: &target}, msg)
 			a.ClearMailSelection()
-		}
-		if bulkBtn("ph-bulk-archive", iconArchive, a.tr("Archiv", "Archive"), false).Clicked() {
+			a.notifyUI()
+		})
+		bulkBtn("ph-bulk-archive", iconArchive, a.tr("Archiv", "Archive"), false).OnClick(func() {
 			a.PerformBatchAction(context.Background(), ids, backend.MessageActionsRequest{Archive: true}, a.tr("Archiviert", "Archived"))
 			a.ClearMailSelection()
-		}
-		if bulkBtn("ph-bulk-move", iconFolderInput, a.tr("Ordner", "Move"), false).Clicked() {
+			a.notifyUI()
+		})
+		bulkBtn("ph-bulk-move", iconFolderInput, a.tr("Ordner", "Move"), false).OnClick(func() {
 			a.OpenMovePicker()
-		}
-		if bulkBtn("ph-bulk-delete", iconTrash, a.tr("Löschen", "Delete"), true).Clicked() {
+			a.notifyUI()
+		})
+		bulkBtn("ph-bulk-delete", iconTrash, a.tr("Löschen", "Delete"), true).OnClick(func() {
 			a.trashMails(context.Background(), ids, "")
-		}
-		if bulkBtn("ph-bulk-more", iconDots, a.tr("Mehr", "More"), false).Clicked() {
+			a.notifyUI()
+		})
+		bulkBtn("ph-bulk-more", iconDots, a.tr("Mehr", "More"), false).OnClick(func() {
 			a.phone.bulkMore = true
-		}
+			a.notifyUI()
+		})
 	})
 	// Less frequent actions in a sheet, so the bar keeps fitting a phone's width.
 	var more []mobile.Action
@@ -992,14 +1116,13 @@ func (a *App) renderPhoneBulkBar(c *ui.Context, checked []backend.MessageHeader)
 			a.OpenQuickRuleWizard()
 		}},
 	)
-	mobile.ActionSheet(c, &a.phone.bulkMore, mobile.ActionSheetOptions{
+	mobile.ActionSheet(a.watchedBoolSig(&a.phone.bulkMore, true), mobile.ActionSheetOptions{
 		Title:  a.trf("%d ausgewählt", "%d selected", len(ids)),
 		Cancel: a.tr("Abbrechen", "Cancel"),
 	}, more...)
 }
 
-func (a *App) renderPhoneMailRow(c *ui.Context, idx int, m backend.MessageHeader, crossFolder, outbound, selecting bool) {
-	t := c.Theme()
+func (a *App) renderPhoneMailRow(idx int, m backend.MessageHeader, crossFolder, outbound, selecting bool) {
 	isChecked := selecting && a.IsMailChecked(m.ID)
 	var leading *phoneSwipeAction
 	var trailing []phoneSwipeAction
@@ -1019,213 +1142,227 @@ func (a *App) renderPhoneMailRow(c *ui.Context, idx int, m backend.MessageHeader
 			}},
 		}
 	}
-	rowBg := t.Background
+	rowBg := s.Palette.Background
 	if isChecked {
-		rowBg = withAlpha(t.Accent, 0.14)
+		rowBg = withAlpha(s.Palette.Accent, 0.14)
 	}
-	a.phoneSwipeRow(c.Key("ph-mail-"+m.ID), m.ID, leading, trailing, func() {
-		row := ui.Row(c.Key("ph-mail-body-"+m.ID)).FillWidth().Background(rowBg).Padding(10, 16).Gap(12).AlignItems(ui.Center).
-			BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Role(ui.RoleButton).Label(m.Subject)
+	// TODO(mygo 1.0): phoneSwipeRow no longer takes a context: give the key to the element it makes with .Key
+	a.phoneSwipeRow(m.ID, leading, trailing, func() {
+		row := ui.Row().Key("ph-mail-body-"+m.ID).Style(s.Width(s.Fill), s.Background(rowBg), s.Padding(10, 16), s.Gap(12), s.Align(s.Center), s.BorderColor(s.Palette.
+			Border), s.BorderWidth(0, 0, 1, 0)).Role(ui.RoleButton).Label(m.Subject)
 		row.Children(func() {
 			if selecting {
-				ring := ui.Box(c.Key("ph-mail-chk-"+m.ID)).Size(22, 22).Radius(11).Center().Shrink(0)
+				ring := ui.Box().Key("ph-mail-chk-"+m.ID).Style(s.Width(22), s.Height(22), s.Radius(11), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true))
 				if isChecked {
-					ring.Background(t.Accent).Children(func() {
-						ui.Text(c, "✓").FontSize(13).Bold().TextColor(ui.RGB(255, 255, 255))
+					ring.Style(s.Background(s.Palette.Accent)).Children(func() {
+						ui.Text("✓").Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(s.RGB(255, 255, 255)))
 					})
 				} else {
-					ring.Border(1.5, t.TextMuted)
+					ring.Style(s.BorderWidth(1.5), s.BorderColor(s.Palette.TextMuted))
 				}
 			} else {
 				peerForAvatar := m.From
 				if outbound && len(m.To) > 0 {
 					peerForAvatar = m.To[0]
 				}
-				a.renderSenderAvatar(c, peerForAvatar, 32)
+				a.renderSenderAvatar(peerForAvatar, 32)
 			}
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 					if m.Unread {
-						statusDot(c, t.Accent, 8)
+						statusDot(s.Palette.Accent, 8)
 					}
 					peer := shortSender(m.From)
 					if outbound {
 						peer = a.tr("An: ", "To: ") + shortSender(strings.Join(m.To, ", "))
 					}
-					st := ui.Text(c, peer).FontSize(15).Grow(1).MinWidth(0).SingleLine()
+					st := ui.Text(peer).Style(s.FontSize(15), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 					if m.Unread {
-						st.Bold()
+						st.Style(s.FontWeight(s.Bold))
 					}
 					if m.Flagged {
-						ui.Icon(c, iconStarFilled).Size(13, 13).TextColor(t.Warning).Shrink(0)
+						ui.Icon(iconStarFilled).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.Warning), s.NoShrink(true))
 					}
 					if m.HasAttachments {
-						ui.Icon(c, iconPaperclip).Size(12, 12).TextColor(t.TextMuted).Shrink(0)
+						ui.Icon(iconPaperclip).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 					}
 					if m.ThreadCount > 1 {
-						threadBadge(c, m.ThreadCount)
+						threadBadge(m.ThreadCount)
 					}
-					ui.Text(c, formatRelTimeLang(m.Date, a.uiLang())).FontSize(12.5).FontFeatures("tnum").TextColor(t.TextMuted).Shrink(0)
+					ui.Text(formatRelTimeLang(m.Date, a.uiLang())).Style(s.FontSize(12.5), s.FontFeatures("tnum"), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 				})
 				subj := m.Subject
 				if subj == "" {
 					subj = a.tr("(Kein Betreff)", "(No Subject)")
 				}
-				subTxt := ui.Text(c, subj).FontSize(14).FillWidth().MinWidth(0).SingleLine()
+				subTxt := ui.Text(subj).Style(s.FontSize(14), s.Width(s.Fill), s.MinWidth(0), s.SingleLine(true))
 				if !m.Unread {
-					subTxt.TextColor(t.TextMuted)
+					subTxt.Style(s.TextColor(s.Palette.TextMuted))
 				}
 				hasSnooze := m.SnoozedUntil > time.Now().Unix()
 				hasWaiting := a.waitingReplyIDs[m.ID]
 				hasFolder := crossFolder && m.Folder != ""
 				showSnippet := m.Snippet != "" && a.cfg.App.EffectiveListSnippets()
 				if showSnippet || hasSnooze || hasWaiting || hasFolder {
-					ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
 						if showSnippet {
-							ui.Text(c, m.Snippet).FontSize(13).TextColor(t.TextMuted).Grow(1).MinWidth(0).SingleLine()
+							ui.Text(m.Snippet).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 						} else {
-							ui.Spacer(c)
+							ui.Spacer()
 						}
 						if hasSnooze {
-							miniTag(c, formatSnoozeWake(m.SnoozedUntil, a.uiLang()), t.Accent, withAlpha(t.Accent, 0.14))
+							miniTag(formatSnoozeWake(m.SnoozedUntil, a.uiLang()), s.Palette.Accent, withAlpha(s.Palette.Accent, 0.14))
 						}
 						if hasWaiting {
-							miniTag(c, a.tr("Wartet", "Waiting"), t.Warning, withAlpha(t.Warning, 0.16))
+							miniTag(a.tr("Wartet", "Waiting"), s.Palette.Warning, withAlpha(s.Palette.Warning, 0.16))
 						}
 						if hasFolder {
-							miniTag(c, m.Folder, t.TextMuted, withAlpha(t.TextMuted, 0.12))
+							miniTag(m.Folder, s.Palette.TextMuted, withAlpha(s.Palette.TextMuted, 0.12))
 						}
 					})
 				}
 			})
 		})
-		if !a.readOnly && row.LongPressed() {
-			a.phone.swipes.closeAll()
-			if !selecting {
-				a.SetMailChecked(idx, true, false)
-			} else {
-				a.ToggleMailChecked(idx, false)
-			}
-			return
+		if !a.readOnly {
+			row.OnLongPress(func() {
+				a.phone.swipes.closeAll()
+				if !selecting {
+					a.SetMailChecked(idx, true, false)
+				} else {
+					a.ToggleMailChecked(idx, false)
+				}
+				a.notifyUI()
+			})
 		}
-		if row.Clicked() {
+		row.OnClick(func() {
 			if selecting {
 				a.ToggleMailChecked(idx, false)
+				a.notifyUI()
 				return
 			}
-			a.phone.openID = m.ID
-		}
+			a.SelectMessage(context.Background(), m.ID)
+			a.phone.more = false
+			a.phoneRouter().Push(phoneRouteMail)
+			a.notifyUI()
+		})
 	})
 }
 
 // --- one mail --------------------------------------------------------------------------------
 
-func (a *App) renderPhoneMail(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderPhoneMail() {
 	msg := a.selectedMsg
 	a.phoneStepAfterLoad()
-	ui.Column(c).Fill().Background(t.Background).Children(func() {
-		a.phoneBar(c, "", true, func() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
+		a.phoneBar("", true, func() {
 			if msg == nil {
 				return
 			}
 			// Up and down through the list's order, as the desktop's j/k (‹ › would read as
 			// the back button's chevron).
 			if idx := a.currentIndex(); idx >= 0 {
-				prev := phoneIconButton(c.Key("ph-m-prev"), iconChevronUp, a.tr("Vorherige Mail", "Previous email"), ui.Color{})
+				prev := phoneIconButton(iconChevronUp, a.tr("Vorherige Mail", "Previous email"), s.Color{})
 				if idx == 0 {
 					prev.Disabled(true)
 				}
-				if prev.Clicked() && idx > 0 {
-					a.phoneStepMail(-1)
-				}
-				next := phoneIconButton(c.Key("ph-m-next"), iconChevronDn, a.tr("Nächste Mail", "Next email"), ui.Color{})
+				prev.OnClick(func() {
+					if idx > 0 {
+						a.phoneStepMail(-1)
+					}
+				})
+				next := phoneIconButton(iconChevronDn, a.tr("Nächste Mail", "Next email"), s.Color{})
 				vis := a.visibleMessageIndices()
 				if idx+1 >= len(vis) && a.nextCursor == "" {
 					next.Disabled(true)
 				}
-				if next.Clicked() {
+				next.OnClick(func() {
 					a.phoneStepMail(1)
-				}
+				})
 			}
-			starIcon, starClr, flag := iconStar, ui.Color{}, true
+			starIcon, starClr, flag := iconStar, s.Color{}, true
 			if msg.Flagged {
-				starIcon, starClr, flag = iconStarFilled, t.Warning, false
+				starIcon, starClr, flag = iconStarFilled, s.Palette.Warning, false
 			}
-			if phoneIconButton(c.Key("ph-m-star"), starIcon, a.tr("Stern", "Star"), starClr).Clicked() {
+			phoneIconButton(starIcon, a.tr("Stern", "Star"), starClr).OnClick(func() {
 				a.PerformMessageAction(context.Background(), msg.ID, backend.MessageActionsRequest{Flagged: &flag}, "")
-			}
-			if phoneIconButton(c.Key("ph-m-more"), iconMenu, a.tr("Weitere Aktionen", "More actions"), ui.Color{}).Clicked() {
+			})
+			phoneIconButton(iconMenu, a.tr("Weitere Aktionen", "More actions"), s.Color{}).OnClick(func() {
 				a.phone.more = true
-			}
+				a.notifyUI()
+			})
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if msg == nil {
 			if a.selectedID == "" {
 				a.phonePopMailIfOpen()
 				return
 			}
-			ui.Column(c).Fill().Center().Padding(28).Gap(8).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(28), s.Gap(8)).Children(func() {
 				if a.inspectorError != "" {
-					ui.Text(c, a.inspectorError).FontSize(14).TextColor(t.Danger)
+					ui.Text(a.inspectorError).Style(s.FontSize(14), s.TextColor(s.Palette.Danger))
 					return
 				}
-				ui.Spinner(c)
+				ui.Spinner()
 			})
 			return
 		}
-		ui.Scroll(c.Key("ph-mail-scroll-" + msg.ID)).Grow(1).MinHeight(0).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Padding(14, 16, 24, 16).Gap(12).Children(func() {
+		ui.ScrollView().Key("ph-mail-scroll-"+msg.ID).TrackScroll(a.scrollState("ph-mail-scroll")).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(14, 16, 24, 16), s.Gap(12)).Children(func() {
 				subj := msg.Subject
 				if subj == "" {
 					subj = a.tr("(Kein Betreff)", "(No Subject)")
 				}
-				ui.Text(c, subj).FontSize(20).Bold().Selectable()
-				ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-					a.renderSenderAvatar(c, msg.From, 34)
-					ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+				ui.Text(subj).Style(s.FontSize(20), s.FontWeight(s.Bold)).Selectable()
+				ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
+					a.renderSenderAvatar(msg.From, 34)
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 						senderName := strings.TrimSpace(shortSender(msg.From))
 						senderEmail := strings.TrimSpace(extractSenderEmail(msg.From))
+						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						if senderName != "" && senderEmail != "" && !strings.EqualFold(senderName, senderEmail) {
-							ui.Text(c, senderName).FontSize(14).Bold().Selectable()
-							ui.Text(c, "<"+senderEmail+">").FontSize(12).TextColor(t.TextMuted).SingleLine().Selectable()
+							ui.Text(senderName).Style(s.FontSize(14), s.FontWeight(s.Bold)).Selectable()
+							ui.Text("<"+senderEmail+">").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).Selectable()
 						} else {
-							ui.Text(c, msg.From).FontSize(14).Bold().Selectable()
+							ui.Text(msg.From).Style(s.FontSize(14), s.FontWeight(s.Bold)).Selectable()
 						}
-						ui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
-							ui.Text(c, formatDateTimeLang(msg.Date, a.uiLang())).FontSize(12.5).FontFeatures("tnum").TextColor(t.TextMuted)
+						ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
+							ui.Text(formatDateTimeLang(msg.Date, a.uiLang())).Style(s.FontSize(12.5), s.FontFeatures("tnum"), s.TextColor(s.Palette.TextMuted))
 							if msg.SnoozedUntil > time.Now().Unix() {
-								pillBadge(c, a.tr("Bis ", "Until ")+formatSnoozeWake(msg.SnoozedUntil, a.uiLang()), withAlpha(t.Accent, 0.14), t.Accent)
+								pillBadge(a.tr("Bis ", "Until ")+formatSnoozeWake(msg.SnoozedUntil, a.uiLang()), withAlpha(s.Palette.Accent, 0.14), s.Palette.Accent)
 							}
-							a.renderReaderPrivacyPill(c, msg)
+							a.renderReaderPrivacyPill(msg)
 						})
+						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						if len(msg.To) > 0 {
-							ui.Text(c, a.tr("An: ", "To: ")+strings.Join(msg.To, ", ")).FontSize(12.5).TextColor(t.TextMuted).MaxLines(3).Selectable()
+							ui.Text(a.tr("An: ", "To: ")+strings.Join(msg.To, ", ")).Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted), s.MaxLines(3)).Selectable()
 						}
+						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						if len(msg.CC) > 0 {
-							ui.Text(c, "CC: "+strings.Join(msg.CC, ", ")).FontSize(12.5).TextColor(t.TextMuted).MaxLines(3).Selectable()
+							ui.Text("CC: "+strings.Join(msg.CC, ", ")).Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted), s.MaxLines(3)).Selectable()
 						}
 					})
 				})
-				a.renderWaitingFollowUpBanner(c, msg)
+				a.renderWaitingFollowUpBanner(msg)
 				if a.isDraftsMessage(msg) {
-					if iconLabelBtn(c.Key("ph-edit-draft"), iconPen, a.tr("Entwurf weiterbearbeiten", "Edit Draft"), true, "").Clicked() {
+					// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
+					iconLabelBtn("", iconPen, a.tr("Entwurf weiterbearbeiten", "Edit Draft"), true, "").OnClick(func() {
 						a.OpenComposeFromDraft(msg)
-					}
+					})
 				}
-				a.renderICSBanner(c, msg)
-				a.renderInspectorAIResult(c, msg)
+				a.renderICSBanner(msg)
+				a.renderInspectorAIResult(msg)
 				newer, older := a.conversationSplit(msg)
-				a.renderConversationGroup(c, "newer", a.trf("Neuere Mails (%d)", "Newer emails (%d)", len(newer)), newer)
-				ui.Divider(c)
-				a.renderAttachments(c, msg)
-				a.renderMailBody(c, msg)
-				a.renderInlineQuickReplyCard(c, msg)
-				a.renderConversationGroup(c, "older", a.trf("Frühere Mails (%d)", "Earlier emails (%d)", len(older)), older)
+				a.renderConversationGroup("newer", a.trf("Neuere Mails (%d)", "Newer emails (%d)", len(newer)), newer)
+				ui.Divider()
+				a.renderAttachments(msg)
+				a.renderMailBody(msg)
+				a.renderInlineQuickReplyCard(msg)
+				a.renderConversationGroup("older", a.trf("Frühere Mails (%d)", "Earlier emails (%d)", len(older)), older)
 			})
 		})
-		a.renderPhoneMailActions(c, msg)
+		a.renderPhoneMailActions(msg)
 	})
-	a.renderPhoneMoreSheet(c, msg)
+	a.renderPhoneMoreSheet(msg)
 }
 
 // afterOpenMailRemoved shows what follows once the open mail left its list (archived, moved,
@@ -1293,58 +1430,64 @@ func (a *App) phoneStepAfterLoad() {
 
 // renderPhoneAssistant is the AI assistant's screen: the desktop's assistant pane at a phone's
 // width, with its stop and clear buttons in the bar.
-func (a *App) renderPhoneAssistant(c *ui.Context) {
-	t := c.Theme()
-	ui.Column(c).Fill().Background(t.Surface).Children(func() {
-		a.phoneBar(c, a.tr("KI-Assistent", "AI Assistant"), true, func() {
+func (a *App) renderPhoneAssistant() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Surface)).Children(func() {
+		a.phoneBar(a.tr("KI-Assistent", "AI Assistant"), true, func() {
 			if a.chatStreaming {
-				ui.Spinner(c)
-				if phoneIconButton(c.Key("ph-cp-stop"), iconStop, a.tr("Generierung stoppen", "Stop generating"), t.Danger).Clicked() && a.chatCancel != nil {
-					a.chatCancel()
-				}
+				ui.Spinner()
+				phoneIconButton(iconStop, a.tr("Generierung stoppen", "Stop generating"), s.Palette.Danger).OnClick(func() {
+					if a.chatCancel != nil {
+						a.chatCancel()
+					}
+				})
 			} else if len(a.chatEntries) > 0 {
-				if phoneIconButton(c.Key("ph-cp-clear"), iconTrash, a.tr("Chat leeren", "Clear chat"), t.TextMuted).Clicked() {
+				phoneIconButton(iconTrash, a.tr("Chat leeren", "Clear chat"), s.Palette.TextMuted).OnClick(func() {
 					a.ClearChat()
-				}
+					a.notifyUI()
+				})
 			}
 		})
-		ui.Column(c.Key("ph-cp-controls")).FillWidth().Padding(8, 12).Gap(8).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-			a.renderCopilotControls(c, true)
+		ui.Column().Key("ph-cp-controls").Style(s.Width(s.Fill), s.Padding(8, 12), s.Gap(8), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+			a.renderCopilotControls(true)
 		})
-		a.renderCopilotChat(c, true)
+		a.renderCopilotChat(true)
 	})
 }
 
 // renderPhoneMailActions is the bar of the open mail's main actions at the bottom.
-func (a *App) renderPhoneMailActions(c *ui.Context, msg *backend.MessageDetail) {
-	t := c.Theme()
-	ui.Divider(c)
-	ui.Row(c.Key("ph-m-actions")).FillWidth().Padding(4, 8).Background(t.Surface).Justify(ui.SpaceAround).AlignItems(ui.Center).Children(func() {
-		if phoneIconButton(c.Key("ph-m-reply"), iconReply, a.tr("Antworten", "Reply"), ui.Color{}).Clicked() {
+func (a *App) renderPhoneMailActions(msg *backend.MessageDetail) {
+	ui.Divider()
+	ui.Row().Key("ph-m-actions").Style(s.Width(s.Fill), s.Padding(4, 8), s.Background(s.Palette.Surface), s.Justify(s.SpaceAround), s.Align(s.Center)).Children(func() {
+		// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
+		phoneIconButton(iconReply, a.tr("Antworten", "Reply"), s.Color{}).OnClick(func() {
 			a.OpenComposeReply(msg, a.inspectorDraft)
-		}
-		if phoneIconButton(c.Key("ph-m-replyall"), iconReplyAll, a.tr("Allen antworten", "Reply all"), ui.Color{}).Clicked() {
+		})
+		// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
+		phoneIconButton(iconReplyAll, a.tr("Allen antworten", "Reply all"), s.Color{}).OnClick(func() {
 			a.OpenComposeReplyAll(msg, a.inspectorDraft)
-		}
-		if phoneIconButton(c.Key("ph-m-fwd"), iconForward, a.tr("Weiterleiten", "Forward"), ui.Color{}).Clicked() {
+		})
+		// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
+		phoneIconButton(iconForward, a.tr("Weiterleiten", "Forward"), s.Color{}).OnClick(func() {
 			a.OpenComposeForward(msg)
-		}
+		})
 		if a.readOnly {
 			return
 		}
 		// Archive and delete open the next mail once done (afterOpenMailRemoved), the list
 		// when there is none.
-		if phoneIconButton(c.Key("ph-m-archive"), iconArchive, a.tr("Archivieren", "Archive"), ui.Color{}).Clicked() {
+		// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
+		phoneIconButton(iconArchive, a.tr("Archivieren", "Archive"), s.Color{}).OnClick(func() {
 			a.performMessageAction(context.Background(), msg.ID, backend.MessageActionsRequest{Archive: true}, a.tr("Archiviert", "Archived"), a.neighborAfterRemoval(msg.ID))
-		}
-		if phoneIconButton(c.Key("ph-m-trash"), iconTrash, a.tr("Löschen", "Delete"), t.Danger).Clicked() {
+		})
+		// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
+		phoneIconButton(iconTrash, a.tr("Löschen", "Delete"), s.Palette.Danger).OnClick(func() {
 			a.trashMails(context.Background(), nil, msg.ID) // in the trash: asks for a second tap
-		}
+		})
 	})
 }
 
 // renderPhoneMoreSheet lists the open mail's other actions in a sheet from the bottom.
-func (a *App) renderPhoneMoreSheet(c *ui.Context, msg *backend.MessageDetail) {
+func (a *App) renderPhoneMoreSheet(msg *backend.MessageDetail) {
 	if msg == nil || !a.phone.more {
 		return
 	}
@@ -1422,20 +1565,5 @@ func (a *App) renderPhoneMoreSheet(c *ui.Context, msg *backend.MessageDetail) {
 		mobile.Action{Label: a.tr("KI: Termin erkennen", "AI: Find event"), OnTap: func() { a.RunInspectorAI(context.Background(), "extract_events") }},
 		mobile.Action{Label: a.tr("KI: Kontakte extrahieren", "AI: Extract contacts"), OnTap: func() { a.RunInspectorAI(context.Background(), "extract_contacts") }},
 	)
-	mobile.ActionSheet(c, &a.phone.more, mobile.ActionSheetOptions{Title: msg.Subject, Cancel: a.tr("Abbrechen", "Cancel")}, actions...)
-}
-
-// phoneListState keys the phone's mail list by mail and loads the next page near its end.
-func (a *App) phoneListState() *ui.ListState {
-	ls := &a.phone.list
-	ls.Key = func(row int) any {
-		vis := a.visibleMessageIndices()
-		if row >= 0 && row < len(vis) {
-			return a.messages[vis[row]].ID
-		}
-		return row
-	}
-	ls.NearEnd = 15
-	ls.EndReached = func(int) { a.loadMoreMessages(context.Background()) }
-	return ls
+	mobile.ActionSheet(a.watchedBoolSig(&a.phone.more, true), mobile.ActionSheetOptions{Title: msg.Subject, Cancel: a.tr("Abbrechen", "Cancel")}, actions...)
 }

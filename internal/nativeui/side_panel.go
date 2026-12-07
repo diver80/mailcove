@@ -3,6 +3,7 @@ package nativeui
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -13,16 +14,14 @@ import (
 
 // sidePanelHeader draws a side panel's header. sub renders under the title (may be nil),
 // actions sit before the close button (may be nil); onClose nil hides the close button.
-func (a *App) sidePanelHeader(c *ui.Context, key string, icon *ui.SVG, title string, sub, actions func(), closeTip string, onClose func()) {
-	t := c.Theme()
-	ui.Row(c.Key(key)).FillWidth().Padding(10, 12).Gap(10).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-		ui.Column(c).Width(28).Height(28).Radius(8).Background(withAlpha(t.Accent, 0.16)).
-			AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
-			ui.Icon(c, icon).Size(15, 15).TextColor(t.Accent)
+func (a *App) sidePanelHeader(key string, icon *ui.SVG, title string, sub, actions func(), closeTip string, onClose func()) {
+	ui.Row().Key(key).Style(s.Width(s.Fill), s.Padding(10, 12), s.Gap(10), s.Align(s.Center), s.BorderColor(s.Palette.
+		Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+		ui.Column().Style(s.Width(28), s.Height(28), s.Radius(8), s.Background(withAlpha(s.Palette.Accent, 0.16)), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
+			ui.Icon(icon).Style(s.Width(15), s.Height(15), s.TextColor(s.Palette.Accent))
 		})
-		ui.Column(c).Grow(1).MinWidth(0).Gap(3).AlignItems(ui.Start).Children(func() {
-			ui.Text(c, title).FontSize(13.5).Bold().SingleLine()
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3), s.Align(s.Start)).Children(func() {
+			ui.Text(title).Style(s.FontSize(13.5), s.FontWeight(s.Bold), s.SingleLine(true))
 			if sub != nil {
 				sub()
 			}
@@ -34,80 +33,86 @@ func (a *App) sidePanelHeader(c *ui.Context, key string, icon *ui.SVG, title str
 			if closeTip == "" {
 				closeTip = a.tr("Schließen", "Close")
 			}
-			if iconBtn(c.Key(key+"-x"), iconX, closeTip, t.TextMuted, false).Clicked() {
+			iconBtn(key+"-close", iconX, closeTip, s.Palette.TextMuted, false).OnClick(func() {
 				onClose()
-			}
+				a.notifyUI()
+			})
 		}
 	})
 }
 
 // modalHeader renders a consistent dialog header with an accent-tinted icon tile, bold title,
 // optional muted subtitle, optional trailing widgets (e.g. badges/refresh), and a vector close button.
-func (a *App) modalHeader(c *ui.Context, closeKey string, icon *ui.SVG, title, subtitle string, trailing func(), onClose func()) {
-	t := c.Theme()
-	ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+func (a *App) modalHeader(closeKey string, icon *ui.SVG, title, subtitle string, trailing func(), onClose func()) {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
 		if icon != nil {
-			ui.Column(c).Size(28, 28).Radius(8).Background(withAlpha(t.Accent, 0.14)).
-				AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
-				ui.Icon(c, icon).Size(15, 15).TextColor(t.Accent)
+			ui.Column().Style(s.Width(28), s.Height(28), s.Radius(8), s.Background(withAlpha(s.Palette.Accent, 0.14)), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
+				ui.Icon(icon).Style(s.Width(15), s.Height(15), s.TextColor(s.Palette.Accent))
 			})
 		}
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, title).FontSize(15.5).Bold().SingleLine()
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Text(title).Style(s.FontSize(15.5), s.FontWeight(s.Bold), s.SingleLine(true))
 			if subtitle != "" {
-				ui.Text(c, subtitle).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+				ui.Text(subtitle).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 			}
 		})
 		if trailing != nil {
 			trailing()
 		}
 		if onClose != nil {
-			closeBtn := iconBtn(c.Key(closeKey), iconX, a.tr("Schließen", "Close"), t.TextMuted, false)
+			closeBtn := iconBtn(closeKey, iconX, a.tr("Schließen", "Close"), s.Palette.TextMuted, false)
 			if a.isPhone() {
-				closeBtn.MinHeight(40).Padding(8, 10)
+				closeBtn.Style(s.MinHeight(40), s.Padding(8, 10))
 			}
-			if closeBtn.Clicked() {
+			closeBtn.OnClick(func() {
 				onClose()
-			}
+				a.notifyUI()
+			})
 		}
 	})
 }
 
 // sidePanelPill is a small clickable chip under a panel title (e.g. the active AI model); it
-// shows a chevron and reports a click.
-func sidePanelPill(c *ui.Context, key, label, tooltip string, open bool) bool {
-	t := c.Theme()
-	b := ui.Button(c.Key(key), "").Padding(2, 8).Gap(4).AlignItems(ui.Center).Radius(999).
-		Background(withAlpha(t.Accent, 0.10)).Border(1, withAlpha(t.Accent, 0.30)).Label(label)
+// shows a chevron and calls onClick when clicked.
+func (a *App) sidePanelPill(key, label, tooltip string, open bool, onClick func()) {
+	bg := withAlpha(s.Palette.Accent, 0.10)
+	bdr := withAlpha(s.Palette.Accent, 0.30)
+	if open {
+		bg = withAlpha(s.Palette.Accent, 0.20)
+		bdr = withAlpha(s.Palette.Accent, 0.60)
+	}
+	b := ui.Button("").Key(key).Style(s.Padding(2, 8), s.Gap(4), s.Align(s.Center), s.Radius(999), s.Background(bg), s.BorderWidth(1), s.BorderColor(bdr)).Label(label)
 	if tooltip != "" {
 		b.Tooltip(tooltip)
 	}
-	if open {
-		b.Background(withAlpha(t.Accent, 0.20)).Border(1, withAlpha(t.Accent, 0.6))
-	}
 	b.Children(func() {
-		ui.Icon(c, iconCpu).Size(11, 11).TextColor(t.Accent)
-		ui.Text(c, label).FontSize(11).TextColor(t.TextMuted).SingleLine()
+		ui.Icon(iconCpu).Style(s.Width(11), s.Height(11), s.TextColor(s.Palette.Accent))
+		ui.Text(label).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 		chev := iconChevronDn
 		if open {
 			chev = iconChevronUp
 		}
-		ui.Icon(c, chev).Size(10, 10).TextColor(t.TextMuted)
+		ui.Icon(chev).Style(s.Width(10), s.Height(10), s.TextColor(s.Palette.TextMuted))
 	})
-	return b.Clicked()
+	b.OnClick(func() {
+		if onClick != nil {
+			onClick()
+		}
+		a.notifyUI()
+	})
 }
 
 // sidePanelSectionLabel is the small uppercase caption above a group in a side panel.
-func sidePanelSectionLabel(c *ui.Context, text string) {
-	ui.Text(c, strings.ToUpper(text)).FontSize(10.5).Bold().TextColor(c.Theme().TextMuted).SingleLine()
+func sidePanelSectionLabel(text string) {
+	ui.Text(strings.ToUpper(text)).Style(s.FontSize(10.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 }
 
 // sidePanelSuggestion is a full-width, left-aligned action row with an icon, a label and an
 // optional muted hint (used for quick prompts / quick actions).
-func sidePanelSuggestion(c *ui.Context, key string, icon *ui.SVG, label, hint string, disabled bool) bool {
-	t := c.Theme()
-	b := ui.Button(c.Key(key), "").FillWidth().Padding(7, 10).Gap(10).AlignItems(ui.Center).
-		Justify(ui.Start).Radius(8).Background(t.Background).Border(1, t.Border).Label(label)
+func (a *App) sidePanelSuggestion(key string, icon *ui.SVG, label, hint string, disabled bool, onClick func()) {
+	b := ui.Button("").Key(key).Style(s.Width(s.Fill), s.Padding(7, 10), s.Gap(10), s.Align(s.Center), s.Justify(s.Start), s.Radius(8), s.Background(s.Palette.
+		Background), s.BorderWidth(1), s.BorderColor(s.Palette.
+		Border)).Label(label)
 	if hint != "" {
 		b.Tooltip(hint)
 	}
@@ -115,15 +120,20 @@ func sidePanelSuggestion(c *ui.Context, key string, icon *ui.SVG, label, hint st
 		b.Disabled(true)
 	}
 	b.Children(func() {
-		ui.Icon(c, icon).Size(14, 14).TextColor(t.Accent).Shrink(0)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-			ui.Text(c, label).FontSize(12.5).SingleLine()
+		ui.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.Accent), s.NoShrink(true))
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+			ui.Text(label).Style(s.FontSize(12.5), s.SingleLine(true))
 			if hint != "" {
-				ui.Text(c, hint).FontSize(11).TextColor(t.TextMuted).SingleLine()
+				ui.Text(hint).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 			}
 		})
 	})
-	return b.Clicked() && !disabled
+	b.OnClick(func() {
+		if !disabled && onClick != nil {
+			onClick()
+			a.notifyUI()
+		}
+	})
 }
 
 // sidePanelComposerOpts configures sidePanelComposer.
@@ -138,42 +148,44 @@ type sidePanelComposerOpts struct {
 	SendTip     string
 	Hint        string // muted text left of the send button (e.g. "⌘↩ to send")
 	Above       func() // context chips above the field (may be nil)
+	OnSubmit    func(viaShortcut bool)
 }
-
-// sidePanelComposerResult reports how the composer was submitted.
-type sidePanelComposerResult struct {
-	Shortcut bool // ⌘↩ in the field
-	Clicked  bool // the send button
-}
-
-func (r sidePanelComposerResult) Submitted() bool { return r.Shortcut || r.Clicked }
 
 // sidePanelComposer is the prominent input at the bottom of a side panel: an accent-tinted
 // strip with a tall, accent-bordered text field and the primary send button below it.
-func sidePanelComposer(c *ui.Context, o sidePanelComposerOpts) sidePanelComposerResult {
-	t := c.Theme()
-	var res sidePanelComposerResult
-	ui.Column(c.Key(o.Key)).FillWidth().Padding(10, 12).Gap(8).Background(withAlpha(t.Accent, 0.06)).
-		BorderWidth(1, 0, 0, 0).BorderColor(withAlpha(t.Accent, 0.35)).Children(func() {
+func (a *App) sidePanelComposer(o sidePanelComposerOpts) {
+	ui.Column().Key(o.Key).Style(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8), s.Background(withAlpha(s.Palette.Accent, 0.06)), s.BorderColor(withAlpha(s.Palette.
+		Accent, 0.35)), s.BorderWidth(1, 0, 0, 0)).Children(func() {
 		if o.Above != nil {
 			o.Above()
 		}
-		ta := ui.TextArea(c.Key(o.Key+"-in"), o.Text).Placeholder(o.Placeholder).FillWidth().
-			MinHeight(0).Lines(3, 10).CaretWidth(2).Padding(9, 11).Radius(10).
-			Background(t.Background).Border(1.5, withAlpha(t.Accent, 0.55))
+		ta := a.textArea(o.Text).Placeholder(o.Placeholder).
+			Lines(3, 10)
+		ta.Key(o.Key + "-in").Style(s.Width(s.Fill), s.MinHeight(0), s.CaretWidth(2), s.Padding(9, 11), s.Radius(10), s.Background(s.Palette.
+			Background), s.BorderWidth(1.5), s.BorderColor(withAlpha(s.Palette.
+			Accent, 0.55)))
 		if o.Focus != nil && *o.Focus {
-			ta.Focus()
+			ta.AutoFocus()
 			*o.Focus = false
 		}
-		res.Shortcut = ta.Shortcut(ui.Cmd, ui.KeyEnter)
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, o.Hint).FontSize(11).TextColor(t.TextMuted).Grow(1).MinWidth(0).SingleLine()
-			btn := iconLabelBtn(c.Key(o.Key+"-send"), o.SendIcon, o.SendLabel, true, o.SendTip)
+		ta.OnShortcut(ui.Cmd, ui.KeyEnter, func() {
+			if !o.Busy && o.OnSubmit != nil {
+				o.OnSubmit(true)
+				a.notifyUI()
+			}
+		})
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Text(o.Hint).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+			btn := iconLabelBtn(o.Key+"-send", o.SendIcon, o.SendLabel, true, o.SendTip)
 			if o.Busy {
 				btn.Disabled(true)
 			}
-			res.Clicked = btn.Clicked() && !o.Busy
+			btn.OnClick(func() {
+				if !o.Busy && o.OnSubmit != nil {
+					o.OnSubmit(false)
+					a.notifyUI()
+				}
+			})
 		})
 	})
-	return res
 }

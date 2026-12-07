@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/diver80/mailcove/internal/backend"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -121,7 +122,7 @@ func (a *App) mailParticipants(msg *backend.MessageDetail) []backend.EventAttend
 }
 
 // attendeeStatusLook is the icon, color and label of an attendee's answer.
-func (a *App) attendeeStatusLook(t *ui.Theme, status string) (*ui.SVG, ui.Color, string) {
+func (a *App) attendeeStatusLook(t *ui.Theme, status string) (*ui.SVG, style.Color, string) {
 	switch status {
 	case "accepted":
 		return iconCheck, t.Success, a.tr("zugesagt", "accepted")
@@ -135,7 +136,8 @@ func (a *App) attendeeStatusLook(t *ui.Theme, status string) (*ui.SVG, ui.Color,
 
 // renderAttendees lists attendees with their answers, the first few unless expanded. ownStatus
 // is the own answer, shown for the own entry when the list itself has none.
-func (a *App) renderAttendees(c *ui.Context, key string, atts []backend.EventAttendee, ownStatus string, showStatus bool) {
+func (a *App) renderAttendees(key string, atts []backend.EventAttendee, ownStatus string, showStatus bool) {
+	c := ui.Current()
 	if len(atts) == 0 {
 		return
 	}
@@ -156,7 +158,7 @@ func (a *App) renderAttendees(c *ui.Context, key string, atts []backend.EventAtt
 		}
 		counts[st]++
 	}
-	ui.Column(c.Key(key)).FillWidth().Gap(3).Children(func() {
+	ui.Column().Key(key).Style(style.Width(style.Fill), style.Gap(3)).Children(func() {
 		head := a.trf("Teilnehmer (%d)", "Attendees (%d)", len(atts))
 		if showStatus {
 			var parts []string
@@ -173,30 +175,33 @@ func (a *App) renderAttendees(c *ui.Context, key string, atts []backend.EventAtt
 				head += " · " + strings.Join(parts, ", ")
 			}
 		}
-		ui.Text(c, head).FontSize(11.5).Bold().TextColor(t.TextMuted)
+		ui.Text(head).Style(style.FontSize(11.5), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted))
 		for i, at := range shown {
 			st := at.Status
 			if own[strings.ToLower(at.Email)] && (st == "" || st == "needsAction") {
 				st = ownStatus
 			}
-			ui.Row(c.Key(fmt.Sprintf("%s-%d", key, i))).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Row().Key(fmt.Sprintf("%s-%d", key, i)).Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
 				if showStatus {
 					icon, col, label := a.attendeeStatusLook(t, st)
-					ui.Icon(c, icon).Size(12, 12).TextColor(col).Shrink(0).Tooltip(label)
+					// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Icon(icon).Style(style.Width(12), style.Height(12), style.TextColor(col), style.NoShrink(true)).Tooltip(label)
 				} else {
-					ui.Icon(c, iconUser).Size(12, 12).TextColor(t.TextMuted).Shrink(0)
+					ui.Icon(iconUser).Style(style.Width(12), style.Height(12), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
 				}
-				ui.Text(c, at.Display()).FontSize(11.5).TextColor(t.Text).Selectable().Grow(1).MinWidth(0)
+				ui.Text(at.Display()).Style(style.FontSize(11.5), style.TextColor(style.Palette.Text), style.Grow(1), style.MinWidth(0)).Selectable()
 			})
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(shown) < len(atts) {
-			if ui.Button(c.Key(key+"-more"), a.trf("+%d weitere", "+%d more", len(atts)-len(shown))).Padding(2, 8).Clicked() {
+			// TODO(mygo 1.0): this handler changes a.attExpanded[key], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			ui.Button(a.trf("+%d weitere", "+%d more", len(atts)-len(shown))).Key(key + "-more").Style(style.Padding(2, 8)).OnClick(func() {
 				a.attExpanded[key] = true
-			}
+			})
 		} else if a.attExpanded[key] && len(atts) > attendeesCollapsed+1 {
-			if ui.Button(c.Key(key+"-less"), a.tr("Weniger", "Less")).Padding(2, 8).Clicked() {
+			ui.Button(a.tr("Weniger", "Less")).Key(key + "-less").Style(style.Padding(2, 8)).OnClick(func() {
 				a.attExpanded[key] = false
-			}
+			})
 		}
 	})
 }
@@ -251,76 +256,80 @@ func (a *App) refreshEventAttendeeSuggestions() {
 
 // renderEventAttendeeFields is the attendee part of the event form: the addresses with
 // suggestions from the contacts, whether to mail them, from which account, and a Meet link.
-func (a *App) renderEventAttendeeFields(c *ui.Context) {
+func (a *App) renderEventAttendeeFields() {
 	if !a.isDirectMode() {
 		return
 	}
-	t := c.Theme()
+
 	if !a.eventAttendeesEditable() {
-		a.renderAttendees(c, "ev-att-ro", a.eventEditingEv.Attendees, a.eventEditingEv.ResponseStatus, true)
+		a.renderAttendees("ev-att-ro", a.eventEditingEv.Attendees, a.eventEditingEv.ResponseStatus, true)
 		return
 	}
 	isEdit := a.eventEditingID != ""
-	ui.Column(c.Key("ev-att")).FillWidth().Gap(6).Children(func() {
-		in := ui.TextInput(c.Key("ev-att-in"), &a.eventAttendees).Placeholder(a.tr("Teilnehmer einladen (Name oder E-Mail, mit Komma getrennt)…", "Invite attendees (name or email, comma separated)…")).FillWidth()
-		if in.Changed() {
+	attSig := a.strSig(&a.eventAttendees)
+	ui.Column().Key("ev-att").Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+		in := a.textInput(&a.eventAttendees).Placeholder(a.tr("Teilnehmer einladen (Name oder E-Mail, mit Komma getrennt)…", "Invite attendees (name or email, comma separated)…"))
+		in.Key("ev-att-in").Style(style.Width(style.Fill))
+		ui.DynamicOn(attSig.Get, func(_ string) {
 			a.refreshEventAttendeeSuggestions()
-		}
-		if len(a.eventAttSuggest) > 0 {
-			ui.Row(c.Key("ev-att-sug")).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
-				for i, s := range a.eventAttSuggest {
-					sCopy := s
-					lbl := formatEmailAddress(sCopy.DisplayName, sCopy.Email)
-					if ui.Button(c.Key(fmt.Sprintf("ev-att-sug-%d", i)), lbl).Padding(3, 8).Background(t.Background).Border(1, withAlpha(t.Accent, 0.45)).Clicked() {
-						a.eventAttendees = replaceLastRecipient(a.eventAttendees, formatEmailAddress(sCopy.DisplayName, sCopy.Email))
-						a.eventAttSuggest = nil
-						a.eventAttLastQuery = ""
+			if len(a.eventAttSuggest) > 0 {
+				ui.Row().Key("ev-att-sug").Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+					for i, s := range a.eventAttSuggest {
+						sCopy := s
+						lbl := formatEmailAddress(sCopy.DisplayName, sCopy.Email)
+						ui.Button(lbl).Key(fmt.Sprintf("ev-att-sug-%d", i)).Style(style.Padding(3, 8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Accent, 0.45))).OnClick(func() {
+							a.eventAttendees = replaceLastRecipient(a.eventAttendees, formatEmailAddress(sCopy.DisplayName, sCopy.Email))
+							a.eventAttSuggest = nil
+							a.eventAttLastQuery = ""
+							a.notifyUI()
+						})
+					}
+				})
+			}
+			if bad := invalidAttendees(a.eventAttendees); len(bad) > 0 && len(a.eventAttSuggest) == 0 && !strings.HasSuffix(strings.TrimSpace(a.eventAttendees), ",") {
+				ui.Text(a.tr("Keine E-Mail-Adresse: ", "Not an email address: ")+strings.Join(bad, ", ")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+			}
+			atts := parseAttendeeList(a.eventAttendees)
+			hadAttendees := isEdit && len(a.eventEditingEv.Attendees) > 0
+			if len(atts) > 0 || hadAttendees {
+				label := a.tr("Einladung an die Teilnehmer senden", "Send the invitation to the attendees")
+				if isEdit {
+					label = a.tr("Teilnehmer über die Änderung informieren", "Tell the attendees about the change")
+				}
+				a.checkbox(&a.eventSendInvites, label).Key("ev-att-send")
+			}
+			calType := a.eventCalendarType()
+			if a.eventSendInvites && len(atts) > 0 && calType != "google" && !(isEdit && a.eventEditingEv.Organizer != "") && len(a.accounts) > 1 {
+				labels := make([]string, 0, len(a.accounts))
+				sel := ""
+				for _, acc := range a.accounts {
+					lbl := a.composeAccountLabelFor(acc.ID)
+					labels = append(labels, lbl)
+					if acc.ID == a.eventInviteAccount {
+						sel = lbl
 					}
 				}
-			})
-		}
-		if bad := invalidAttendees(a.eventAttendees); len(bad) > 0 && len(a.eventAttSuggest) == 0 && !strings.HasSuffix(strings.TrimSpace(a.eventAttendees), ",") {
-			ui.Text(c, a.tr("Keine E-Mail-Adresse: ", "Not an email address: ")+strings.Join(bad, ", ")).FontSize(11).TextColor(t.TextMuted)
-		}
-		atts := parseAttendeeList(a.eventAttendees)
-		hadAttendees := isEdit && len(a.eventEditingEv.Attendees) > 0
-		if len(atts) > 0 || hadAttendees {
-			label := a.tr("Einladung an die Teilnehmer senden", "Send the invitation to the attendees")
-			if isEdit {
-				label = a.tr("Teilnehmer über die Änderung informieren", "Tell the attendees about the change")
-			}
-			ui.Checkbox(c.Key("ev-att-send"), &a.eventSendInvites, label)
-		}
-		calType := a.eventCalendarType()
-		if a.eventSendInvites && len(atts) > 0 && calType != "google" && !(isEdit && a.eventEditingEv.Organizer != "") && len(a.accounts) > 1 {
-			labels := make([]string, 0, len(a.accounts))
-			sel := ""
-			for _, acc := range a.accounts {
-				lbl := a.composeAccountLabelFor(acc.ID)
-				labels = append(labels, lbl)
-				if acc.ID == a.eventInviteAccount {
-					sel = lbl
+				if sel == "" && len(labels) > 0 {
+					sel = labels[0]
 				}
-			}
-			if sel == "" && len(labels) > 0 {
-				sel = labels[0]
-			}
-			ui.Row(c.Key("ev-att-acc-row")).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, a.tr("Senden von", "Send from")).FontSize(11.5).TextColor(t.TextMuted).Shrink(0)
-				if ui.Select(c.Key("ev-att-acc"), &sel, labels).Grow(1).MinWidth(0).Changed() {
-					for i, l := range labels {
-						if l == sel {
-							a.eventInviteAccount = a.accounts[i].ID
+				ui.Row().Key("ev-att-acc-row").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+					ui.Text(a.tr("Senden von", "Send from")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+					a.selectValue(sel, labels, func(picked string) {
+						for i, l := range labels {
+							if l == picked {
+								a.eventInviteAccount = a.accounts[i].ID
+							}
 						}
-					}
-				}
-			})
-		}
+					}).Key("ev-att-acc").Style(style.Grow(1), style.MinWidth(0))
+				})
+			}
+		})
+		calType := a.eventCalendarType()
 		if calType == "google" && !isEdit {
-			ui.Checkbox(c.Key("ev-meet"), &a.eventAddMeet, a.tr("Google-Meet-Link hinzufügen", "Add a Google Meet link"))
+			a.checkbox(&a.eventAddMeet, a.tr("Google-Meet-Link hinzufügen", "Add a Google Meet link")).Key("ev-meet")
 		}
 		if isEdit && len(a.eventEditingEv.Attendees) > 0 {
-			a.renderAttendees(c, "ev-att-st", a.eventEditingEv.Attendees, a.eventEditingEv.ResponseStatus, true)
+			a.renderAttendees("ev-att-st", a.eventEditingEv.Attendees, a.eventEditingEv.ResponseStatus, true)
 		}
 	})
 }
@@ -351,21 +360,22 @@ func replaceLastRecipient(cur, formatted string) string {
 
 // renderICSNoticeBanner shows an invitation mail that needs no answer: an attendee's answer to
 // an own invitation (REPLY) or the organizer's cancellation (CANCEL).
-func (a *App) renderICSNoticeBanner(c *ui.Context, inv *backend.CalendarEvent) {
+func (a *App) renderICSNoticeBanner(inv *backend.CalendarEvent) {
+	c := ui.Current()
 	t := c.Theme()
-	tint := t.Accent
+	tint := style.Palette.Accent
 	icon := iconCal
 	title := inv.Title
 	line := ""
 	if inv.Method == "CANCEL" {
-		tint, icon = t.Danger, iconX
+		tint, icon = style.Palette.Danger, iconX
 		line = a.tr("Der Organisator hat diesen Termin abgesagt.", "The organizer cancelled this event.")
 	} else {
 		who := a.tr("Ein Teilnehmer", "An attendee")
 		if len(inv.Attendees) > 0 && inv.Attendees[0].Email != "" {
 			who = inv.Attendees[0].Display()
 		}
-		var col ui.Color
+		var col style.Color
 		icon, col, _ = a.attendeeStatusLook(t, inv.ResponseStatus)
 		tint = col
 		switch inv.ResponseStatus {
@@ -379,17 +389,18 @@ func (a *App) renderICSNoticeBanner(c *ui.Context, inv *backend.CalendarEvent) {
 			line = a.trf("%s hat geantwortet.", "%s answered.", who)
 		}
 	}
-	ui.Row(c.Key("ics-notice")).FillWidth().Padding(10, 12).Radius(8).Background(withAlpha(tint, 0.10)).Border(1, withAlpha(tint, 0.45)).Gap(10).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, icon).Size(18, 18).TextColor(tint).Shrink(0)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+	ui.Row().Key("ics-notice").Style(style.Width(style.Fill), style.Padding(10, 12), style.Radius(8), style.Background(withAlpha(tint, 0.10)), style.BorderWidth(1), style.BorderColor(withAlpha(tint, 0.45)), style.Gap(10), style.Align(style.Center)).Children(func() {
+		ui.Icon(icon).Style(style.Width(18), style.Height(18), style.TextColor(tint), style.NoShrink(true))
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if title != "" {
-				ui.Text(c, title).FontSize(12.5).Bold().Selectable()
+				ui.Text(title).Style(style.FontSize(12.5), style.FontWeight(style.Bold)).Selectable()
 			}
 			meta := line
 			if when := formatInviteWhenLang(inv.AllDay, inv.Start, inv.End, a.uiLang()); when != "" {
 				meta += " · " + when
 			}
-			ui.Text(c, meta).FontSize(11.5).TextColor(t.TextMuted).Selectable()
+			ui.Text(meta).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted)).Selectable()
 		})
 	})
 }

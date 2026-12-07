@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/archive"
@@ -59,6 +60,14 @@ func (a *App) archiveModeLabels() []string {
 }
 
 func (a *App) selectedArchiveMode() string {
+	if a.arch.modeLabel != "" {
+		for i, lbl := range a.archiveModeLabels() {
+			if lbl == a.arch.modeLabel && i < len(archiveModes) {
+				a.arch.mode = i
+				return archiveModes[i]
+			}
+		}
+	}
 	return archiveModes[min(max(a.arch.mode, 0), len(archiveModes)-1)]
 }
 
@@ -296,6 +305,7 @@ func (a *App) StartArchiveRun(ctx context.Context) {
 	req := a.archiveRequest()
 	if req.Mode == jobs.ModeExportAndDelete && !a.arch.confirm {
 		a.arch.confirm = true
+		a.notifyUI()
 		return
 	}
 	a.arch.confirm = false
@@ -303,6 +313,7 @@ func (a *App) StartArchiveRun(ctx context.Context) {
 	a.arch.report = nil
 	a.arch.err = ""
 	a.arch.done, a.arch.total = 0, 0
+	a.notifyUI()
 	go func() {
 		c, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
@@ -344,61 +355,61 @@ func humanBytes(n int64) string {
 	return fmt.Sprintf("%d B", n)
 }
 
-func (a *App) renderArchiveModal(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderArchiveModal() {
 	ar := &a.arch
-	a.modal(c, &ar.open, func() {
-		ui.Column(c).Width(a.modalW(600)).Padding(18).Radius(12).Background(t.Surface).Border(1, t.Border).Gap(10).Children(func() {
-			a.modalHeader(c, "ar-x", iconArchive, a.tr("Archiv & Aufräumen", "Archive & Cleanup"), "", nil, func() {
+	a.modal(&ar.open, func() {
+		// TODO(mygo 1.0): .Width(a.modalW(600)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(a.modalW(600)), s.Padding(18), s.Radius(12), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(10)).Children(func() {
+			a.modalHeader("ar-x", iconArchive, a.tr("Archiv & Aufräumen", "Archive & Cleanup"), "", nil, func() {
 				ar.open = false
 			})
-			ui.Text(c, a.tr("Sichert alte Mails als geprüfte .eml-Dateien (SHA-256) und räumt danach auf Wunsch das Postfach auf. Verschlüsselte Mails bleiben verschlüsselt.",
-				"Backs up old emails as verified .eml files (SHA-256) and then, if you want, cleans up the mailbox. Encrypted emails stay encrypted.")).FontSize(11.5).TextColor(t.TextMuted)
+			ui.Text(a.tr("Sichert alte Mails als geprüfte .eml-Dateien (SHA-256) und räumt danach auf Wunsch das Postfach auf. Verschlüsselte Mails bleiben verschlüsselt.",
+				"Backs up old emails as verified .eml files (SHA-256) and then, if you want, cleans up the mailbox. Encrypted emails stay encrypted.")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 			dir := a.cfg.Mailbox.ArchiveDir
 			stats := a.tr("Archiv-Ordner: ", "Archive folder: ") + dir
 			if ar.stats != nil && ar.stats.Exists {
 				stats += a.trf(" · %d Dateien, %s", " · %d files, %s", ar.stats.FileCount, humanBytes(ar.stats.TotalBytes))
 			}
-			ui.Text(c, stats).FontSize(11.5).TextColor(t.TextMuted)
+			ui.Text(stats).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(ar.accountLabels) == 0 {
-				ui.Text(c, a.tr("Kein Konto eingerichtet. Füge zuerst unter „Einstellungen → Konten“ ein IMAP-Konto hinzu.",
-					"No account configured. Add an IMAP account under “Settings → Accounts” first.")).FontSize(12).TextColor(t.Warning)
+				ui.Text(a.tr("Kein Konto eingerichtet. Füge zuerst unter „Einstellungen → Konten“ ein IMAP-Konto hinzu.",
+					"No account configured. Add an IMAP account under “Settings → Accounts” first.")).Style(s.FontSize(12), s.TextColor(s.Palette.Warning))
 				return
 			}
-			ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-				accSel := ui.Select(c.Key("ar-acc"), &ar.account, ar.accountLabels).Grow(1).MinWidth(160)
-				if accSel.Changed() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				a.selectBox(&ar.account, ar.accountLabels, func(string) {
 					ar.folder = ""
-				}
-				ui.Segmented(c.Key("ar-scope"), &ar.scope, a.tr("Posteingang", "Inbox"), a.tr("Ordner", "Folder"), a.tr("Alle Ordner", "All folders"))
+				}).Key("ar-acc").Style(s.Grow(1), s.MinWidth(160))
+				a.segmented(&ar.scope, a.tr("Posteingang", "Inbox"), a.tr("Ordner", "Folder"), a.tr("Alle Ordner", "All folders")).Key("ar-scope")
 			})
 			if ar.scope == 1 {
 				folders := a.archiveFolderChoices()
 				if len(folders) == 0 {
-					ui.Text(c, a.tr("Für dieses Konto sind noch keine Ordner geladen.", "No folders loaded for this account yet.")).FontSize(11.5).TextColor(t.Warning)
+					ui.Text(a.tr("Für dieses Konto sind noch keine Ordner geladen.", "No folders loaded for this account yet.")).Style(s.FontSize(11.5), s.TextColor(s.Palette.Warning))
 				} else {
 					if !slices.Contains(folders, ar.folder) {
 						ar.folder = folders[0]
 					}
-					ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-						ui.Select(c.Key("ar-folder"), &ar.folder, folders).Grow(1).MinWidth(160)
-						ui.Checkbox(c.Key("ar-sub"), &ar.includeSub, a.tr("Unterordner einbeziehen", "Include subfolders"))
+					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Wrap(true), s.Align(s.Center)).Children(func() {
+						a.selectBox(&ar.folder, folders).Key("ar-folder").Style(s.Grow(1), s.MinWidth(160))
+						a.checkbox(&ar.includeSub, a.tr("Unterordner einbeziehen", "Include subfolders")).Key("ar-sub")
 					})
 				}
 			}
-			ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-				ui.Text(c, a.tr("Älter als (Tage)", "Older than (days)")).FontSize(12)
-				ui.TextInput(c.Key("ar-days"), &ar.olderThanDays).Width(80)
-				ui.Text(c, a.tr("Höchstens Mails", "At most emails")).FontSize(12)
-				ui.TextInput(c.Key("ar-max"), &ar.maxMessages).Placeholder(strconv.Itoa(defaultArchiveMax)).Width(80)
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ui.Text(a.tr("Älter als (Tage)", "Older than (days)")).Style(s.FontSize(12))
+				a.textInput(&ar.olderThanDays).Key("ar-days").Style(s.Width(80))
+				ui.Text(a.tr("Höchstens Mails", "At most emails")).Style(s.FontSize(12))
+				a.textInput(&ar.maxMessages).Placeholder(strconv.Itoa(defaultArchiveMax)).Key("ar-max").Style(s.Width(80))
 			})
-			ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-				ui.Checkbox(c.Key("ar-read"), &ar.onlyRead, a.tr("Nur gelesene", "Read only"))
-				ui.Checkbox(c.Key("ar-star"), &ar.excludeStarred, a.tr("Markierte auslassen", "Skip starred"))
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				a.checkbox(&ar.onlyRead, a.tr("Nur gelesene", "Read only")).Key("ar-read")
+				a.checkbox(&ar.excludeStarred, a.tr("Markierte auslassen", "Skip starred")).Key("ar-star")
 			})
 			labels := a.archiveModeLabels()
-			ui.Select(c.Key("ar-mode"), &ar.modeLabel, labels).FillWidth()
+			a.selectBox(&ar.modeLabel, labels).Key("ar-mode").Style(s.Width(s.Fill))
 			ar.mode = 0
 			for i, l := range labels {
 				if l == ar.modeLabel {
@@ -410,52 +421,60 @@ func (a *App) renderArchiveModal(c *ui.Context) {
 				ar.confirm = false
 			}
 			if curMode == jobs.ModeExportAndDelete {
-				ui.Checkbox(c.Key("ar-skiptrash"), &ar.skipTrash, a.tr("Endgültig löschen statt in den Papierkorb", "Delete for good instead of moving to the trash"))
+				a.checkbox(&ar.skipTrash, a.tr("Endgültig löschen statt in den Papierkorb", "Delete for good instead of moving to the trash")).Key("ar-skiptrash")
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if curMode == jobs.ModeExportAndDelete && a.readOnly {
-				ui.Text(c, a.tr("Read-Only ist aktiv: Nur Simulieren und Backup sind möglich.", "Read-only is on: only simulate and backup are possible.")).FontSize(11.5).TextColor(t.Warning)
+				ui.Text(a.tr("Read-Only ist aktiv: Nur Simulieren und Backup sind möglich.", "Read-only is on: only simulate and backup are possible.")).Style(s.FontSize(11.5), s.TextColor(s.Palette.Warning))
 			}
 
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if p := ar.preview; p != nil {
 				line := a.trf("%d Mails (%s) in %d Ordnern", "%d emails (%s) in %d folders", p.TotalCount, humanBytes(p.TotalBytes), p.ScannedFolders)
 				if p.Truncated {
 					line += a.trf(" – von %d passenden", " – of %d matching", p.TotalMatched)
 				}
-				ui.Text(c, line).FontSize(12.5).Bold()
-				ui.Scroll(c.Key("ar-scroll")).FillWidth().MaxHeight(180).Children(func() {
+				ui.Text(line).Style(s.FontSize(12.5), s.FontWeight(s.Bold))
+				ui.ScrollView().Key("ar-scroll").TrackScroll(a.scrollState("ar-scroll")).Style(s.Width(s.Fill), s.MaxHeight(180)).Children(func() {
 					for i, cand := range p.Candidates {
-						ui.Text(c.Key(fmt.Sprintf("ar-c-%d", i)), fmt.Sprintf("%s · %s · %s", shortDate(cand.Date), truncateRunes(cand.From, 32), truncateRunes(cand.Subject, 60))).FontSize(11.5).TextColor(t.TextMuted)
+						ui.Textf("%s · %s · %s", shortDate(cand.Date), truncateRunes(cand.From, 32), truncateRunes(cand.Subject, 60)).Key(fmt.Sprintf("ar-c-%d", i)).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 					}
 				})
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if ar.running {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Spinner(c)
-					ui.Text(c, a.trf("Läuft: %d von %d", "Running: %d of %d", ar.done, ar.total)).FontSize(12)
+				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Spinner()
+					ui.Text(a.trf("Läuft: %d von %d", "Running: %d of %d", ar.done, ar.total)).Style(s.FontSize(12))
 				})
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if rep := ar.report; rep != nil {
-				ui.Text(c, a.archiveReportText(*rep)).FontSize(12.5).TextColor(t.Success)
+				ui.Text(a.archiveReportText(*rep)).Style(s.FontSize(12.5), s.TextColor(s.Palette.Success))
 				for i, f := range rep.Failed {
 					if i >= 5 {
 						break
 					}
-					ui.Text(c.Key(fmt.Sprintf("ar-f-%d", i)), truncateRunes(f.Subject, 50)+": "+f.Error).FontSize(11.5).TextColor(t.Danger)
+					ui.Text(truncateRunes(f.Subject, 50)+": "+f.Error).Key(fmt.Sprintf("ar-f-%d", i)).Style(s.FontSize(11.5), s.TextColor(s.Palette.Danger))
 				}
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if ar.err != "" {
-				ui.Text(c, ar.err).FontSize(12).TextColor(t.Danger)
+				ui.Text(ar.err).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
 			}
 
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Spacer(c)
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Spacer()
 				previewLbl := a.tr("Vorschau", "Preview")
 				if ar.previewBusy {
 					previewLbl = a.tr("Suche…", "Searching…")
 				}
-				if ui.Button(c.Key("ar-preview"), previewLbl).Clicked() && !ar.previewBusy {
-					a.PreviewArchive(context.Background())
-				}
+				ui.Button(previewLbl).Key("ar-preview").OnClick(func() {
+					if !ar.previewBusy {
+						a.PreviewArchive(context.Background())
+						a.notifyUI()
+					}
+				})
 				runLbl := a.tr("Starten", "Start")
 				if ar.confirm {
 					runLbl = a.tr("Wirklich löschen?", "Really delete?")
@@ -463,9 +482,12 @@ func (a *App) renderArchiveModal(c *ui.Context) {
 				if ar.running {
 					runLbl = a.tr("Läuft…", "Running…")
 				}
-				if ui.PrimaryButton(c.Key("ar-run"), runLbl).Clicked() && !ar.running {
-					a.StartArchiveRun(context.Background())
-				}
+				ui.PrimaryButton(runLbl).Key("ar-run").OnClick(func() {
+					if !ar.running {
+						a.StartArchiveRun(context.Background())
+						a.notifyUI()
+					}
+				})
 			})
 		})
 	})

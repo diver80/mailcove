@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/backend"
@@ -25,7 +26,7 @@ func TestDiverThemeDefaultsAndNeutralMutedText(t *testing.T) {
 		t.Fatalf("unexpected diver-light palette: %+v ok=%v", diverLight, ok)
 	}
 	th := PaletteToUITheme(diver)
-	if th.TextMuted != ui.Hex("#a1a1aa") {
+	if th.TextMuted != s.Hex("#a1a1aa") {
 		t.Fatalf("expected neutral muted gray #a1a1aa in Diver theme, got %+v", th.TextMuted)
 	}
 }
@@ -163,7 +164,12 @@ func TestICSBannerFreeBusyConflictBadge(t *testing.T) {
 		{ID: "same", Title: "Design critique", Start: start.Format(time.RFC3339), End: end.Format(time.RFC3339)},
 		{ID: "decl", Title: "Declined Overlap", Start: start.Format(time.RFC3339), End: end.Format(time.RFC3339), ResponseStatus: "declined"},
 	}
-	tt := ui.NewTester(func(c *ui.Context) { app.renderICSBanner(c, msg) }, 900, 300)
+	tt := ui.NewTester(func() {
+		ui.DynamicOn(func() uint64 { return app.revSignal().Get() }, func(_ uint64) {
+			app.syncSignals()
+			app.renderICSBanner(msg)
+		})
+	}, 900, 300)
 	tt.Frame()
 	if !tt.HasText("✓ You're free") {
 		t.Fatalf("expected free badge when no real conflict exists; texts=%v", tt.Texts())
@@ -176,6 +182,7 @@ func TestICSBannerFreeBusyConflictBadge(t *testing.T) {
 		Start: start.Add(15 * time.Minute).Format(time.RFC3339),
 		End:   start.Add(45 * time.Minute).Format(time.RFC3339),
 	})
+	app.NotifyUI()
 	tt.Frame()
 	if !tt.HasText("⚠ Conflict: Board prep (14:15 – 14:45)") {
 		t.Fatalf("expected conflict badge with overlapping event; texts=%v", tt.Texts())
@@ -185,6 +192,7 @@ func TestICSBannerFreeBusyConflictBadge(t *testing.T) {
 	app.events = app.events[:2]
 	app.calLoadedStart = start.Add(48 * time.Hour)
 	app.calLoadedEnd = start.Add(72 * time.Hour)
+	app.NotifyUI()
 	tt.Frame()
 	if tt.HasText("✓ You're free") || tt.HasText("Conflict") {
 		t.Fatalf("expected no free/busy badge when invite lies outside loaded window; texts=%v", tt.Texts())
