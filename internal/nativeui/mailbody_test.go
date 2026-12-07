@@ -232,7 +232,7 @@ func TestMailBodyRendersHeadless(t *testing.T) {
 	if !ok {
 		t.Fatal("heading not found")
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(pt(r.X+r.W/2, r.Y+r.H/2))
 	tt.Frame()
 	tt.Key(0, ui.KeyJ)
 	loop.drain()

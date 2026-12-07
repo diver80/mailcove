@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/backend"
@@ -54,7 +55,7 @@ func (a *App) modalOpen() bool {
 	}
 	return a.evDetailOpen || a.quickRuleOpen || a.calDelOpen || a.helpOpen || a.moveOpen ||
 		a.arch.open || a.settings.open || a.direct.open || a.subs.open || a.outboxOpen ||
-		a.attPreview.open || a.sendLater.open || a.cmdPalette.Open
+		a.attPreview.open || a.sendLater.open || a.cmdPaletteOpen()
 }
 
 func (a *App) currentKeyContext() keyContext {
@@ -136,134 +137,199 @@ func fitHints(hints []keyHint, avail float32) []keyHint {
 	return hints
 }
 
-// handleShortcuts processes the window's keyboard shortcuts (UI thread, once per frame).
-func (a *App) handleShortcuts(c *ui.Context) {
+// handleShortcuts registers the window's keyboard shortcuts for the active key context.
+func (a *App) handleShortcuts() {
+	c := ui.Current()
 	ctx := context.Background()
 
-	if c.Shortcut(ui.Cmd, ui.KeyK) {
+	ui.Shortcut(ui.Cmd, ui.KeyK, func() {
 		a.ToggleCommandPalette()
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyF) {
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyF, func() {
 		a.focusSearch = true
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyJ) {
+		a.notifyUI()
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyJ, func() {
 		a.showCopilot = !a.showCopilot
 		if a.showCopilot {
 			a.focusChat = true
 		}
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyR) {
+		a.notifyUI()
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyR, func() {
 		a.RefreshAll(ctx)
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyN) {
+		a.notifyUI()
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyN, func() {
 		a.OpenComposeNew()
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyComma) && !a.modalOpen() {
-		a.OpenSettings()
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyZ) && !a.modalOpen() && a.undo != nil {
-		a.PerformUndo(ctx)
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyP) && !a.modalOpen() && a.selectedMsg != nil {
-		a.PrintSelectedMessage(ctx)
-	}
-	// Both calls register every frame; "/" needs Shift on German layouts.
-	helpPlain := c.Shortcut(ui.Cmd, ui.KeySlash)
-	helpShift := c.Shortcut(ui.Cmd|ui.Shift, ui.KeySlash)
-	if helpPlain || helpShift {
+		a.notifyUI()
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyComma, func() {
+		if !a.modalOpen() {
+			a.OpenSettings()
+			a.notifyUI()
+		}
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyZ, func() {
+		if !a.modalOpen() && a.undo != nil {
+			a.PerformUndo(ctx)
+			a.notifyUI()
+		}
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyP, func() {
+		if !a.modalOpen() && a.selectedMsg != nil {
+			a.PrintSelectedMessage(ctx)
+		}
+	})
+	// "/" needs Shift on German layouts.
+	ui.Shortcut(ui.Cmd, ui.KeySlash, func() {
 		a.toggleHelp("all")
+		a.notifyUI()
+	})
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeySlash, func() {
+		a.toggleHelp("all")
+		a.notifyUI()
+	})
+
+	singleKey := func(mods ui.Modifiers, key ui.Key, fn func()) {
+		ui.Shortcut(mods, key, func() {
+			if c.FocusTakesText() || a.modalOpen() {
+				return
+			}
+			fn()
+		})
 	}
 
-	searchPlain := c.Shortcut(0, ui.KeySlash)
-	searchShift := c.Shortcut(ui.Shift, ui.KeySlash)
-	if searchPlain || searchShift {
+	singleKey(0, ui.KeySlash, func() {
 		a.focusSearch = true
-	}
-	if c.Shortcut(0, ui.KeyC) {
+		a.notifyUI()
+	})
+	singleKey(ui.Shift, ui.KeySlash, func() {
+		a.focusSearch = true
+		a.notifyUI()
+	})
+	singleKey(0, ui.KeyC, func() {
 		a.OpenComposeNew()
-	}
-	if c.Shortcut(0, ui.KeyH) {
+		a.notifyUI()
+	})
+	singleKey(0, ui.KeyH, func() {
 		a.toggleHelp("shortcuts")
-	}
+		a.notifyUI()
+	})
 
 	switch a.currentKeyContext() {
 	case keyCtxCalendar:
-		if c.Shortcut(0, ui.KeyN) && !a.readOnly {
-			a.OpenNewEventModal(nil)
-		}
+		singleKey(0, ui.KeyN, func() {
+			if !a.readOnly {
+				a.OpenNewEventModal(nil)
+				a.notifyUI()
+			}
+		})
 		return
 	case keyCtxContacts:
-		if c.Shortcut(0, ui.KeyN) && a.isDirectMode() {
-			a.startNewContact()
-		}
+		singleKey(0, ui.KeyN, func() {
+			if a.isDirectMode() {
+				a.startNewContact()
+				a.notifyUI()
+			}
+		})
 		return
 	case keyCtxList, keyCtxMessage, keyCtxSelection:
 	default:
 		return
 	}
 
-	if c.Shortcut(0, ui.KeyJ) {
+	singleKey(0, ui.KeyJ, func() {
 		a.moveSelection(ctx, 1)
-	}
-	if c.Shortcut(0, ui.KeyK) {
+		a.notifyUI()
+	})
+	singleKey(0, ui.KeyK, func() {
 		a.moveSelection(ctx, -1)
-	}
-	if c.Shortcut(ui.Shift, ui.KeyJ) {
+		a.notifyUI()
+	})
+	singleKey(ui.Shift, ui.KeyJ, func() {
 		a.scrollReader(1)
-	}
-	if c.Shortcut(ui.Shift, ui.KeyK) {
+	})
+	singleKey(ui.Shift, ui.KeyK, func() {
 		a.scrollReader(-1)
-	}
-	if c.Shortcut(0, ui.KeyX) {
+	})
+	singleKey(0, ui.KeyX, func() {
 		a.toggleCheckCurrent(false)
-	}
-	if c.Shortcut(ui.Shift, ui.KeyX) {
+		a.notifyUI()
+	})
+	singleKey(ui.Shift, ui.KeyX, func() {
 		a.toggleCheckCurrent(true)
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyA) && len(a.messages) > 0 {
-		a.ToggleSelectAllVisibleMails()
-	}
-	if c.Shortcut(0, ui.KeyS) {
+		a.notifyUI()
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyA, func() {
+		if !c.FocusTakesText() && !a.modalOpen() && len(a.messages) > 0 {
+			a.ToggleSelectAllVisibleMails()
+			a.notifyUI()
+		}
+	})
+	singleKey(0, ui.KeyS, func() {
 		a.starKey(ctx)
-	}
-	if c.Shortcut(0, ui.KeyU) {
+		a.notifyUI()
+	})
+	singleKey(0, ui.KeyU, func() {
 		a.readKey(ctx)
+		a.notifyUI()
+	})
+	// Delete and Backspace (the Mac's "delete" key) trash like "d". Ignore auto-repeat so a
+	// held key cannot confirm "press again" by itself.
+	trashOnKey := func() {
+		if !c.ShortcutRepeated() {
+			a.trashKey(ctx)
+			a.notifyUI()
+		}
 	}
-	// Delete and Backspace (the Mac's "delete" key) trash like "d"; window shortcuts never see
-	// them while a text field has the focus, and all three are registered every frame. A held
-	// key's auto-repeat counts for nothing: it would confirm "press again" by itself and go on
-	// trashing (in Trash: deleting for good) each mail that opens next.
-	fresh := func(pressed bool) bool { return pressed && !c.ShortcutRepeated() }
-	trashD := fresh(c.Shortcut(0, ui.KeyD))
-	trashDel := fresh(c.Shortcut(0, ui.KeyDelete))
-	trashBack := fresh(c.Shortcut(0, ui.KeyBackspace))
-	if (trashD || trashDel || trashBack) && !c.FocusTakesText() {
-		a.trashKey(ctx)
-	}
-	if c.Shortcut(0, ui.KeyE) {
+	singleKey(0, ui.KeyD, trashOnKey)
+	singleKey(0, ui.KeyDelete, trashOnKey)
+	singleKey(0, ui.KeyBackspace, trashOnKey)
+	singleKey(0, ui.KeyE, func() {
 		a.archiveKey(ctx)
-	}
-	if c.Shortcut(0, ui.KeyV) {
+		a.notifyUI()
+	})
+	singleKey(0, ui.KeyV, func() {
 		a.OpenMovePicker()
+		a.notifyUI()
+	})
+	singleKey(0, ui.KeyR, func() {
+		if a.selectedMsg != nil {
+			a.OpenComposeReply(a.selectedMsg, a.inspectorDraft)
+			a.notifyUI()
+		}
+	})
+	replyAllOnKey := func() {
+		if a.selectedMsg != nil {
+			a.OpenComposeReplyAll(a.selectedMsg, a.inspectorDraft)
+			a.notifyUI()
+		}
 	}
-	if c.Shortcut(0, ui.KeyR) && a.selectedMsg != nil {
-		a.OpenComposeReply(a.selectedMsg, a.inspectorDraft)
-	}
-	if (c.Shortcut(0, ui.KeyA) || c.Shortcut(ui.Shift, ui.KeyR)) && a.selectedMsg != nil {
-		a.OpenComposeReplyAll(a.selectedMsg, a.inspectorDraft)
-	}
-	if c.Shortcut(0, ui.KeyF) && a.selectedMsg != nil {
-		a.OpenComposeForward(a.selectedMsg)
-	}
-	if c.Shortcut(0, ui.KeyQ) && (len(a.CheckedMessageIDs()) > 0 || a.selectedID != "") {
-		a.OpenQuickRuleWizard()
-	}
+	singleKey(0, ui.KeyA, replyAllOnKey)
+	singleKey(ui.Shift, ui.KeyR, replyAllOnKey)
+	singleKey(0, ui.KeyF, func() {
+		if a.selectedMsg != nil {
+			a.OpenComposeForward(a.selectedMsg)
+			a.notifyUI()
+		}
+	})
+	singleKey(0, ui.KeyQ, func() {
+		if len(a.CheckedMessageIDs()) > 0 || a.selectedID != "" {
+			a.OpenQuickRuleWizard()
+			a.notifyUI()
+		}
+	})
 	// Escape is only claimed while there is something to go back from, so it still reaches the
 	// window (e.g. leaving full screen) otherwise.
 	if len(a.CheckedMessageIDs()) > 0 || a.selectedID != "" {
-		if c.Shortcut(0, ui.KeyEscape) {
+		ui.Shortcut(0, ui.KeyEscape, func() {
+			if a.modalOpen() {
+				return
+			}
 			a.escapeKey()
-		}
+			a.notifyUI()
+		})
 	}
 }
 
@@ -273,7 +339,7 @@ func (a *App) toggleHelp(topic string) {
 		return
 	}
 	a.helpTopic = topic
-	a.widgets.helpScroll.Y = 0
+	ensureScroll(&a.widgets.helpScroll).ScrollTo(0, 0)
 	a.helpOpen = true
 }
 
@@ -331,16 +397,18 @@ func (a *App) moveSelection(ctx context.Context, delta int) {
 		return
 	}
 	a.SelectMessage(ctx, id)
-	a.mailList.state.ScrollIntoView(next)
+	if a.mailList.scrollTo != nil {
+		a.mailList.scrollTo(next)
+	}
 }
 
 func (a *App) scrollReader(dir int) {
-	st := &a.widgets.inspectorScroll
-	y := st.Y + float32(dir)*readerScrollStep
-	if st.MaxY > 0 {
-		y = min(y, st.MaxY)
+	st := ensureScroll(&a.widgets.inspectorScroll)
+	y := st.Y() + float32(dir)*readerScrollStep
+	if st.MaxY() > 0 {
+		y = min(y, st.MaxY())
 	}
-	st.ScrollTo(st.X, max(y, 0), ui.Smooth)
+	st.ScrollTo(st.X(), max(y, 0), ui.Smooth)
 }
 
 func (a *App) toggleCheckCurrent(shiftRange bool) {
@@ -591,21 +659,22 @@ func (a *App) shortcutHelpRows() []keyHint {
 	}
 }
 
-func (a *App) renderShortcutHelp(c *ui.Context) {
-	t := c.Theme()
-	ui.Column(c).FillWidth().Padding(10, 12).Radius(8).Background(t.Background).Border(1, t.Border).Gap(6).Children(func() {
-		ui.Text(c, a.tr("6. Tastenkürzel", "6. Keyboard Shortcuts")).FontSize(12.5).Bold()
-		ui.Text(c, a.tr(
+func (a *App) renderShortcutHelp() {
+	ui.Column().Style(s.Width(s.Fill), s.Padding(10, 12), s.Radius(8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(6)).Children(func() {
+		ui.Text(a.tr("6. Tastenkürzel", "6. Keyboard Shortcuts")).Style(s.FontSize(12.5), s.FontWeight(s.Bold))
+		ui.Text(a.tr(
 			"Einzeltasten wirken nur, wenn kein Eingabefeld aktiv ist. Die Fußleiste zeigt jeweils die passenden Kürzel.",
 			"Single keys only act while no text field has focus. The footer always shows the shortcuts that apply.",
-		)).FontSize(11.5).TextColor(t.TextMuted)
+		)).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, row := range a.shortcutHelpRows() {
-			ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Row(c).Width(110).Shrink(0).Children(func() {
-					ui.Text(c, row.Keys).Font("monospace").FontSize(11).Bold().SingleLine().
-						Padding(1, 6).Radius(4).Background(t.Surface).Border(1, t.Border)
+			ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(s.Width(110), s.NoShrink(true)).Children(func() {
+					ui.Text(row.Keys).Style(s.Font("monospace"), s.FontSize(11), s.FontWeight(s.Bold), s.SingleLine(true), s.Padding(1, 6), s.Radius(4), s.Background(s.Palette.
+						Surface), s.BorderWidth(1), s.BorderColor(s.Palette.
+						Border))
 				})
-				ui.Text(c, row.Label).FontSize(12).TextColor(t.TextMuted).Grow(1)
+				ui.Text(row.Label).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1))
 			})
 		}
 	})

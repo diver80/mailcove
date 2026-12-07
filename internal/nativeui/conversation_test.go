@@ -49,7 +49,7 @@ func TestConversationInReadingPane(t *testing.T) {
 	if !ok {
 		t.Fatal("older mail row not found")
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(pt(r.X+r.W/2, r.Y+r.H/2))
 	tt.Frame()
 	if !loop.waitUntil(t, 3*time.Second, func() bool { it := app.conversation.open["m0"]; return it != nil && it.detail != nil }) {
 		t.Fatal("unfolded mail not loaded")

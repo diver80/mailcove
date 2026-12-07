@@ -2,10 +2,11 @@ package nativeui
 
 import (
 	"context"
-	"fmt"
+
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/backend"
@@ -139,71 +140,73 @@ func (a *App) markConversationRead(id string) {
 }
 
 // renderConversationGroup draws folded/unfolded conversation mails (UI thread).
-func (a *App) renderConversationGroup(c *ui.Context, key, title string, msgs []backend.ConversationMessage) {
+func (a *App) renderConversationGroup(key, title string, msgs []backend.ConversationMessage) {
 	if len(msgs) == 0 {
 		return
 	}
-	t := c.Theme()
-	ui.Column(c.Key("conv-" + key)).FillWidth().Gap(4).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Icon(c, iconThread).Size(13, 13).TextColor(t.TextMuted)
-			ui.Text(c, title).FontSize(11.5).Bold().TextColor(t.TextMuted)
+
+	ui.Column().Key("conv-"+key).Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+			ui.Icon(iconThread).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
+			ui.Text(title).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted))
 		})
 		for _, m := range msgs {
-			a.renderConversationMail(c, m)
+			a.renderConversationMail(m)
 		}
 	})
 }
 
-func (a *App) renderConversationMail(c *ui.Context, m backend.ConversationMessage) {
-	t := c.Theme()
+func (a *App) renderConversationMail(m backend.ConversationMessage) {
 	it := a.conversation.open[m.ID]
-	ui.Column(c.Key("conv-mail-"+m.ID)).FillWidth().Radius(8).Border(1, t.Border).Children(func() {
-		head := ui.ButtonBase(c.Key("conv-head-"+m.ID)).FillWidth().Padding(7, 10).Radius(8).
+	ui.Column().Key("conv-mail-"+m.ID).Style(s.Width(s.Fill), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
+		head := ui.ButtonBase().Key("conv-head-"+m.ID).Style(s.Width(s.Fill), s.Padding(7, 10), s.Radius(8)).
 			Label(a.tr("Mail auf- oder zuklappen", "Unfold or fold the email"))
 		head.Children(func() {
-			ui.Column(c).FillWidth().Gap(2).Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
 					if m.Unread {
-						statusDot(c, t.Accent, 6)
+						statusDot(s.Palette.Accent, 6)
 					}
-					from := ui.Text(c, shortSender(m.From)).FontSize(12).Grow(1).MinWidth(0).SingleLine()
+					fromAttrs := []s.Attr{s.FontSize(12), s.Grow(1), s.MinWidth(0), s.SingleLine(true)}
 					if m.Unread {
-						from.Bold()
+						fromAttrs = append(fromAttrs, s.FontWeight(s.Bold))
 					}
+					ui.Text(shortSender(m.From)).Style(fromAttrs...)
 					if m.Folder != "" && !strings.EqualFold(m.Folder, "INBOX") {
-						miniTag(c, m.Folder, t.TextMuted, t.Surface)
+						miniTag(m.Folder, s.Palette.TextMuted, s.Palette.Surface)
 					}
-					ui.Text(c, formatRelTimeLang(m.Date, a.uiLang())).FontSize(11).TextColor(t.TextMuted).Shrink(0)
+					ui.Text(formatRelTimeLang(m.Date, a.uiLang())).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 				})
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if it == nil && m.Snippet != "" {
-					ui.Text(c, m.Snippet).FontSize(11.5).TextColor(t.TextMuted).MaxLines(2)
+					ui.Text(m.Snippet).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.MaxLines(2))
 				}
 			})
 		})
-		if head.Clicked() {
+		head.OnClick(func() {
 			a.toggleConversationMail(context.Background(), m)
-		}
+		})
 		if it == nil {
 			return
 		}
-		ui.Column(c).FillWidth().Padding(4, 12, 10, 12).Gap(6).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(4, 12, 10, 12), s.Gap(6)).Children(func() {
+			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch {
 			case it.loading:
-				ui.Spinner(c)
+				ui.Spinner()
 			case it.err != "":
-				ui.Text(c, it.err).FontSize(12).TextColor(t.Danger)
+				ui.Text(it.err).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
 			case it.detail != nil:
 				md := it.body.Markdown
 				if strings.TrimSpace(md) == "" {
-					ui.Text(c, a.tr("(Kein Textinhalt)", "(No text content)")).FontSize(12).TextColor(t.TextMuted)
+					ui.Text(a.tr("(Kein Textinhalt)", "(No text content)")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 				} else {
-					a.renderBodyMarkdown(c, "conv-body-"+m.ID, md, it.body.MarkdownSig)
+					a.renderBodyMarkdown("conv-body-"+m.ID, md, it.body.MarkdownSig)
 				}
-				ui.Row(c).Gap(6).Children(func() {
-					if ui.Button(c.Key("conv-open-"+m.ID), a.tr("Öffnen", "Open")).Clicked() {
+				ui.Row().Style(s.Gap(6)).Children(func() {
+					ui.Button(a.tr("Öffnen", "Open")).Key("conv-open-" + m.ID).OnClick(func() {
 						a.SelectMessage(context.Background(), m.ID)
-					}
+					})
 				})
 			}
 		})
@@ -234,10 +237,9 @@ func (a *App) conversationSize(id string) int {
 }
 
 // threadBadge shows how many mails a list row's conversation holds.
-func threadBadge(c *ui.Context, n int) {
-	t := c.Theme()
-	ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Icon(c, iconThread).Size(11, 11).TextColor(t.TextMuted)
-		ui.Text(c, fmt.Sprintf("%d", n)).FontSize(10.5).TextColor(t.TextMuted)
+func threadBadge(n int) {
+	ui.Row().Style(s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		ui.Icon(iconThread).Style(s.Width(11), s.Height(11), s.TextColor(s.Palette.TextMuted))
+		ui.Textf("%d", n).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
 	})
 }

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/ai"
@@ -389,40 +390,43 @@ func (a *App) undoComposeAIApply() {
 	a.composeDirtyAt = time.Now()
 }
 
-func (a *App) renderComposeAIAssist(c *ui.Context) {
+func (a *App) renderComposeAIAssist() {
 	if !a.composeAIOpen {
 		return
 	}
 	if !a.isPhone() {
-		a.renderComposeAIPanel(c)
+		a.renderComposeAIPanel()
 		return
 	}
-	t := c.Theme()
+
 	hasReplySource := a.composeSourceMsg != nil || a.composeReplyTo != ""
 	modelHint := strings.TrimSpace(a.agentModel)
 	if modelHint == "" {
 		modelHint = strings.TrimSpace(a.agentBackend)
 	}
 
-	ui.Column(c.Key("cmp-ai-box")).FillWidth().Padding(8, 10).Radius(8).
-		Background(withAlpha(t.Accent, 0.08)).Border(1, withAlpha(t.Accent, 0.40)).Gap(6).Children(func() {
+	ui.Column().Key("cmp-ai-box").Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(8), s.Background(withAlpha(s.Palette.
+		Accent, 0.08)), s.BorderWidth(1), s.BorderColor(withAlpha(s.Palette.
+		Accent, 0.40)), s.Gap(6)).Children(func() {
 		// Header row: title + close always stay visible; model badge / Undo wrap cleanly below if needed.
-		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconSparkles).Size(13, 13).TextColor(t.Accent).Shrink(0)
-			ui.Text(c, a.tr("KI-Hilfe beim Schreiben", "AI Writing Assistant")).FontSize(12).Bold().TextColor(t.Accent).Grow(1).MinWidth(0).SingleLine()
-			if ui.Button(c.Key("cmp-ai-close"), "✕").Padding(2, 6).Clicked() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Icon(iconSparkles).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.Accent), s.NoShrink(true))
+			ui.Text(a.tr("KI-Hilfe beim Schreiben", "AI Writing Assistant")).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+			// TODO(mygo 1.0): this handler changes a.composeAIOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			ui.Button("✕").Key("cmp-ai-close").Style(s.Padding(2, 6)).OnClick(func() {
 				a.composeAIOpen = false
-			}
+			})
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if modelHint != "" || (a.composeAIUndoReady && !a.composeAILoading) {
-			ui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				if modelHint != "" {
-					pillBadge(c, truncateText(modelHint, 24), withAlpha(t.Accent, 0.14), t.TextMuted)
+					pillBadge(truncateText(modelHint, 24), withAlpha(s.Palette.Accent, 0.14), s.Palette.TextMuted)
 				}
 				if a.composeAIUndoReady && !a.composeAILoading {
-					if ui.Button(c.Key("cmp-ai-undo"), a.tr("↶ KI-Text rückgängig", "↶ Undo AI text")).Padding(2, 7).Clicked() {
+					ui.Button(a.tr("↶ KI-Text rückgängig", "↶ Undo AI text")).Key("cmp-ai-undo").Style(s.Padding(2, 7)).OnClick(func() {
 						a.undoComposeAIApply()
-					}
+					})
 				}
 			})
 		}
@@ -430,111 +434,134 @@ func (a *App) renderComposeAIAssist(c *ui.Context) {
 		// Prompt input + Generate button
 		ph := a.tr("Anweisung an die KI…", "Prompt for AI…")
 		// Multi-line, growing with the notes: Return breaks the line, ⌘↩ generates.
-		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.End).Children(func() {
-			in := ui.TextArea(c.Key("cmp-ai-prompt"), &a.composeAIPrompt).Placeholder(ph).Grow(1).MinWidth(0).
-				MinHeight(0).Lines(1, 10).CaretWidth(2)
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.End)).Children(func() {
+			in := a.textArea(&a.composeAIPrompt).Placeholder(ph).Lines(1, 10)
+			in.Key("cmp-ai-prompt").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.CaretWidth(2))
 			if a.focusComposeAI {
-				in.Focus()
+				in.AutoFocus()
 				a.focusComposeAI = false
 			}
+			in.OnShortcut(ui.Cmd, ui.KeyEnter, func() {
+				a.composeAIHandledEnter = true
+				if !a.composeAILoading {
+					a.RunComposeAI(context.Background(), "", "")
+					a.notifyUI()
+				}
+			})
 			goLabel := a.tr("Generieren", "Generate")
 			if a.composeAILoading {
 				goLabel = a.tr("Läuft…", "Working…")
 			}
-			goClicked := ui.PrimaryButton(c.Key("cmp-ai-go"), goLabel).Tooltip(a.tr("Generieren (⌘↩)", "Generate (⌘↩)")).Clicked()
-			if sc := in.Shortcut(ui.Cmd, ui.KeyEnter); sc {
-				a.composeAIHandledEnter = true
+			ui.PrimaryButton(goLabel).Key("cmp-ai-go").Tooltip(a.tr("Generieren (⌘↩)", "Generate (⌘↩)")).OnClick(func() {
 				if !a.composeAILoading {
 					a.RunComposeAI(context.Background(), "", "")
+					a.notifyUI()
 				}
-			} else if goClicked && !a.composeAILoading {
-				a.RunComposeAI(context.Background(), "", "")
-			}
+			})
 		})
 
 		// 1-click quick actions
-		ui.Row(c).FillWidth().Gap(5).Wrap().AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(5), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			if hasReplySource {
-				if ui.Button(c.Key("cmp-ai-reply"), a.tr("Antwort entwerfen", "Draft Reply")).Padding(3, 8).Clicked() && !a.composeAILoading {
-					a.RunComposeAI(context.Background(), "draft_reply", "")
+				ui.Button(a.tr("Antwort entwerfen", "Draft Reply")).Key("cmp-ai-reply").Style(s.Padding(3, 8)).OnClick(func() {
+					if !a.composeAILoading {
+						a.RunComposeAI(context.Background(), "draft_reply", "")
+						a.notifyUI()
+					}
+				})
+			}
+			ui.Button(a.tr("Verbessern", "Polish")).Key("cmp-ai-improve").Style(s.Padding(3, 8)).OnClick(func() {
+				if !a.composeAILoading {
+					a.RunComposeAI(context.Background(), "improve_draft", "")
+					a.notifyUI()
 				}
-			}
-			if ui.Button(c.Key("cmp-ai-improve"), a.tr("Verbessern", "Polish")).Padding(3, 8).Clicked() && !a.composeAILoading {
-				a.RunComposeAI(context.Background(), "improve_draft", "")
-			}
-			if ui.Button(c.Key("cmp-ai-short"), a.tr("Kürzer", "Shorter")).Padding(3, 8).Clicked() && !a.composeAILoading {
-				a.RunComposeAI(context.Background(), "improve_draft", "kurz")
-			}
-			if ui.Button(c.Key("cmp-ai-formal"), a.tr("Formeller", "More Formal")).Padding(3, 8).Clicked() && !a.composeAILoading {
-				a.RunComposeAI(context.Background(), "improve_draft", "formal")
-			}
-			if ui.Button(c.Key("cmp-ai-trans"), "DE ⇄ EN").Padding(3, 8).Tooltip(a.tr("Entwurf zwischen Deutsch und Englisch übersetzen", "Translate draft between German and English")).Clicked() && !a.composeAILoading {
-				a.RunComposeAI(context.Background(), "translate_draft", "")
-			}
-			if ui.Button(c.Key("cmp-ai-review"), a.tr("Prüfen", "Review")).Padding(3, 8).Tooltip(a.tr("Antwort auf fehlende Punkte, Tonfall & vergessene Anhänge prüfen", "Check reply for missed questions, tone & forgotten attachments")).Clicked() && !a.composeAILoading {
-				a.RunComposeAI(context.Background(), "review_draft", "")
-			}
+			})
+			ui.Button(a.tr("Kürzer", "Shorter")).Key("cmp-ai-short").Style(s.Padding(3, 8)).OnClick(func() {
+				if !a.composeAILoading {
+					a.RunComposeAI(context.Background(), "improve_draft", "kurz")
+					a.notifyUI()
+				}
+			})
+			ui.Button(a.tr("Formeller", "More Formal")).Key("cmp-ai-formal").Style(s.Padding(3, 8)).OnClick(func() {
+				if !a.composeAILoading {
+					a.RunComposeAI(context.Background(), "improve_draft", "formal")
+					a.notifyUI()
+				}
+			})
+			ui.Button("DE ⇄ EN").Key("cmp-ai-trans").Style(s.Padding(3, 8)).Tooltip(a.tr("Entwurf zwischen Deutsch und Englisch übersetzen", "Translate draft between German and English")).OnClick(func() {
+				if !a.composeAILoading {
+					a.RunComposeAI(context.Background(), "translate_draft", "")
+					a.notifyUI()
+				}
+			})
+			ui.Button(a.tr("Prüfen", "Review")).Key("cmp-ai-review").Style(s.Padding(3, 8)).Tooltip(a.tr("Antwort auf fehlende Punkte, Tonfall & vergessene Anhänge prüfen", "Check reply for missed questions, tone & forgotten attachments")).OnClick(func() {
+				if !a.composeAILoading {
+					a.RunComposeAI(context.Background(), "review_draft", "")
+					a.notifyUI()
+				}
+			})
 		})
 
-		a.renderComposeAIOutput(c)
+		a.renderComposeAIOutput()
 	})
 }
 
 // renderComposeAIPanel is the desktop compose window's AI side panel, in the shared side-panel
 // look: header with the model pill, quick actions as a list, the result, and the prompt
 // composer pinned to the bottom.
-func (a *App) renderComposeAIPanel(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderComposeAIPanel() {
 	hasReplySource := a.composeSourceMsg != nil || a.composeReplyTo != ""
 	busy := a.composeAILoading
-	ui.Column(c.Key("cmp-ai-box")).Fill().Background(t.Surface).Children(func() {
-		a.sidePanelHeader(c, "cmp-ai-hd", iconSparkles, a.tr("KI-Hilfe beim Schreiben", "AI Writing Assistant"),
-			func() { a.renderCopilotModelPill(c, "cmp-ai-model-pill") },
+	ui.Column().Key("cmp-ai-box").Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Surface)).Children(func() {
+		a.sidePanelHeader("cmp-ai-hd", iconSparkles, a.tr("KI-Hilfe beim Schreiben", "AI Writing Assistant"),
+			func() { a.renderCopilotModelPill("cmp-ai-model-pill") },
 			func() {
 				if a.composeAIUndoReady && !busy {
-					if iconBtn(c.Key("cmp-ai-undo"), iconUndo, a.tr("KI-Text rückgängig", "Undo AI text"), t.TextMuted, false).Clicked() {
+					// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
+					iconBtn("", iconUndo, a.tr("KI-Text rückgängig", "Undo AI text"), s.Palette.TextMuted, false).OnClick(func() {
 						a.undoComposeAIApply()
-					}
+					})
 				}
 			},
 			"", func() { a.composeAIOpen = false })
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.copilotModelOpen {
-			ui.Column(c.Key("cmp-ai-settings")).FillWidth().Padding(10, 12).Gap(8).Background(t.Background).
-				BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-				a.renderCopilotModelSettings(c)
+			ui.Column().Key("cmp-ai-settings").Style(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8), s.Background(s.Palette.Background), s.BorderColor(s.Palette.
+				Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+				a.renderCopilotModelSettings()
 			})
 		}
-		ui.Scroll(c.Key("cmp-ai-scroll")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Padding(12).Gap(8).Children(func() {
-				a.renderComposeAIOutput(c)
-				sidePanelSectionLabel(c, a.tr("Schnellaktionen", "Quick actions"))
+		ui.ScrollView().Key("cmp-ai-scroll").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(8)).Children(func() {
+				a.renderComposeAIOutput()
+				sidePanelSectionLabel(a.tr("Schnellaktionen", "Quick actions"))
 				if hasReplySource {
-					if sidePanelSuggestion(c, "cmp-ai-reply", iconReply, a.tr("Antwort entwerfen", "Draft Reply"), a.tr("Antwort auf die Original-Mail", "Reply to the original email"), busy) {
+					a.sidePanelSuggestion("cmp-ai-reply", iconReply, a.tr("Antwort entwerfen", "Draft Reply"), a.tr("Antwort auf die Original-Mail", "Reply to the original email"), busy, func() {
 						a.RunComposeAI(context.Background(), "draft_reply", "")
-					}
+					})
 				}
-				if sidePanelSuggestion(c, "cmp-ai-improve", iconSparkles, a.tr("Verbessern", "Polish"), a.tr("Klarer und flüssiger formulieren", "Clearer, smoother wording"), busy) {
+				a.sidePanelSuggestion("cmp-ai-improve", iconSparkles, a.tr("Verbessern", "Polish"), a.tr("Klarer und flüssiger formulieren", "Clearer, smoother wording"), busy, func() {
 					a.RunComposeAI(context.Background(), "improve_draft", "")
-				}
-				if sidePanelSuggestion(c, "cmp-ai-short", iconPen, a.tr("Kürzer", "Shorter"), a.tr("Auf das Wesentliche kürzen", "Cut to the essentials"), busy) {
+				})
+				a.sidePanelSuggestion("cmp-ai-short", iconPen, a.tr("Kürzer", "Shorter"), a.tr("Auf das Wesentliche kürzen", "Cut to the essentials"), busy, func() {
 					a.RunComposeAI(context.Background(), "improve_draft", "kurz")
-				}
-				if sidePanelSuggestion(c, "cmp-ai-formal", iconPen, a.tr("Formeller", "More Formal"), a.tr("Höflicher, geschäftlicher Ton", "Polite, business tone"), busy) {
+				})
+				a.sidePanelSuggestion("cmp-ai-formal", iconPen, a.tr("Formeller", "More Formal"), a.tr("Höflicher, geschäftlicher Ton", "Polite, business tone"), busy, func() {
 					a.RunComposeAI(context.Background(), "improve_draft", "formal")
-				}
-				if sidePanelSuggestion(c, "cmp-ai-trans", iconGlobe, "DE ⇄ EN", a.tr("Zwischen Deutsch & Englisch übersetzen", "Translate draft between German & English"), busy) {
+				})
+				a.sidePanelSuggestion("cmp-ai-trans", iconGlobe, "DE ⇄ EN", a.tr("Zwischen Deutsch & Englisch übersetzen", "Translate draft between German & English"), busy, func() {
 					a.RunComposeAI(context.Background(), "translate_draft", "")
-				}
-				if sidePanelSuggestion(c, "cmp-ai-review", iconShieldChk, a.tr("Prüfen", "Review"), a.tr("Fehlende Punkte, Tonfall, vergessene Anhänge", "Missed questions, tone, forgotten attachments"), busy) {
+				})
+				a.sidePanelSuggestion("cmp-ai-review", iconShieldChk, a.tr("Prüfen", "Review"), a.tr("Fehlende Punkte, Tonfall, vergessene Anhänge", "Missed questions, tone, forgotten attachments"), busy, func() {
 					a.RunComposeAI(context.Background(), "review_draft", "")
-				}
+				})
 			})
 		})
 		goLabel := a.tr("Generieren", "Generate")
 		if busy {
 			goLabel = a.tr("Läuft…", "Working…")
 		}
-		res := sidePanelComposer(c, sidePanelComposerOpts{
+		a.sidePanelComposer(sidePanelComposerOpts{
 			Key:         "cmp-ai-prompt",
 			Text:        &a.composeAIPrompt,
 			Placeholder: a.tr("Was soll die KI schreiben oder ändern?", "What should the AI write or change?"),
@@ -544,62 +571,68 @@ func (a *App) renderComposeAIPanel(c *ui.Context) {
 			SendIcon:    iconSparkles,
 			SendTip:     a.tr("Generieren (⌘↩)", "Generate (⌘↩)"),
 			Hint:        a.tr("⌘↩ zum Generieren", "⌘↩ to generate"),
+			OnSubmit: func(viaShortcut bool) {
+				if viaShortcut {
+					a.composeAIHandledEnter = true
+				}
+				a.RunComposeAI(context.Background(), "", "")
+			},
 		})
-		if res.Shortcut {
-			a.composeAIHandledEnter = true
-		}
-		if res.Submitted() && !busy {
-			a.RunComposeAI(context.Background(), "", "")
-		}
 	})
 }
 
 // renderComposeAIOutput shows progress, errors, review notes and the suggested text.
-func (a *App) renderComposeAIOutput(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderComposeAIOutput() {
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.composeAILoading {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Padding(4, 0).Children(func() {
-			ui.Spinner(c)
-			ui.Text(c, a.tr("KI formuliert Vorschlag…", "AI is drafting suggestion…")).FontSize(11.5).TextColor(t.TextMuted)
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Padding(4, 0)).Children(func() {
+			ui.Spinner()
+			ui.Text(a.tr("KI formuliert Vorschlag…", "AI is drafting suggestion…")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 		})
 	}
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.composeAIError != "" {
-		ui.Text(c, a.composeAIError).FontSize(11.5).TextColor(t.Danger)
+		ui.Text(a.composeAIError).Style(s.FontSize(11.5), s.TextColor(s.Palette.Danger))
 	}
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(a.composeAIReview) > 0 {
-		ui.Column(c.Key("cmp-ai-review-box")).FillWidth().Padding(6, 8).Radius(6).
-			Background(withAlpha(t.Warning, 0.12)).Border(1, withAlpha(t.Warning, 0.40)).Gap(3).Children(func() {
-			ui.Text(c, a.tr("KI-Prüfhinweise:", "AI review notes:")).FontSize(11.5).Bold().TextColor(t.Warning)
+		ui.Column().Key("cmp-ai-review-box").Style(s.Width(s.Fill), s.Padding(6, 8), s.Radius(6), s.Background(withAlpha(s.Palette.
+			Warning, 0.12)), s.BorderWidth(1), s.BorderColor(withAlpha(s.Palette.
+			Warning, 0.40)), s.Gap(3)).Children(func() {
+			ui.Text(a.tr("KI-Prüfhinweise:", "AI review notes:")).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.Warning))
 			for _, issue := range a.composeAIReview {
-				ui.Text(c, "• "+issue).FontSize(11.5).TextColor(t.Text)
+				ui.Text("• "+issue).Style(s.FontSize(11.5), s.TextColor(s.Palette.Text))
 			}
 		})
 	}
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.composeAIResult != "" {
-		ui.Column(c.Key("cmp-ai-preview")).FillWidth().Padding(8, 10).Radius(6).
-			Background(t.Background).Border(1, t.Border).Gap(6).Children(func() {
+		ui.Column().Key("cmp-ai-preview").Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(6), s.Background(s.Palette.
+			Background), s.BorderWidth(1), s.BorderColor(s.Palette.
+			Border), s.Gap(6)).Children(func() {
 			if a.composeAISubject != "" {
-				ui.Text(c, a.tr("Betreff: ", "Subject: ")+a.composeAISubject).FontSize(11.5).Bold().TextColor(t.Accent).Selectable()
+				ui.Text(a.tr("Betreff: ", "Subject: ")+a.composeAISubject).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent)).Selectable()
 			}
-			ui.Scroll(c.Key("cmp-ai-prev-scroll")).FillWidth().MaxHeight(140).Children(func() {
-				ui.Text(c, a.composeAIResult).FontSize(12).TextColor(t.Text).Selectable()
+			ui.ScrollView().Key("cmp-ai-prev-scroll").Style(s.Width(s.Fill), s.MaxHeight(140)).Children(func() {
+				ui.Text(a.composeAIResult).Style(s.FontSize(12), s.TextColor(s.Palette.Text)).Selectable()
 			})
-			ui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
-				if ui.PrimaryButton(c.Key("cmp-ai-apply"), a.tr("Übernehmen", "Use Draft")).Tooltip(a.tr("Ersetzt deinen Entwurfstext (Signatur & Zitat bleiben erhalten)", "Replaces your draft text (keeps signature & reply quote)")).Clicked() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ui.PrimaryButton(a.tr("Übernehmen", "Use Draft")).Key("cmp-ai-apply").Tooltip(a.tr("Ersetzt deinen Entwurfstext (Signatur & Zitat bleiben erhalten)", "Replaces your draft text (keeps signature & reply quote)")).OnClick(func() {
 					a.applyComposeAIResult(true)
-				}
-				if ui.Button(c.Key("cmp-ai-insert"), a.tr("Einfügen", "Insert")).Tooltip(a.tr("Fügt den Text zusätzlich an der Cursorposition ein", "Inserts text without replacing existing draft")).Clicked() {
+				})
+				ui.Button(a.tr("Einfügen", "Insert")).Key("cmp-ai-insert").Tooltip(a.tr("Fügt den Text zusätzlich an der Cursorposition ein", "Inserts text without replacing existing draft")).OnClick(func() {
 					a.applyComposeAIResult(false)
-				}
-				ui.Spacer(c)
-				if ui.Button(c.Key("cmp-ai-discard"), a.tr("Verwerfen", "Dismiss")).Clicked() {
+				})
+				ui.Spacer()
+				// TODO(mygo 1.0): this handler changes a.composeAIResult, a.composeAISubject, a.composeAIReview, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				ui.Button(a.tr("Verwerfen", "Dismiss")).Key("cmp-ai-discard").OnClick(func() {
 					a.composeAIResult = ""
 					a.composeAISubject = ""
 					a.composeAIReview = nil
-				}
+				})
 			})
 		})
 	}

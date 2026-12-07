@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -32,7 +33,7 @@ func (a *App) reloadPGPKeys() {
 	}
 }
 
-func (a *App) renderDirectSMIMETab(c *ui.Context) {
+func (a *App) renderDirectSMIMETab() {
 	d := &a.direct
 	if !d.smimeLoaded && a.opts.Direct != nil {
 		a.reloadSMIMECerts()
@@ -41,61 +42,63 @@ func (a *App) renderDirectSMIMETab(c *ui.Context) {
 		a.reloadPGPKeys()
 	}
 
-	pillTabs(c, "sec-subtab", &d.secSubTab, []string{
+	a.pillTabs("sec-subtab", &d.secSubTab, []string{
 		a.tr("S/MIME (Zertifikate)", "S/MIME (Certificates)"),
 		a.tr("OpenPGP (PGP/MIME)", "OpenPGP (PGP/MIME)"),
 	}, false, true)
 
 	if d.secSubTab == 1 {
-		a.renderDirectPGPTab(c)
+		a.renderDirectPGPTab()
 		return
 	}
-	a.renderDirectSMIMESection(c)
+	a.renderDirectSMIMESection()
 }
 
-func (a *App) renderDirectSMIMESection(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderDirectSMIMESection() {
 	d := &a.direct
 
-	ui.Text(c, a.tr(
+	ui.Text(a.tr(
 		"S/MIME-Zertifikate für digitales Signieren, Prüfen, Ver- und Entschlüsseln. Private Schlüssel werden sicher im System-Schlüsselbund gespeichert.",
 		"S/MIME certificates for digital signing, verification, encryption & decryption. Private keys are stored securely in your OS keychain.",
-	)).FontSize(12).TextColor(t.TextMuted)
+	)).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if d.smimeMsg != "" {
-		clr := t.Success
+		clr := s.Palette.Success
 		if d.smimeErr {
-			clr = t.Danger
+			clr = s.Palette.Danger
 		}
-		ui.Text(c, d.smimeMsg).FontSize(12).TextColor(clr)
+		ui.Text(d.smimeMsg).Style(s.FontSize(12), s.TextColor(clr))
 	}
 
 	// Section 1: Personal .p12/.pfx identity certificates
-	ui.Column(c.Key("smime-id-sec")).FillWidth().Padding(12).Radius(8).Background(t.Background).Border(1, t.Border).Gap(8).Children(func() {
-		ui.Text(c, a.tr("Eigene Zertifikate (.p12 / .pfx)", "Personal Certificates (.p12 / .pfx)")).FontSize(13).Bold()
+	ui.Column().Key("smime-id-sec").Style(s.Width(s.Fill), s.Padding(12), s.Radius(8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(8)).Children(func() {
+		ui.Text(a.tr("Eigene Zertifikate (.p12 / .pfx)", "Personal Certificates (.p12 / .pfx)")).Style(s.FontSize(13), s.FontWeight(s.Bold))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(d.smimeIdentities) == 0 {
-			ui.Text(c, a.tr("Noch kein eigenes S/MIME-Zertifikat importiert.", "No personal S/MIME certificate imported yet.")).FontSize(12).TextColor(t.TextMuted)
+			ui.Text(a.tr("Noch kein eigenes S/MIME-Zertifikat importiert.", "No personal S/MIME certificate imported yet.")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		} else {
 			for i, id := range d.smimeIdentities {
 				idCopy := id
-				ui.Row(c.Key(fmt.Sprintf("sm-id-%d", i))).FillWidth().Padding(8, 10).Radius(6).Background(t.Surface).Border(1, t.Border).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, iconLock).Size(14, 14).TextColor(t.Success)
-					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(c, idCopy.Email+" · "+idCopy.Subject).FontSize(12.5).Bold().SingleLine()
-						ui.Text(c, a.trf("Aussteller: %s · Gültig bis: %s", "Issuer: %s · Valid until: %s", idCopy.Issuer, truncateText(idCopy.NotAfter, 10))).FontSize(11).TextColor(t.TextMuted).SingleLine()
+				ui.Row().Key(fmt.Sprintf("sm-id-%d", i)).Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(6), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Icon(iconLock).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.Success))
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+						ui.Text(idCopy.Email+" · "+idCopy.Subject).Style(s.FontSize(12.5), s.FontWeight(s.Bold), s.SingleLine(true))
+						ui.Text(a.trf("Aussteller: %s · Gültig bis: %s", "Issuer: %s · Valid until: %s", idCopy.Issuer, truncateText(idCopy.NotAfter, 10))).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 					})
-					if iconBtn(c.Key(fmt.Sprintf("sm-id-del-%d", i)), iconTrash, a.tr("Zertifikat entfernen", "Remove certificate"), t.Danger, false).Clicked() {
+					iconBtn(fmt.Sprintf("sm-id-del-%d", i), iconTrash, a.tr("Zertifikat entfernen", "Remove certificate"), s.Palette.Danger, false).OnClick(func() {
 						_ = a.opts.Direct.DeleteSMIMEIdentity(idCopy.Email)
 						a.reloadSMIMECerts()
 						d.smimeMsg = a.trf("Zertifikat für %s entfernt", "Removed certificate for %s", idCopy.Email)
 						d.smimeErr = false
-					}
+						a.notifyUI()
+					})
 				})
 			}
 		}
 
-		ui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
-			if ui.Button(c.Key("sm-p12-pick"), a.tr(".p12/.pfx wählen…", "Choose .p12/.pfx…")).Clicked() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
+			ui.Button(a.tr(".p12/.pfx wählen…", "Choose .p12/.pfx…")).Key("sm-p12-pick").OnClick(func() {
 				a.pickFile(FilePickRequest{
 					Mode:  "open",
 					Title: a.tr("S/MIME-Zertifikat (.p12/.pfx) auswählen", "Select S/MIME Certificate (.p12/.pfx)"),
@@ -104,16 +107,20 @@ func (a *App) renderDirectSMIMESection(c *ui.Context) {
 						a.direct.smimeP12Path = paths[0]
 					}
 				})
-			}
-			ui.TextInput(c.Key("sm-p12-path"), &d.smimeP12Path).Placeholder("~/cert.p12").Grow(1)
-			ui.TextInput(c.Key("sm-p12-pass"), &d.smimeP12Pass).Password().Placeholder(a.tr("Passwort", "Password")).Width(135)
-			impBtn := ui.PrimaryButton(c.Key("sm-p12-imp"), a.tr("Importieren", "Import"))
+			})
+			a.textInput(&d.smimeP12Path).Placeholder("~/cert.p12").Key("sm-p12-path").Style(s.Grow(1))
+			a.textInput(&d.smimeP12Pass).Password(true).Placeholder(a.tr("Passwort", "Password")).Key("sm-p12-pass").Style(s.Width(135))
+			impBtn := ui.PrimaryButton(a.tr("Importieren", "Import")).Key("sm-p12-imp")
 			if d.smimeBusy {
 				impBtn.Disabled(true)
 			}
-			if impBtn.Clicked() && !d.smimeBusy && strings.TrimSpace(d.smimeP12Path) != "" {
+			impBtn.OnClick(func() {
+				if d.smimeBusy || strings.TrimSpace(d.smimeP12Path) == "" {
+					return
+				}
 				path, pass := strings.TrimSpace(d.smimeP12Path), d.smimeP12Pass
 				d.smimeBusy = true
+				a.notifyUI()
 				go func() {
 					info, err := a.opts.Direct.ImportSMIMEP12File(path, pass)
 					a.emitUpdate(func() {
@@ -130,21 +137,21 @@ func (a *App) renderDirectSMIMESection(c *ui.Context) {
 						a.reloadSMIMECerts()
 					})
 				}()
-			}
+			})
 		})
 	})
 
 	// Section 2: Contact public certificates (.cer/.crt/.pem/.p7b/.zip — single or bulk import)
-	ui.Column(c.Key("smime-ct-sec")).FillWidth().Padding(12).Radius(8).Background(t.Background).Border(1, t.Border).Gap(8).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Column().Key("smime-ct-sec").Style(s.Width(s.Fill), s.Padding(12), s.Radius(8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 			hdr := a.trf("Empfänger-Zertifikate (%d)", "Recipient Certificates (%d)", len(d.smimeContacts))
-			ui.Text(c, hdr).FontSize(13).Bold().Grow(1)
-			ui.Text(c, ".cer / .crt / .pem / .p7b / .zip").FontSize(11).TextColor(t.TextMuted)
+			ui.Text(hdr).Style(s.FontSize(13), s.FontWeight(s.Bold), s.Grow(1))
+			ui.Text(".cer / .crt / .pem / .p7b / .zip").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 		})
-		ui.Text(c, a.tr(
+		ui.Text(a.tr(
 			"Zertifikate aus gültig signierten eingehenden Mails werden automatisch ergänzt. Für ganze Teams können mehrere Dateien, ein Ordner, ein .p7b/.pem-Bundle oder ein .zip-Archiv auf einmal importiert werden.",
 			"Certificates from verified signed incoming emails are collected automatically. For teams, you can bulk-import multiple files, an entire folder, a .p7b/.pem bundle, or a .zip archive at once.",
-		)).FontSize(11.5).TextColor(t.TextMuted)
+		)).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 
 		runBulkImport := func(paths []string) {
 			if d.smimeBusy || len(paths) == 0 {
@@ -182,7 +189,7 @@ func (a *App) renderDirectSMIMESection(c *ui.Context) {
 		}
 
 		if len(d.smimeContacts) > 4 {
-			ui.SearchField(c.Key("sm-ct-filter"), &d.smimeCertFilter).Placeholder(a.tr("Empfänger-Zertifikate filtern (Name, E-Mail, Aussteller)…", "Filter recipient certificates (name, email, issuer)…")).FillWidth()
+			a.searchField(&d.smimeCertFilter, func(string) { a.notifyUI() }).Placeholder(a.tr("Empfänger-Zertifikate filtern (Name, E-Mail, Aussteller)…", "Filter recipient certificates (name, email, issuer)…")).Key("sm-ct-filter").Style(s.Width(s.Fill))
 		}
 
 		flt := strings.ToLower(strings.TrimSpace(d.smimeCertFilter))
@@ -197,42 +204,47 @@ func (a *App) renderDirectSMIMESection(c *ui.Context) {
 			}
 		}
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(d.smimeContacts) == 0 {
-			ui.Text(c, a.tr("Noch keine Empfänger-Zertifikate gespeichert.", "No recipient certificates stored yet.")).FontSize(12).TextColor(t.TextMuted)
+			ui.Text(a.tr("Noch keine Empfänger-Zertifikate gespeichert.", "No recipient certificates stored yet.")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		} else if len(filtered) == 0 {
-			ui.Text(c, a.tr("Keine passenden Empfänger-Zertifikate gefunden.", "No matching recipient certificates.")).FontSize(12).TextColor(t.TextMuted)
+			ui.Text(a.tr("Keine passenden Empfänger-Zertifikate gefunden.", "No matching recipient certificates.")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		} else {
 			renderContactRows := func() {
-				ui.Column(c).FillWidth().Gap(6).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 					for i, ct := range filtered {
 						ctCopy := ct
-						ui.Row(c.Key(fmt.Sprintf("sm-ct-%d-%s", i, ctCopy.Email))).FillWidth().Padding(8, 10).Radius(6).Background(t.Surface).Border(1, t.Border).Gap(8).AlignItems(ui.Center).Children(func() {
-							ui.Icon(c, iconSignature).Size(14, 14).TextColor(t.Accent)
-							ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-								ui.Text(c, ctCopy.Email+" · "+ctCopy.Subject).FontSize(12.5).Bold().SingleLine()
-								ui.Text(c, a.trf("Aussteller: %s · Gültig bis: %s", "Issuer: %s · Valid until: %s", ctCopy.Issuer, truncateText(ctCopy.NotAfter, 10))).FontSize(11).TextColor(t.TextMuted).SingleLine()
+						ui.Row().Key(fmt.Sprintf("sm-ct-%d-%s", i, ctCopy.Email)).Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(6), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(8), s.Align(s.Center)).Children(func() {
+							ui.Icon(iconSignature).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.Accent))
+							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+								ui.Text(ctCopy.Email+" · "+ctCopy.Subject).Style(s.FontSize(12.5), s.FontWeight(s.Bold), s.SingleLine(true))
+								ui.Text(a.trf("Aussteller: %s · Gültig bis: %s", "Issuer: %s · Valid until: %s", ctCopy.Issuer, truncateText(ctCopy.NotAfter, 10))).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 							})
-							if iconBtn(c.Key(fmt.Sprintf("sm-ct-del-%d-%s", i, ctCopy.Email)), iconTrash, a.tr("Zertifikat entfernen", "Remove certificate"), t.Danger, false).Clicked() {
+							iconBtn(fmt.Sprintf("sm-ct-del-%d", i), iconTrash, a.tr("Zertifikat entfernen", "Remove certificate"), s.Palette.Danger, false).OnClick(func() {
 								_ = a.opts.Direct.DeleteSMIMEContact(ctCopy.Email)
 								a.reloadSMIMECerts()
-							}
+								a.notifyUI()
+							})
 						})
 					}
 				})
 			}
 			if len(filtered) > 5 {
-				ui.Scroll(c.Key("sm-ct-scroll")).FillWidth().MaxHeight(240).Children(renderContactRows)
+				ui.ScrollView().Key("sm-ct-scroll").Style(s.Width(s.Fill), s.MaxHeight(240)).Children(renderContactRows)
 			} else {
 				renderContactRows()
 			}
 		}
 
-		ui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
-			pickFilesBtn := ui.Button(c.Key("sm-ct-pick"), a.tr("Dateien wählen…", "Choose files…"))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
+			pickFilesBtn := ui.Button(a.tr("Dateien wählen…", "Choose files…")).Key("sm-ct-pick")
 			if d.smimeBusy {
 				pickFilesBtn.Disabled(true)
 			}
-			if pickFilesBtn.Clicked() && !d.smimeBusy {
+			pickFilesBtn.OnClick(func() {
+				if d.smimeBusy {
+					return
+				}
 				a.pickFile(FilePickRequest{
 					Mode:  "open-multi",
 					Title: a.tr("Empfänger-Zertifikate auswählen (.cer/.crt/.pem/.p7b/.zip)", "Select Recipient Certificates (.cer/.crt/.pem/.p7b/.zip)"),
@@ -244,12 +256,15 @@ func (a *App) renderDirectSMIMESection(c *ui.Context) {
 						runBulkImport(paths)
 					}
 				})
-			}
-			pickDirBtn := ui.Button(c.Key("sm-ct-pick-dir"), a.tr("Ordner wählen…", "Choose folder…"))
+			})
+			pickDirBtn := ui.Button(a.tr("Ordner wählen…", "Choose folder…")).Key("sm-ct-pick-dir")
 			if d.smimeBusy {
 				pickDirBtn.Disabled(true)
 			}
-			if pickDirBtn.Clicked() && !d.smimeBusy {
+			pickDirBtn.OnClick(func() {
+				if d.smimeBusy {
+					return
+				}
 				a.pickFile(FilePickRequest{
 					Mode:  "dir",
 					Title: a.tr("Zertifikats-Ordner für Bulk-Import auswählen", "Select Certificate Folder for Bulk Import"),
@@ -258,80 +273,89 @@ func (a *App) renderDirectSMIMESection(c *ui.Context) {
 						runBulkImport(paths)
 					}
 				})
-			}
-			ui.TextInput(c.Key("sm-ct-path"), &d.smimeCertPath).Placeholder(a.tr("~/certs/ oder ~/mitarbeiter.p7b / .zip", "~/certs/ or ~/team.p7b / .zip")).Grow(1)
-			ctImpBtn := ui.Button(c.Key("sm-ct-imp"), a.tr("Importieren", "Import"))
+			})
+			a.textInput(&d.smimeCertPath).Placeholder(a.tr("~/certs/ oder ~/mitarbeiter.p7b / .zip", "~/certs/ or ~/team.p7b / .zip")).Key("sm-ct-path").Style(s.Grow(1))
+			ctImpBtn := ui.Button(a.tr("Importieren", "Import")).Key("sm-ct-imp")
 			if d.smimeBusy {
 				ctImpBtn.Disabled(true)
 			}
-			if ctImpBtn.Clicked() && !d.smimeBusy && strings.TrimSpace(d.smimeCertPath) != "" {
-				runBulkImport([]string{strings.TrimSpace(d.smimeCertPath)})
-			}
+			ctImpBtn.OnClick(func() {
+				if !d.smimeBusy && strings.TrimSpace(d.smimeCertPath) != "" {
+					runBulkImport([]string{strings.TrimSpace(d.smimeCertPath)})
+					a.notifyUI()
+				}
+			})
 		})
 	})
 }
 
-func (a *App) renderDirectPGPTab(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderDirectPGPTab() {
 	d := &a.direct
 
-	ui.Text(c, a.tr(
+	ui.Text(a.tr(
 		"Natives OpenPGP (PGP/MIME & Inline PGP) ohne externes gpg. Private Schlüssel werden im System-Schlüsselbund gespeichert.",
 		"Native OpenPGP (PGP/MIME & Inline PGP) with zero external gpg binary. Secret keys are stored securely in your OS keychain.",
-	)).FontSize(12).TextColor(t.TextMuted)
+	)).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if d.pgpMsg != "" {
-		clr := t.Success
+		clr := s.Palette.Success
 		if d.pgpErr {
-			clr = t.Danger
+			clr = s.Palette.Danger
 		}
-		ui.Text(c, d.pgpMsg).FontSize(12).TextColor(clr)
+		ui.Text(d.pgpMsg).Style(s.FontSize(12), s.TextColor(clr))
 	}
 
 	// Section 1: Personal Secret Keys
-	ui.Column(c.Key("pgp-id-sec")).FillWidth().Padding(12).Radius(8).Background(t.Background).Border(1, t.Border).Gap(8).Children(func() {
-		ui.Text(c, a.tr("Eigene OpenPGP-Schlüssel (Signieren & Entschlüsseln)", "Personal OpenPGP Keys (Sign & Decrypt)")).FontSize(13).Bold()
+	ui.Column().Key("pgp-id-sec").Style(s.Width(s.Fill), s.Padding(12), s.Radius(8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(8)).Children(func() {
+		ui.Text(a.tr("Eigene OpenPGP-Schlüssel (Signieren & Entschlüsseln)", "Personal OpenPGP Keys (Sign & Decrypt)")).Style(s.FontSize(13), s.FontWeight(s.Bold))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(d.pgpIdentities) == 0 {
-			ui.Text(c, a.tr("Noch kein eigener OpenPGP-Privatschlüssel vorhanden.", "No personal OpenPGP secret key yet.")).FontSize(12).TextColor(t.TextMuted)
+			ui.Text(a.tr("Noch kein eigener OpenPGP-Privatschlüssel vorhanden.", "No personal OpenPGP secret key yet.")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		} else {
 			for i, id := range d.pgpIdentities {
 				idCopy := id
-				ui.Row(c.Key(fmt.Sprintf("pgp-id-%d", i))).FillWidth().Padding(8, 10).Radius(6).Background(t.Surface).Border(1, t.Border).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, iconLock).Size(14, 14).TextColor(t.Success)
-					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(c, idCopy.Email+" · "+idCopy.UserID).FontSize(12.5).Bold().SingleLine()
-						ui.Text(c, fmt.Sprintf("%s · KeyID %s · %s", idCopy.Algorithm, idCopy.KeyID, truncateText(idCopy.Fingerprint, 20))).FontSize(11).TextColor(t.TextMuted).SingleLine()
+				ui.Row().Key(fmt.Sprintf("pgp-id-%d", i)).Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(6), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Icon(iconLock).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.Success))
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+						ui.Text(idCopy.Email+" · "+idCopy.UserID).Style(s.FontSize(12.5), s.FontWeight(s.Bold), s.SingleLine(true))
+						ui.Textf("%s · KeyID %s · %s", idCopy.Algorithm, idCopy.KeyID, truncateText(idCopy.Fingerprint, 20)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 					})
-					if ui.Button(c.Key(fmt.Sprintf("pgp-id-pub-%d", i)), a.tr("Public Key kopieren", "Copy Public Key")).Padding(3, 8).Clicked() {
+					ui.Button(a.tr("Public Key kopieren", "Copy Public Key")).Key(fmt.Sprintf("pgp-id-pub-%d", i)).Style(s.Padding(3, 8)).OnClick(func() {
 						if arm, err := a.opts.Direct.ExportPGPPublicKey(idCopy.Email); err == nil {
 							mygo.Clipboard.WriteText(arm)
 							a.toast(a.tr("OpenPGP Public Key in Zwischenablage kopiert", "OpenPGP Public Key copied to clipboard"), "success")
 						}
-					}
-					if iconBtn(c.Key(fmt.Sprintf("pgp-id-del-%d", i)), iconTrash, a.tr("Schlüssel entfernen", "Remove key"), t.Danger, false).Clicked() {
+					})
+					iconBtn(fmt.Sprintf("pgp-id-del-%d", i), iconTrash, a.tr("Schlüssel entfernen", "Remove key"), s.Palette.Danger, false).OnClick(func() {
 						_ = a.opts.Direct.DeletePGPIdentity(idCopy.Email)
 						a.reloadPGPKeys()
 						d.pgpMsg = a.trf("OpenPGP-Identität %s entfernt", "Removed OpenPGP identity %s", idCopy.Email)
 						d.pgpErr = false
-					}
+						a.notifyUI()
+					})
 				})
 			}
 		}
 
-		ui.Divider(c)
-		ui.Text(c, a.tr("Neuen OpenPGP-Schlüssel erzeugen (RSA-3072):", "Generate new OpenPGP keypair (RSA-3072):")).FontSize(11.5).Bold()
-		ui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
-			ui.TextInput(c.Key("pgp-gen-name"), &d.pgpGenName).Placeholder(a.tr("Name", "Name")).Width(150)
-			ui.TextInput(c.Key("pgp-gen-email"), &d.pgpGenEmail).Placeholder("mail@domain.de").Grow(1)
-			ui.TextInput(c.Key("pgp-gen-pass"), &d.pgpGenPass).Password().Placeholder(a.tr("Passwort (optional)", "Passphrase (optional)")).Width(150)
-			btn := ui.PrimaryButton(c.Key("pgp-gen-go"), a.tr("Schlüssel erzeugen", "Generate Key"))
+		ui.Divider()
+		ui.Text(a.tr("Neuen OpenPGP-Schlüssel erzeugen (RSA-3072):", "Generate new OpenPGP keypair (RSA-3072):")).Style(s.FontSize(11.5), s.FontWeight(s.Bold))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
+			a.textInput(&d.pgpGenName).Placeholder(a.tr("Name", "Name")).Key("pgp-gen-name").Style(s.Width(150))
+			a.textInput(&d.pgpGenEmail).Placeholder("mail@domain.de").Key("pgp-gen-email").Style(s.Grow(1))
+			a.textInput(&d.pgpGenPass).Password(true).Placeholder(a.tr("Passwort (optional)", "Passphrase (optional)")).Key("pgp-gen-pass").Style(s.Width(150))
+			btn := ui.PrimaryButton(a.tr("Schlüssel erzeugen", "Generate Key")).Key("pgp-gen-go")
 			if d.pgpBusy {
 				btn.Disabled(true)
 			}
-			if btn.Clicked() && !d.pgpBusy {
+			btn.OnClick(func() {
+				if d.pgpBusy {
+					return
+				}
 				d.pgpBusy = true
 				d.pgpMsg = a.tr("Erzeuge OpenPGP-Schlüsselpaar…", "Generating OpenPGP keypair…")
 				d.pgpErr = false
+				a.notifyUI()
 				name, email, pass := d.pgpGenName, d.pgpGenEmail, d.pgpGenPass
 				go func() {
 					info, err := a.opts.Direct.GeneratePGPKey(name, email, pass)
@@ -348,15 +372,15 @@ func (a *App) renderDirectPGPTab(c *ui.Context) {
 						a.reloadPGPKeys()
 					})
 				}()
-			}
+			})
 		})
 	})
 
 	// Section 2: Import .asc/.gpg file or paste ASCII Armor
-	ui.Column(c.Key("pgp-imp-sec")).FillWidth().Padding(12).Radius(8).Background(t.Background).Border(1, t.Border).Gap(8).Children(func() {
-		ui.Text(c, a.tr("Schlüssel importieren (.asc / .gpg — Privat oder Öffentlich)", "Import Keys (.asc / .gpg — Secret or Public)")).FontSize(13).Bold()
-		ui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
-			if ui.Button(c.Key("pgp-imp-pick"), a.tr("Datei wählen…", "Choose file…")).Clicked() {
+	ui.Column().Key("pgp-imp-sec").Style(s.Width(s.Fill), s.Padding(12), s.Radius(8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(8)).Children(func() {
+		ui.Text(a.tr("Schlüssel importieren (.asc / .gpg — Privat oder Öffentlich)", "Import Keys (.asc / .gpg — Secret or Public)")).Style(s.FontSize(13), s.FontWeight(s.Bold))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
+			ui.Button(a.tr("Datei wählen…", "Choose file…")).Key("pgp-imp-pick").OnClick(func() {
 				a.pickFile(FilePickRequest{
 					Mode:  "open",
 					Title: a.tr("OpenPGP-Schlüssel (.asc / .gpg) auswählen", "Select OpenPGP Key (.asc / .gpg)"),
@@ -365,16 +389,20 @@ func (a *App) renderDirectPGPTab(c *ui.Context) {
 						a.direct.pgpImpPath = paths[0]
 					}
 				})
-			}
-			ui.TextInput(c.Key("pgp-imp-path"), &d.pgpImpPath).Placeholder("~/key.asc").Grow(1)
-			ui.TextInput(c.Key("pgp-imp-pass"), &d.pgpImpPass).Password().Placeholder(a.tr("Passwort (falls geschützt)", "Passphrase (optional)")).Width(155)
-			impFileBtn := ui.PrimaryButton(c.Key("pgp-imp-file"), a.tr("Importieren", "Import"))
+			})
+			a.textInput(&d.pgpImpPath).Placeholder("~/key.asc").Key("pgp-imp-path").Style(s.Grow(1))
+			a.textInput(&d.pgpImpPass).Password(true).Placeholder(a.tr("Passwort (falls geschützt)", "Passphrase (optional)")).Key("pgp-imp-pass").Style(s.Width(155))
+			impFileBtn := ui.PrimaryButton(a.tr("Importieren", "Import")).Key("pgp-imp-file")
 			if d.pgpBusy {
 				impFileBtn.Disabled(true)
 			}
-			if impFileBtn.Clicked() && !d.pgpBusy && strings.TrimSpace(d.pgpImpPath) != "" {
+			impFileBtn.OnClick(func() {
+				if d.pgpBusy || strings.TrimSpace(d.pgpImpPath) == "" {
+					return
+				}
 				path, pass := strings.TrimSpace(d.pgpImpPath), d.pgpImpPass
 				d.pgpBusy = true
+				a.notifyUI()
 				go func() {
 					infos, err := a.opts.Direct.ImportPGPKeyFile(path, pass)
 					a.emitUpdate(func() {
@@ -391,17 +419,21 @@ func (a *App) renderDirectPGPTab(c *ui.Context) {
 						a.reloadPGPKeys()
 					})
 				}()
-			}
+			})
 		})
-		ui.TextArea(c.Key("pgp-paste-arm"), &d.pgpPasteArmor).Placeholder(a.tr("Oder -----BEGIN PGP PUBLIC/PRIVATE KEY BLOCK----- direkt hier einfügen…", "Or paste -----BEGIN PGP PUBLIC/PRIVATE KEY BLOCK----- here…")).FillWidth().Height(64)
-		ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
-			impArmBtn := ui.Button(c.Key("pgp-imp-arm"), a.tr("Textblock importieren", "Import Armored Block"))
+		a.textArea(&d.pgpPasteArmor).Placeholder(a.tr("Oder -----BEGIN PGP PUBLIC/PRIVATE KEY BLOCK----- direkt hier einfügen…", "Or paste -----BEGIN PGP PUBLIC/PRIVATE KEY BLOCK----- here…")).Key("pgp-paste-arm").Style(s.Width(s.Fill), s.Height(64))
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
+			impArmBtn := ui.Button(a.tr("Textblock importieren", "Import Armored Block")).Key("pgp-imp-arm")
 			if d.pgpBusy {
 				impArmBtn.Disabled(true)
 			}
-			if impArmBtn.Clicked() && !d.pgpBusy && strings.TrimSpace(d.pgpPasteArmor) != "" {
+			impArmBtn.OnClick(func() {
+				if d.pgpBusy || strings.TrimSpace(d.pgpPasteArmor) == "" {
+					return
+				}
 				arm, pass := d.pgpPasteArmor, d.pgpImpPass
 				d.pgpBusy = true
+				a.notifyUI()
 				go func() {
 					infos, err := a.opts.Direct.ImportPGPArmor(arm, pass)
 					a.emitUpdate(func() {
@@ -418,22 +450,26 @@ func (a *App) renderDirectPGPTab(c *ui.Context) {
 						a.reloadPGPKeys()
 					})
 				}()
-			}
+			})
 		})
 	})
 
 	// Section 3: Contact Public Keys + WKD/keys.openpgp.org lookup
-	ui.Column(c.Key("pgp-ct-sec")).FillWidth().Padding(12).Radius(8).Background(t.Background).Border(1, t.Border).Gap(8).Children(func() {
-		ui.Text(c, a.tr("Empfänger Public Keys (Verschlüsseln & Prüfen)", "Recipient Public Keys (Encrypt & Verify)")).FontSize(13).Bold()
-		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.TextInput(c.Key("pgp-fetch-em"), &d.pgpFetchEmail).Placeholder(a.tr("E-Mail über WKD / keys.openpgp.org suchen…", "Lookup email via WKD / keys.openpgp.org…")).Grow(1)
-			btn := ui.Button(c.Key("pgp-fetch-go"), a.tr("Online suchen", "Fetch Key"))
+	ui.Column().Key("pgp-ct-sec").Style(s.Width(s.Fill), s.Padding(12), s.Radius(8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(8)).Children(func() {
+		ui.Text(a.tr("Empfänger Public Keys (Verschlüsseln & Prüfen)", "Recipient Public Keys (Encrypt & Verify)")).Style(s.FontSize(13), s.FontWeight(s.Bold))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+			a.textInput(&d.pgpFetchEmail).Placeholder(a.tr("E-Mail über WKD / keys.openpgp.org suchen…", "Lookup email via WKD / keys.openpgp.org…")).Key("pgp-fetch-em").Style(s.Grow(1))
+			btn := ui.Button(a.tr("Online suchen", "Fetch Key")).Key("pgp-fetch-go")
 			if d.pgpBusy {
 				btn.Disabled(true)
 			}
-			if btn.Clicked() && !d.pgpBusy && strings.TrimSpace(d.pgpFetchEmail) != "" {
+			btn.OnClick(func() {
+				if d.pgpBusy || strings.TrimSpace(d.pgpFetchEmail) == "" {
+					return
+				}
 				em := strings.TrimSpace(d.pgpFetchEmail)
 				d.pgpBusy = true
+				a.notifyUI()
 				go func() {
 					ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 					defer cancel()
@@ -451,24 +487,26 @@ func (a *App) renderDirectPGPTab(c *ui.Context) {
 						a.reloadPGPKeys()
 					})
 				}()
-			}
+			})
 		})
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(d.pgpContacts) == 0 {
-			ui.Text(c, a.tr("Noch keine Empfänger-Public-Keys gespeichert.", "No recipient public keys stored yet.")).FontSize(12).TextColor(t.TextMuted)
+			ui.Text(a.tr("Noch keine Empfänger-Public-Keys gespeichert.", "No recipient public keys stored yet.")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		} else {
 			for i, ct := range d.pgpContacts {
 				ctCopy := ct
-				ui.Row(c.Key(fmt.Sprintf("pgp-ct-%d", i))).FillWidth().Padding(8, 10).Radius(6).Background(t.Surface).Border(1, t.Border).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, iconSignature).Size(14, 14).TextColor(t.Accent)
-					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(c, ctCopy.Email+" · "+ctCopy.UserID).FontSize(12.5).Bold().SingleLine()
-						ui.Text(c, fmt.Sprintf("%s · KeyID %s · %s", ctCopy.Algorithm, ctCopy.KeyID, truncateText(ctCopy.Fingerprint, 20))).FontSize(11).TextColor(t.TextMuted).SingleLine()
+				ui.Row().Key(fmt.Sprintf("pgp-ct-%d", i)).Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(6), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Icon(iconSignature).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.Accent))
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+						ui.Text(ctCopy.Email+" · "+ctCopy.UserID).Style(s.FontSize(12.5), s.FontWeight(s.Bold), s.SingleLine(true))
+						ui.Textf("%s · KeyID %s · %s", ctCopy.Algorithm, ctCopy.KeyID, truncateText(ctCopy.Fingerprint, 20)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 					})
-					if iconBtn(c.Key(fmt.Sprintf("pgp-ct-del-%d", i)), iconTrash, a.tr("Schlüssel entfernen", "Remove key"), t.Danger, false).Clicked() {
+					// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
+					iconBtn("", iconTrash, a.tr("Schlüssel entfernen", "Remove key"), s.Palette.Danger, false).OnClick(func() {
 						_ = a.opts.Direct.DeletePGPContact(ctCopy.Email)
 						a.reloadPGPKeys()
-					}
+					})
 				})
 			}
 		}

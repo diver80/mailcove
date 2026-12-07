@@ -144,7 +144,7 @@ func TestPlainTextComposeEnterRequiresTwoPresses(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected Format: row above cmp-body; texts=%v", tt.Texts())
 	}
-	tt.ClickAt(r.X+40, r.Y+r.H+25)
+	tt.ClickAt(pt(r.X+40, r.Y+r.H+25))
 	tt.Frame()
 	tt.Type("!")
 	tt.Frame()
@@ -355,6 +355,7 @@ func TestPhoneFilterPillsSearchUnsnoozeAndNextBoundary(t *testing.T) {
 	app.phone.search = false
 	app.SetMailChecked(0, true, false)
 	app.phone.bulkMore = true
+	app.NotifyUI()
 	tt.Frame()
 	if !tt.HasText("Zurückstellen aufheben") {
 		t.Fatalf("expected Unsnooze action in phone bulk More sheet; texts=%v", tt.Texts())

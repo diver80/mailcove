@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -124,15 +125,16 @@ func (a *App) setSearchScope(scope int) {
 		a.lastCheckedIndex = -1
 		a.LoadMessages(context.Background())
 	}
+	a.notifyUI()
 }
 
 // renderSearchScopeBar offers where to search while a search is typed: everywhere, the account
 // and the folder on screen (the last two only when there are such).
-func (a *App) renderSearchScopeBar(c *ui.Context, key string) {
+func (a *App) renderSearchScopeBar(key string) {
 	if strings.TrimSpace(a.searchQuery) == "" {
 		return
 	}
-	t := c.Theme()
+
 	scopes := []int{searchEverywhere}
 	if a.searchAccountID() != "" {
 		scopes = append(scopes, searchAccount)
@@ -141,17 +143,19 @@ func (a *App) renderSearchScopeBar(c *ui.Context, key string) {
 		scopes = append(scopes, searchFolder)
 	}
 	cur := a.effectiveSearchScope()
-	ui.Row(c.Key(key)).FillWidth().Padding(6, 10).Gap(6).Wrap().AlignItems(ui.Center).Background(t.Surface).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-		ui.Text(c, a.tr("Suchen in:", "Search in:")).FontSize(11.5).TextColor(t.TextMuted).Shrink(0)
+	ui.Row().Key(key).Style(style.Width(style.Fill), style.Padding(6, 10), style.Gap(6), style.Wrap(true), style.Align(style.Center), style.Background(style.Palette.Surface), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+		ui.Text(a.tr("Suchen in:", "Search in:")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
 		for _, sc := range scopes {
-			name := a.searchScopeName(sc)
-			btn := ui.Button(c.Key(fmt.Sprintf("%s-%d", key, sc)), name).Padding(2, 9).MaxWidth(220)
-			if sc == cur {
-				btn.Background(withAlpha(t.Accent, 0.18)).Border(1, withAlpha(t.Accent, 0.6)).TextColor(t.Accent)
+			scCopy := sc
+			name := a.searchScopeName(scCopy)
+			btnAttrs := []style.Attr{style.Padding(2, 9), style.MaxWidth(220)}
+			if scCopy == cur {
+				btnAttrs = append(btnAttrs, style.Background(withAlpha(style.Palette.Accent, 0.18)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Accent, 0.6)), style.TextColor(style.Palette.Accent))
 			}
-			if btn.Clicked() {
-				a.setSearchScope(sc)
-			}
+			ui.Button(name).Key(fmt.Sprintf("%s-%d", key, scCopy)).Style(btnAttrs...).OnClick(func() {
+				a.setSearchScope(scCopy)
+				a.notifyUI()
+			})
 		}
 	})
 }
