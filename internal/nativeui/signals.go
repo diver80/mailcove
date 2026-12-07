@@ -18,9 +18,11 @@ type uiSignalsState struct {
 	rebuilding    bool
 	focusRestored bool
 	focusedPtr    *string
+	focusedCtx    *ui.Context
 	focusedSelA   int
 	focusedSelB   int
 	focusedSelOK  bool
+	textFocused   map[*ui.Context]*ui.Signal[bool]
 	strSigs       map[*string]*ui.Signal[string]
 	boolSigs      map[*bool]*ui.Signal[bool]
 	intSigs       map[*int]*ui.Signal[int]
@@ -88,9 +90,11 @@ func (a *App) notifyUI() {
 	if a.sigs.rev != nil {
 		if a.focusSearch || a.focusChat || a.moveFocus || a.focusComposeAI {
 			a.sigs.focusedPtr = nil
+			a.sigs.focusedCtx = nil
 			a.sigs.focusedSelOK = false
 		}
 		prevFocus := a.sigs.focusedPtr
+		prevCtx := a.sigs.focusedCtx
 		a.snapshotListAnchors()
 		a.sigs.rebuilding = true
 		a.sigs.focusRestored = false
@@ -98,9 +102,25 @@ func (a *App) notifyUI() {
 		a.sigs.rebuilding = false
 		if prevFocus != nil && !a.sigs.focusRestored {
 			a.sigs.focusedPtr = nil
+			a.sigs.focusedCtx = nil
 			a.sigs.focusedSelOK = false
+			if prevCtx != nil {
+				a.textFocusedSig(prevCtx).Set(false)
+			}
 		}
 	}
+}
+
+func (a *App) textFocusedSig(c *ui.Context) *ui.Signal[bool] {
+	if a.sigs.textFocused == nil {
+		a.sigs.textFocused = make(map[*ui.Context]*ui.Signal[bool])
+	}
+	sig := a.sigs.textFocused[c]
+	if sig == nil {
+		sig = ui.NewSignal(false)
+		a.sigs.textFocused[c] = sig
+	}
+	return sig
 }
 
 func (a *App) snapshotListAnchors() {
@@ -398,14 +418,19 @@ func (a *App) timeInput(ptr *time.Time, onChange ...func(time.Time)) ui.Element 
 }
 
 func (a *App) bindTextFocus(el ui.Element, ptr *string, getSel func() (int, int), setSel func(int, int), extraFocus func(bool)) {
+	ctx := ui.Current()
 	el.OnFocus(func(focused bool) {
 		if focused {
 			a.sigs.focusedPtr = ptr
+			a.sigs.focusedCtx = ctx
 			a.sigs.focusedSelA, a.sigs.focusedSelB = getSel()
 			a.sigs.focusedSelOK = true
+			a.textFocusedSig(ctx).Set(true)
 		} else if !a.sigs.rebuilding && a.sigs.focusedPtr == ptr {
 			a.sigs.focusedPtr = nil
+			a.sigs.focusedCtx = nil
 			a.sigs.focusedSelOK = false
+			a.textFocusedSig(ctx).Set(false)
 		}
 		if extraFocus != nil {
 			extraFocus(focused)

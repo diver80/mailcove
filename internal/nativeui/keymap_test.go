@@ -452,3 +452,63 @@ func TestSelectAllShortcutHeaderCheckboxAndSpamFolder(t *testing.T) {
 		t.Fatalf("Spam folder must resolve account acc1, got %q", got)
 	}
 }
+
+func TestSearchFieldUnmountsSingleKeyShortcutsWhileFocused(t *testing.T) {
+	app, loop, _ := keymapApp(t)
+	var mainCtx *ui.Context
+	tt := ui.NewTester(func() {
+		mainCtx = ui.Current()
+		app.RenderMain()
+	}, 1380, 860)
+	tt.Frame()
+
+	if mainCtx == nil {
+		t.Fatal("mainCtx not captured")
+	}
+	if app.textFocusedSig(mainCtx).Peek() {
+		t.Fatal("textFocused must start false before focusing search")
+	}
+
+	// Focus the search bar via "/" shortcut.
+	tt.Key(0, ui.KeySlash)
+	loop.drain()
+	tt.Frame()
+	if !app.textFocusedSig(mainCtx).Peek() {
+		t.Fatal("focusing search field must set textFocused=true so single-key shortcuts unmount")
+	}
+
+	// Type every single-key shortcut letter (a,c,d,e,f,h,j,k,n,q,r,s,u,v,x) plus regular letters.
+	word := "acdefhjknqrsuvxg"
+	for _, r := range word {
+		tt.Type(string(r))
+	}
+	loop.drain()
+	tt.Frame()
+	if app.searchQuery != word {
+		t.Fatalf("searchQuery = %q, want %q", app.searchQuery, word)
+	}
+	if app.composeOpen || app.helpOpen || app.selectedID != "" || len(app.CheckedMessageIDs()) != 0 {
+		t.Fatalf("typing shortcut letters in search triggered side effects: compose=%v help=%v sel=%q checked=%v",
+			app.composeOpen, app.helpOpen, app.selectedID, app.CheckedMessageIDs())
+	}
+
+	// Escape once clears search text; Escape again blurs search and restores single-key shortcuts.
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if app.searchQuery != "" {
+		t.Fatalf("first Escape must clear searchQuery, got %q", app.searchQuery)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if app.textFocusedSig(mainCtx).Peek() {
+		t.Fatal("second Escape must blur search and set textFocused=false")
+	}
+
+	// Single-key shortcuts work again immediately after blurring search.
+	tt.Key(0, ui.KeyJ)
+	loop.drain()
+	tt.Frame()
+	if app.selectedID != "m1" {
+		t.Fatalf("j after blurring search must select m1, got %q", app.selectedID)
+	}
+}
