@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.1 (2026-12-07)
+
+### Fixes
+- **iCalendar & Exchange/Teams timezone resolution:** added the complete CLDR Windows→IANA timezone table (~140 Windows timezone names including `AUS Eastern Standard Time` → `Australia/Sydney`), embedded `time/tzdata` for cross-platform accuracy, TZID prefix/offset normalization, and a full RFC 5545 `VTIMEZONE` (`STANDARD`/`DAYLIGHT` + `RRULE`/`RDATE`) fallback parser across `ParseICS` and `METHOD:REPLY` handling. Invitations from non-local or custom timezones now display and import at the exact local time.
+
+### Dependencies
+- **MyGo `v1.0.0-beta.4`:** upgraded `github.com/egoist/mygo` from `v1.0.0-beta.2` to `v1.0.0-beta.4` (Linux NVIDIA Wayland/Vulkan startup crash fix, rounded Markdown code spans & table column sizing, improved text wrapping/copying, and faster Vulkan effect pipelines).
+
 ## 0.10.0 (2026-12-07)
 
 ### Platform & UI Architecture
