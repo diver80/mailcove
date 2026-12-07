@@ -170,7 +170,7 @@ func (a *App) renderCalendarSidebar() {
 		ui.Divider()
 
 		// Grouped calendar toggles
-		ui.ScrollView().Key("cal-sb-scroll").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		ui.ScrollView().Key("cal-sb-scroll").TrackScroll(ensureScroll(&a.widgets.calSidebarScroll)).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(10, 12), s.Gap(10)).Children(func() {
 				vis, total := a.visibleCalendarCount()
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {

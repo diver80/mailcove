@@ -469,7 +469,7 @@ func (a *App) renderContactsWorkspace() {
 				if !t.Dark {
 					selAlpha = 0.11
 				}
-				ui.List(ct.list, func(r backend.ContactRecord) string { return r.ID }, func(r backend.ContactRecord, lr ui.ListRow) {
+				ctList := ui.List(ct.list, func(r backend.ContactRecord) string { return r.ID }, func(r backend.ContactRecord, lr ui.ListRow) {
 					sel := !ct.editingNew && r.ID == ct.selectedID
 					title := r.DisplayName
 					if title == "" {
@@ -523,7 +523,13 @@ func (a *App) renderContactsWorkspace() {
 						a.selectContact(r)
 						a.notifyUI()
 					})
-				}).SelectionColor(withAlpha(s.Palette.Accent, selAlpha)).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(4, 6))
+				}).SelectionColor(withAlpha(s.Palette.Accent, selAlpha)).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(4, 6))
+				ctIDs := make([]string, len(ct.list))
+				for i, r := range ct.list {
+					ctIDs[i] = r.ID
+				}
+				ctList.Key("ct-list")
+				a.widgets.contactsListAnchor.bind(&a.widgets.contactsListScroll, ctList.Element, ctList.Valid, ctList.Visible, ctList.ScrollTo, ctIDs)
 			})
 		}
 

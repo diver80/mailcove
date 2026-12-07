@@ -143,7 +143,7 @@ func (a *App) renderComposeContactPicker() {
 			ui.Text(a.tr("Keine passenden Kontakte mit E-Mail-Adresse.", "No matching contacts with email address.")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 			return
 		}
-		ui.ScrollView().Key("cmp-ct-list").Style(style.Width(style.Fill), style.MaxHeight(160)).Children(func() {
+		ui.ScrollView().Key("cmp-ct-list").TrackScroll(a.scrollState("cmp-ct-list")).Style(style.Width(style.Fill), style.MaxHeight(160)).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
 				for _, rec := range matches {
 					rc := rec
@@ -253,7 +253,7 @@ func (a *App) renderSidebar() {
 			})
 
 			a.renderFolderSections()
-		}).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).OnChange(func() {
+		}).Key("mail-sidebar").TrackScroll(a.scrollState("mail-sidebar")).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).OnChange(func() {
 			next := selSig.Peek()
 			if next == "" || next == searchNavID {
 				return
@@ -397,7 +397,7 @@ func (a *App) renderMailWorkspace() {
 			searching := a.searchActive()
 			visibleIdx := a.visibleMessageIndices()
 			showFilterBar := !searching && len(a.messages) > 0
-			hdrRow := ui.Row().Style(style.Width(style.Fill), style.Padding(8, 12, 6, 10), style.Gap(8), style.Align(style.Center))
+			hdrRow := ui.Row().Style(style.Width(style.Fill), style.Padding(8, 12, 6, 10), style.Gap(8), style.Align(style.Center), style.NoShrink(true))
 			if !showFilterBar {
 				hdrRow.Style(style.BorderWidth(0, 0, 1, 0), style.BorderColor(style.Palette.Border))
 			}
@@ -508,7 +508,7 @@ func (a *App) renderMailWorkspace() {
 			})
 
 			if showFilterBar {
-				ui.Row().Key("list-filter-bar").Style(style.Width(style.Fill), style.Padding(0, 12, 8, 12), style.Gap(5), style.Wrap(true), style.Align(style.Center), style.BorderColor(style.Palette.
+				ui.Row().Key("list-filter-bar").Style(style.Width(style.Fill), style.Padding(0, 12, 8, 12), style.Gap(5), style.Wrap(true), style.Align(style.Center), style.NoShrink(true), style.BorderColor(style.Palette.
 					Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 					filterPill := func(key, label string, mode int) {
 						active := a.mailListFilter == mode
@@ -533,7 +533,7 @@ func (a *App) renderMailWorkspace() {
 
 			// Server-side IMAP full-text search bar (searches mail bodies not yet downloaded locally).
 			if q := strings.TrimSpace(a.searchQuery); q != "" && a.engineReady {
-				ui.Row().Key("srv-search-bar").Style(style.Width(style.Fill), style.Padding(6, 10), style.Gap(8), style.Align(style.Center), style.Background(style.Palette.Surface), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+				ui.Row().Key("srv-search-bar").Style(style.Width(style.Fill), style.Padding(6, 10), style.Gap(8), style.Align(style.Center), style.NoShrink(true), style.Background(style.Palette.Surface), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 					if a.serverSearchBusy {
 						ui.Spinner()
 						ui.Text(a.tr("Suche auf IMAP-Server…", "Searching on IMAP server…")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.SingleLine(true))
@@ -556,7 +556,7 @@ func (a *App) renderMailWorkspace() {
 
 			// Inline Undo bar for recent reversible mail actions (Archive, Move, Trash, Read, Star).
 			if a.undo != nil && time.Since(a.undo.CreatedAt) <= undoExpiry {
-				ui.Row().Key("undo-bar").Style(style.Width(style.Fill), style.Padding(6, 10), style.Gap(8), style.Align(style.Center), style.Background(withAlpha(style.Palette.Accent, 0.10)), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+				ui.Row().Key("undo-bar").Style(style.Width(style.Fill), style.Padding(6, 10), style.Gap(8), style.Align(style.Center), style.NoShrink(true), style.Background(withAlpha(style.Palette.Accent, 0.10)), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 					ui.Icon(iconUndo).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.Accent), style.NoShrink(true))
 					ui.Text(a.undo.Label).Style(style.FontSize(11.5), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 					undoBtn := ui.Button(a.tr("Rückgängig (⌘Z)", "Undo (⌘Z)")).Key("undo-do").Style(style.Padding(2, 8))
@@ -576,7 +576,7 @@ func (a *App) renderMailWorkspace() {
 			}
 
 			if len(checked) > 0 {
-				ui.Column().Key("bulk-bar").Style(style.Width(style.Fill), style.Padding(6, 10), style.Gap(5), style.Background(withAlpha(style.Palette.Accent, 0.12)), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+				ui.Column().Key("bulk-bar").Style(style.Width(style.Fill), style.Padding(6, 10), style.Gap(5), style.NoShrink(true), style.Background(withAlpha(style.Palette.Accent, 0.12)), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 					ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
 						ui.Text(a.trf("%d / %d markiert", "%d / %d selected", len(checked), len(visibleIdx))).Style(style.FontSize(11.5), style.FontWeight(style.Bold), style.TextColor(style.Palette.Accent), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 						allBtnLbl := a.tr("Alle", "All")
@@ -625,6 +625,8 @@ func (a *App) renderMailWorkspace() {
 									msg = a.tr("Als ungelesen markiert", "Marked as unread")
 								}
 								a.PerformBatchAction(context.Background(), checked, backend.MessageActionsRequest{Read: &target}, msg)
+								a.ClearMailSelection()
+								a.notifyUI()
 							})
 							starIcon, starClr, starTip := iconStarFilled, style.Palette.Warning, a.tr("Markierung entfernen (s)", "Remove star (s)")
 							if anyUnflagged {
@@ -638,6 +640,8 @@ func (a *App) renderMailWorkspace() {
 							})
 							iconBtn("bulk-arch", iconArchive, a.tr("Markierte archivieren (e)", "Archive selected (e)"), style.Color{}, false).OnClick(func() {
 								a.PerformBatchAction(context.Background(), checked, backend.MessageActionsRequest{Archive: true}, a.tr("Archiviert", "Archived"))
+								a.ClearMailSelection()
+								a.notifyUI()
 							})
 							bulkSnzBtn := iconBtn("bulk-snz", iconClock, a.tr("Markierte zurückstellen", "Snooze selected"), style.Color{}, false)
 							bulkSnzSig := a.watchedBoolSig(&a.bulkSnoozeOpen, true)
@@ -884,7 +888,17 @@ func (a *App) renderMailWorkspace() {
 						}
 					})
 				})
-			}).Select(selKey).SelectionColor(withAlpha(style.Palette.Accent, selAlpha)).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(4, 6))
+			}).Select(selKey).SelectionColor(withAlpha(style.Palette.Accent, selAlpha)).NearEnd(15).EndReached(func(int) {
+				a.loadMoreMessages(context.Background())
+			}).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Padding(4, 6))
+			visibleIDs := make([]string, len(visibleIdx))
+			for i, origIdx := range visibleIdx {
+				if origIdx >= 0 && origIdx < len(a.messages) {
+					visibleIDs[i] = a.messages[origIdx].ID
+				}
+			}
+			listEl.Key("mail-list")
+			a.mailList.anchor.bind(&a.mailList.scroll, listEl.Element, listEl.Valid, listEl.Visible, listEl.ScrollTo, visibleIDs)
 			a.mailList.scrollTo = func(i int) {
 				if i >= 0 && i < len(visibleIdx) {
 					listEl.ScrollTo(i, style.Center)
@@ -970,7 +984,7 @@ func (a *App) renderMessageInspector() {
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.selSum.open {
 			// The AI summary of the checked mails sits on top of the reading pane.
-			ui.ScrollView().Key("selsum-pane").Style(style.Width(style.Fill), style.MaxHeight(420), style.NoShrink(true)).Children(func() {
+			ui.ScrollView().Key("selsum-pane").TrackScroll(a.scrollState("selsum-pane")).Style(style.Width(style.Fill), style.MaxHeight(420), style.NoShrink(true)).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.Padding(12, 12, 0, 12)).Children(func() {
 					a.renderSelectionSummaryCard()
 				})
@@ -1946,15 +1960,13 @@ func (a *App) renderComposeContent(inWindow bool) {
 				})
 			}
 
-			// To field + Contacts picker + autocomplete suggestions
+			// To field + Contacts picker + fine-grained autocomplete suggestions
+			toSig := a.strSig(&a.composeTo)
 			ui.Row().Key("cmp-to-row").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 				if !a.isPhone() {
 					ui.Text(a.tr("An:", "To:")).Style(style.FontSize(12), style.Width(48), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
 				}
-				a.textInput(&a.composeTo, func(v string) {
-					a.refreshComposeSuggestions("to", v)
-					a.notifyUI()
-				}).Placeholder(a.tr("Empfänger (Komma-getrennt)…", "Recipients (comma-separated)…")).Key("cmp-to").Style(style.Grow(1), style.CaretWidth(2))
+				a.textInput(&a.composeTo).Placeholder(a.tr("Empfänger (Komma-getrennt)…", "Recipients (comma-separated)…")).Key("cmp-to").Style(style.Grow(1), style.CaretWidth(2))
 				if a.isDirectMode() {
 					ui.Button(a.tr("Kontakte…", "Contacts…")).Key("cmp-pick-contacts").Style(style.Padding(5, 9)).OnClick(func() {
 						a.composeContactPickerOpen = !a.composeContactPickerOpen
@@ -1968,27 +1980,29 @@ func (a *App) renderComposeContent(inWindow bool) {
 			if a.composeContactPickerOpen {
 				a.renderComposeContactPicker()
 			}
-			a.refreshComposeSuggestions("to", a.composeTo)
-			a.renderComposeSuggestions("to", a.composeSuggestTo)
+			ui.DynamicOn(toSig.Get, func(v string) {
+				a.refreshComposeSuggestions("to", v)
+				a.renderComposeSuggestions("to", a.composeSuggestTo)
+			})
 
-			// CC & BCC row + autocomplete suggestions
+			// CC & BCC row + fine-grained autocomplete suggestions
+			ccSig := a.strSig(&a.composeCC)
+			bccSig := a.strSig(&a.composeBCC)
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 				if !a.isPhone() {
 					ui.Text("CC:").Style(style.FontSize(12), style.Width(48), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
 				}
-				a.textInput(&a.composeCC, func(v string) {
-					a.refreshComposeSuggestions("cc", v)
-					a.notifyUI()
-				}).Placeholder(a.tr("CC (optional)…", "CC (optional)…")).Key("cmp-cc").Style(style.Grow(1), style.CaretWidth(2))
-				a.textInput(&a.composeBCC, func(v string) {
-					a.refreshComposeSuggestions("bcc", v)
-					a.notifyUI()
-				}).Placeholder(a.tr("BCC (optional)…", "BCC (optional)…")).Key("cmp-bcc").Style(style.Grow(1), style.CaretWidth(2))
+				a.textInput(&a.composeCC).Placeholder(a.tr("CC (optional)…", "CC (optional)…")).Key("cmp-cc").Style(style.Grow(1), style.CaretWidth(2))
+				a.textInput(&a.composeBCC).Placeholder(a.tr("BCC (optional)…", "BCC (optional)…")).Key("cmp-bcc").Style(style.Grow(1), style.CaretWidth(2))
 			})
-			a.refreshComposeSuggestions("cc", a.composeCC)
-			a.renderComposeSuggestions("cc", a.composeSuggestCC)
-			a.refreshComposeSuggestions("bcc", a.composeBCC)
-			a.renderComposeSuggestions("bcc", a.composeSuggestBCC)
+			ui.DynamicOn(ccSig.Get, func(v string) {
+				a.refreshComposeSuggestions("cc", v)
+				a.renderComposeSuggestions("cc", a.composeSuggestCC)
+			})
+			ui.DynamicOn(bccSig.Get, func(v string) {
+				a.refreshComposeSuggestions("bcc", v)
+				a.renderComposeSuggestions("bcc", a.composeSuggestBCC)
+			})
 
 			ui.Row().Key("cmp-sub-row").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 				if !a.isPhone() {
@@ -2114,7 +2128,7 @@ func (a *App) renderComposeContent(inWindow bool) {
 					_, a.composeCaret = bodyArea.TextSelection()
 					a.composeCaretBody, a.composeCaretOK = a.composeBody, true
 				})
-				bodyArea.OnFocus(func(focused bool) {
+				a.bindTextFocus(bodyArea.Element, &a.composeBody, bodyArea.TextSelection, func(start, end int) { bodyArea.SetTextSelection(start, end) }, func(focused bool) {
 					if !focused {
 						_, a.composeCaret = bodyArea.TextSelection()
 						a.composeCaretBody, a.composeCaretOK = a.composeBody, true
@@ -2650,7 +2664,7 @@ func (a *App) renderOutboxModal() {
 			if len(a.outboxItems) == 0 {
 				ui.Text(a.tr("Der Postausgang ist leer.", "The Outbox is empty.")).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
 			} else {
-				ui.ScrollView().Key("ob-scroll").Style(style.Width(style.Fill), style.MaxHeight(340)).Children(func() {
+				ui.ScrollView().Key("ob-scroll").TrackScroll(a.scrollState("ob-scroll")).Style(style.Width(style.Fill), style.MaxHeight(340)).Children(func() {
 					ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
 						for _, it := range a.outboxItems {
 							item := it

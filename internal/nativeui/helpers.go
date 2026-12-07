@@ -30,6 +30,7 @@ type listStateHolder struct {
 	selectedKey *ui.Signal[string]
 	scroll      *ui.ScrollState
 	scrollTo    func(int)
+	anchor      listScrollAnchor
 }
 
 type uiWidgetsState struct {
@@ -38,12 +39,19 @@ type uiWidgetsState struct {
 	calScroll            *ui.ScrollState
 	calWeekScroll        *ui.ScrollState
 	calDayScroll         *ui.ScrollState
+	calSidebarScroll     *ui.ScrollState
 	flyoutScroll         *ui.ScrollState
 	helpScroll           *ui.ScrollState
 	quickRuleScroll      *ui.ScrollState
 	directScroll         *ui.ScrollState
+	contactsListScroll   *ui.ScrollState
+	contactsListAnchor   listScrollAnchor
 	contactsDetailScroll *ui.ScrollState
 	activityScroll       *ui.ScrollState
+	phoneListScroll      *ui.ScrollState
+	phoneListAnchor      listScrollAnchor
+	phoneBoxesScroll     *ui.ScrollState
+	settingsScroll       *ui.ScrollState
 	mdInspector          markdown.Options
 	mdBody               markdown.Options
 	mdSig                markdown.Options // signatures in the reading view: smaller, muted

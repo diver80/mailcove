@@ -768,7 +768,7 @@ func (a *App) renderSubscriptionsModal() {
 				return
 			}
 
-			ui.ScrollView().Key("subs-scroll").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(120)).Children(func() {
+			ui.ScrollView().Key("subs-scroll").TrackScroll(a.scrollState("subs-scroll")).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(120)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 					// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					for _, sub := range a.subs.items {
@@ -913,6 +913,8 @@ func (a *App) setMailListFilter(mode int) {
 	}
 	a.mailListFilter = mode
 	a.lastCheckedIndex = -1
+	a.mailList.anchor.reset(&a.mailList.scroll)
+	a.widgets.phoneListAnchor.reset(&a.widgets.phoneListScroll)
 	if len(a.checkedIDs) > 0 {
 		visibleSet := make(map[string]bool)
 		for _, origIdx := range a.visibleMessageIndices() {

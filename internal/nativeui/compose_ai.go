@@ -531,7 +531,7 @@ func (a *App) renderComposeAIPanel() {
 				a.renderCopilotModelSettings()
 			})
 		}
-		ui.ScrollView().Key("cmp-ai-scroll").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		ui.ScrollView().Key("cmp-ai-scroll").TrackScroll(a.scrollState("cmp-ai-scroll")).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(8)).Children(func() {
 				a.renderComposeAIOutput()
 				sidePanelSectionLabel(a.tr("Schnellaktionen", "Quick actions"))
@@ -616,7 +616,7 @@ func (a *App) renderComposeAIOutput() {
 			if a.composeAISubject != "" {
 				ui.Text(a.tr("Betreff: ", "Subject: ")+a.composeAISubject).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent)).Selectable()
 			}
-			ui.ScrollView().Key("cmp-ai-prev-scroll").Style(s.Width(s.Fill), s.MaxHeight(140)).Children(func() {
+			ui.ScrollView().Key("cmp-ai-prev-scroll").TrackScroll(a.scrollState("cmp-ai-prev-scroll")).Style(s.Width(s.Fill), s.MaxHeight(140)).Children(func() {
 				ui.Text(a.composeAIResult).Style(s.FontSize(12), s.TextColor(s.Palette.Text)).Selectable()
 			})
 			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {

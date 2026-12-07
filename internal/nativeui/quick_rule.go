@@ -327,6 +327,7 @@ func (a *App) PerformBatchAction(ctx context.Context, ids []string, patch backen
 			// Focus view refresh cleanly without stale star/read icons.
 			selectedLeftFocus := false
 			selectedAffected := okSet[a.selectedID]
+			var dropFromList []string
 			if !removes && (patch.Read != nil || patch.Flagged != nil) {
 				for i := range a.messages {
 					if !okSet[a.messages[i].ID] {
@@ -338,8 +339,15 @@ func (a *App) PerformBatchAction(ctx context.Context, ids []string, patch backen
 					if patch.Flagged != nil {
 						a.messages[i].Flagged = *patch.Flagged
 					}
-					if a.messages[i].ID == a.selectedID && a.navID == "focus" && patch.Flagged != nil && !*patch.Flagged && !a.messages[i].Unread {
-						selectedLeftFocus = true
+					if a.navID == "focus" && !a.messages[i].Unread && !a.messages[i].Flagged {
+						if a.messages[i].ID == a.selectedID {
+							if patch.Flagged != nil && !*patch.Flagged {
+								selectedLeftFocus = true
+								dropFromList = append(dropFromList, a.messages[i].ID)
+							}
+						} else {
+							dropFromList = append(dropFromList, a.messages[i].ID)
+						}
 					}
 				}
 				if a.selectedMsg != nil && okSet[a.selectedMsg.ID] {
@@ -355,7 +363,12 @@ func (a *App) PerformBatchAction(ctx context.Context, ids []string, patch backen
 					}
 				}
 			}
-			if removes || selectedLeftFocus {
+			if removes {
+				a.removeListedMessages(okIDs...)
+			} else if len(dropFromList) > 0 {
+				a.removeListedMessages(dropFromList...)
+			}
+			if removes || selectedLeftFocus || patch.Read != nil || patch.Flagged != nil {
 				for _, id := range okIDs {
 					delete(a.checkedIDs, id)
 					if a.selectedID == id && (removes || selectedLeftFocus) {

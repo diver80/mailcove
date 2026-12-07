@@ -12,14 +12,21 @@ import (
 // bumping rev, so typing never tears down focused inputs; structural state transitions and
 // emitUpdate callbacks call notifyUI() to re-render Dynamic panes.
 type uiSignalsState struct {
-	rev        *ui.Signal[uint64]
-	batchDepth int
-	batchDirty bool
-	strSigs    map[*string]*ui.Signal[string]
-	boolSigs   map[*bool]*ui.Signal[bool]
-	intSigs    map[*int]*ui.Signal[int]
-	f32Sigs    map[*float32]*ui.Signal[float32]
-	timeSigs   map[*time.Time]*ui.Signal[time.Time]
+	rev           *ui.Signal[uint64]
+	batchDepth    int
+	batchDirty    bool
+	rebuilding    bool
+	focusRestored bool
+	focusedPtr    *string
+	focusedSelA   int
+	focusedSelB   int
+	focusedSelOK  bool
+	strSigs       map[*string]*ui.Signal[string]
+	boolSigs      map[*bool]*ui.Signal[bool]
+	intSigs       map[*int]*ui.Signal[int]
+	f32Sigs       map[*float32]*ui.Signal[float32]
+	timeSigs      map[*time.Time]*ui.Signal[time.Time]
+	scrolls       map[string]*ui.ScrollState
 }
 
 func (a *App) revSignal() *ui.Signal[uint64] {
@@ -79,7 +86,187 @@ func (a *App) notifyUI() {
 	}
 	a.syncSignals()
 	if a.sigs.rev != nil {
+		if a.focusSearch || a.focusChat || a.moveFocus || a.focusComposeAI {
+			a.sigs.focusedPtr = nil
+			a.sigs.focusedSelOK = false
+		}
+		prevFocus := a.sigs.focusedPtr
+		a.snapshotListAnchors()
+		a.sigs.rebuilding = true
+		a.sigs.focusRestored = false
 		a.sigs.rev.Set(a.sigs.rev.Peek() + 1)
+		a.sigs.rebuilding = false
+		if prevFocus != nil && !a.sigs.focusRestored {
+			a.sigs.focusedPtr = nil
+			a.sigs.focusedSelOK = false
+		}
+	}
+}
+
+func (a *App) snapshotListAnchors() {
+	a.mailList.anchor.snapshot(&a.mailList.scroll)
+	a.widgets.phoneListAnchor.snapshot(&a.widgets.phoneListScroll)
+	a.widgets.contactsListAnchor.snapshot(&a.widgets.contactsListScroll)
+}
+
+func (a *App) scrollState(key string) *ui.ScrollState {
+	if a.sigs.scrolls == nil {
+		a.sigs.scrolls = make(map[string]*ui.ScrollState)
+	}
+	st := a.sigs.scrolls[key]
+	if st == nil {
+		st = ui.NewScrollState()
+		a.sigs.scrolls[key] = st
+	}
+	return st
+}
+
+func (a *App) resetScroll(key string) {
+	if a.sigs.scrolls != nil {
+		delete(a.sigs.scrolls, key)
+	}
+}
+
+// listScrollAnchor preserves a virtual ui.List's top visible item by key across DynamicOn rebuilds.
+// Without it, TrackScroll restores the integer row index, so removing a row above the viewport
+// shifts remaining rows upward and pushes the previous top visible item off-screen.
+type listScrollAnchor struct {
+	visible     func() (int, int, bool)
+	lastIDs     []string
+	snapID      string
+	snapFirst   int
+	snapLast    int
+	snapHadOff  bool
+	snapped     bool
+	hasPending  bool
+	pendingIdx  int
+	pendingAlgn s.Alignment
+}
+
+func (a *listScrollAnchor) snapshot(scroll **ui.ScrollState) {
+	if a.visible == nil || scroll == nil || *scroll == nil || len(a.lastIDs) == 0 {
+		a.snapped = false
+		return
+	}
+	first, last, ok := a.visible()
+	if !ok {
+		a.snapped = false
+		return
+	}
+	if first < 0 {
+		first = 0
+	}
+	if first >= len(a.lastIDs) {
+		first = len(a.lastIDs) - 1
+	}
+	a.snapID = a.lastIDs[first]
+	a.snapFirst = first
+	a.snapLast = last
+	a.snapHadOff = (*scroll).Y() > 0 || first > 0
+	a.snapped = true
+}
+
+func (a *listScrollAnchor) reset(scroll **ui.ScrollState) {
+	a.visible = nil
+	a.lastIDs = nil
+	a.snapID = ""
+	a.snapFirst = 0
+	a.snapLast = 0
+	a.snapHadOff = false
+	a.snapped = false
+	a.hasPending = false
+	a.pendingIdx = -1
+	if scroll != nil {
+		*scroll = ui.NewScrollState()
+	}
+}
+
+func (a *listScrollAnchor) requestScrollTo(idx int, align s.Alignment) {
+	if idx < 0 {
+		return
+	}
+	a.hasPending = true
+	a.pendingIdx = idx
+	a.pendingAlgn = align
+}
+
+func (a *listScrollAnchor) bind(scroll **ui.ScrollState, el ui.Element, valid func() bool, visible func() (int, int), scrollTo func(int, s.Alignment, ...ui.Animation), ids []string) {
+	handled := false
+	if a.hasPending {
+		idx, align := a.pendingIdx, a.pendingAlgn
+		a.hasPending = false
+		a.pendingIdx = -1
+		if idx >= 0 && idx < len(ids) {
+			alreadyVisible := a.snapped && idx >= a.snapFirst && idx < a.snapLast &&
+				a.snapFirst >= 0 && a.snapFirst < len(ids) && ids[a.snapFirst] == a.snapID
+			if !alreadyVisible {
+				*scroll = ui.NewScrollState()
+				el.TrackScroll(*scroll)
+				scrollTo(idx, align)
+				handled = true
+			}
+		}
+	}
+	if !handled {
+		if a.snapped && a.snapHadOff && len(ids) > 0 {
+			newIdx := -1
+			for i, id := range ids {
+				if id == a.snapID {
+					newIdx = i
+					break
+				}
+			}
+			switch {
+			case newIdx == a.snapFirst:
+				// Same top row at same index: preserve exact pixel scroll offset.
+				el.TrackScroll(ensureScroll(scroll))
+			case newIdx >= 0:
+				// Top visible item shifted (rows added/removed above viewport): keep it at top.
+				*scroll = ui.NewScrollState()
+				el.TrackScroll(*scroll)
+				if newIdx > 0 {
+					scrollTo(newIdx, s.Start)
+				}
+			default:
+				// Previous top item itself was removed: land cleanly on the first surviving
+				// successor (or predecessor) with zero stale sub-row offset.
+				idIdx := make(map[string]int, len(ids))
+				for i, id := range ids {
+					idIdx[id] = i
+				}
+				target := -1
+				for i := a.snapFirst + 1; i < len(a.lastIDs); i++ {
+					if idx, ok := idIdx[a.lastIDs[i]]; ok {
+						target = idx
+						break
+					}
+				}
+				if target < 0 {
+					for i := min(a.snapFirst-1, len(a.lastIDs)-1); i >= 0; i-- {
+						if idx, ok := idIdx[a.lastIDs[i]]; ok {
+							target = idx
+							break
+						}
+					}
+				}
+				*scroll = ui.NewScrollState()
+				el.TrackScroll(*scroll)
+				if target > 0 {
+					scrollTo(target, s.Start)
+				}
+			}
+		} else {
+			el.TrackScroll(ensureScroll(scroll))
+		}
+	}
+	a.snapped = false
+	a.lastIDs = ids
+	a.visible = func() (int, int, bool) {
+		if !valid() {
+			return 0, 0, false
+		}
+		first, last := visible()
+		return first, last, true
 	}
 }
 
@@ -210,14 +397,42 @@ func (a *App) timeInput(ptr *time.Time, onChange ...func(time.Time)) ui.Element 
 	return el
 }
 
+func (a *App) bindTextFocus(el ui.Element, ptr *string, getSel func() (int, int), setSel func(int, int), extraFocus func(bool)) {
+	el.OnFocus(func(focused bool) {
+		if focused {
+			a.sigs.focusedPtr = ptr
+			a.sigs.focusedSelA, a.sigs.focusedSelB = getSel()
+			a.sigs.focusedSelOK = true
+		} else if !a.sigs.rebuilding && a.sigs.focusedPtr == ptr {
+			a.sigs.focusedPtr = nil
+			a.sigs.focusedSelOK = false
+		}
+		if extraFocus != nil {
+			extraFocus(focused)
+		}
+	})
+	if a.sigs.rebuilding && a.sigs.focusedPtr == ptr {
+		a.sigs.focusRestored = true
+		el.AutoFocus(ui.FocusOptions{PreventScroll: true})
+		if a.sigs.focusedSelOK {
+			setSel(a.sigs.focusedSelA, a.sigs.focusedSelB)
+		}
+	}
+}
+
 // textInput binds a MyGo 1.0 TextInput to a persistent App string field without triggering a
 // full Dynamic rebuild on every keystroke.
 func (a *App) textInput(ptr *string, onChange ...func(string)) *ui.TextInputElement {
 	sig := a.strSig(ptr)
 	el := ui.TextInput(sig)
+	a.bindTextFocus(el.Element, ptr, el.TextSelection, func(start, end int) { el.SetTextSelection(start, end) }, nil)
 	el.OnChange(func() {
 		v := sig.Peek()
 		*ptr = v
+		if a.sigs.focusedPtr == ptr {
+			a.sigs.focusedSelA, a.sigs.focusedSelB = el.TextSelection()
+			a.sigs.focusedSelOK = true
+		}
 		for _, fn := range onChange {
 			if fn != nil {
 				fn(v)
@@ -231,9 +446,14 @@ func (a *App) textInput(ptr *string, onChange ...func(string)) *ui.TextInputElem
 func (a *App) searchField(ptr *string, onChange ...func(string)) *ui.TextInputElement {
 	sig := a.strSig(ptr)
 	el := ui.SearchField(sig)
+	a.bindTextFocus(el.Element, ptr, el.TextSelection, func(start, end int) { el.SetTextSelection(start, end) }, nil)
 	el.OnChange(func() {
 		v := sig.Peek()
 		*ptr = v
+		if a.sigs.focusedPtr == ptr {
+			a.sigs.focusedSelA, a.sigs.focusedSelB = el.TextSelection()
+			a.sigs.focusedSelOK = true
+		}
 		for _, fn := range onChange {
 			if fn != nil {
 				fn(v)
@@ -247,9 +467,14 @@ func (a *App) searchField(ptr *string, onChange ...func(string)) *ui.TextInputEl
 func (a *App) textArea(ptr *string, onChange ...func(string)) *ui.TextAreaElement {
 	sig := a.strSig(ptr)
 	el := ui.TextArea(sig)
+	a.bindTextFocus(el.Element, ptr, el.TextSelection, func(start, end int) { el.SetTextSelection(start, end) }, nil)
 	el.OnChange(func() {
 		v := sig.Peek()
 		*ptr = v
+		if a.sigs.focusedPtr == ptr {
+			a.sigs.focusedSelA, a.sigs.focusedSelB = el.TextSelection()
+			a.sigs.focusedSelOK = true
+		}
 		for _, fn := range onChange {
 			if fn != nil {
 				fn(v)

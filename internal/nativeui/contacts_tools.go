@@ -536,7 +536,7 @@ func (a *App) applyContactMerge(ctx context.Context) {
 
 func (a *App) renderContactDuplicates() {
 	ct := &a.contacts
-	ui.ScrollView().Key("ct-dup-scroll").Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+	ui.ScrollView().Key("ct-dup-scroll").TrackScroll(a.scrollState("ct-dup-scroll")).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(18), style.Gap(12)).Children(func() {
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
 				ui.Text(a.tr("Duplikate zusammenführen", "Merge duplicates")).Style(style.FontSize(16), style.FontWeight(style.Bold), style.Grow(1))

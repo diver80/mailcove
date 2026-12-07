@@ -203,7 +203,7 @@ func (a *App) renderCalendarFilterButton() {
 				})
 			})
 			ui.Divider()
-			ui.ScrollView().Key("cal-flt-scroll").Style(style.MaxHeight(280), style.Width(style.Fill)).Children(func() {
+			ui.ScrollView().Key("cal-flt-scroll").TrackScroll(a.scrollState("cal-flt-scroll")).Style(style.MaxHeight(280), style.Width(style.Fill)).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
 					for _, cal := range a.calendars {
 						calCopy := cal
@@ -714,7 +714,7 @@ func (a *App) renderCalendarMonthGrid(byDay map[string][]backend.CalendarEvent) 
 	}
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.isPhone() {
-		ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(8, 10)).Key("cal-month-hscroll").Children(monthGrid)
+		ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(8, 10)).Key("cal-month-hscroll").TrackScroll(a.scrollState("cal-month-hscroll")).Children(monthGrid)
 		return
 	}
 	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(10, 14)).Children(monthGrid)
@@ -914,7 +914,7 @@ func (a *App) renderCalendarWeekGrid(byDay map[string][]backend.CalendarEvent) {
 	}
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.isPhone() {
-		ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(4, 6)).Key("cal-week-hscroll").Children(weekGrid)
+		ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(4, 6)).Key("cal-week-hscroll").TrackScroll(a.scrollState("cal-week-hscroll")).Children(weekGrid)
 		return
 	}
 	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(4, 8, 0, 4)).Children(weekGrid)

@@ -331,7 +331,7 @@ func (a *App) renderEventDetailModal() {
 
 			ui.Divider()
 
-			ui.ScrollView().Key("evd-scroll").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.MaxHeight(440)).Children(func() {
+			ui.ScrollView().Key("evd-scroll").TrackScroll(a.scrollState("evd-scroll")).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.MaxHeight(440)).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
 					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if a.eventHasDetails(ev) {
