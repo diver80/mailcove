@@ -35,8 +35,9 @@ func ParseICS(calendarID, calendarName string, readOnly bool, r io.Reader) ([]St
 		if err != nil {
 			return out, fmt.Errorf("iCal parsen: %w", err)
 		}
+		vtz := extractVTimezones(cal)
 		for _, ev := range cal.Events() {
-			se, ok := icalEventToStored(calendarID, calendarName, readOnly, ev)
+			se, ok := icalEventToStored(calendarID, calendarName, readOnly, ev, vtz)
 			if ok {
 				out = append(out, se)
 			}
@@ -45,7 +46,7 @@ func ParseICS(calendarID, calendarName string, readOnly bool, r io.Reader) ([]St
 	return out, nil
 }
 
-func icalEventToStored(calendarID, calendarName string, readOnly bool, ev ical.Event) (StoredEvent, bool) {
+func icalEventToStored(calendarID, calendarName string, readOnly bool, ev ical.Event, vtz vtimezoneMap) (StoredEvent, bool) {
 	uid, _ := ev.Props.Text(ical.PropUID)
 	summary, _ := ev.Props.Text(ical.PropSummary)
 	location, _ := ev.Props.Text(ical.PropLocation)
@@ -58,14 +59,14 @@ func icalEventToStored(calendarID, calendarName string, readOnly bool, ev ical.E
 	if startProp == nil {
 		return StoredEvent{}, false
 	}
-	startTime, allDay, err := parseICalPropTime(startProp)
+	startTime, allDay, err := parseICalPropTimeWithTZ(startProp, vtz)
 	if err != nil {
 		return StoredEvent{}, false
 	}
 
 	var endTime time.Time
 	if endProp := ev.Props.Get(ical.PropDateTimeEnd); endProp != nil {
-		if et, _, eerr := parseICalPropTime(endProp); eerr == nil {
+		if et, _, eerr := parseICalPropTimeWithTZ(endProp, vtz); eerr == nil {
 			endTime = et
 		}
 	}
@@ -92,7 +93,7 @@ func icalEventToStored(calendarID, calendarName string, readOnly bool, ev ical.E
 				continue
 			}
 			tmp := ical.Prop{Name: p.Name, Params: p.Params, Value: raw}
-			if t, isDate, terr := parseICalPropTime(&tmp); terr == nil {
+			if t, isDate, terr := parseICalPropTimeWithTZ(&tmp, vtz); terr == nil {
 				if isDate || allDay {
 					exdates = append(exdates, t.Format("2006-01-02"))
 				} else {
@@ -108,7 +109,7 @@ func icalEventToStored(calendarID, calendarName string, readOnly bool, ev ical.E
 	}
 	recID := ""
 	if recIDProp != nil {
-		if t, isDate, terr := parseICalPropTime(recIDProp); terr == nil {
+		if t, isDate, terr := parseICalPropTimeWithTZ(recIDProp, vtz); terr == nil {
 			if isDate || allDay {
 				recID = t.Format("2006-01-02")
 			} else {
@@ -281,14 +282,21 @@ func addICalReminder(ev *ical.Event, title string, minutes int) {
 }
 
 func parseICalPropTime(p *ical.Prop) (time.Time, bool, error) {
+	return parseICalPropTimeWithTZ(p, nil)
+}
+
+func parseICalPropTimeWithTZ(p *ical.Prop, vtz vtimezoneMap) (time.Time, bool, error) {
 	val := strings.TrimSpace(p.Value)
 	if val == "" {
 		return time.Time{}, false, fmt.Errorf("empty datetime")
 	}
+	tzid := strings.TrimSpace(p.Params.Get(ical.ParamTimezoneID))
 	loc := time.Local
-	if tzid := strings.TrimSpace(p.Params.Get(ical.ParamTimezoneID)); tzid != "" {
+	tzResolved := tzid == ""
+	if tzid != "" {
 		if loaded, err := loadTimezone(tzid); err == nil {
 			loc = loaded
+			tzResolved = true
 		}
 	}
 	// VALUE=DATE or YYYYMMDD => all-day event.
@@ -303,6 +311,13 @@ func parseICalPropTime(p *ical.Prop) (time.Time, bool, error) {
 			return t.In(time.Local), false, nil
 		}
 	}
+	if !tzResolved && vtz != nil {
+		if wall, ok := parseWallDateTime(val); ok {
+			if vloc, ok := vtz.resolveLocation(tzid, wall); ok {
+				loc = vloc
+			}
+		}
+	}
 	if t, err := time.ParseInLocation("20060102T150405", val, loc); err == nil {
 		return t, false, nil
 	}
@@ -313,26 +328,6 @@ func parseICalPropTime(p *ical.Prop) (time.Time, bool, error) {
 		return t, true, nil
 	}
 	return time.Time{}, false, fmt.Errorf("unsupported iCal time %q", val)
-}
-
-func loadTimezone(tzid string) (*time.Location, error) {
-	if loc, err := time.LoadLocation(tzid); err == nil {
-		return loc, nil
-	}
-	// Common Windows timezone aliases used by Outlook/Exchange invites.
-	windowsAliases := map[string]string{
-		"W. Europe Standard Time":      "Europe/Berlin",
-		"Central Europe Standard Time": "Europe/Berlin",
-		"Romance Standard Time":        "Europe/Paris",
-		"GMT Standard Time":            "Europe/London",
-		"UTC":                          "UTC",
-		"Eastern Standard Time":        "America/New_York",
-		"Pacific Standard Time":        "America/Los_Angeles",
-	}
-	if mapped, ok := windowsAliases[tzid]; ok {
-		return time.LoadLocation(mapped)
-	}
-	return time.Local, fmt.Errorf("unknown tz %q", tzid)
 }
 
 func parseICalDuration(s string) (time.Duration, error) {
