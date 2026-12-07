@@ -923,7 +923,7 @@ func (a *App) renderCalendarWeekGrid(byDay map[string][]backend.CalendarEvent) {
 // renderCalendarWeekColumn is one flush day column of the seamless Cron-style week grid.
 func (a *App) renderCalendarWeekColumn(day time.Time, dayKey string, blocks []dayEventBlock, isToday bool, weight, nowY, hourHeight, totalHeight float32) {
 	c := ui.Current()
-	t := c.Theme()
+	t := currentTheme(c)
 	minuteH := hourHeight / 60
 	nowClr := style.Palette.Danger
 	colBg := style.Palette.Background
@@ -1172,7 +1172,7 @@ func layoutDayEvents(evs []backend.CalendarEvent, day time.Time) []dayEventBlock
 
 func (a *App) renderCalendarDayView(byDay map[string][]backend.CalendarEvent) {
 	c := ui.Current()
-	t := c.Theme()
+	t := currentTheme(c)
 	cur := a.ensureCalCursor()
 	loc := cur.Location()
 	day := time.Date(cur.Year(), cur.Month(), cur.Day(), 0, 0, 0, 0, loc)

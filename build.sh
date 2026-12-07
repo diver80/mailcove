@@ -5,7 +5,7 @@ ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 DIST_DIR="$ROOT_DIR/dist"
 VERSION="${VERSION:-$(cat "$ROOT_DIR/VERSION")}"
 MYGO_VERSION="${MYGO_VERSION:-$(awk '/github\.com\/egoist\/mygo / {print $2; exit}' "$ROOT_DIR/go.mod")}"
-MYGO_VERSION="${MYGO_VERSION:-v1.0.0-beta.4}"
+MYGO_VERSION="${MYGO_VERSION:-v1.0.0-beta.5}"
 
 BUILD_PACKAGES=false
 BUILD_UNIVERSAL=false

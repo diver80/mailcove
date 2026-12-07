@@ -389,7 +389,7 @@ func (a *App) currentSpamAccountID() string {
 
 func (a *App) renderMailWorkspace() {
 	c := ui.Current()
-	t := c.Theme()
+	t := currentTheme(c)
 	ui.Split(a.splitSig(&a.mailSplit), func() {
 		// Message list column
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Palette.Background)).Children(func() {
@@ -1441,7 +1441,7 @@ func (a *App) defaultICSTargetCalendar(msg *backend.MessageDetail) string {
 // renderICSBanner shows a calendar invitation in a mail with its answers (desktop and phone).
 func (a *App) renderICSBanner(msg *backend.MessageDetail) {
 	c := ui.Current()
-	t := c.Theme()
+	t := currentTheme(c)
 	// .ics Calendar Invitation Banner (RSVP Accept/Tentative/Decline + 1-click import, 0 AI tokens)
 	if msg.HasICS && msg.ICSInvite != nil && (msg.ICSInvite.Method == "REPLY" || msg.ICSInvite.Method == "CANCEL") {
 		a.renderICSNoticeBanner(msg.ICSInvite)

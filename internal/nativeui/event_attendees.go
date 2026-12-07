@@ -141,7 +141,7 @@ func (a *App) renderAttendees(key string, atts []backend.EventAttendee, ownStatu
 	if len(atts) == 0 {
 		return
 	}
-	t := c.Theme()
+	t := currentTheme(c)
 	if a.attExpanded == nil {
 		a.attExpanded = map[string]bool{}
 	}
@@ -362,7 +362,7 @@ func replaceLastRecipient(cur, formatted string) string {
 // an own invitation (REPLY) or the organizer's cancellation (CANCEL).
 func (a *App) renderICSNoticeBanner(inv *backend.CalendarEvent) {
 	c := ui.Current()
-	t := c.Theme()
+	t := currentTheme(c)
 	tint := style.Palette.Accent
 	icon := iconCal
 	title := inv.Title

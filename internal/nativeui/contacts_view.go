@@ -326,7 +326,7 @@ func (a *App) syncGoogleContactsNow(ctx context.Context) {
 
 func (a *App) renderContactsWorkspace() {
 	c := ui.Current()
-	t := c.Theme()
+	t := currentTheme(c)
 	ct := &a.contacts
 	if !ct.loaded && !ct.loading && a.isDirectMode() {
 		a.LoadContacts(context.Background())

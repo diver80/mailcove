@@ -402,7 +402,7 @@ func (a *App) footerAccount() string {
 
 func (a *App) renderFooter() {
 	c := ui.Current()
-	t := c.Theme()
+	t := currentTheme(c)
 	w := c.Size().Peek().Width
 	status, dot := a.footerStatus(t)
 	checked := len(a.CheckedMessageIDs())

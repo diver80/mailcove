@@ -607,6 +607,12 @@ func ensureScroll(p **ui.ScrollState) *ui.ScrollState {
 	return *p
 }
 
+// currentTheme reads the window's active theme untracked inside DynamicOn view builders (theme
+// switches trigger notifyUI, so views re-run automatically without subscribing the outer owner).
+func currentTheme(c *ui.Context) *ui.Theme {
+	return ui.Untrack(func() *ui.Theme { return c.Theme() })
+}
+
 // boxSize returns a combined Width+Height style attribute for fixed-size icons and boxes.
 func boxSize(w, h float32) s.Attr {
 	return s.Of(s.Width(w), s.Height(h))
