@@ -274,7 +274,7 @@ func TestComposeAIDockShortcutIsolationAndCalendarHiding(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected Generate button in Compose AI dock; texts=%v", tt.Texts())
 	}
-	tt.ClickAt(gen.X-60, gen.Y-30) // the prompt field sits above the Generate button
+	tt.ClickAt(pt(gen.X-60, gen.Y-30)) // the prompt field sits above the Generate button
 	tt.Type("Kurz zusagen")
 	if app.composeAIPrompt != "Kurz zusagen" {
 		t.Fatalf("expected cmp-ai-prompt focused and typed, got %q", app.composeAIPrompt)
@@ -307,6 +307,7 @@ func TestComposeAIDockShortcutIsolationAndCalendarHiding(t *testing.T) {
 		t.Fatalf("expected Draft adopt button when inspectorDraft is set; texts=%v", tm.Texts())
 	}
 	app.navID = "calendar"
+	app.NotifyUI()
 	tm.Frame()
 	if tm.HasText("KI-Analyse") || tm.HasText("In Antworten öffnen") {
 		t.Fatalf("expected mail inspector AI card hidden in calendar view; texts=%v", tm.Texts())

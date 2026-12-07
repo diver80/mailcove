@@ -1,12 +1,12 @@
 package nativeui
 
 import (
-	"context"
 	"fmt"
 	"net/mail"
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
@@ -26,22 +26,32 @@ func (s *uiThemeState) setPalette(pal theme.Palette) {
 }
 
 type listStateHolder struct {
-	state    ui.ListState
-	selected int
+	selected    int
+	selectedKey *ui.Signal[string]
+	scroll      *ui.ScrollState
+	scrollTo    func(int)
+	anchor      listScrollAnchor
 }
 
 type uiWidgetsState struct {
-	chatScroll           ui.ScrollState
-	inspectorScroll      ui.ScrollState
-	calScroll            ui.ScrollState
-	calWeekScroll        ui.ScrollState
-	calDayScroll         ui.ScrollState
-	flyoutScroll         ui.ScrollState
-	helpScroll           ui.ScrollState
-	quickRuleScroll      ui.ScrollState
-	directScroll         ui.ScrollState
-	contactsDetailScroll ui.ScrollState
-	activityScroll       ui.ScrollState
+	chatScroll           *ui.ScrollState
+	inspectorScroll      *ui.ScrollState
+	calScroll            *ui.ScrollState
+	calWeekScroll        *ui.ScrollState
+	calDayScroll         *ui.ScrollState
+	calSidebarScroll     *ui.ScrollState
+	flyoutScroll         *ui.ScrollState
+	helpScroll           *ui.ScrollState
+	quickRuleScroll      *ui.ScrollState
+	directScroll         *ui.ScrollState
+	contactsListScroll   *ui.ScrollState
+	contactsListAnchor   listScrollAnchor
+	contactsDetailScroll *ui.ScrollState
+	activityScroll       *ui.ScrollState
+	phoneListScroll      *ui.ScrollState
+	phoneListAnchor      listScrollAnchor
+	phoneBoxesScroll     *ui.ScrollState
+	settingsScroll       *ui.ScrollState
 	mdInspector          markdown.Options
 	mdBody               markdown.Options
 	mdSig                markdown.Options // signatures in the reading view: smaller, muted
@@ -72,141 +82,152 @@ func (a *App) chatMarkdownOpts(id string, streaming bool) *markdown.Options {
 	return opts
 }
 
-func (a *App) ensureListState() *ui.ListState {
-	ls := &a.mailList.state
-	ls.Selected = &a.mailList.selected
-	ls.Key = func(row int) any {
-		vis := a.visibleMessageIndices()
-		if row >= 0 && row < len(vis) {
-			return a.messages[vis[row]].ID
-		}
-		return row
+func (a *App) ensureMailListSelectedKey() *ui.Signal[string] {
+	if a.mailList.selectedKey == nil {
+		a.mailList.selectedKey = ui.NewSignal(a.selectedID)
 	}
-	// Scrolling (or j/k) near the end of the loaded mails loads the next page.
-	ls.NearEnd = 15
-	ls.EndReached = func(int) { a.loadMoreMessages(context.Background()) }
-	return ls
+	return a.mailList.selectedKey
 }
 
-func pillBadge(c *ui.Context, text string, bg, fg ui.Color) {
-	ui.Row(c).Padding(2, 8).Radius(999).Background(bg).AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Text(c, text).FontSize(11).Bold().TextColor(fg).SingleLine()
+func pillBadge(text string, bg, fg style.Color) {
+	ui.Row().Style(style.Padding(2, 8), style.Radius(999), style.Background(bg), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+		ui.Text(text).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(fg), style.SingleLine(true))
 	})
 }
 
-func statusDot(c *ui.Context, clr ui.Color, size float32) {
-	ui.Box(c).Size(size, size).Radius(size / 2).Background(clr).Shrink(0)
+func statusDot(clr style.Color, size float32) {
+	ui.Box().Style(style.Width(size), style.Height(size), style.Radius(size/2), style.Background(clr), style.NoShrink(true))
 }
 
 // pillTabs renders a consistent pill tab bar with high-contrast active highlight across
 // Settings, Accounts, Security, and Calendar view switchers.
-func pillTabs(c *ui.Context, key string, selected *int, labels []string, fillWidth, wrap bool) bool {
-	t := c.Theme()
-	changed := false
-	row := ui.Row(c.Key(key)).Padding(3).Gap(3).Radius(8).Background(t.Background).Border(1, t.Border).AlignItems(ui.Center)
+func (a *App) pillTabs(key string, selected *int, labels []string, fillWidth, wrap bool, onChange ...func(int)) {
+	rowAttrs := []style.Attr{
+		style.Padding(3), style.Gap(3), style.Radius(8),
+		style.Background(style.Palette.Background),
+		style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+		style.Align(style.Center),
+	}
 	if fillWidth {
-		row.FillWidth()
+		rowAttrs = append(rowAttrs, style.Width(style.Fill))
 	} else {
-		row.Shrink(0)
+		rowAttrs = append(rowAttrs, style.NoShrink(true))
 	}
 	if wrap {
-		row.Wrap()
+		rowAttrs = append(rowAttrs, style.Wrap(true))
 	}
-	row.Children(func() {
+	ui.Row().Key(key).Style(rowAttrs...).Children(func() {
 		for i, lbl := range labels {
-			active := *selected == i
-			b := ui.ButtonBase(c.Key(fmt.Sprintf("%s-%d", key, i))).Padding(4, 10).Radius(6).AlignItems(ui.Center).Shrink(0).Label(lbl)
-			fg := t.TextMuted
+			idx := i
+			active := *selected == idx
+			fg := style.Palette.TextMuted
+			btnAttrs := []style.Attr{style.Padding(4, 10), style.Radius(6), style.Align(style.Center), style.NoShrink(true)}
 			if active {
-				b.Background(withAlpha(t.Accent, 0.18)).Border(1, withAlpha(t.Accent, 0.45))
-				fg = t.Accent
+				btnAttrs = append(btnAttrs, style.Background(withAlpha(style.Palette.Accent, 0.18)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Accent, 0.45)))
+				fg = style.Palette.Accent
 			}
+			b := ui.ButtonBase().Key(fmt.Sprintf("%s-%d", key, idx)).Style(btnAttrs...).Label(lbl)
 			b.Children(func() {
-				txt := ui.Text(c, lbl).FontSize(12).TextColor(fg).SingleLine()
+				txtAttrs := []style.Attr{style.FontSize(12), style.TextColor(fg), style.SingleLine(true)}
 				if active {
-					txt.Bold()
+					txtAttrs = append(txtAttrs, style.FontWeight(style.Bold))
+				}
+				ui.Text(lbl).Style(txtAttrs...)
+			})
+			b.OnClick(func() {
+				if *selected != idx {
+					*selected = idx
+					for _, fn := range onChange {
+						if fn != nil {
+							fn(idx)
+						}
+					}
+					a.notifyUI()
 				}
 			})
-			if b.Clicked() && !active {
-				*selected = i
-				changed = true
-			}
 		}
 	})
-	return changed
 }
 
-func iconBtn(c *ui.Context, svg *ui.SVG, tooltip string, fg ui.Color, active bool) ui.Element {
-	t := c.Theme()
-	b := ui.Button(c, "").Padding(6, 7).Center().Label(tooltip)
+func iconBtn(key string, svg *ui.SVG, tooltip string, fg style.Color, active bool) ui.Element {
+	btnAttrs := []style.Attr{style.Padding(6, 7), style.Align(style.Center), style.Justify(style.Center)}
+	if active {
+		btnAttrs = append(btnAttrs, style.Background(withAlpha(style.Palette.Accent, 0.16)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Accent, 0.45)))
+		if !fg.IsSet() {
+			fg = style.Palette.Accent
+		}
+	}
+	b := ui.Button("").Style(btnAttrs...).Label(tooltip)
+	if key != "" {
+		b.Key(key)
+	}
 	if tooltip != "" {
 		b.Tooltip(tooltip)
 	}
-	if active {
-		b.Background(withAlpha(t.Accent, 0.16)).Border(1, withAlpha(t.Accent, 0.45))
-		if fg.A == 0 {
-			fg = t.Accent
-		}
-	}
 	b.Children(func() {
-		ic := ui.Icon(c, svg).Size(15, 15)
-		if fg.A > 0 {
-			ic.TextColor(fg)
+		icAttrs := []style.Attr{style.Width(15), style.Height(15)}
+		if fg.IsSet() {
+			icAttrs = append(icAttrs, style.TextColor(fg))
 		}
+		ui.Icon(svg).Style(icAttrs...)
 	})
 	return b
 }
 
 // togglePillBtn renders a calm stateful toggle pill (e.g., AI panel open, Web Preview active)
 // using a soft accent tint when active instead of competing with solid primary CTAs.
-func togglePillBtn(c *ui.Context, svg *ui.SVG, label string, active bool, tooltip string) ui.Element {
-	t := c.Theme()
-	b := ui.Button(c, "").Padding(5, 10).Gap(6).AlignItems(ui.Center).Label(label)
+func togglePillBtn(key string, svg *ui.SVG, label string, active bool, tooltip string) ui.Element {
+	fg := style.Palette.Text
+	btnAttrs := []style.Attr{style.Padding(5, 10), style.Gap(6), style.Align(style.Center)}
+	if active {
+		btnAttrs = append(btnAttrs, style.Background(withAlpha(style.Palette.Accent, 0.16)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Accent, 0.50)))
+		fg = style.Palette.Accent
+	}
+	b := ui.Button("").Style(btnAttrs...).Label(label)
+	if key != "" {
+		b.Key(key)
+	}
 	if tooltip != "" {
 		b.Tooltip(tooltip)
 	}
-	fg := t.Text
-	if active {
-		b.Background(withAlpha(t.Accent, 0.16)).Border(1, withAlpha(t.Accent, 0.50))
-		fg = t.Accent
-	}
 	b.Children(func() {
 		if svg != nil {
-			ui.Icon(c, svg).Size(14, 14).TextColor(fg)
+			ui.Icon(svg).Style(style.Width(14), style.Height(14), style.TextColor(fg))
 		}
-		txt := ui.Text(c, label).FontSize(12.5).TextColor(fg).SingleLine()
+		txtAttrs := []style.Attr{style.FontSize(12.5), style.TextColor(fg), style.SingleLine(true)}
 		if active {
-			txt.Bold()
+			txtAttrs = append(txtAttrs, style.FontWeight(style.Bold))
 		}
+		ui.Text(label).Style(txtAttrs...)
 	})
 	return b
 }
 
 // keycapHint renders a subtle [key] label hint matching the footer's keyboard legend.
-func keycapHint(c *ui.Context, keys, label string) {
-	t := c.Theme()
-	ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, formatShortcuts(keys)).Font("monospace").FontSize(10.5).Bold().SingleLine().
-			Padding(1, 5).Radius(4).Background(t.Surface).Border(1, t.Border).TextColor(t.TextMuted)
-		ui.Text(c, label).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+func keycapHint(keys, label string) {
+	ui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
+		ui.Text(formatShortcuts(keys)).Style(style.Font("monospace"), style.FontSize(10.5), style.FontWeight(style.Bold), style.SingleLine(true), style.Padding(1, 5), style.Radius(4), style.Background(style.Palette.
+			Surface), style.BorderWidth(1), style.BorderColor(style.Palette.
+			Border), style.TextColor(style.Palette.
+			TextMuted))
+		ui.Text(label).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 	})
 }
 
 // emptyStateView renders a calm centered empty state with a tinted icon tile, title,
 // optional subtitle, and optional footer content (buttons or keyboard hints).
-func emptyStateView(c *ui.Context, icon *ui.SVG, title, subtitle string, extra func()) {
-	t := c.Theme()
-	ui.Column(c).Fill().Center().Padding(28).Gap(10).Children(func() {
+func emptyStateView(icon *ui.SVG, title, subtitle string, extra func()) {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(28), style.Gap(10)).Children(func() {
 		if icon != nil {
-			ui.Column(c).Size(48, 48).Radius(14).Background(withAlpha(t.Accent, 0.12)).
-				Border(1, withAlpha(t.Accent, 0.25)).Center().Children(func() {
-				ui.Icon(c, icon).Size(22, 22).TextColor(t.Accent)
+			ui.Column().Style(style.Width(48), style.Height(48), style.Radius(14), style.Background(withAlpha(style.Palette.Accent, 0.12)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.
+				Accent, 0.25)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				ui.Icon(icon).Style(style.Width(22), style.Height(22), style.TextColor(style.Palette.Accent))
 			})
 		}
-		ui.Text(c, title).FontSize(15.5).Bold()
+		ui.Text(title).Style(style.FontSize(15.5), style.FontWeight(style.Bold))
 		if subtitle != "" {
-			ui.Column(c).MaxWidth(360).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, subtitle).FontSize(12.5).TextColor(t.TextMuted)
+			ui.Column().Style(style.MaxWidth(360), style.Align(style.Center)).Children(func() {
+				ui.Text(subtitle).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
 			})
 		}
 		if extra != nil {
@@ -215,22 +236,25 @@ func emptyStateView(c *ui.Context, icon *ui.SVG, title, subtitle string, extra f
 	})
 }
 
-func iconLabelBtn(c *ui.Context, svg *ui.SVG, label string, primary bool, tooltip string) ui.Element {
+func iconLabelBtn(key string, svg *ui.SVG, label string, primary bool, tooltip string) ui.Element {
 	var b ui.Element
 	if primary {
-		b = ui.PrimaryButton(c, "")
+		b = ui.PrimaryButton("")
 	} else {
-		b = ui.Button(c, "")
+		b = ui.Button("")
 	}
-	b.Padding(5, 10).Gap(6).AlignItems(ui.Center).Label(label)
+	if key != "" {
+		b.Key(key)
+	}
+	b.Style(style.Padding(5, 10), style.Gap(6), style.Align(style.Center)).Label(label)
 	if tooltip != "" {
 		b.Tooltip(tooltip)
 	}
 	b.Children(func() {
 		if svg != nil {
-			ui.Icon(c, svg).Size(14, 14)
+			ui.Icon(svg).Style(style.Width(14), style.Height(14))
 		}
-		ui.Text(c, label).FontSize(12.5).SingleLine()
+		ui.Text(label).Style(style.FontSize(12.5), style.SingleLine(true))
 	})
 	return b
 }
@@ -369,8 +393,8 @@ func truncateText(s string, maxLen int) string {
 }
 
 // miniTag is a small rounded label for list rows (folder, triage column).
-func miniTag(c *ui.Context, text string, fg, bg ui.Color) {
-	ui.Row(c).Padding(1, 6).Radius(999).Background(bg).AlignItems(ui.Center).Shrink(0).MaxWidth(130).Children(func() {
-		ui.Text(c, text).FontSize(10).Bold().TextColor(fg).SingleLine()
+func miniTag(text string, fg, bg style.Color) {
+	ui.Row().Style(style.Padding(1, 6), style.Radius(999), style.Background(bg), style.Align(style.Center), style.NoShrink(true), style.MaxWidth(130)).Children(func() {
+		ui.Text(text).Style(style.FontSize(10), style.FontWeight(style.Bold), style.TextColor(fg), style.SingleLine(true))
 	})
 }

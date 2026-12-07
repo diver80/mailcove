@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"golang.org/x/text/runes"
 	"golang.org/x/text/transform"
@@ -533,80 +534,84 @@ func (a *App) applyContactMerge(ctx context.Context) {
 	}()
 }
 
-func (a *App) renderContactDuplicates(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderContactDuplicates() {
 	ct := &a.contacts
-	ui.Scroll(c.Key("ct-dup-scroll")).Fill().Children(func() {
-		ui.Column(c).FillWidth().Padding(18).Gap(12).Children(func() {
-			ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-				ui.Text(c, a.tr("Duplikate zusammenführen", "Merge duplicates")).FontSize(16).Bold().Grow(1)
-				if ui.Button(c.Key("ct-dup-close"), a.tr("Schließen", "Close")).Clicked() {
+	ui.ScrollView().Key("ct-dup-scroll").TrackScroll(a.scrollState("ct-dup-scroll")).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(18), style.Gap(12)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
+				ui.Text(a.tr("Duplikate zusammenführen", "Merge duplicates")).Style(style.FontSize(16), style.FontWeight(style.Bold), style.Grow(1))
+				// TODO(mygo 1.0): this handler changes ct.dupOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				ui.Button(a.tr("Schließen", "Close")).Key("ct-dup-close").OnClick(func() {
 					ct.dupOpen = false
-				}
+				})
 			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if ct.dupLoading {
-				ui.Text(c, a.tr("Suche Kontakte mit gleichem Namen…", "Looking for contacts with the same name…")).FontSize(12).TextColor(t.TextMuted)
+				ui.Text(a.tr("Suche Kontakte mit gleichem Namen…", "Looking for contacts with the same name…")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 				return
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(ct.dupGroups) == 0 || ct.dupMerge == nil {
-				ui.Text(c, a.tr("Keine Kontakte mit gleichem Namen gefunden.", "No contacts with the same name found.")).FontSize(13)
+				ui.Text(a.tr("Keine Kontakte mit gleichem Namen gefunden.", "No contacts with the same name found.")).Style(style.FontSize(13))
 				return
 			}
 			m := ct.dupMerge
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				prev := ui.Button(c.Key("ct-dup-prev"), "‹").Padding(2, 9)
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+				prev := ui.Button("‹").Key("ct-dup-prev").Style(style.Padding(2, 9))
 				if ct.dupIdx == 0 {
 					prev.Disabled(true)
 				}
-				if prev.Clicked() {
+				prev.OnClick(func() {
 					a.showDuplicateGroup(ct.dupIdx - 1)
-				}
-				ui.Text(c, a.trf("Gruppe %d von %d · %s", "Group %d of %d · %s", ct.dupIdx+1, len(ct.dupGroups), contactName(m.group[0]))).FontSize(13).Bold().Grow(1).SingleLine()
-				next := ui.Button(c.Key("ct-dup-next"), "›").Padding(2, 9)
+				})
+				ui.Text(a.trf("Gruppe %d von %d · %s", "Group %d of %d · %s", ct.dupIdx+1, len(ct.dupGroups), contactName(m.group[0]))).Style(style.FontSize(13), style.FontWeight(style.Bold), style.Grow(1), style.SingleLine(true))
+				next := ui.Button("›").Key("ct-dup-next").Style(style.Padding(2, 9))
 				if ct.dupIdx >= len(ct.dupGroups)-1 {
 					next.Disabled(true)
 				}
-				if next.Clicked() {
+				next.OnClick(func() {
 					a.showDuplicateGroup(ct.dupIdx + 1)
-				}
+				})
 			})
-			ui.Text(c, a.tr(
+			ui.Text(a.tr(
 				"Gleicher Name ist nicht immer dieselbe Person – bitte prüfen. Pro Feld den Wert anklicken, der bleiben soll. Notizen werden zusammengefasst.",
 				"The same name is not always the same person – please check. Click the value to keep for each field. Notes are combined.",
-			)).FontSize(12).TextColor(t.TextMuted)
+			)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 
 			cell := func(key string, i int, val string, chosen, same bool) {
-				bg, border := t.Surface, withAlpha(t.Border, 0.7)
+				bg, border := style.Palette.Surface, withAlpha(style.Palette.Border, 0.7)
 				if chosen && !same {
-					bg, border = withAlpha(t.Accent, 0.16), t.Accent
+					bg, border = withAlpha(style.Palette.Accent, 0.16), style.Palette.Accent
 				}
 				txt := val
 				if strings.TrimSpace(txt) == "" {
 					txt = "–"
 				}
-				box := ui.Box(c.Key(fmt.Sprintf("ct-dup-%s-%d", key, i))).Grow(1).MinWidth(0).Basis(0).Padding(5, 8).Radius(6).Background(bg).Border(1, border)
+				box := ui.Box().Key(fmt.Sprintf("ct-dup-%s-%d", key, i)).Style(style.Grow(1), style.MinWidth(0), style.Basis(0), style.Padding(5, 8), style.Radius(6), style.Background(bg), style.BorderWidth(1), style.BorderColor(border))
 				if !same && strings.TrimSpace(val) != "" {
 					box.OnClick(func() { m.pick[key] = i })
 				}
 				box.Children(func() {
-					clr := t.Text
+					clr := style.Palette.Text
 					if strings.TrimSpace(val) == "" || (same && i > 0) {
-						clr = t.TextMuted
+						clr = style.Palette.TextMuted
 					}
-					ui.Text(c, txt).FontSize(12).TextColor(clr).MaxLines(3)
+					ui.Text(txt).Style(style.FontSize(12), style.TextColor(clr), style.MaxLines(3))
 				})
 			}
 			// Header: one column per entry.
-			ui.Row(c).FillWidth().Gap(6).Children(func() {
-				ui.Box(c).Width(110).Shrink(0)
+			ui.Row().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+				ui.Box().Style(style.Width(110), style.NoShrink(true))
+				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for i := range m.group {
 					lbl := a.trf("Eintrag %d", "Entry %d", i+1)
 					if i == m.pick["_base"] {
 						lbl += a.tr(" (bleibt)", " (kept)")
 					}
-					ui.Text(c, lbl).FontSize(11).Bold().TextColor(t.TextMuted).Grow(1).Basis(0).MinWidth(0)
+					ui.Text(lbl).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.Basis(0), style.MinWidth(0))
 				}
 			})
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, key := range contactMergeFields {
 				any, same := false, true
 				first := strings.TrimSpace(contactFieldValue(m.group[0], key))
@@ -618,8 +623,8 @@ func (a *App) renderContactDuplicates(c *ui.Context) {
 				if !any {
 					continue
 				}
-				ui.Row(c.Key("ct-dup-row-" + key)).FillWidth().Gap(6).AlignItems(ui.Stretch).Children(func() {
-					ui.Text(c, contactFieldLabelLang(key, a.uiLang())).FontSize(12).TextColor(t.TextMuted).Width(110).Shrink(0).Padding(5, 0, 0, 0)
+				ui.Row().Key("ct-dup-row-"+key).Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Stretch)).Children(func() {
+					ui.Text(contactFieldLabelLang(key, a.uiLang())).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Width(110), style.NoShrink(true), style.Padding(5, 0, 0, 0))
 					for i, r := range m.group {
 						cell(key, i, contactFieldValue(r, key), m.pick[key] == i, same)
 					}
@@ -627,51 +632,65 @@ func (a *App) renderContactDuplicates(c *ui.Context) {
 			}
 
 			// Email addresses: all are kept, the first two as fields, the rest in the notes.
-			ui.Text(c, a.tr("E-Mail-Adressen", "Email addresses")).FontSize(13).Bold().Padding(6, 0, 0, 0)
+			ui.Text(a.tr("E-Mail-Adressen", "Email addresses")).Style(style.FontSize(13), style.FontWeight(style.Bold), style.Padding(6, 0, 0, 0))
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for i, em := range m.emails {
-				ui.Row(c.Key(fmt.Sprintf("ct-dup-em-%d", i))).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-					role, clr := a.tr("→ Notizen", "→ notes"), t.TextMuted
+				ui.Row().Key(fmt.Sprintf("ct-dup-em-%d", i)).Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+					role, clr := a.tr("→ Notizen", "→ notes"), style.Palette.TextMuted
 					switch i {
 					case m.primary:
-						role, clr = a.tr("E-Mail", "Email"), t.Accent
+						role, clr = a.tr("E-Mail", "Email"), style.Palette.Accent
 					case m.second:
-						role, clr = a.tr("2. E-Mail", "2nd email"), t.Text
+						role, clr = a.tr("2. E-Mail", "2nd email"), style.Palette.Text
 					}
-					ui.Text(c, role).FontSize(11.5).Bold().TextColor(clr).Width(110).Shrink(0)
-					ui.Text(c, em).FontSize(12).Grow(1).MinWidth(0).SingleLine()
-					if i != m.primary && ui.Button(c.Key(fmt.Sprintf("ct-dup-em1-%d", i)), a.tr("Als E-Mail", "As email")).Padding(2, 8).Clicked() {
-						if m.second == i {
-							m.second = m.primary
-						}
-						m.primary = i
+					ui.Text(role).Style(style.FontSize(11.5), style.FontWeight(style.Bold), style.TextColor(clr), style.Width(110), style.NoShrink(true))
+					ui.Text(em).Style(style.FontSize(12), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+					idx := i
+					if idx != m.primary {
+						ui.Button(a.tr("Als E-Mail", "As email")).Key(fmt.Sprintf("ct-dup-em1-%d", idx)).Style(style.Padding(2, 8)).OnClick(func() {
+							if m.second == idx {
+								m.second = m.primary
+							}
+							m.primary = idx
+							a.notifyUI()
+						})
 					}
-					if i != m.second && i != m.primary && ui.Button(c.Key(fmt.Sprintf("ct-dup-em2-%d", i)), a.tr("Als 2. E-Mail", "As 2nd email")).Padding(2, 8).Clicked() {
-						m.second = i
+					if idx != m.second && idx != m.primary {
+						ui.Button(a.tr("Als 2. E-Mail", "As 2nd email")).Key(fmt.Sprintf("ct-dup-em2-%d", idx)).Style(style.Padding(2, 8)).OnClick(func() {
+							m.second = idx
+							a.notifyUI()
+						})
 					}
 				})
 			}
 
 			merged, del := m.result()
 			if merged.Notes != "" {
-				ui.Text(c, a.tr("Notizen danach", "Notes afterwards")).FontSize(13).Bold().Padding(6, 0, 0, 0)
-				ui.Text(c, merged.Notes).FontSize(12).TextColor(t.TextMuted).MaxLines(6)
+				ui.Text(a.tr("Notizen danach", "Notes afterwards")).Style(style.FontSize(13), style.FontWeight(style.Bold), style.Padding(6, 0, 0, 0))
+				ui.Text(merged.Notes).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.MaxLines(6))
 			}
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Padding(6, 0, 0, 0).Children(func() {
-				ui.Spacer(c)
-				if ct.dupIdx < len(ct.dupGroups)-1 && ui.Button(c.Key("ct-dup-skip"), a.tr("Überspringen", "Skip")).Clicked() {
-					a.showDuplicateGroup(ct.dupIdx + 1)
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Padding(6, 0, 0, 0)).Children(func() {
+				ui.Spacer()
+				if ct.dupIdx < len(ct.dupGroups)-1 {
+					ui.Button(a.tr("Überspringen", "Skip")).Key("ct-dup-skip").OnClick(func() {
+						a.showDuplicateGroup(ct.dupIdx + 1)
+						a.notifyUI()
+					})
 				}
 				lbl := a.trf("%d Einträge zusammenführen", "Merge %d entries", len(del)+1)
 				if ct.busy {
 					lbl = a.tr("Führe zusammen…", "Merging…")
 				}
-				btn := ui.PrimaryButton(c.Key("ct-dup-merge"), lbl)
+				btn := ui.PrimaryButton(lbl).Key("ct-dup-merge")
 				if ct.busy {
 					btn.Disabled(true)
 				}
-				if btn.Clicked() && !ct.busy {
-					a.applyContactMerge(context.Background())
-				}
+				btn.OnClick(func() {
+					if !ct.busy {
+						a.applyContactMerge(context.Background())
+						a.notifyUI()
+					}
+				})
 			})
 		})
 	})

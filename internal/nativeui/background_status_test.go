@@ -65,7 +65,12 @@ func TestBackgroundRunShownInSettings(t *testing.T) {
 	updates := make(chan func(), 4)
 	app.SetHooks(func(fn func()) { updates <- fn }, nil, nil, nil, nil)
 	app.OpenSettings()
-	tt := ui.NewTester(func(c *ui.Context) { app.renderSettingsBody(c) }, 900, 1400)
+	tt := ui.NewTester(func() {
+		ui.DynamicOn(func() uint64 { return app.revSignal().Get() }, func(_ uint64) {
+			app.syncSignals()
+			app.renderSettingsBody()
+		})
+	}, 900, 1400)
 	tt.Frame()
 	(<-updates)()
 	tt.Frame()
@@ -78,6 +83,7 @@ func TestBackgroundRunShownInSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.bgRunAt = time.Time{}
+	app.NotifyUI()
 	tt.Frame()
 	(<-updates)()
 	tt.Frame()
@@ -90,6 +96,7 @@ func TestBackgroundRunShownInSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.bgRunAt = time.Time{}
+	app.NotifyUI()
 	tt.Frame()
 	(<-updates)()
 	tt.Frame()

@@ -135,6 +135,7 @@ func TestDirectModeUIEndToEnd(t *testing.T) {
 	}
 	app.navID = "calendar"
 	app.calViewMode = 0 // Month Grid
+	app.NotifyUI()
 	tt.Frame()
 	if _, ok := tt.Find("Google / .ics"); !ok {
 		t.Fatalf("expected Google / .ics button in calendar workspace")
@@ -155,11 +156,13 @@ func TestDirectModeUIEndToEnd(t *testing.T) {
 	}
 	app.calCursor = time.Now().Add(24 * time.Hour)
 	app.calViewMode = 1 // Week Grid
+	app.NotifyUI()
 	tt.Frame()
 	if !hasText("Direkt-Test-Termin") {
 		t.Fatalf("expected imported .ics event in calendar week grid; texts=%v", tt.Texts())
 	}
 	app.calViewMode = 2 // Day Timeline
+	app.NotifyUI()
 	tt.Frame()
 	if !hasText("Direkt-Test-Termin") {
 		t.Fatalf("expected imported .ics event in calendar day view; texts=%v", tt.Texts())
@@ -167,11 +170,13 @@ func TestDirectModeUIEndToEnd(t *testing.T) {
 	// Switching Day view to today shows the live current-time badge (HH:MM)
 	app.calCursor = time.Now()
 	app.calDayScrolledKey = ""
+	app.NotifyUI()
 	tt.Frame()
 	if _, ok := tt.Find(time.Now().Format("15:04")); !ok {
 		t.Fatalf("expected live red current-time badge in Day view for today")
 	}
 	app.calViewMode = 3 // Agenda
+	app.NotifyUI()
 	tt.Frame()
 	if _, ok := tt.Find("Direkt-Test-Termin"); !ok {
 		t.Fatalf("expected imported .ics event in calendar agenda view")
@@ -196,9 +201,11 @@ func TestDirectModeUIEndToEnd(t *testing.T) {
 		t.Fatalf("expected recurrence options in event modal")
 	}
 	app.eventOpen = false
+	app.NotifyUI()
 
 	// 3. Contacts workspace (search, details, 1-click compose, VCF & Google Sync)
 	app.navID = "contacts"
+	app.NotifyUI()
 	app.LoadContacts(ctx)
 	drainUpdates(func() bool { return len(app.contacts.list) > 0 })
 	tt.Frame()
@@ -227,6 +234,7 @@ func TestDirectModeUIEndToEnd(t *testing.T) {
 		HasICS:    true,
 		ICSInvite: &backend.CalendarEvent{Title: "Kickoff Meeting", Start: tomorrow + "T14:00:00Z", Location: "Raum 4", Organizer: "max@beispiel.de"},
 	}
+	app.NotifyUI()
 	tt.Frame()
 	if _, ok := tt.Find("Entwurf weiterbearbeiten"); !ok {
 		t.Fatalf("expected Edit Draft button for message in Drafts folder")
@@ -264,6 +272,7 @@ func TestDirectModeUIEndToEnd(t *testing.T) {
 	app.selectedMsg.ICSInvite.ResponseStatus = ""
 	app.selectedMsg.ICSInvite.InCalendarName = ""
 	app.icsTargetMsgID = ""
+	app.NotifyUI()
 	tt.Frame()
 	if app.icsTargetCal != "Frank Hess (avono AG)" {
 		t.Fatalf("expected smart default target calendar 'Frank Hess (avono AG)' for frank.hess@avono.de, got %q", app.icsTargetCal)
@@ -274,6 +283,7 @@ func TestDirectModeUIEndToEnd(t *testing.T) {
 
 	app.selectedMsg.ICSInvite.ResponseStatus = "accepted"
 	app.selectedMsg.ICSInvite.InCalendarName = "Frank Hess (avono AG)"
+	app.NotifyUI()
 	tt.Frame()
 	if _, ok := tt.Find("✓ Zugesagt · Frank Hess (avono AG)"); !ok {
 		t.Fatalf("expected accepted status badge with calendar name in .ics banner")
@@ -286,6 +296,7 @@ func TestDirectModeUIEndToEnd(t *testing.T) {
 	}
 	// Switching target calendar to a different calendar re-enables Import Only.
 	app.icsTargetCal = "Frank und Simone"
+	app.NotifyUI()
 	tt.Frame()
 	if _, ok := tt.Find("Nur übernehmen"); !ok {
 		t.Fatalf("expected Import Only button to appear when choosing a different target calendar")
@@ -310,6 +321,7 @@ func TestDirectModeUIEndToEnd(t *testing.T) {
 		t.Fatalf("Forward did not populate subject/body: sub=%q body=%q", app.composeSubject, app.composeBody)
 	}
 	app.composeOpen = false
+	app.NotifyUI()
 
 	// 5. Accounts button is no longer in the top toolbar; OpenDirectModal opens unified Settings on the Accounts tab.
 	tt.Frame()
@@ -337,6 +349,7 @@ func TestDirectModeUIEndToEnd(t *testing.T) {
 		t.Fatalf("expected Test Connection button in tab 0")
 	}
 	app.direct.tab = 3
+	app.NotifyUI()
 	tt.Frame()
 	if _, ok := tt.Find("Thunderbird-Profil auswählen"); !ok {
 		t.Fatalf("expected Thunderbird profile importer in tab 3")
@@ -346,6 +359,7 @@ func TestDirectModeUIEndToEnd(t *testing.T) {
 	}
 
 	app.direct.tab = 1
+	app.NotifyUI()
 	tt.Frame()
 	if _, ok := tt.Find("Google Kalender (Bidirektional)"); !ok {
 		t.Fatalf("expected Google Calendar section in tab 1")
@@ -355,6 +369,7 @@ func TestDirectModeUIEndToEnd(t *testing.T) {
 	}
 
 	app.direct.tab = 2
+	app.NotifyUI()
 	tt.Frame()
 	if _, ok := tt.Find("Noch keine Filterregeln gespeichert."); !ok {
 		t.Fatalf("expected filter rules empty state in tab 2")

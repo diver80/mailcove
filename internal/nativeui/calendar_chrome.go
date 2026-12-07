@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/backend"
@@ -53,8 +54,7 @@ func calendarGroupRank(calType string) int {
 
 // renderCalendarSidebar renders the calm Cron-style left calendar panel on Desktop:
 // an interactive mini-month picker on top and grouped calendar toggles with color chips below.
-func (a *App) renderCalendarSidebar(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderCalendarSidebar() {
 	cur := a.ensureCalCursor()
 	mini := a.ensureCalMiniCursor()
 	loc := cur.Location()
@@ -73,41 +73,39 @@ func (a *App) renderCalendarSidebar(c *ui.Context) {
 		}
 	}
 
-	ui.Column(c.Key("cal-sidebar")).Width(a.sidebarWidth()).FillHeight().Background(t.Surface).Shrink(0).Children(func() {
+	// TODO(mygo 1.0): .Width(a.sidebarWidth()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key("cal-sidebar").Style(s.Width(a.sidebarWidth()), s.Height(s.Fill), s.Background(s.Palette.Surface), s.NoShrink(true)).Children(func() {
 		// Mini-month calendar
-		ui.Column(c.Key("cal-mini")).FillWidth().Padding(12, 12, 10, 12).Gap(6).Children(func() {
+		ui.Column().Key("cal-mini").Style(s.Width(s.Fill), s.Padding(12, 12, 10, 12), s.Gap(6)).Children(func() {
 			monthName := monthNamesDE[mini.Month()]
 			weekdays := weekdayShortDE
 			if a.uiLang() == "en" {
 				monthName = monthNamesEN[mini.Month()]
 				weekdays = weekdayShortEN
 			}
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(2).Children(func() {
-				ui.Text(c, fmt.Sprintf("%s %d", monthName, mini.Year())).FontSize(12.5).Bold().Grow(1).SingleLine()
-				prevBtn := ui.ButtonBase(c.Key("cal-mini-prev")).Padding(4).Radius(5).Label(a.tr("Vorheriger Monat", "Previous month"))
-				if prevBtn.Hovered() {
-					prevBtn.Background(t.SurfaceHover)
-				}
-				prevBtn.Children(func() { ui.Icon(c, iconChevronLt).Size(13, 13).TextColor(t.TextMuted) })
-				if prevBtn.Clicked() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(2)).Children(func() {
+				ui.Textf("%s %d", monthName, mini.Year()).Style(s.FontSize(12.5), s.FontWeight(s.Bold), s.Grow(1), s.SingleLine(true))
+				prevBtn := ui.ButtonBase().Key("cal-mini-prev").Style(s.Padding(4), s.Radius(5), s.Hover(s.Background(s.Palette.SurfaceHover))).Label(a.tr("Vorheriger Monat", "Previous month"))
+				prevBtn.Children(func() { ui.Icon(iconChevronLt).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted)) })
+				prevBtn.OnClick(func() {
 					a.calMiniCursor = time.Date(mini.Year(), mini.Month()-1, 1, 12, 0, 0, 0, loc)
 					a.RefreshAll(context.Background())
-				}
-				nextBtn := ui.ButtonBase(c.Key("cal-mini-next")).Padding(4).Radius(5).Label(a.tr("Nächster Monat", "Next month"))
-				if nextBtn.Hovered() {
-					nextBtn.Background(t.SurfaceHover)
-				}
-				nextBtn.Children(func() { ui.Icon(c, iconChevronRt).Size(13, 13).TextColor(t.TextMuted) })
-				if nextBtn.Clicked() {
+					a.notifyUI()
+				})
+				nextBtn := ui.ButtonBase().Key("cal-mini-next").Style(s.Padding(4), s.Radius(5), s.Hover(s.Background(s.Palette.SurfaceHover))).Label(a.tr("Nächster Monat", "Next month"))
+				nextBtn.Children(func() { ui.Icon(iconChevronRt).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted)) })
+				nextBtn.OnClick(func() {
 					a.calMiniCursor = time.Date(mini.Year(), mini.Month()+1, 1, 12, 0, 0, 0, loc)
 					a.RefreshAll(context.Background())
-				}
+					a.notifyUI()
+				})
 			})
 
-			ui.Row(c).FillWidth().Gap(2).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for _, wd := range weekdays {
-					ui.Box(c).Grow(1).Basis(0).MinWidth(0).Center().Children(func() {
-						ui.Text(c, wd).FontSize(10).TextColor(withAlpha(t.TextMuted, 0.78)).SingleLine()
+					ui.Box().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+						ui.Text(wd).Style(s.FontSize(10), s.TextColor(withAlpha(s.Palette.TextMuted, 0.78)), s.SingleLine(true))
 					})
 				}
 			})
@@ -117,7 +115,7 @@ func (a *App) renderCalendarSidebar(c *ui.Context) {
 			gridStart := firstOfMonth.AddDate(0, 0, -offset)
 
 			for week := 0; week < 6; week++ {
-				ui.Row(c.Key(fmt.Sprintf("cal-mini-w-%d", week))).FillWidth().Gap(2).Children(func() {
+				ui.Row().Key(fmt.Sprintf("cal-mini-w-%d", week)).Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 					for d := 0; d < 7; d++ {
 						day := gridStart.AddDate(0, 0, week*7+d)
 						dk := day.Format("2006-01-02")
@@ -125,70 +123,75 @@ func (a *App) renderCalendarSidebar(c *ui.Context) {
 						isToday := dk == todayKey
 						isSelected := dk == selectedKey
 
-						btn := ui.ButtonBase(c.Key("cal-mini-d-"+dk)).Grow(1).Basis(0).MinWidth(0).Height(26).Radius(6).Center().Label(dk)
-						fg := t.Text
+						btnAttrs := []s.Attr{s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(26), s.Radius(6), s.Align(s.Center), s.Justify(s.Center)}
+						fg := s.Palette.Text
 						if !inMonth {
-							fg = withAlpha(t.TextMuted, 0.42)
+							fg = withAlpha(s.Palette.TextMuted, 0.42)
 						}
 						switch {
 						case isToday:
-							btn.Background(t.Accent)
-							fg = t.AccentText
+							btnAttrs = append(btnAttrs, s.Background(s.Palette.Accent))
+							fg = s.Palette.AccentText
 						case isSelected:
-							btn.Background(withAlpha(t.Accent, 0.20))
-							fg = t.Accent
-						case btn.Hovered():
-							btn.Background(t.SurfaceHover)
+							btnAttrs = append(btnAttrs, s.Background(withAlpha(s.Palette.Accent, 0.20)))
+							fg = s.Palette.Accent
+						default:
+							btnAttrs = append(btnAttrs, s.Hover(s.Background(s.Palette.SurfaceHover)))
 						}
+						btn := ui.ButtonBase().Key("cal-mini-d-" + dk).Style(btnAttrs...).Label(dk)
 						btn.Children(func() {
-							ui.Column(c).Center().Gap(1).Children(func() {
-								txt := ui.Text(c, fmt.Sprintf("%d", day.Day())).FontSize(11).FontFeatures("tnum").TextColor(fg).SingleLine()
+							ui.Column().Style(s.Align(s.Center), s.Justify(s.Center), s.Gap(1)).Children(func() {
+								txtAttrs := []s.Attr{s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(fg), s.SingleLine(true)}
 								if isToday || isSelected {
-									txt.Bold()
+									txtAttrs = append(txtAttrs, s.FontWeight(s.Bold))
 								}
+								ui.Textf("%d", day.Day()).Style(txtAttrs...)
 								if hasEventDay[dk] {
-									dotClr := t.Accent
+									dotClr := s.Palette.Accent
 									if isToday {
-										dotClr = withAlpha(t.AccentText, 0.85)
+										dotClr = withAlpha(s.Palette.AccentText, 0.85)
 									}
-									ui.Box(c).Size(3, 3).Radius(2).Background(dotClr)
+									ui.Box().Style(s.Width(3), s.Height(3), s.Radius(2), s.Background(dotClr))
 								}
 							})
 						})
-						if btn.Clicked() {
+						// TODO(mygo 1.0): this handler changes a.calCursor, a.calDayScrolledKey, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+						btn.OnClick(func() {
 							a.calCursor = day
 							a.calMiniCursor = time.Date(day.Year(), day.Month(), 1, 12, 0, 0, 0, loc)
 							a.calDayScrolledKey = ""
 							a.RefreshAll(context.Background())
-						}
+						})
 					}
 				})
 			}
 		})
 
-		ui.Divider(c)
+		ui.Divider()
 
 		// Grouped calendar toggles
-		ui.Scroll(c.Key("cal-sb-scroll")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Padding(10, 12).Gap(10).Children(func() {
+		ui.ScrollView().Key("cal-sb-scroll").TrackScroll(ensureScroll(&a.widgets.calSidebarScroll)).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(10, 12), s.Gap(10)).Children(func() {
 				vis, total := a.visibleCalendarCount()
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
-					ui.Text(c, a.tr("Kalender", "Calendars")).FontSize(11).Bold().TextColor(t.TextMuted).Grow(1)
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
+					ui.Text(a.tr("Kalender", "Calendars")).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.Grow(1))
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if total > 1 {
 						if vis < total {
-							if ui.Button(c.Key("cal-sb-all"), a.tr("Alle", "All")).Padding(1, 6).Background(ui.Color{}).Border(0, ui.Color{}).TextColor(t.Accent).Clicked() {
+							ui.Button(a.tr("Alle", "All")).Key("cal-sb-all").Style(s.Padding(1, 6), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.Accent)).OnClick(func() {
 								a.setAllCalendarsVisible(true)
-							}
+							})
 						} else {
-							if ui.Button(c.Key("cal-sb-none"), a.tr("Keine", "None")).Padding(1, 6).Background(ui.Color{}).Border(0, ui.Color{}).TextColor(t.TextMuted).Clicked() {
+							ui.Button(a.tr("Keine", "None")).Key("cal-sb-none").Style(s.Padding(1, 6), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted)).OnClick(func() {
 								a.setAllCalendarsVisible(false)
-							}
+							})
 						}
 					}
 				})
 
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if len(a.calendars) == 0 {
-					ui.Text(c, a.tr("Keine Kalender geladen.", "No calendars loaded.")).FontSize(11.5).TextColor(t.TextMuted)
+					ui.Text(a.tr("Keine Kalender geladen.", "No calendars loaded.")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 				} else {
 					type calGroup struct {
 						key   string
@@ -219,40 +222,41 @@ func (a *App) renderCalendarSidebar(c *ui.Context) {
 					})
 					showGroupHeaders := len(groups) > 1
 					for _, g := range groups {
-						ui.Column(c.Key("cal-sb-grp-"+g.key)).FillWidth().Gap(3).Children(func() {
+						ui.Column().Key("cal-sb-grp-"+g.key).Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
 							if showGroupHeaders {
-								ui.Text(c, g.label).FontSize(10.5).Bold().TextColor(withAlpha(t.TextMuted, 0.85)).Padding(2, 2, 0, 2).SingleLine()
+								ui.Text(g.label).Style(s.FontSize(10.5), s.FontWeight(s.Bold), s.TextColor(withAlpha(s.Palette.TextMuted, 0.85)), s.Padding(2, 2, 0, 2), s.SingleLine(true))
 							}
 							for _, cal := range g.items {
 								calCopy := cal
 								checked := !a.isCalendarHidden(calCopy.ID)
-								clr := t.Accent
+								clr := s.Palette.Accent
 								if parsed, ok := parseHexColorUI(calCopy.Color); ok {
 									clr = parsed
 								}
-								row := ui.ButtonBase(c.Key("cal-sb-item-"+calCopy.ID)).FillWidth().Padding(4, 6).Radius(6).Gap(8).AlignItems(ui.Center).Label(calCopy.Name)
-								if row.Hovered() {
-									row.Background(t.SurfaceHover)
-								}
+								row := ui.ButtonBase().Key("cal-sb-item-"+calCopy.ID).Style(s.Width(s.Fill), s.Padding(4, 6), s.Radius(6), s.Gap(8), s.Align(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).Label(calCopy.Name)
 								row.Children(func() {
-									box := ui.Box(c).Size(14, 14).Radius(4).Shrink(0).Center()
+									boxAttrs := []s.Attr{s.Width(14), s.Height(14), s.Radius(4), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)}
 									if checked {
-										box.Background(clr)
-										box.Children(func() {
-											ui.Icon(c, iconCheck).Size(10, 10).TextColor(ui.RGB(255, 255, 255))
-										})
+										boxAttrs = append(boxAttrs, s.Background(clr))
 									} else {
-										box.Border(1.4, withAlpha(clr, 0.75))
+										boxAttrs = append(boxAttrs, s.BorderWidth(1.4), s.BorderColor(withAlpha(clr, 0.75)))
 									}
-									lblClr := t.Text
+									box := ui.Box().Style(boxAttrs...)
+									if checked {
+										box.Children(func() {
+											ui.Icon(iconCheck).Style(s.Width(10), s.Height(10), s.TextColor(s.RGB(255, 255, 255)))
+										})
+									}
+									lblClr := s.Palette.Text
 									if !checked {
-										lblClr = t.TextMuted
+										lblClr = s.Palette.TextMuted
 									}
-									ui.Text(c, calCopy.Name).FontSize(12).TextColor(lblClr).SingleLine().Grow(1).MinWidth(0)
+									ui.Text(calCopy.Name).Style(s.FontSize(12), s.TextColor(lblClr), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 								})
-								if row.Clicked() {
+								row.OnClick(func() {
 									a.setCalendarVisible(calCopy.ID, !checked)
-								}
+									a.notifyUI()
+								})
 							}
 						})
 					}
@@ -260,12 +264,14 @@ func (a *App) renderCalendarSidebar(c *ui.Context) {
 			})
 		})
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.isDirectMode() {
-			ui.Divider(c)
-			ui.Row(c).FillWidth().Padding(8, 12).Children(func() {
-				if iconLabelBtn(c.Key("cal-sb-add"), iconCalPlus, a.tr("Kalender verwalten", "Manage Calendars"), false, a.tr("Google Kalender, CalDAV & iCal-Abos verwalten", "Manage Google Calendar, CalDAV & iCal feeds")).FillWidth().Clicked() {
+			ui.Divider()
+			ui.Row().Style(s.Width(s.Fill), s.Padding(8, 12)).Children(func() {
+				// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
+				iconLabelBtn("", iconCalPlus, a.tr("Kalender verwalten", "Manage Calendars"), false, a.tr("Google Kalender, CalDAV & iCal-Abos verwalten", "Manage Google Calendar, CalDAV & iCal feeds")).Style(s.Width(s.Fill)).OnClick(func() {
 					a.OpenDirectModal(1)
-				}
+				})
 			})
 		}
 	})
@@ -336,72 +342,76 @@ func (a *App) liveMeetingWithRunning(now time.Time) (ev backend.CalendarEvent, s
 
 // renderLiveMeetingPill shows a compact Cron-style live meeting pill in the desktop top toolbar
 // with a direct Join button whenever a meeting is live or about to start.
-func (a *App) renderLiveMeetingPill(c *ui.Context) {
+func (a *App) renderLiveMeetingPill() {
 	ev, status, joinURL, joinLabel, running, ok := a.liveMeetingWithRunning(time.Now())
 	if !ok {
 		return
 	}
-	t := c.Theme()
-	dotClr := t.Accent
+
+	dotClr := s.Palette.Accent
 	if running {
-		dotClr = t.Success
+		dotClr = s.Palette.Success
 	}
-	ui.Row(c.Key("tb-live-meeting")).Padding(3, 6, 3, 8).Gap(6).Radius(8).
-		Background(withAlpha(t.Accent, 0.12)).Border(1, withAlpha(t.Accent, 0.35)).
-		AlignItems(ui.Center).Shrink(0).Children(func() {
-		info := ui.ButtonBase(c.Key("tb-live-info")).Gap(6).Padding(1, 2).AlignItems(ui.Center).Label(ev.Title).
+	ui.Row().Key("tb-live-meeting").Style(s.Padding(3, 6, 3, 8), s.Gap(6), s.Radius(8), s.Background(withAlpha(s.Palette.
+		Accent, 0.12)), s.BorderWidth(1), s.BorderColor(withAlpha(s.Palette.
+		Accent, 0.35)), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		info := ui.ButtonBase().Key("tb-live-info").Style(s.Gap(6), s.Padding(1, 2), s.Align(s.Center)).Label(ev.Title).
 			Tooltip(ev.Title + " · " + formatEventRangeLang(false, ev.Start, ev.End, a.uiLang()))
 		info.Children(func() {
 			titleMax := 22
 			if a.winW > 0 && a.winW < 1380 {
 				titleMax = 16
 			}
-			ui.Box(c).Size(6, 6).Radius(3).Background(dotClr).Shrink(0)
-			ui.Text(c, truncateText(ev.Title, titleMax)).FontSize(11.5).Bold().TextColor(t.Text).SingleLine()
-			ui.Text(c, status).FontSize(11).FontFeatures("tnum").TextColor(t.TextMuted).SingleLine()
+			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(dotClr), s.NoShrink(true))
+			ui.Text(truncateText(ev.Title, titleMax)).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text), s.SingleLine(true))
+			ui.Text(status).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 		})
-		if info.Clicked() {
+		info.OnClick(func() {
 			a.OpenEventDetails(ev)
-		}
+		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if joinURL != "" {
 			btnLbl := a.tr("Beitreten", "Join")
-			if ui.Button(c.Key("tb-live-join"), btnLbl).Padding(2, 8).Radius(6).
-				Background(t.Accent).Border(0, ui.Color{}).TextColor(t.AccentText).Tooltip(joinLabel).Clicked() {
+			ui.Button(btnLbl).Key("tb-live-join").Style(s.Padding(2, 8), s.Radius(6), s.Background(s.Palette.
+				Accent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.
+				AccentText)).Tooltip(joinLabel).OnClick(func() {
 				_ = openExternalURLFn(joinURL)
-			}
+			})
 		}
 	})
 }
 
 // renderPhoneLiveMeetingBar shows a slim top banner on Android/phone when a meeting is live
 // or starting within 15 minutes, giving phone users 1-tap join parity with desktop.
-func (a *App) renderPhoneLiveMeetingBar(c *ui.Context) {
+func (a *App) renderPhoneLiveMeetingBar() {
 	ev, status, joinURL, joinLabel, running, ok := a.liveMeetingWithRunning(time.Now())
 	if !ok {
 		return
 	}
-	t := c.Theme()
-	dotClr := t.Accent
+
+	dotClr := s.Palette.Accent
 	if running {
-		dotClr = t.Success
+		dotClr = s.Palette.Success
 	}
-	ui.Row(c.Key("ph-live-meeting")).FillWidth().Padding(8, 12).Gap(8).
-		Background(withAlpha(t.Accent, 0.14)).BorderWidth(0, 0, 1, 0).BorderColor(withAlpha(t.Accent, 0.35)).
-		AlignItems(ui.Center).Children(func() {
-		info := ui.ButtonBase(c.Key("ph-live-info")).Grow(1).MinWidth(0).MinHeight(40).Padding(4, 2).Gap(6).AlignItems(ui.Center).Label(ev.Title)
+	ui.Row().Key("ph-live-meeting").Style(s.Width(s.Fill), s.Padding(8, 12), s.Gap(8), s.Background(withAlpha(s.Palette.
+		Accent, 0.14)), s.BorderColor(withAlpha(s.Palette.
+		Accent, 0.35)), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+		info := ui.ButtonBase().Key("ph-live-info").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(40), s.Padding(4, 2), s.Gap(6), s.Align(s.Center)).Label(ev.Title)
 		info.Children(func() {
-			ui.Box(c).Size(7, 7).Radius(4).Background(dotClr).Shrink(0)
-			ui.Text(c, ev.Title).FontSize(12.5).Bold().TextColor(t.Text).SingleLine().Grow(1).MinWidth(0)
-			ui.Text(c, status).FontSize(11.5).FontFeatures("tnum").TextColor(t.TextMuted).SingleLine().Shrink(0)
+			ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(dotClr), s.NoShrink(true))
+			ui.Text(ev.Title).Style(s.FontSize(12.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+			ui.Text(status).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.NoShrink(true))
 		})
-		if info.Clicked() {
+		info.OnClick(func() {
 			a.OpenEventDetails(ev)
-		}
+		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if joinURL != "" {
-			if ui.Button(c.Key("ph-live-join"), a.tr("Beitreten", "Join")).MinHeight(40).Padding(8, 14).Radius(8).
-				Background(t.Accent).Border(0, ui.Color{}).TextColor(t.AccentText).Tooltip(joinLabel).Clicked() {
+			ui.Button(a.tr("Beitreten", "Join")).Key("ph-live-join").Style(s.MinHeight(40), s.Padding(8, 14), s.Radius(8), s.Background(s.Palette.
+				Accent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.
+				AccentText)).Tooltip(joinLabel).OnClick(func() {
 				_ = openExternalURLFn(joinURL)
-			}
+			})
 		}
 	})
 }
@@ -457,24 +467,24 @@ func (a *App) inviteConflicts(inv backend.CalendarEvent) []backend.CalendarEvent
 
 // inviteFreeBusyBadge returns a pill badge indicating whether the user is free or has a
 // calendar conflict during an invitation's time window.
-func (a *App) inviteFreeBusyBadge(inv backend.CalendarEvent, t *ui.Theme) (text string, bg, fg ui.Color, ok bool) {
+func (a *App) inviteFreeBusyBadge(inv backend.CalendarEvent, t *ui.Theme) (text string, bg, fg s.Color, ok bool) {
 	if inv.AllDay || strings.TrimSpace(inv.Start) == "" || strings.TrimSpace(inv.End) == "" {
-		return "", ui.Color{}, ui.Color{}, false
+		return "", s.Color{}, s.Color{}, false
 	}
 	st, err := parseEventTime(inv.Start)
 	if err != nil {
-		return "", ui.Color{}, ui.Color{}, false
+		return "", s.Color{}, s.Color{}, false
 	}
 	et, err := parseEventTime(inv.End)
 	if err != nil || !et.After(st) {
-		return "", ui.Color{}, ui.Color{}, false
+		return "", s.Color{}, s.Color{}, false
 	}
 	conflicts := a.inviteConflicts(inv)
 	if len(conflicts) == 0 {
 		// Never falsely claim "free" if calendar events have not finished loading (or failed) or don't cover inv.
 		if (a.calLoadedStart.IsZero() && len(a.events) == 0) ||
 			(!a.calLoadedStart.IsZero() && (st.Before(a.calLoadedStart) || et.After(a.calLoadedEnd))) {
-			return "", ui.Color{}, ui.Color{}, false
+			return "", s.Color{}, s.Color{}, false
 		}
 		return a.tr("✓ Du bist frei", "✓ You're free"), withAlpha(t.Success, 0.14), t.Success, true
 	}

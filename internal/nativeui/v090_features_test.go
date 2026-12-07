@@ -101,8 +101,8 @@ func TestCommandPaletteItemsDispatchAndRender(t *testing.T) {
 	if !app.modalOpen() {
 		t.Fatal("expected modalOpen() == true when command palette is open")
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		app.renderCommandPalette(c)
+	tt := ui.NewTester(func() {
+		app.renderCommandPalette()
 	}, 900, 700)
 	tt.Frame()
 }
@@ -173,15 +173,15 @@ func TestComposeFileDragHighlightAndFlyoutBackgroundHex(t *testing.T) {
 	}
 
 	app.composeOpen = true
-	tt := ui.NewTester(func(c *ui.Context) {
-		app.renderComposeContent(c, true)
+	tt := ui.NewTester(func() {
+		app.renderComposeContent(true)
 	}, 800, 640)
 	tt.Frame()
 	// Hovering files over the compose window must render the drop hint cleanly.
-	tt.DragFiles(400, 300)
+	tt.DragFiles(pt(400, 300))
 	tt.Frame()
 	// Dropping attaches the file.
-	if !tt.DropFiles(400, 300, sample) {
+	if !tt.DropFiles(pt(400, 300), sample) {
 		t.Fatal("expected compose window to accept dropped file")
 	}
 	tt.Frame()
@@ -201,8 +201,8 @@ func TestReadOnlyReaderActionBarRendersDisabledButtonsCleanly(t *testing.T) {
 		From:     "alice@example.com",
 		BodyText: "Hello",
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		app.renderMessageInspector(c)
+	tt := ui.NewTester(func() {
+		app.renderMessageInspector()
 	}, 900, 700)
 	tt.Frame()
 }
@@ -228,21 +228,25 @@ func TestMailBodyLinkContextMenuCopiesURLAndMailto(t *testing.T) {
 		BodyText: "Share this survey link",
 	}
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		app.renderMailBody(c, msg)
+	tt := ui.NewTester(func() {
+		app.renderMailBody(msg)
 	}, 700, 500)
 	tt.Frame()
 
-	if err := tt.RightClick("survey link"); err != nil {
-		t.Fatalf("RightClick(survey link): %v", err)
+	surveyLink, ok := tt.AccessByRole(ui.RoleLink, "survey link")
+	if !ok {
+		t.Fatalf("AccessByRole(survey link) not found; all=%+v", tt.AccessAll())
 	}
+	tt.RightClickAt(pt(surveyLink.Bounds.X+surveyLink.Bounds.W/2, surveyLink.Bounds.Y+surveyLink.Bounds.H/2))
 	if err := tt.ChooseMenuItem("Link-Adresse kopieren"); err != nil {
 		t.Fatalf("ChooseMenuItem(Link-Adresse kopieren): %v (menu=%v)", err, tt.Menu())
 	}
 
-	if err := tt.RightClick("Axel"); err != nil {
-		t.Fatalf("RightClick(Axel): %v", err)
+	axelLink, ok := tt.AccessByRole(ui.RoleLink, "Axel")
+	if !ok {
+		t.Fatalf("AccessByRole(Axel) not found; all=%+v", tt.AccessAll())
 	}
+	tt.RightClickAt(pt(axelLink.Bounds.X+axelLink.Bounds.W/2, axelLink.Bounds.Y+axelLink.Bounds.H/2))
 	if err := tt.ChooseMenuItem("E-Mail-Adresse kopieren"); err != nil {
 		t.Fatalf("ChooseMenuItem(E-Mail-Adresse kopieren): %v (menu=%v)", err, tt.Menu())
 	}

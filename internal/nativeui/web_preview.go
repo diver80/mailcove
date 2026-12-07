@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	xhtml "golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
@@ -606,109 +607,123 @@ func openExternalURL(rawURL string) error {
 	return nil
 }
 
-func (a *App) renderWebPreviewPane(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderWebPreviewPane() {
 	p := &a.preview
 
-	ui.Column(c.Key("web-preview-pane")).Fill().Background(t.Surface).Children(func() {
+	ui.Column().Key("web-preview-pane").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Palette.Surface)).Children(func() {
 		// Mini browser chrome bar
-		ui.Row(c).FillWidth().Padding(6, 10).Gap(6).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Padding(6, 10), style.Gap(6), style.Align(style.Center), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 			if p.host != nil {
-				backBtn := iconBtn(c.Key("wp-back"), iconChevronLt, a.tr("Zurück", "Back"), ui.Color{}, false)
+				// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
+				backBtn := iconBtn("", iconChevronLt, a.tr("Zurück", "Back"), style.Color{}, false)
 				if !p.host.CanGoBack() {
 					backBtn.Disabled(true)
 				}
-				if backBtn.Clicked() {
+				backBtn.OnClick(func() {
 					p.host.GoBack()
-				}
-				fwdBtn := iconBtn(c.Key("wp-fwd"), iconChevronRt, a.tr("Vorwärts", "Forward"), ui.Color{}, false)
+				})
+				// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
+				fwdBtn := iconBtn("", iconChevronRt, a.tr("Vorwärts", "Forward"), style.Color{}, false)
 				if !p.host.CanGoForward() {
 					fwdBtn.Disabled(true)
 				}
-				if fwdBtn.Clicked() {
+				fwdBtn.OnClick(func() {
 					p.host.GoForward()
-				}
-				if iconBtn(c.Key("wp-reload"), iconRefresh, a.tr("Neu laden", "Reload"), ui.Color{}, false).Clicked() {
+				})
+				// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
+				iconBtn("", iconRefresh, a.tr("Neu laden", "Reload"), style.Color{}, false).OnClick(func() {
 					p.host.Reload()
+				})
+			}
+
+			urlIn := a.textInput(&p.urlInput).Placeholder("https://…")
+			urlIn.Key("wp-url").Style(style.Grow(1))
+			urlIn.OnSubmit(func() {
+				if strings.TrimSpace(p.urlInput) != "" {
+					a.LoadPreviewURL(p.urlInput, "")
+					a.notifyUI()
 				}
-			}
+			})
 
-			urlIn := ui.TextInput(c.Key("wp-url"), &p.urlInput).Placeholder("https://…").Grow(1)
-			if urlIn.Submitted() && strings.TrimSpace(p.urlInput) != "" {
-				a.LoadPreviewURL(p.urlInput, "")
-			}
-
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if p.loading {
-				ui.Spinner(c)
+				ui.Spinner()
 			}
 			if p.matchedRule != "" {
-				pillBadge(c, "Auto: "+p.matchedRule, withAlpha(t.Accent, 0.16), t.Accent)
+				pillBadge("Auto: "+p.matchedRule, withAlpha(style.Palette.Accent, 0.16), style.Palette.Accent)
 			}
 
 			layoutLbl := a.tr("Unten", "Bottom")
 			if p.layout == "bottom" {
 				layoutLbl = a.tr("Rechts", "Side")
 			}
-			if ui.Button(c.Key("wp-layout"), layoutLbl).Padding(3, 8).Clicked() {
+			ui.Button(layoutLbl).Key("wp-layout").Style(style.Padding(3, 8)).OnClick(func() {
 				a.TogglePreviewLayout()
-			}
+			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if p.activeURL != "" {
-				if ui.Button(c.Key("wp-ext"), a.tr("Browser ↗", "Browser ↗")).Padding(3, 8).Clicked() {
+				ui.Button(a.tr("Browser ↗", "Browser ↗")).Key("wp-ext").Style(style.Padding(3, 8)).OnClick(func() {
 					_ = openExternalURL(p.activeURL)
-				}
+				})
 			}
-			if iconBtn(c.Key("wp-cfg"), iconSettings, a.tr("Auto-Link-Regeln konfigurieren", "Configure Auto-Link rules"), ui.Color{}, false).Clicked() {
+			// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
+			iconBtn("", iconSettings, a.tr("Auto-Link-Regeln konfigurieren", "Configure Auto-Link rules"), style.Color{}, false).OnClick(func() {
 				a.OpenSettings()
-			}
-			if iconBtn(c.Key("wp-close"), iconX, a.tr("Web-Vorschau schließen", "Close web preview"), t.TextMuted, false).Clicked() {
+			})
+			// TODO(mygo 1.0): this handler changes p.open, p.autoOpened, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
+			iconBtn("", iconX, a.tr("Web-Vorschau schließen", "Close web preview"), style.Palette.TextMuted, false).OnClick(func() {
 				p.open = false
 				p.autoOpened = false
-			}
+			})
 		})
 
 		// Quick link switcher strip when the open email contains multiple links
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(p.links) > 1 {
-			ui.Row(c.Key("wp-links")).FillWidth().Padding(5, 10).Gap(5).Wrap().AlignItems(ui.Center).Background(t.Background).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-				ui.Text(c, a.tr("Links:", "Links:")).FontSize(11).TextColor(t.TextMuted)
+			ui.Row().Key("wp-links").Style(style.Width(style.Fill), style.Padding(5, 10), style.Gap(5), style.Wrap(true), style.Align(style.Center), style.Background(style.Palette.Background), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+				ui.Text(a.tr("Links:", "Links:")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 				limit := min(len(p.links), 6)
 				for i := 0; i < limit; i++ {
 					lk := p.links[i]
 					active := lk.URL == p.activeURL
-					bg := t.Surface
-					bd := t.Border
+					bg := style.Palette.Surface
+					bd := style.Palette.Border
 					if active {
-						bg = withAlpha(t.Accent, 0.18)
-						bd = t.Accent
+						bg = withAlpha(style.Palette.Accent, 0.18)
+						bd = style.Palette.Accent
 					}
-					if ui.Button(c.Key(fmt.Sprintf("wp-lk-%d", i)), lk.Label).Padding(2, 7).Radius(5).Background(bg).Border(1, bd).Clicked() {
+					ui.Button(lk.Label).Key(fmt.Sprintf("wp-lk-%d", i)).Style(style.Padding(2, 7), style.Radius(5), style.Background(bg), style.BorderWidth(1), style.BorderColor(bd)).OnClick(func() {
 						a.LoadPreviewURL(lk.URL, "")
-					}
+					})
 				}
 			})
 		}
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.loadErr != "" {
-			ui.Row(c).FillWidth().Padding(6, 10).Background(withAlpha(t.Danger, 0.12)).BorderWidth(0, 0, 1, 0).BorderColor(withAlpha(t.Danger, 0.35)).Children(func() {
-				ui.Text(c, p.loadErr).FontSize(11.5).TextColor(t.Danger).Grow(1)
+			ui.Row().Style(style.Width(style.Fill), style.Padding(6, 10), style.Background(withAlpha(style.Palette.Danger, 0.12)), style.BorderColor(withAlpha(style.Palette.Danger, 0.35)), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+				ui.Text(p.loadErr).Style(style.FontSize(11.5), style.TextColor(style.Palette.Danger), style.Grow(1))
 			})
 		}
 
 		// Embedded native WebView (or graceful fallback when no URL / headless mode)
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.activeURL == "" {
-			ui.Column(c).Fill().Center().Padding(20).Gap(8).Children(func() {
-				ui.Text(c, a.tr("Keine Links in dieser E-Mail gefunden.", "No links found in this email.")).FontSize(13).Bold()
-				ui.Text(c, a.tr("Gib oben eine https://-Adresse ein oder öffne eine Mail mit Issue-Links (z. B. Jira, Confluence, GitHub).", "Enter an https:// URL above or open an email containing issue links (e.g. Jira, Confluence, GitHub).")).FontSize(12).TextColor(t.TextMuted)
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(20), style.Gap(8)).Children(func() {
+				ui.Text(a.tr("Keine Links in dieser E-Mail gefunden.", "No links found in this email.")).Style(style.FontSize(13), style.FontWeight(style.Bold))
+				ui.Text(a.tr("Gib oben eine https://-Adresse ein oder öffne eine Mail mit Issue-Links (z. B. Jira, Confluence, GitHub).", "Enter an https:// URL above or open an email containing issue links (e.g. Jira, Confluence, GitHub).")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			})
 		} else if p.host != nil && p.host.Widget() != nil {
-			ui.WebView(c, p.host.Widget()).Grow(1).FillWidth()
+			ui.WebView(p.host.Widget()).Style(style.Grow(1), style.Width(style.Fill))
 		} else {
-			ui.Column(c).Fill().Center().Padding(20).Gap(10).Children(func() {
-				ui.Text(c, a.tr("Web-Vorschau", "Web Preview")).FontSize(14).Bold()
-				ui.Text(c, p.activeURL).FontSize(12).TextColor(t.Accent)
-				ui.Text(c, a.tr("Eingebettete System-WebView ist in dieser Umgebung nicht aktiv.", "Embedded system WebView is not active in this environment.")).FontSize(11.5).TextColor(t.TextMuted)
-				if ui.PrimaryButton(c.Key("wp-fallback-open"), a.tr("Im Systembrowser öffnen", "Open in System Browser")).Clicked() {
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(20), style.Gap(10)).Children(func() {
+				ui.Text(a.tr("Web-Vorschau", "Web Preview")).Style(style.FontSize(14), style.FontWeight(style.Bold))
+				ui.Text(p.activeURL).Style(style.FontSize(12), style.TextColor(style.Palette.Accent))
+				ui.Text(a.tr("Eingebettete System-WebView ist in dieser Umgebung nicht aktiv.", "Embedded system WebView is not active in this environment.")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
+				ui.PrimaryButton(a.tr("Im Systembrowser öffnen", "Open in System Browser")).Key("wp-fallback-open").OnClick(func() {
 					_ = openExternalURL(p.activeURL)
-				}
+				})
 			})
 		}
 	})

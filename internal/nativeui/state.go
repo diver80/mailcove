@@ -332,8 +332,8 @@ type App struct {
 	eventWindowSeq     uint64
 
 	// Connection & live status
-	appVersion      string
-	engineReady     bool
+	appVersion  string
+	engineReady bool
 	// accountsLoaded is set once the engine has answered the account list at least once. Until
 	// then an empty a.accounts means "not loaded yet", not "no account configured", so the
 	// welcome/onboarding card must not show (it looked like a lost setup on slow starts).
@@ -382,7 +382,7 @@ type App struct {
 	folderCollapseSeen map[string]bool  // folder keys whose startup collapse default was applied
 	searchQuery        string
 	lastSearchQuery    string
-	searchScope        int // searchEverywhere (default), searchAccount, searchFolder
+	searchScope        int    // searchEverywhere (default), searchAccount, searchFolder
 	selectedAccount    string // "" = All Accounts
 	accountLabels      []string
 	accountIDByLabel   map[string]string
@@ -411,11 +411,11 @@ type App struct {
 	sysNotifyProbe func() sysNotifyStatus
 	sysNotifyOpen  func(focus bool)
 
-	sidebarSplit       float32
-	mailSplit          float32
-	copilotSplit       float32
-	lastLayoutKey      string
-	lastLayoutSaveAt   time.Time
+	sidebarSplit     float32
+	mailSplit        float32
+	copilotSplit     float32
+	lastLayoutKey    string
+	lastLayoutSaveAt time.Time
 
 	// Mailbox & Calendar data
 	accounts        []backend.Account
@@ -435,13 +435,13 @@ type App struct {
 	bulkSnoozeOpen  bool
 	// Paging: nextCursor continues the list (empty at its end); listKey names the view the list
 	// shows, so a reload of the same view keeps the pages already loaded.
-	nextCursor  string
-	loadingMore bool
-	listKey     string
-	focusUnread int
-	focusTotal  int
-	selectedID  string
-	selectedMsg *backend.MessageDetail
+	nextCursor          string
+	loadingMore         bool
+	listKey             string
+	focusUnread         int
+	focusTotal          int
+	selectedID          string
+	selectedMsg         *backend.MessageDetail
 	readerBody          readerBody // selectedMsg's body as Markdown (mailbody.go)
 	readerPlain         bool       // show the text version of HTML mails
 	readerSource        bool       // show raw RFC 5322 plaintext + all headers ("Quelltext")
@@ -486,6 +486,7 @@ type App struct {
 	barSummary    triage.BarSummary
 
 	// Widget states
+	sigs        uiSignalsState
 	mailList    listStateHolder
 	widgets     uiWidgetsState
 	focusSearch bool
@@ -673,6 +674,7 @@ func (a *App) syncAuxWindows() {
 	if a.onSyncAuxWindows != nil {
 		a.onSyncAuxWindows()
 	}
+	a.notifyUI()
 }
 
 // ComposeWindowTitle returns the localized title for the Compose dialog / window.
@@ -720,6 +722,7 @@ func (a *App) TryCloseComposeWindow() bool {
 func (a *App) CloseEventDialog() {
 	a.eventOpen = false
 	a.syncAuxWindows()
+	a.notifyUI()
 }
 
 // pickFile opens a native OS file dialog when a desktop shell is attached.
@@ -734,13 +737,19 @@ func (a *App) pickFile(req FilePickRequest, onDone func(paths []string)) {
 // emitUpdate runs fn on the UI thread (asynchronously when a shell is attached). Safe from any
 // goroutine; this is the only way background work may change App state.
 func (a *App) emitUpdate(fn func()) {
+	wrapped := func() {
+		a.batchUI(func() {
+			if fn != nil {
+				fn()
+			}
+			a.notifyUI()
+		})
+	}
 	if a.updateUI != nil {
-		a.updateUI(fn)
+		a.updateUI(wrapped)
 		return
 	}
-	if fn != nil {
-		fn()
-	}
+	wrapped()
 }
 
 // notifyTray refreshes the menu bar title/tooltip (UI thread).
@@ -861,6 +870,7 @@ func (a *App) languageChanged() {
 	if a.onLangChanged != nil {
 		a.onLangChanged()
 	}
+	a.notifyUI()
 }
 
 func (a *App) applyLanguageChoice(label string) {
@@ -927,6 +937,7 @@ func (a *App) applyThemeChoice(label string) {
 	a.themeCfg.Store(&tc)
 	pal, src := theme.ResolveActive(cfg.Theme)
 	a.applyPalette(pal, src)
+	a.notifyUI()
 }
 
 // applyPalette installs pal if it differs from the active one (UI thread).
@@ -1144,6 +1155,7 @@ func (a *App) applyLoadedAccounts(accs []backend.Account) {
 	a.accountsLoaded = true
 	a.accounts = accs
 	a.rebuildAccountLabels()
+	a.notifyUI()
 }
 
 // finishRefresh ends a refresh and runs a coalesced follow-up (UI thread).
@@ -1659,6 +1671,7 @@ func (a *App) setMessages(msgs []backend.MessageHeader) {
 			}
 		}
 	}
+	a.notifyUI()
 }
 
 // removeListedMessages immediately drops ids from a.messages (UI thread) after an action that
@@ -1728,8 +1741,11 @@ func (a *App) setNav(nav string) {
 		a.focusReadIDs = nil
 		a.serverSearchDoneKey = ""
 		a.serverSearchDoneQuery = ""
+		a.mailList.anchor.reset(&a.mailList.scroll)
+		a.widgets.phoneListAnchor.reset(&a.widgets.phoneListScroll)
 	}
 	a.lastCheckedIndex = -1
+	a.notifyUI()
 }
 
 func (a *App) serverSearchScopeKey(q string) string {
@@ -1831,7 +1847,8 @@ func (a *App) selectMessage(ctx context.Context, id string, userOpened bool) {
 	}
 	if !sameMsgReload {
 		a.resetQuickReply(id)
-		a.widgets.inspectorScroll.Y = 0
+		ensureScroll(&a.widgets.inspectorScroll).ScrollTo(0, 0)
+		a.resetScroll("ph-mail-scroll")
 		a.inspectorSeq++
 		a.inspectorResult = ""
 		a.inspectorDraft = ""
@@ -1849,6 +1866,7 @@ func (a *App) selectMessage(ctx context.Context, id string, userOpened bool) {
 			break
 		}
 	}
+	a.notifyUI()
 	bc, err := a.client()
 	if err != nil {
 		a.inspectorError = a.errText(err)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/mailengine"
@@ -95,7 +96,7 @@ func (a *App) backgroundRunText(now time.Time) (text string, level int) {
 }
 
 // renderBackgroundRunStatus shows the last background check in the settings (phones).
-func (a *App) renderBackgroundRunStatus(c *ui.Context, field func(key, label string, body func())) {
+func (a *App) renderBackgroundRunStatus(field func(key, label string, body func())) {
 	if !a.bgRunsShown {
 		return
 	}
@@ -103,17 +104,17 @@ func (a *App) renderBackgroundRunStatus(c *ui.Context, field func(key, label str
 		return
 	}
 	a.refreshBackgroundRun()
-	t := c.Theme()
+
 	text, level := a.backgroundRunText(time.Now())
-	color := t.TextMuted
+	color := s.Palette.TextMuted
 	switch level {
 	case 1:
-		color = t.Warning
+		color = s.Palette.Warning
 	case 2:
-		color = t.Danger
+		color = s.Palette.Danger
 	}
 	field("set-bgrun", a.tr("Abruf im Hintergrund", "Background check"), func() {
-		ui.Text(c, text).FontSize(12).TextColor(color).Grow(1).MinWidth(0)
+		ui.Text(text).Style(s.FontSize(12), s.TextColor(color), s.Grow(1), s.MinWidth(0))
 	})
 }
 

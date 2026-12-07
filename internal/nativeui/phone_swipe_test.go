@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/backend"
@@ -17,7 +18,7 @@ import (
 )
 
 func swipeSettle(tt *ui.Tester, d time.Duration) {
-	for end := tt.Now().Add(d); tt.Now().Before(end); {
+	for elapsed := time.Duration(0); elapsed < d; elapsed += 16 * time.Millisecond {
 		tt.Frame()
 		tt.Advance(16 * time.Millisecond)
 	}
@@ -25,19 +26,19 @@ func swipeSettle(tt *ui.Tester, d time.Duration) {
 }
 
 func swipe(tt *ui.Tester, y, from, to float32) {
-	tt.FingerDown(from, y)
+	tt.FingerDown(pt(from, y))
 	swipeSettle(tt, 16*time.Millisecond)
 	step := float32(20)
 	if to < from {
 		step = -20
 	}
 	for x := from + step; (step > 0 && x <= to) || (step < 0 && x >= to); x += step {
-		tt.FingerMove(x, y)
+		tt.FingerMove(pt(x, y))
 		tt.Frame()
 		tt.Advance(16 * time.Millisecond)
 	}
 	swipeSettle(tt, 200*time.Millisecond)
-	tt.FingerUp(to, y)
+	tt.FingerUp(pt(to, y))
 	swipeSettle(tt, 2*time.Second)
 }
 
@@ -47,15 +48,15 @@ func TestPhoneSwipeRow(t *testing.T) {
 	a := &App{}
 	var read []string
 	archived := ""
-	var ls ui.ListState
 	ids := []string{"m0", "m1", "m2"}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.List(c, &ls, len(ids), func(i int) {
-			id := ids[i]
-			a.phoneSwipeRow(c.Key(id), id, &phoneSwipeAction{label: "Gelesen", run: func() { read = append(read, id) }},
+	tt := ui.NewTester(func() {
+		ui.List(ids, func(id string) string { return id }, func(id string, _ ui.ListRow) {
+			a.phoneSwipeRow(id, &phoneSwipeAction{label: "Gelesen", run: func() { read = append(read, id) }},
 				[]phoneSwipeAction{{label: "Löschen", destructive: true, run: func() {}}, {label: "Archiv", run: func() { archived = id }}},
-				func() { ui.Column(c).FillWidth().Height(60).Children(func() { ui.Text(c, fmt.Sprint("Mail ", i)) }) })
-		}).Fill()
+				func() {
+					ui.Column().Style(style.Width(style.Fill), style.Height(60)).Children(func() { ui.Text("Mail " + id) })
+				})
+		}).Style(style.Width(style.Fill), style.Height(style.Fill))
 	}, 360, 400)
 	tt.Frame()
 
@@ -63,8 +64,8 @@ func TestPhoneSwipeRow(t *testing.T) {
 	if fmt.Sprint(read) != "[m0]" {
 		t.Fatalf("a right swipe ran %v", read)
 	}
-	if p := a.phone.swipes.offset("m0"); p.X != 0 {
-		t.Fatalf("the row stayed aside: %+v", *p)
+	if p := a.phone.swipes.offset("m0").Peek(); p.X != 0 {
+		t.Fatalf("the row stayed aside: %+v", p)
 	}
 	swipe(tt, 90, 20, 220)
 	if fmt.Sprint(read) != "[m0 m1]" {
@@ -72,17 +73,17 @@ func TestPhoneSwipeRow(t *testing.T) {
 	}
 
 	swipe(tt, 30, 340, 120)
-	if a.phone.swipes.open != "m0" || a.phone.swipes.offset("m0").X >= 0 {
-		t.Fatalf("a left swipe did not open the row: open=%q %+v", a.phone.swipes.open, *a.phone.swipes.offset("m0"))
+	if a.phone.swipes.open != "m0" || a.phone.swipes.offset("m0").Peek().X >= 0 {
+		t.Fatalf("a left swipe did not open the row: open=%q %+v", a.phone.swipes.open, a.phone.swipes.offset("m0").Peek())
 	}
 	swipe(tt, 150, 340, 120)
 	swipeSettle(tt, 500*time.Millisecond)
-	if a.phone.swipes.open != "m2" || a.phone.swipes.offset("m0").X != 0 {
-		t.Fatalf("opening another row left the first open: open=%q m0=%+v", a.phone.swipes.open, *a.phone.swipes.offset("m0"))
+	if a.phone.swipes.open != "m2" || a.phone.swipes.offset("m0").Peek().X != 0 {
+		t.Fatalf("opening another row left the first open: open=%q m0=%+v", a.phone.swipes.open, a.phone.swipes.offset("m0").Peek())
 	}
 
-	tt.FingerDown(320, 150)
-	tt.FingerUp(320, 150)
+	tt.FingerDown(pt(320, 150))
+	tt.FingerUp(pt(320, 150))
 	swipeSettle(tt, 100*time.Millisecond)
 	if archived != "m2" || a.phone.swipes.open != "" {
 		t.Fatalf("tapping Archiv: archived=%q open=%q", archived, a.phone.swipes.open)
@@ -230,11 +231,11 @@ func TestPhoneMultiSelectAndBulkActions(t *testing.T) {
 	}
 	app.phoneRouter().Push(phoneRouteList)
 
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(app.reactiveTestView(func() {
 		app.winW = 360
 		app.winH = 740
-		app.renderPhone(c)
-	}, 360, 740)
+		app.renderPhone()
+	}), 360, 740)
 	tt.Frame()
 
 	r1, ok := tt.Find("Erste Mail")
@@ -242,9 +243,9 @@ func TestPhoneMultiSelectAndBulkActions(t *testing.T) {
 		t.Fatal("first mail row not rendered")
 	}
 	cx, cy := r1.X+r1.W/2, r1.Y+r1.H/2
-	tt.FingerDown(cx, cy)
+	tt.FingerDown(pt(cx, cy))
 	swipeSettle(tt, 600*time.Millisecond)
-	tt.FingerUp(cx, cy)
+	tt.FingerUp(pt(cx, cy))
 	tt.Frame()
 
 	if ids := app.CheckedMessageIDs(); fmt.Sprint(ids) != "[m1]" {
@@ -265,9 +266,9 @@ func TestPhoneMultiSelectAndBulkActions(t *testing.T) {
 		t.Fatal("second mail row not rendered")
 	}
 	cx2, cy2 := r2.X+r2.W/2, r2.Y+r2.H/2
-	tt.FingerDown(cx2, cy2)
+	tt.FingerDown(pt(cx2, cy2))
 	swipeSettle(tt, 20*time.Millisecond)
-	tt.FingerUp(cx2, cy2)
+	tt.FingerUp(pt(cx2, cy2))
 	tt.Frame()
 
 	if ids := app.CheckedMessageIDs(); len(ids) != 2 {
@@ -282,9 +283,9 @@ func TestPhoneMultiSelectAndBulkActions(t *testing.T) {
 	if !ok {
 		t.Fatal("Gelesen button not found")
 	}
-	tt.FingerDown(readRect.X+readRect.W/2, readRect.Y+readRect.H/2)
+	tt.FingerDown(pt(readRect.X+readRect.W/2, readRect.Y+readRect.H/2))
 	swipeSettle(tt, 20*time.Millisecond)
-	tt.FingerUp(readRect.X+readRect.W/2, readRect.Y+readRect.H/2)
+	tt.FingerUp(pt(readRect.X+readRect.W/2, readRect.Y+readRect.H/2))
 	tt.Frame()
 
 	deadline := time.Now().Add(2 * time.Second)
@@ -303,9 +304,9 @@ func TestPhoneMultiSelectAndBulkActions(t *testing.T) {
 
 	// Re-enter via long-press + Select All ("Alle") -> tap "Archiv" -> exits selection & sends Archive.
 	r1, _ = tt.Find("Erste Mail")
-	tt.FingerDown(r1.X+r1.W/2, r1.Y+r1.H/2)
+	tt.FingerDown(pt(r1.X+r1.W/2, r1.Y+r1.H/2))
 	swipeSettle(tt, 600*time.Millisecond)
-	tt.FingerUp(r1.X+r1.W/2, r1.Y+r1.H/2)
+	tt.FingerUp(pt(r1.X+r1.W/2, r1.Y+r1.H/2))
 	tt.Frame()
 	if err := tt.Click("Alle"); err != nil {
 		t.Fatalf("Click Alle: %v", err)
@@ -318,9 +319,9 @@ func TestPhoneMultiSelectAndBulkActions(t *testing.T) {
 	if !ok {
 		t.Fatal("Archiv button not found")
 	}
-	tt.FingerDown(archRect.X+archRect.W/2, archRect.Y+archRect.H/2)
+	tt.FingerDown(pt(archRect.X+archRect.W/2, archRect.Y+archRect.H/2))
 	swipeSettle(tt, 20*time.Millisecond)
-	tt.FingerUp(archRect.X+archRect.W/2, archRect.Y+archRect.H/2)
+	tt.FingerUp(pt(archRect.X+archRect.W/2, archRect.Y+archRect.H/2))
 	tt.Frame()
 	deadline = time.Now().Add(2 * time.Second)
 	for rpc.actionCount() < 3 && time.Now().Before(deadline) {
@@ -352,17 +353,17 @@ func TestPhoneMultiSelectAndBulkActions(t *testing.T) {
 	if !ok {
 		t.Fatal("Löschen button not found")
 	}
-	tt.FingerDown(delRect.X+delRect.W/2, delRect.Y+delRect.H/2)
+	tt.FingerDown(pt(delRect.X+delRect.W/2, delRect.Y+delRect.H/2))
 	swipeSettle(tt, 20*time.Millisecond)
-	tt.FingerUp(delRect.X+delRect.W/2, delRect.Y+delRect.H/2)
+	tt.FingerUp(pt(delRect.X+delRect.W/2, delRect.Y+delRect.H/2))
 	tt.Frame()
 	drain()
 	if got := rpc.takeActions(); len(got) != 0 {
 		t.Fatalf("first tap on Löschen should only arm confirmation, ran %+v", got)
 	}
-	tt.FingerDown(delRect.X+delRect.W/2, delRect.Y+delRect.H/2)
+	tt.FingerDown(pt(delRect.X+delRect.W/2, delRect.Y+delRect.H/2))
 	swipeSettle(tt, 20*time.Millisecond)
-	tt.FingerUp(delRect.X+delRect.W/2, delRect.Y+delRect.H/2)
+	tt.FingerUp(pt(delRect.X+delRect.W/2, delRect.Y+delRect.H/2))
 	tt.Frame()
 	deadline = time.Now().Add(2 * time.Second)
 	for rpc.actionCount() < 2 && time.Now().Before(deadline) {
@@ -400,11 +401,11 @@ func TestPhoneContactsAndCalendarRender(t *testing.T) {
 	app.navID = "contacts"
 	app.phoneRouter().Push(phoneRouteList)
 
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(app.reactiveTestView(func() {
 		app.winW = 360
 		app.winH = 740
-		app.renderPhone(c)
-	}, 360, 740)
+		app.renderPhone()
+	}), 360, 740)
 	tt.Frame()
 	if !tt.HasText("Alice Example") {
 		t.Fatalf("phone contacts list did not render Alice Example")

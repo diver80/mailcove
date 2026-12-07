@@ -161,9 +161,9 @@ func TestMailBodySelectionHighlightContrastAndCopy(t *testing.T) {
 		t.Fatalf("token text not rendered in mail body; texts=%v", tt.Texts())
 	}
 	// Simulate dragging across the paragraph (WITHOUT Cmd+A) and pressing Cmd+C.
-	tt.Press(r.X+2, r.Y+4)
-	tt.Move(r.X+r.W-2, r.Y+r.H-4)
-	tt.Release(r.X+r.W-2, r.Y+r.H-4)
+	tt.Press(pt(r.X+2, r.Y+4), 0)
+	tt.MoveTo(pt(r.X+r.W-2, r.Y+r.H-4))
+	tt.Release(pt(r.X+r.W-2, r.Y+r.H-4))
 	tt.Key(ui.Cmd, ui.KeyC)
 	clip := tt.Clipboard()
 	if clip == "" {

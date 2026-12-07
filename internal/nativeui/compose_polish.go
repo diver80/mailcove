@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/backend"
@@ -707,11 +708,12 @@ func (a *App) autoSaveDraft(ctx context.Context, snapAtStart string) {
 }
 
 // renderUndoSendBar displays timed Undo-Send banners for all queued outgoing emails.
-func (a *App) renderUndoSendBar(c *ui.Context) {
+func (a *App) renderUndoSendBar() {
 	if len(a.pendingSends) == 0 {
 		return
 	}
-	t := c.Theme()
+
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for i, ps := range a.pendingSends {
 		if ps == nil {
 			continue
@@ -726,16 +728,23 @@ func (a *App) renderUndoSendBar(c *ui.Context) {
 			subj = a.tr("(Kein Betreff)", "(No Subject)")
 		}
 		msg := a.trf("Sende „%s“ in %d s…", "Sending “%s” in %d s…", subj, rem)
-		ui.Row(c.Key(fmt.Sprintf("undo-send-bar-%d-%s", i, psCopy.Nonce))).FillWidth().Padding(7, 12).Gap(8).AlignItems(ui.Center).
-			Background(withAlpha(t.Accent, 0.14)).BorderWidth(0, 0, 1, 0).BorderColor(withAlpha(t.Accent, 0.55)).Shrink(0).Children(func() {
-			ui.Icon(c, iconSend).Size(14, 14).TextColor(t.Accent).Shrink(0)
-			ui.Text(c, msg).FontSize(12).Bold().Grow(1).MinWidth(0).SingleLine()
-			if ui.Button(c.Key("undo-send-now-"+psCopy.Nonce), a.tr("Jetzt senden", "Send now")).Padding(3, 9).Clicked() && !psCopy.Busy {
-				a.commitPendingSend(context.Background(), psCopy.Nonce)
-			}
-			if ui.PrimaryButton(c.Key("undo-send-cancel-"+psCopy.Nonce), a.tr("Senden abbrechen", "Undo send")).Clicked() && !psCopy.Busy {
-				a.cancelPendingSend(psCopy.Nonce)
-			}
+		ui.Row().Key(fmt.Sprintf("undo-send-bar-%d-%s", i, psCopy.Nonce)).Style(style.Width(style.Fill), style.Padding(7, 12), style.Gap(8), style.Align(style.Center), style.Background(withAlpha(style.Palette.
+			Accent, 0.14)), style.BorderColor(withAlpha(style.Palette.
+			Accent, 0.55)), style.NoShrink(true), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Icon(iconSend).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.Accent), style.NoShrink(true))
+			ui.Text(msg).Style(style.FontSize(12), style.FontWeight(style.Bold), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+			ui.Button(a.tr("Jetzt senden", "Send now")).Key("undo-send-now-" + psCopy.Nonce).Style(style.Padding(3, 9)).OnClick(func() {
+				if !psCopy.Busy {
+					a.commitPendingSend(context.Background(), psCopy.Nonce)
+					a.notifyUI()
+				}
+			})
+			ui.PrimaryButton(a.tr("Senden abbrechen", "Undo send")).Key("undo-send-cancel-" + psCopy.Nonce).OnClick(func() {
+				if !psCopy.Busy {
+					a.cancelPendingSend(psCopy.Nonce)
+					a.notifyUI()
+				}
+			})
 		})
 	}
 }

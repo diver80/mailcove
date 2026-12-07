@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/backend"
@@ -399,7 +400,7 @@ func (a *App) saveRuleEditor(ctx context.Context) {
 	}()
 }
 
-func (a *App) renderRuleFolderTarget(c *ui.Context, keyPrefix, accID string, folder *string) {
+func (a *App) renderRuleFolderTarget(keyPrefix, accID string, folder *string) {
 	paths := a.accountFolderPathsForPicker(accID)
 	customLbl := a.tr("(Pfad manuell…)", "(Custom path…)")
 	opts := append([]string(nil), paths...)
@@ -413,26 +414,27 @@ func (a *App) renderRuleFolderTarget(c *ui.Context, keyPrefix, accID string, fol
 	}
 	phone := a.isPhone()
 	if len(paths) > 0 {
-		pick := ui.Select(c.Key(keyPrefix+"-pick"), &sel, opts)
+		pick := a.selectValue(sel, opts, func(v string) {
+			if v != customLbl {
+				*folder = v
+			}
+		}).Key(keyPrefix + "-pick")
 		if phone {
-			pick.FillWidth()
+			pick.Style(s.Width(s.Fill))
 		} else {
-			pick.Width(200)
-		}
-		if pick.Changed() && sel != customLbl {
-			*folder = sel
+			pick.Style(s.Width(200))
 		}
 	}
-	in := ui.TextInput(c.Key(keyPrefix+"-in"), folder).Placeholder("INBOX/atlassian/done")
+	in := a.textInput(folder).Placeholder("INBOX/atlassian/done")
+	in.Key(keyPrefix + "-in")
 	if phone {
-		in.FillWidth()
+		in.Style(s.Width(s.Fill))
 	} else {
-		in.Grow(1)
+		in.Style(s.Grow(1))
 	}
 }
 
-func (a *App) renderRuleEditorPanel(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderRuleEditorPanel() {
 	d := &a.direct
 	title := a.tr("Neue Filterregel erstellen", "Create New Filter Rule")
 	if d.ruleEditOrigName != "" {
@@ -446,36 +448,38 @@ func (a *App) renderRuleEditorPanel(c *ui.Context) {
 		accID = d.ruleEditOrigAccID
 	}
 
-	ui.Column(c.Key("dir-rule-editor")).FillWidth().Padding(12).Radius(8).Background(t.Background).Border(1, t.Accent).Gap(8).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, title).FontSize(13).Bold().Grow(1)
-			if ui.Button(c.Key("re-x"), "✕").Padding(2, 7).Clicked() {
+	ui.Column().Key("dir-rule-editor").Style(s.Width(s.Fill), s.Padding(12), s.Radius(8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Accent), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Text(title).Style(s.FontSize(13), s.FontWeight(s.Bold), s.Grow(1))
+			ui.Button("✕").Key("re-x").Style(s.Padding(2, 7)).OnClick(func() {
 				d.ruleEditOpen = false
-			}
+				a.notifyUI()
+			})
 		})
 
 		// A phone stacks what sits side by side on the desktop: its width takes one field a line.
 		phone := a.isPhone()
 		line := func(key string, fn func()) {
 			if phone {
-				ui.Column(c.Key(key)).FillWidth().Gap(6).Children(fn)
+				ui.Column().Key(key).Style(s.Width(s.Fill), s.Gap(6)).Children(fn)
 			} else {
-				ui.Row(c.Key(key)).FillWidth().Gap(8).AlignItems(ui.Center).Children(fn)
+				ui.Row().Key(key).Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(fn)
 			}
 		}
 		// sized gives a control its desktop width, or the phone's full one.
 		sized := func(e ui.Element, w float32) ui.Element {
 			if phone {
-				return e.FillWidth()
+				return e.Style(s.Width(s.Fill))
 			}
-			return e.Width(w)
+			return e.Style(s.Width(w))
 		}
 		line("re-name-row", func() {
-			name := ui.TextInput(c.Key("re-name"), &d.ruleEditName).Placeholder(a.tr("Regelname…", "Rule name…"))
+			name := a.textInput(&d.ruleEditName).Placeholder(a.tr("Regelname…", "Rule name…"))
+			name.Key("re-name")
 			if phone {
-				name.FillWidth()
+				name.Style(s.Width(s.Fill))
 			} else {
-				name.Grow(1)
+				name.Style(s.Grow(1))
 			}
 			if len(d.ruleEditAccountMap) > 1 {
 				labels := make([]string, 0, len(d.ruleEditAccountMap))
@@ -483,169 +487,183 @@ func (a *App) renderRuleEditorPanel(c *ui.Context) {
 					labels = append(labels, lbl)
 				}
 				sort.Strings(labels)
-				acc := ui.Select(c.Key("re-acc"), &d.ruleEditAccountLbl, labels)
+				acc := a.selectBox(&d.ruleEditAccountLbl, labels).Key("re-acc")
 				if phone {
-					acc.FillWidth()
+					acc.Style(s.Width(s.Fill))
 				} else {
-					acc.Width(190)
+					acc.Style(s.Width(190))
 				}
 			}
-			ui.Checkbox(c.Key("re-en"), &d.ruleEditEnabled, a.tr("Aktiv", "Enabled"))
+			a.checkbox(&d.ruleEditEnabled, a.tr("Aktiv", "Enabled")).Key("re-en")
 		})
 
 		line("re-match-row", func() {
-			ui.Text(c, a.tr("Verknüpfung:", "Match:")).FontSize(11.5).TextColor(t.TextMuted)
-			prevMode := d.ruleEditMatchMode
+			ui.Text(a.tr("Verknüpfung:", "Match:")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 			matchLabels := []string{a.tr("Alle Bedingungen (UND)", "All conditions (AND)"), a.tr("Mind. eine (ODER)", "Any condition (OR)")}
-			if phone {
-				lbl := matchLabels[min(max(d.ruleEditMatchMode, 0), 1)]
-				if ui.Select(c.Key("re-match-sel"), &lbl, matchLabels).FillWidth().Changed() {
-					d.ruleEditMatchMode = 0
-					if lbl == matchLabels[1] {
-						d.ruleEditMatchMode = 1
-					}
-				}
-			} else {
-				ui.Segmented(c.Key("re-match"), &d.ruleEditMatchMode, matchLabels...)
-			}
-			if d.ruleEditMatchMode != prevMode {
-				isAnd := d.ruleEditMatchMode == 0
+			applyMatchMode := func(mode int) {
+				d.ruleEditMatchMode = mode
+				isAnd := mode == 0
 				for idx := range d.ruleEditConds {
 					d.ruleEditConds[idx].BooleanAnd = isAnd
 				}
 			}
+			if phone {
+				lbl := matchLabels[min(max(d.ruleEditMatchMode, 0), 1)]
+				a.selectValue(lbl, matchLabels, func(v string) {
+					if v == matchLabels[1] {
+						applyMatchMode(1)
+					} else {
+						applyMatchMode(0)
+					}
+				}).Key("re-match-sel").Style(s.Width(s.Fill))
+			} else {
+				a.segmented(&d.ruleEditMatchMode, matchLabels...).Key("re-match").OnChange(func() {
+					applyMatchMode(d.ruleEditMatchMode)
+					a.notifyUI()
+				})
+			}
 		})
 
-		ui.Column(c.Key("re-conds")).FillWidth().Gap(5).Children(func() {
-			rmIdx := -1
+		ui.Column().Key("re-conds").Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
 			for i := range d.ruleEditConds {
-				cd := &d.ruleEditConds[i]
+				idx := i
+				cd := &d.ruleEditConds[idx]
 				fieldOpValue := func() {
 					fLbl := fieldKeyToLbl[cd.Field]
 					if fLbl == "" {
 						fLbl = fieldLabels[0]
 					}
-					if sized(ui.Select(c.Key(fmt.Sprintf("re-cf-%d", i)), &fLbl, fieldLabels), 130).Changed() {
-						if k, ok := fieldLblToKey[fLbl]; ok {
-							cd.Field = k
+					sized(a.selectValue(fLbl, fieldLabels, func(v string) {
+						if k, ok := fieldLblToKey[v]; ok && idx < len(d.ruleEditConds) {
+							d.ruleEditConds[idx].Field = k
 						}
-					}
+					}).Key(fmt.Sprintf("re-cf-%d", idx)), 130)
 					if cd.Field == "header" {
-						sized(ui.TextInput(c.Key(fmt.Sprintf("re-ch-%d", i)), &cd.HeaderName).Placeholder("X-Header / List-Id"), 120)
+						hdrIn := a.textInput(&cd.HeaderName).Placeholder("X-Header / List-Id")
+						sized(hdrIn.Key(fmt.Sprintf("re-ch-%d", idx)), 120)
 					}
 					oLbl := opKeyToLbl[cd.Op]
 					if oLbl == "" {
 						oLbl = opLabels[0]
 					}
-					if sized(ui.Select(c.Key(fmt.Sprintf("re-co-%d", i)), &oLbl, opLabels), 135).Changed() {
-						if k, ok := opLblToKey[oLbl]; ok {
-							cd.Op = k
+					sized(a.selectValue(oLbl, opLabels, func(v string) {
+						if k, ok := opLblToKey[v]; ok && idx < len(d.ruleEditConds) {
+							d.ruleEditConds[idx].Op = k
 						}
-					}
+					}).Key(fmt.Sprintf("re-co-%d", idx)), 135)
 					if cd.Op != "isEmpty" && cd.Op != "isNotEmpty" {
-						v := ui.TextInput(c.Key(fmt.Sprintf("re-cv-%d", i)), &cd.Value).Placeholder(a.tr("Wert (z. B. atlassian.net)", "Value (e.g. atlassian.net)"))
+						v := a.textInput(&cd.Value).Placeholder(a.tr("Wert (z. B. atlassian.net)", "Value (e.g. atlassian.net)"))
+						v.Key(fmt.Sprintf("re-cv-%d", idx))
 						if phone {
-							v.FillWidth()
+							v.Style(s.Width(s.Fill))
 						} else {
-							v.Grow(1)
+							v.Style(s.Grow(1))
 						}
 					} else if !phone {
-						ui.Spacer(c)
+						ui.Spacer()
 					}
 				}
 				andRemove := func() {
-					if d.ruleEditMatchMode == 1 && i > 0 {
+					if d.ruleEditMatchMode == 1 && idx > 0 {
 						andLbl := a.tr("ODER", "OR")
 						if cd.BooleanAnd {
 							andLbl = a.tr("UND", "AND")
 						}
-						if ui.Button(c.Key(fmt.Sprintf("re-cb-%d", i)), andLbl).Padding(2, 6).Clicked() {
-							cd.BooleanAnd = !cd.BooleanAnd
-						}
+						ui.Button(andLbl).Key(fmt.Sprintf("re-cb-%d", idx)).Style(s.Padding(2, 6)).OnClick(func() {
+							if idx < len(d.ruleEditConds) {
+								d.ruleEditConds[idx].BooleanAnd = !d.ruleEditConds[idx].BooleanAnd
+								a.notifyUI()
+							}
+						})
 					}
 					if len(d.ruleEditConds) > 1 {
-						if ui.Button(c.Key(fmt.Sprintf("re-cd-%d", i)), "✕").Padding(2, 6).Clicked() {
-							rmIdx = i
-						}
+						ui.Button("✕").Key(fmt.Sprintf("re-cd-%d", idx)).Style(s.Padding(2, 6)).OnClick(func() {
+							if idx < len(d.ruleEditConds) {
+								d.ruleEditConds = append(d.ruleEditConds[:idx], d.ruleEditConds[idx+1:]...)
+								a.notifyUI()
+							}
+						})
 					}
 				}
 				if phone {
 					// Field, operator and value one below the other in a card, AND/OR and ✕ beside
 					// its number.
-					ui.Column(c.Key(fmt.Sprintf("re-c-%d", i))).FillWidth().Gap(6).Padding(8).Radius(6).Border(1, t.Border).Children(func() {
-						ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, a.trf("Bedingung %d", "Condition %d", i+1)).FontSize(11.5).TextColor(t.TextMuted).Grow(1)
+					ui.Column().Key(fmt.Sprintf("re-c-%d", idx)).Style(s.Width(s.Fill), s.Gap(6), s.Padding(8), s.Radius(6), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
+						ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+							ui.Text(a.trf("Bedingung %d", "Condition %d", idx+1)).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.Grow(1))
 							andRemove()
 						})
 						fieldOpValue()
 					})
 					continue
 				}
-				ui.Row(c.Key(fmt.Sprintf("re-c-%d", i))).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Row().Key(fmt.Sprintf("re-c-%d", idx)).Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
 					fieldOpValue()
 					andRemove()
 				})
 			}
-			if rmIdx >= 0 {
-				d.ruleEditConds = append(d.ruleEditConds[:rmIdx], d.ruleEditConds[rmIdx+1:]...)
-			}
-			ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-				if ui.Button(c.Key("re-cadd"), a.tr("+ Bedingung", "+ Condition")).Padding(3, 8).Clicked() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ui.Button(a.tr("+ Bedingung", "+ Condition")).Key("re-cadd").Style(s.Padding(3, 8)).OnClick(func() {
 					d.ruleEditConds = append(d.ruleEditConds, triage.NativeCondition{Field: "subject", Op: "contains", Value: "", BooleanAnd: d.ruleEditMatchMode == 0})
-				}
-				if ui.Button(c.Key("re-test"), a.tr("Vorschau testen (geladene Mails)", "Preview on loaded emails")).Padding(3, 8).Clicked() {
+					a.notifyUI()
+				})
+				ui.Button(a.tr("Vorschau testen (geladene Mails)", "Preview on loaded emails")).Key("re-test").Style(s.Padding(3, 8)).OnClick(func() {
 					a.runRuleEditorPreview()
-				}
+					a.notifyUI()
+				})
 			})
 		})
 
 		if d.ruleEditPreviewDone {
-			ui.Column(c.Key("re-pv-box")).FillWidth().Padding(8, 10).Radius(6).Background(t.Surface).Border(1, t.Border).Gap(3).Children(func() {
-				ui.Text(c, a.trf("Vorschau: %d von %d geladenen Mails getroffen", "Preview: %d of %d loaded emails matched", d.ruleEditPreviewCount, d.ruleEditPreviewTotal)).
-					FontSize(11.5).Bold().TextColor(t.Accent)
+			ui.Column().Key("re-pv-box").Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(6), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(3)).Children(func() {
+				ui.Text(a.trf("Vorschau: %d von %d geladenen Mails getroffen", "Preview: %d of %d loaded emails matched", d.ruleEditPreviewCount, d.ruleEditPreviewTotal)).
+					Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent))
 				if d.ruleEditPreviewNote != "" {
-					ui.Text(c, d.ruleEditPreviewNote).FontSize(11).TextColor(t.Warning)
+					ui.Text(d.ruleEditPreviewNote).Style(s.FontSize(11), s.TextColor(s.Palette.Warning))
 				}
 				for _, hit := range d.ruleEditPreviewHits {
-					ui.Text(c, "• "+hit).FontSize(11).TextColor(t.TextMuted).SingleLine()
+					ui.Text("• "+hit).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 				}
 			})
 		}
 
-		ui.Divider(c)
-		ui.Text(c, a.tr("Aktionen:", "Actions:")).FontSize(11.5).Bold().TextColor(t.TextMuted)
-		ui.Row(c).FillWidth().Gap(12).Wrap().AlignItems(ui.Center).Children(func() {
-			ui.Checkbox(c.Key("re-a-read"), &d.ruleEditMarkRead, a.tr("Als gelesen markieren", "Mark as read"))
-			ui.Checkbox(c.Key("re-a-star"), &d.ruleEditAddStar, a.tr("Mit Stern markieren", "Add star"))
-			ui.Checkbox(c.Key("re-a-junk"), &d.ruleEditJunk, a.tr("Als Spam verschieben", "Move to Spam"))
-			ui.Checkbox(c.Key("re-a-del"), &d.ruleEditDelete, a.tr("Löschen", "Delete"))
-			ui.Checkbox(c.Key("re-a-stop"), &d.ruleEditStop, a.tr("Weitere Regeln stoppen", "Stop further rules"))
+		ui.Divider()
+		ui.Text(a.tr("Aktionen:", "Actions:")).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Wrap(true), s.Align(s.Center)).Children(func() {
+			a.checkbox(&d.ruleEditMarkRead, a.tr("Als gelesen markieren", "Mark as read")).Key("re-a-read")
+			a.checkbox(&d.ruleEditAddStar, a.tr("Mit Stern markieren", "Add star")).Key("re-a-star")
+			a.checkbox(&d.ruleEditJunk, a.tr("Als Spam verschieben", "Move to Spam")).Key("re-a-junk")
+			a.checkbox(&d.ruleEditDelete, a.tr("Löschen", "Delete")).Key("re-a-del")
+			a.checkbox(&d.ruleEditStop, a.tr("Weitere Regeln stoppen", "Stop further rules")).Key("re-a-stop")
 		})
 		line("re-a-move-row", func() {
-			sized(ui.Checkbox(c.Key("re-a-move"), &d.ruleEditMove, a.tr("Verschieben nach:", "Move to folder:")), 150)
+			sized(a.checkbox(&d.ruleEditMove, a.tr("Verschieben nach:", "Move to folder:")).Key("re-a-move"), 150)
 			if d.ruleEditMove {
-				a.renderRuleFolderTarget(c, "re-mv", accID, &d.ruleEditMoveFolder)
+				a.renderRuleFolderTarget("re-mv", accID, &d.ruleEditMoveFolder)
 			}
 		})
 		line("re-a-copy-row", func() {
-			sized(ui.Checkbox(c.Key("re-a-copy"), &d.ruleEditCopy, a.tr("Kopieren nach:", "Copy to folder:")), 150)
+			sized(a.checkbox(&d.ruleEditCopy, a.tr("Kopieren nach:", "Copy to folder:")).Key("re-a-copy"), 150)
 			if d.ruleEditCopy {
-				a.renderRuleFolderTarget(c, "re-cp", accID, &d.ruleEditCopyFolder)
+				a.renderRuleFolderTarget("re-cp", accID, &d.ruleEditCopyFolder)
 			}
 		})
 
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Spacer(c)
-			if ui.Button(c.Key("re-cancel"), a.tr("Abbrechen", "Cancel")).Clicked() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Spacer()
+			ui.Button(a.tr("Abbrechen", "Cancel")).Key("re-cancel").OnClick(func() {
 				d.ruleEditOpen = false
-			}
-			saveBtn := ui.PrimaryButton(c.Key("re-save"), a.tr("Regel speichern", "Save Rule"))
+				a.notifyUI()
+			})
+			saveBtn := ui.PrimaryButton(a.tr("Regel speichern", "Save Rule")).Key("re-save")
 			if d.rulesBusy {
 				saveBtn.Disabled(true)
 			}
-			if saveBtn.Clicked() && !d.rulesBusy {
-				a.saveRuleEditor(context.Background())
-			}
+			saveBtn.OnClick(func() {
+				if !d.rulesBusy {
+					a.saveRuleEditor(context.Background())
+				}
+			})
 		})
 	})
 }

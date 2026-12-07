@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	xhtml "golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
@@ -33,12 +34,14 @@ func (a *App) toggleCalEventExpanded(key string) {
 	} else {
 		a.calExpanded[key] = true
 	}
+	a.notifyUI()
 }
 
 // OpenEventDetails opens the read-only detail modal for ev (used by month/week calendar chips).
 func (a *App) OpenEventDetails(ev backend.CalendarEvent) {
 	a.evDetail = ev
 	a.evDetailOpen = true
+	a.notifyUI()
 }
 
 // cleanEventFullText formats an event description for readable, multi-line display
@@ -221,17 +224,18 @@ func (a *App) eventHasDetails(ev backend.CalendarEvent) bool {
 }
 
 // renderEventDetails renders full, selectable event details (links, metadata, complete description).
-func (a *App) renderEventDetails(c *ui.Context, ev backend.CalendarEvent, keyPrefix string, showPrimaryJoin bool) {
-	t := c.Theme()
+func (a *App) renderEventDetails(ev backend.CalendarEvent, keyPrefix string, showPrimaryJoin bool) {
 	links := ExtractEventLinks(ev)
 	joinURL, joinLabel := a.eventJoinLink(ev)
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if showPrimaryJoin && joinURL != "" {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			if iconLabelBtn(c.Key(keyPrefix+"-join"), iconLink, joinLabel, true, joinURL).Clicked() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
+			iconLabelBtn("", iconLink, joinLabel, true, joinURL).OnClick(func() {
 				_ = openExternalURL(joinURL)
-			}
-			ui.Text(c, truncateText(joinURL, 60)).FontSize(11).TextColor(t.TextMuted).Selectable()
+			})
+			ui.Text(truncateText(joinURL, 60)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted)).Selectable()
 		})
 	}
 
@@ -243,14 +247,14 @@ func (a *App) renderEventDetails(c *ui.Context, ev backend.CalendarEvent, keyPre
 		}
 	}
 
-	ui.Column(c.Key(keyPrefix + "-sel")).FillWidth().Gap(6).Selectable().Children(func() {
+	ui.Column().Key(keyPrefix+"-sel").Style(style.Width(style.Fill), style.Gap(6)).Selectable().Children(func() {
 		if loc := strings.TrimSpace(ev.Location); loc != "" {
-			ui.Text(c, a.tr("Ort: ", "Location: ")+loc).FontSize(12).TextColor(t.Text)
+			ui.Text(a.tr("Ort: ", "Location: ")+loc).Style(style.FontSize(12), style.TextColor(style.Palette.Text))
 		}
 		if org := strings.TrimSpace(ev.Organizer); org != "" {
-			ui.Text(c, a.tr("Organisator: ", "Organizer: ")+org).FontSize(12).TextColor(t.TextMuted)
+			ui.Text(a.tr("Organisator: ", "Organizer: ")+org).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		}
-		a.renderAttendees(c, keyPrefix+"-att", ev.Attendees, ev.ResponseStatus, true)
+		a.renderAttendees(keyPrefix+"-att", ev.Attendees, ev.ResponseStatus, true)
 	})
 
 	if len(others) > 0 {
@@ -262,47 +266,51 @@ func (a *App) renderEventDetails(c *ui.Context, ev backend.CalendarEvent, keyPre
 		if !a.attExpanded[linksKey] && len(others) > eventLinksCollapsed+1 {
 			shown = others[:eventLinksCollapsed]
 		}
-		ui.Column(c).FillWidth().Gap(4).Children(func() {
-			ui.Text(c, a.tr("Links in diesem Termin:", "Links in this event:")).FontSize(11).Bold().TextColor(t.TextMuted)
-			ui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+			ui.Text(a.tr("Links in diesem Termin:", "Links in this event:")).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted))
+			ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 				for i, lk := range shown {
 					lkCopy := lk
 					primary := lkCopy.URL == joinURL && !showPrimaryJoin
-					if iconLabelBtn(c.Key(fmt.Sprintf("%s-lk-%d", keyPrefix, i)), iconExternal, lkCopy.Label, primary, lkCopy.URL).Clicked() {
+					iconLabelBtn(fmt.Sprintf("%s-lk-%d", linksKey, i), iconExternal, lkCopy.Label, primary, lkCopy.URL).OnClick(func() {
 						_ = openExternalURL(lkCopy.URL)
-					}
+					})
 				}
 				if len(shown) < len(others) {
-					if ui.Button(c.Key(linksKey+"-more"), a.trf("+%d weitere", "+%d more", len(others)-len(shown))).Padding(3, 8).Clicked() {
+					ui.Button(a.trf("+%d weitere", "+%d more", len(others)-len(shown))).Key(linksKey + "-more").Style(style.Padding(3, 8)).OnClick(func() {
 						a.attExpanded[linksKey] = true
-					}
+						a.notifyUI()
+					})
 				}
 			})
 		})
 	}
 
-	ui.Column(c.Key(keyPrefix + "-desc")).FillWidth().Gap(6).Selectable().Children(func() {
+	ui.Column().Key(keyPrefix+"-desc").Style(style.Width(style.Fill), style.Gap(6)).Selectable().Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if full := cleanEventFullText(ev.Description); full != "" {
-			ui.Column(c).FillWidth().Padding(10, 12).Radius(6).Background(t.Background).Border(1, t.Border).Children(func() {
-				ui.Text(c, full).FontSize(12).LineHeight(1.45).TextColor(t.Text)
+			ui.Column().Style(style.Width(style.Fill), style.Padding(10, 12), style.Radius(6), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
+				ui.Text(full).Style(style.FontSize(12), style.LineHeight(1.45), style.TextColor(style.Palette.Text))
 			})
 		}
 	})
 }
 
-func (a *App) renderEventDetailModal(c *ui.Context) {
-	t := c.Theme()
-	a.modal(c, &a.evDetailOpen, func() {
+func (a *App) renderEventDetailModal() {
+	a.modal(&a.evDetailOpen, func() {
 		ev := a.evDetail
-		evClr := a.calColorForEvent(ev, t.Accent)
-		ui.Column(c).Width(a.modalW(580)).MaxHeight(a.modalH(c, 640)).Padding(18).Radius(12).Background(t.Surface).Border(1, t.Border).Gap(12).Children(func() {
-			ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(5, 32).Radius(3).Background(evClr).Shrink(0)
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Row(c).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
-						ui.Text(c, ev.Title).FontSize(15).Bold().Selectable()
+		evClr := a.calColorForEvent(ev, style.Palette.Accent)
+		// TODO(mygo 1.0): .Width(a.modalW(580)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .MaxHeight(a.modalH(640)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(style.Width(a.modalW(580)), style.MaxHeight(a.modalH(640)), style.Padding(18), style.Radius(12), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(12)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): .Background(evClr) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(style.Width(5), style.Height(32), style.Radius(3), style.Background(evClr), style.NoShrink(true))
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+					ui.Row().Style(style.Gap(6), style.Align(style.Center), style.Wrap(true)).Children(func() {
+						ui.Text(ev.Title).Style(style.FontSize(15), style.FontWeight(style.Bold)).Selectable()
 						if ev.IsRecurring || ev.RecurrenceID != "" || ev.RecurrenceRule != "" {
-							pillBadge(c, a.recurrenceBadgeText(ev), t.Background, t.TextMuted)
+							pillBadge(a.recurrenceBadgeText(ev), style.Palette.Background, style.Palette.TextMuted)
 						}
 					})
 					sub := formatEventRangeLang(ev.AllDay, ev.Start, ev.End, a.uiLang())
@@ -312,40 +320,45 @@ func (a *App) renderEventDetailModal(c *ui.Context) {
 					if ev.Calendar != "" {
 						sub += " · " + ev.Calendar
 					}
-					ui.Text(c, sub).FontSize(12).TextColor(t.TextMuted).Selectable()
+					ui.Text(sub).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted)).Selectable()
 				})
-				if iconBtn(c.Key("evd-x"), iconX, a.tr("Schließen", "Close"), t.TextMuted, false).Clicked() {
+				// TODO(mygo 1.0): this handler changes a.evDetailOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
+				iconBtn("", iconX, a.tr("Schließen", "Close"), style.Palette.TextMuted, false).OnClick(func() {
 					a.evDetailOpen = false
-				}
+				})
 			})
 
-			ui.Divider(c)
+			ui.Divider()
 
-			ui.Scroll(c.Key("evd-scroll")).Grow(1).MinHeight(0).FillWidth().MaxHeight(440).Children(func() {
-				ui.Column(c).FillWidth().Gap(10).Children(func() {
+			ui.ScrollView().Key("evd-scroll").TrackScroll(a.scrollState("evd-scroll")).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.MaxHeight(440)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if a.eventHasDetails(ev) {
-						a.renderEventDetails(c, ev, "evd", true)
+						a.renderEventDetails(ev, "evd", true)
 					} else {
-						ui.Text(c, a.tr("Keine weiteren Details zu diesem Termin.", "No additional details for this event.")).FontSize(12).TextColor(t.TextMuted)
+						ui.Text(a.tr("Keine weiteren Details zu diesem Termin.", "No additional details for this event.")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 					}
 				})
 			})
 
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 				if (!a.readOnly || a.isDirectMode()) && !ev.ReadOnly {
-					if iconLabelBtn(c.Key("evd-edit"), iconPen, a.tr("Bearbeiten", "Edit"), false, a.tr("Termin bearbeiten", "Edit event")).Clicked() {
+					// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
+					iconLabelBtn("", iconPen, a.tr("Bearbeiten", "Edit"), false, a.tr("Termin bearbeiten", "Edit event")).OnClick(func() {
 						a.evDetailOpen = false
 						a.OpenEditEventModal(ev)
-					}
-					if iconLabelBtn(c.Key("evd-del"), iconTrash, a.tr("Löschen", "Delete"), false, a.tr("Termin löschen…", "Delete event…")).Clicked() {
+					})
+					// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
+					iconLabelBtn("", iconTrash, a.tr("Löschen", "Delete"), false, a.tr("Termin löschen…", "Delete event…")).OnClick(func() {
 						a.evDetailOpen = false
 						a.RequestDeleteCalendarEvent(ev)
-					}
+					})
 				}
-				ui.Spacer(c)
-				if ui.PrimaryButton(c.Key("evd-close"), a.tr("Schließen", "Close")).Clicked() {
+				ui.Spacer()
+				ui.PrimaryButton(a.tr("Schließen", "Close")).Key("evd-close").OnClick(func() {
 					a.evDetailOpen = false
-				}
+				})
 			})
 		})
 	})

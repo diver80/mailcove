@@ -256,10 +256,10 @@ func TestRenderMailBodyInteractiveImageBlock(t *testing.T) {
 		t.Fatalf("expected cached image & raw bytes, got src=%v raw=%d failed=%v", src != nil, len(raw), failed)
 	}
 
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
 		uiMu.Lock()
 		defer uiMu.Unlock()
-		app.renderMailBody(c, msg)
+		app.renderMailBody(msg)
 	}, 800, 600)
 	tester.Frame()
 }
@@ -358,8 +358,8 @@ func TestRenderCopilotPaneShowsCheckedContextBannerAndChip(t *testing.T) {
 		t.Fatalf("CheckedMessageIDs() = %v, want [m1 m2]", got)
 	}
 
-	tester := ui.NewTester(func(c *ui.Context) {
-		app.renderCopilotPane(c)
+	tester := ui.NewTester(func() {
+		app.renderCopilotPane()
 	}, 420, 720)
 	tester.Frame()
 }

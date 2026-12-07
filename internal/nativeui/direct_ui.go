@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/backend"
@@ -149,18 +150,18 @@ type directUI struct {
 	icsErr       bool
 
 	// CalDAV / CardDAV (Phase 2B)
-	davKind     int // 0 = CalDAV, 1 = CardDAV
-	davName     string
-	davURL      string
+	davKind      int // 0 = CalDAV, 1 = CardDAV
+	davName      string
+	davURL       string
 	davUser      string
 	davPass      string
 	davPassShow  bool
 	davPassPaste string
 	davBusy      bool
-	davMsg      string
-	davErr      bool
-	caldavList  []config.DAVAccountConfig
-	carddavList []config.DAVAccountConfig
+	davMsg       string
+	davErr       bool
+	caldavList   []config.DAVAccountConfig
+	carddavList  []config.DAVAccountConfig
 
 	// Local filter rules & inline rule editor
 	rules                []triage.NativeFilter
@@ -530,45 +531,48 @@ func stripPasswordLineBreaks(s string) string {
 
 // renderPasswordInput renders a single-line password field with a show/hide eye toggle
 // and strips accidental CR/LF line breaks on paste.
-func (a *App) renderPasswordInput(c *ui.Context, key string, value *string, show *bool, pendingPaste *string, placeholder string, fillWidth bool) {
-	t := c.Theme()
-	row := ui.Row(c.Key(key + "-row")).Gap(6).AlignItems(ui.Center)
+func (a *App) renderPasswordInput(key string, value *string, show *bool, pendingPaste *string, placeholder string, fillWidth bool) {
+	row := ui.Row().Key(key+"-row").Style(style.Gap(6), style.Align(style.Center))
 	if fillWidth {
-		row.FillWidth()
+		row.Style(style.Width(style.Fill))
 	} else {
-		row.Grow(1)
+		row.Style(style.Grow(1))
 	}
 	row.Children(func() {
-		in := ui.TextInput(c.Key(key), value).Label(a.tr("Passwort", "Password")).Placeholder(placeholder).Grow(1)
-		if !*show {
-			in.Password()
-		}
+		sig := a.strSig(value)
+		in := a.textInput(value).Placeholder(placeholder).Password(!*show)
+		in.Key(key).Label(a.tr("Passwort", "Password")).Style(style.Grow(1))
 		if pendingPaste != nil {
 			in.OnPaste(func(s string) bool {
 				cleaned := stripPasswordLineBreaks(s)
 				if cleaned == s {
 					return false
 				}
-				*pendingPaste = cleaned
+				start, end := in.TextSelection()
+				in.ReplaceText(start, end, cleaned)
+				*value = sig.Peek()
+				*pendingPaste = ""
 				return true
 			})
 			if *pendingPaste != "" {
 				start, end := in.TextSelection()
 				in.ReplaceText(start, end, *pendingPaste)
+				*value = sig.Peek()
 				*pendingPaste = ""
 			}
 		}
 		eyeIcon := iconEye
 		eyeTip := a.tr("Passwort anzeigen", "Show password")
-		eyeColor := t.TextMuted
+		eyeColor := style.Palette.TextMuted
 		if *show {
 			eyeIcon = iconEyeOff
 			eyeTip = a.tr("Passwort verbergen", "Hide password")
-			eyeColor = t.Accent
+			eyeColor = style.Palette.Accent
 		}
-		if iconBtn(c.Key(key+"-vis"), eyeIcon, eyeTip, eyeColor, *show).Clicked() {
+		iconBtn(key+"-eye", eyeIcon, eyeTip, eyeColor, *show).OnClick(func() {
 			*show = !*show
-		}
+			a.notifyUI()
+		})
 	})
 }
 
@@ -1178,43 +1182,49 @@ func (a *App) runDirectRuleNow(ctx context.Context, accountID, name string) {
 }
 
 // renderDirectOnboarding is shown when no IMAP/SMTP account is configured yet.
-func (a *App) renderDirectOnboarding(c *ui.Context) {
-	t := c.Theme()
-	ui.Column(c).Fill().Center().Padding(16).Gap(14).Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(460).Padding(16).Radius(12).Background(t.Surface).Border(1, t.Border).Gap(12).Children(func() {
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, iconMail).Size(22, 22).TextColor(t.Accent)
-				ui.Text(c, a.tr("Willkommen bei MailCove", "Welcome to MailCove")).FontSize(16).Bold()
+func (a *App) renderDirectOnboarding() {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(16), style.Gap(14)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(460), style.Padding(16), style.Radius(12), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(12)).Children(func() {
+			ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+				ui.Icon(iconMail).Style(style.Width(22), style.Height(22), style.TextColor(style.Palette.Accent))
+				ui.Text(a.tr("Willkommen bei MailCove", "Welcome to MailCove")).Style(style.FontSize(16), style.FontWeight(style.Bold))
 			})
-			ui.Text(c, a.tr(
+			ui.Text(a.tr(
 				"Verbinde jetzt dein E-Mail-Postfach (z. B. IONOS, Gmail, iCloud) per IMAP/SMTP, deinen Google-/iCal-Kalender oder übernimm Konten, Signaturen, Kontakte & Regeln direkt aus einem vorhandenen Thunderbird-Profil.",
 				"Connect your email mailbox (e.g. IONOS, Gmail, iCloud) via IMAP/SMTP, your Google/iCal calendar, or import accounts, signatures, contacts & rules directly from an existing Thunderbird profile.",
-			)).FontSize(12.5).TextColor(t.TextMuted)
+			)).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if isMobileOS() {
-				ui.Text(c, a.tr(
+				ui.Text(a.tr(
 					"Am schnellsten: Auf dem Computer unter ☰ → Einstellungen → KI & Sync → Geräte-Übertragung einen QR-Code erzeugen und hier abfotografieren (gleiches WLAN).",
 					"Quickest: on your computer, open ☰ → Settings → AI & Sync → Device Transfer to create a QR code and scan it here (same Wi-Fi).",
-				)).FontSize(12.5).TextColor(t.TextMuted)
-				if iconLabelBtn(c.Key("onb-qr"), iconCamera, a.tr("Vom Computer übernehmen (QR-Code)", "Transfer from computer (QR code)"), true, "").Disabled(a.settings.lanBusy).FillWidth().Clicked() {
+				)).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
+				// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
+				iconLabelBtn("", iconCamera, a.tr("Vom Computer übernehmen (QR-Code)", "Transfer from computer (QR code)"), true, "").Disabled(a.settings.lanBusy).Style(style.Width(style.Fill)).OnClick(func() {
 					a.ScanPairingQR(context.Background())
-				}
+				})
 				if a.settings.lanBusy {
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Spinner(c)
-						ui.Text(c, a.tr("Übertrage…", "Transferring…")).FontSize(12.5).TextColor(t.TextMuted)
+					ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+						ui.Spinner()
+						ui.Text(a.tr("Übertrage…", "Transferring…")).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
 					})
 				}
 			}
-			ui.Column(c).FillWidth().Gap(8).Children(func() {
-				if iconLabelBtn(c.Key("onb-mail"), iconMail, a.tr("IMAP/SMTP-Konto verbinden", "Connect IMAP/SMTP Account"), !isMobileOS(), "").FillWidth().Clicked() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+				iconLabelBtn("ob-imap", iconMail, a.tr("IMAP/SMTP-Konto verbinden", "Connect IMAP/SMTP Account"), !isMobileOS(), "").Style(style.Width(style.Fill)).OnClick(func() {
 					a.OpenDirectModal(0)
+					a.notifyUI()
+				})
+				if !isMobileOS() {
+					iconLabelBtn("ob-tb", iconDownload, a.tr("Aus Thunderbird importieren", "Import from Thunderbird"), false, a.tr("Konten, Signaturen, Kalender, Kontakte & Regeln nur lesend übernehmen", "Read-only import of accounts, signatures, calendars, contacts & rules")).Style(style.Width(style.Fill)).OnClick(func() {
+						a.OpenDirectModal(3)
+						a.notifyUI()
+					})
 				}
-				if !isMobileOS() && iconLabelBtn(c.Key("onb-tb"), iconDownload, a.tr("Aus Thunderbird importieren", "Import from Thunderbird"), false, a.tr("Konten, Signaturen, Kalender, Kontakte & Regeln nur lesend übernehmen", "Read-only import of accounts, signatures, calendars, contacts & rules")).FillWidth().Clicked() {
-					a.OpenDirectModal(3)
-				}
-				if iconLabelBtn(c.Key("onb-cal"), iconCal, a.tr("Google Kalender / .ics", "Google Calendar / .ics"), false, "").FillWidth().Clicked() {
+				iconLabelBtn("ob-cal", iconCal, a.tr("Google Kalender / .ics", "Google Calendar / .ics"), false, "").Style(style.Width(style.Fill)).OnClick(func() {
 					a.OpenDirectModal(1)
-				}
+					a.notifyUI()
+				})
 			})
 		})
 	})
@@ -1222,7 +1232,7 @@ func (a *App) renderDirectOnboarding(c *ui.Context) {
 
 // renderDirectContent renders the sub-tabs (Email, Calendar, Rules, TB Import, S/MIME & PGP)
 // and active pane inside Settings → Accounts (or the standalone modal used by direct screenshot tests).
-func (a *App) renderDirectContent(c *ui.Context) {
+func (a *App) renderDirectContent() {
 	if !a.isDirectMode() {
 		return
 	}
@@ -1241,23 +1251,11 @@ func (a *App) renderDirectContent(c *ui.Context) {
 			sel = i
 		}
 	}
-	var tabsChanged bool
-	if a.isPhone() {
-		// Four segments do not fit a phone's width: a drop-down.
-		lbl := labels[sel]
-		if ui.Select(c.Key("dir-tabs-sel"), &lbl, labels).FillWidth().Changed() {
-			for i, l := range labels {
-				if l == lbl {
-					sel = i
-				}
-			}
-			tabsChanged = true
+	switchDirectTab := func(idx int) {
+		if idx < 0 || idx >= len(views) {
+			return
 		}
-	} else {
-		tabsChanged = pillTabs(c, "dir-tabs", &sel, labels, true, false)
-	}
-	if tabsChanged {
-		d.tab = views[sel]
+		d.tab = views[idx]
 		if d.tab == 3 && len(d.tbProfiles) == 0 && d.tbProfilePath == "" {
 			a.discoverThunderbirdProfiles()
 		}
@@ -1266,52 +1264,69 @@ func (a *App) renderDirectContent(c *ui.Context) {
 			a.reloadPGPKeys()
 		}
 	}
+	if a.isPhone() {
+		// Four segments do not fit a phone's width: a drop-down.
+		lbl := labels[sel]
+		a.selectValue(lbl, labels, func(v string) {
+			for i, l := range labels {
+				if l == v {
+					switchDirectTab(i)
+					break
+				}
+			}
+		}).Key("dir-tabs-sel").Style(style.Width(style.Fill))
+	} else {
+		a.pillTabs("dir-tabs", &sel, labels, true, false, switchDirectTab)
+	}
 
-	ui.Column(c).FillWidth().Gap(12).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
 		switch d.tab {
 		case 0:
-			a.renderDirectMailTab(c)
+			a.renderDirectMailTab()
 		case 1:
-			a.renderDirectCalendarTab(c)
+			a.renderDirectCalendarTab()
 		case 2:
-			a.renderDirectRulesTab(c)
+			a.renderDirectRulesTab()
 		case 3:
-			a.renderDirectTBImportTab(c)
+			a.renderDirectTBImportTab()
 		default:
-			a.renderDirectSMIMETab(c)
+			a.renderDirectSMIMETab()
 		}
 	})
 }
 
 // renderDirectModal renders the standalone modal wrapper when direct.open is set explicitly (e.g. legacy tests).
-func (a *App) renderDirectModal(c *ui.Context) {
+func (a *App) renderDirectModal() {
 	if !a.isDirectMode() {
 		return
 	}
-	t := c.Theme()
+
 	d := &a.direct
-	a.modal(c, &d.open, func() {
-		ui.Column(c).Width(a.modalW(760)).MaxHeight(a.modalH(c, 780)).Padding(18).Radius(12).Background(t.Surface).Border(1, t.Border).Gap(12).Children(func() {
-			a.modalHeader(c, "dir-x", iconMail, a.tr("Konten, Kalender, Regeln & Import", "Accounts, Calendars, Rules & Import"), "", nil, func() {
+	a.modal(&d.open, func() {
+		// TODO(mygo 1.0): .Width(a.modalW(760)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .MaxHeight(a.modalH(780)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(style.Width(a.modalW(760)), style.MaxHeight(a.modalH(780)), style.Padding(18), style.Radius(12), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(12)).Children(func() {
+			a.modalHeader("dir-x", iconMail, a.tr("Konten, Kalender, Regeln & Import", "Accounts, Calendars, Rules & Import"), "", nil, func() {
 				d.open = false
 			})
 
-			ui.Scroll(c.Key("dir-scroll")).TrackScroll(&a.widgets.directScroll).Grow(1).MinHeight(0).MaxHeight(590).FillWidth().Children(func() {
-				ui.Column(c).FillWidth().Gap(12).Padding(0, 6, 0, 0).Children(func() {
-					a.renderDirectContent(c)
+			ui.ScrollView().Key("dir-scroll").TrackScroll(ensureScroll(&a.widgets.directScroll)).Style(style.Grow(1), style.MinHeight(0), style.MaxHeight(590), style.Width(style.Fill)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Gap(12), style.Padding(0, 6, 0, 0)).Children(func() {
+					a.renderDirectContent()
 				})
 			})
 
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, iconLock).Size(13, 13).TextColor(t.TextMuted)
-				ui.Text(c, a.tr("Passwörter & OAuth-Tokens werden sicher im System-Schlüsselbund gespeichert.", "Passwords & OAuth tokens are stored securely in your system keychain.")).FontSize(11).TextColor(t.TextMuted).Grow(1)
-				if ui.Button(c.Key("dir-diag-copy"), a.tr("Diagnose-Log kopieren", "Copy Diag Log")).
-					Tooltip(a.tr("Kopiert das Verbindungs- & Sync-Log (ohne Passwörter/Tokens) in die Zwischenablage", "Copy account connection & sync log (without passwords/tokens) to clipboard")).Clicked() {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Icon(iconLock).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.TextMuted))
+				ui.Text(a.tr("Passwörter & OAuth-Tokens werden sicher im System-Schlüsselbund gespeichert.", "Passwords & OAuth tokens are stored securely in your system keychain.")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Grow(1))
+				ui.Button(a.tr("Diagnose-Log kopieren", "Copy Diag Log")).Key("dir-diag-copy").
+					Tooltip(a.tr("Kopiert das Verbindungs- & Sync-Log (ohne Passwörter/Tokens) in die Zwischenablage", "Copy account connection & sync log (without passwords/tokens) to clipboard")).OnClick(func() {
 					a.copyAccountDiagLog()
-				}
-				if ui.Button(c.Key("dir-close"), a.tr("Schließen", "Close")).Clicked() {
+				})
+				// TODO(mygo 1.0): this handler changes d.open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				ui.Button(a.tr("Schließen", "Close")).Key("dir-close").OnClick(func() {
 					d.open = false
-				}
+				})
 			})
 		})
 	})
@@ -1332,130 +1347,160 @@ func (a *App) copyAccountDiagLog() {
 	}
 }
 
-func (a *App) renderDirectMailTab(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderDirectMailTab() {
 	d := &a.direct
 
 	// Existing configured accounts
-	ui.Text(c, a.tr("Verbundene Konten", "Connected Accounts")).FontSize(13).Bold()
+	ui.Text(a.tr("Verbundene Konten", "Connected Accounts")).Style(style.FontSize(13), style.FontWeight(style.Bold))
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(d.accounts) == 0 {
-		ui.Text(c, a.tr("Noch kein E-Mail-Konto eingerichtet. Unten ein Konto hinzufügen:", "No email account configured yet. Add an account below:")).FontSize(12).TextColor(t.TextMuted)
+		ui.Text(a.tr("Noch kein E-Mail-Konto eingerichtet. Unten ein Konto hinzufügen:", "No email account configured yet. Add an account below:")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 	} else {
 		for _, acc := range d.accounts {
 			accCopy := acc
-			stateClr := t.Success
+			stateClr := style.Palette.Success
 			stateLbl := a.tr("Live (IDLE)", "Live (IDLE)")
 			switch accCopy.State {
 			case "syncing":
-				stateClr = t.Accent
+				stateClr = style.Palette.Accent
 				stateLbl = a.tr("Synchronisiert…", "Syncing…")
 			case "error":
-				stateClr = t.Danger
+				stateClr = style.Palette.Danger
 				stateLbl = a.tr("Fehler", "Error")
 			case "stopped":
-				stateClr = t.TextMuted
+				stateClr = style.Palette.TextMuted
 				stateLbl = a.tr("Pausiert", "Paused")
 			}
-			card := ui.Column(c.Key("dir-acc-"+accCopy.AccountID)).FillWidth().Padding(10, 12).Radius(8).Background(t.Background).Border(1, t.Border).Gap(6).
-				Tooltip(a.tr("Ziehen zum Ändern der Konto-Reihenfolge", "Drag to reorder accounts")).
-				Drag(draggedAccount(accCopy.AccountID))
-			if card.Dragging() {
-				card.Opacity(0.45)
-			}
-			if src, ok := ui.DragOver[draggedAccount](card); ok && string(src) != accCopy.AccountID {
-				card.BorderWidth(2, 1, 1, 1).BorderColor(t.Accent).Background(withAlpha(t.Accent, 0.08))
-			}
-			if src, ok := ui.Drop[draggedAccount](card); ok && string(src) != accCopy.AccountID {
-				a.ReorderAccounts(string(src), accCopy.AccountID)
-			}
+			dragging := ui.NewSignal(false)
+			dragOver := ui.NewSignal(false)
+			card := ui.Column().Key("dir-acc-"+accCopy.AccountID).Style(
+				style.Width(style.Fill), style.Padding(10, 12), style.Radius(8), style.Gap(6),
+				style.Dynamic(func() style.Attr {
+					if dragOver.Get() {
+						return style.Of(
+							style.BorderWidth(2, 1, 1, 1),
+							style.BorderColor(style.Palette.Accent),
+							style.Background(withAlpha(style.Palette.Accent, 0.08)),
+						)
+					}
+					attrs := []style.Attr{
+						style.Background(style.Palette.Background),
+						style.BorderWidth(1),
+						style.BorderColor(style.Palette.Border),
+					}
+					if dragging.Get() {
+						attrs = append(attrs, style.Opacity(0.45))
+					}
+					return style.Of(attrs...)
+				}),
+			).Tooltip(a.tr("Ziehen zum Ändern der Konto-Reihenfolge", "Drag to reorder accounts")).
+				Drag(draggedAccount(accCopy.AccountID)).
+				OnDragging(func(v bool) { dragging.Set(v) }).
+				OnDragOver(func(src draggedAccount, over bool) {
+					dragOver.Set(over && string(src) != accCopy.AccountID)
+				}).
+				OnDrop(func(src draggedAccount, _ ui.Point) {
+					dragOver.Set(false)
+					if string(src) != accCopy.AccountID {
+						a.ReorderAccounts(string(src), accCopy.AccountID)
+						a.notifyUI()
+					}
+				})
 			card.Children(func() {
 				nameLines := func() {
-					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(c, accCopy.Name).FontSize(13).Bold().SingleLine()
-						ui.Text(c, fmt.Sprintf("%s · %d %s", accCopy.Email, accCopy.MessageCount, a.tr("Mails lokal", "emails cached"))).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+						ui.Text(accCopy.Name).Style(style.FontSize(13), style.FontWeight(style.Bold), style.SingleLine(true))
+						ui.Textf("%s · %d %s", accCopy.Email, accCopy.MessageCount, a.tr("Mails lokal", "emails cached")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 					})
 				}
 				controls := func() {
-					pillBadge(c, stateLbl, withAlpha(stateClr, 0.18), stateClr)
+					pillBadge(stateLbl, withAlpha(stateClr, 0.18), stateClr)
 					if a.isPhone() {
-						ui.Spacer(c)
+						ui.Spacer()
 					}
-					if iconBtn(c.Key("dir-sync-"+accCopy.AccountID), iconRefresh, a.tr("Jetzt synchronisieren", "Sync now"), ui.Color{}, false).Clicked() {
+					iconBtn("dir-sync-"+accCopy.AccountID, iconRefresh, a.tr("Jetzt synchronisieren", "Sync now"), style.Color{}, false).OnClick(func() {
 						a.syncDirectAccountNow(context.Background(), accCopy.AccountID)
-					}
-					if ui.Button(c.Key("dir-edit-"+accCopy.AccountID), a.tr("Bearbeiten", "Edit")).Clicked() {
+					})
+					ui.Button(a.tr("Bearbeiten", "Edit")).Key("dir-edit-" + accCopy.AccountID).OnClick(func() {
 						a.editDirectAccount(accCopy.AccountID)
-					}
+						a.notifyUI()
+					})
 					delArmed := d.delAccArmID == accCopy.AccountID && time.Since(d.delAccArmAt) < 5*time.Second
 					if delArmed {
-						btn := ui.Button(c.Key("dir-del-confirm-"+accCopy.AccountID), a.tr("Wirklich entfernen?", "Confirm remove?")).Padding(3, 8).
-							Background(withAlpha(t.Danger, 0.18)).Border(1, t.Danger)
-						if btn.Clicked() {
+						btn := ui.Button(a.tr("Wirklich entfernen?", "Confirm remove?")).Key("dir-del-confirm-"+accCopy.AccountID).Style(style.Padding(3, 8), style.Background(withAlpha(style.Palette.
+							Danger, 0.18)), style.BorderWidth(1), style.BorderColor(style.Palette.
+							Danger))
+						btn.OnClick(func() {
 							d.delAccArmID = ""
 							a.deleteDirectAccount(context.Background(), accCopy.AccountID)
-						}
-					} else if iconBtn(c.Key("dir-del-"+accCopy.AccountID), iconTrash, a.tr("Konto entfernen", "Remove account"), t.Danger, false).Clicked() {
-						d.delAccArmID = accCopy.AccountID
-						d.delAccArmAt = time.Now()
+							a.notifyUI()
+						})
+					} else {
+						iconBtn("dir-del-"+accCopy.AccountID, iconTrash, a.tr("Konto entfernen", "Remove account"), style.Palette.Danger, false).OnClick(func() {
+							d.delAccArmID = accCopy.AccountID
+							d.delAccArmAt = time.Now()
+							a.notifyUI()
+						})
 					}
 				}
 				if a.isPhone() {
 					// Two lines on a phone: name and address get the full width, the state and the
 					// buttons the line below.
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(nameLines)
-					ui.Row(c.Key("dir-acc-ctl-" + accCopy.AccountID)).FillWidth().AlignItems(ui.Center).Gap(6).Children(controls)
+					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(nameLines)
+					ui.Row().Key("dir-acc-ctl-"+accCopy.AccountID).Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6)).Children(controls)
 				} else {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 						if len(d.accounts) > 1 {
-							ui.Text(c, "⋮⋮").FontSize(12).TextColor(withAlpha(t.TextMuted, 0.7)).Shrink(0)
+							ui.Text("⋮⋮").Style(style.FontSize(12), style.TextColor(withAlpha(style.Palette.TextMuted, 0.7)), style.NoShrink(true))
 						}
 						nameLines()
 						controls()
 					})
 				}
 				if accCopy.LastError != "" {
-					ui.Text(c, accCopy.LastError).FontSize(11).TextColor(t.Danger)
+					ui.Text(accCopy.LastError).Style(style.FontSize(11), style.TextColor(style.Palette.Danger))
 				}
 			})
 		}
 	}
 
-	ui.Divider(c)
+	ui.Divider()
 
 	// Add / Edit account form
 	formTitle := a.tr("Neues IMAP/SMTP-Konto hinzufügen", "Add New IMAP/SMTP Account")
 	if d.editingID != "" {
 		formTitle = a.tr("Konto bearbeiten", "Edit Account")
 	}
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-		ui.Text(c, formTitle).FontSize(13).Bold().Grow(1)
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+		ui.Text(formTitle).Style(style.FontSize(13), style.FontWeight(style.Bold), style.Grow(1))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if d.editingID != "" {
-			if ui.Button(c.Key("dir-new"), a.tr("Neu", "New")).Clicked() {
+			ui.Button(a.tr("Neu", "New")).Key("dir-new").OnClick(func() {
 				a.resetDirectAccountForm()
-			}
+			})
 		}
 	})
 
 	formFieldRow := func(label string, body func()) {
 		if a.isPhone() {
-			ui.Column(c).FillWidth().Gap(4).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
 				if label != "" {
-					ui.Text(c, label).FontSize(12).TextColor(t.TextMuted)
+					ui.Text(label).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 				}
 				body()
 			})
 			return
 		}
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, label).FontSize(12).Width(135).TextColor(t.TextMuted)
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Text(label).Style(style.FontSize(12), style.Width(135), style.TextColor(style.Palette.TextMuted))
 			body()
 		})
 	}
 	fieldGrow := func(el ui.Element) {
 		if a.isPhone() {
-			el.FillWidth()
+			el.Style(style.Width(style.Fill))
 		} else {
-			el.Grow(1)
+			el.Style(style.Grow(1))
 		}
 	}
 
@@ -1465,23 +1510,22 @@ func (a *App) renderDirectMailTab(c *ui.Context) {
 		presetLabels[i] = p.Label
 	}
 	formFieldRow(a.tr("Anbieter", "Provider"), func() {
-		sel := ui.Select(c.Key("dir-preset"), &d.presetLabel, presetLabels)
-		fieldGrow(sel)
-		if sel.Changed() {
+		sel := a.selectBox(&d.presetLabel, presetLabels, func(v string) {
 			for _, p := range presets {
-				if p.Label == d.presetLabel {
+				if p.Label == v {
 					a.applyDirectPreset(p)
 					break
 				}
 			}
-		}
+		}).Key("dir-preset")
+		fieldGrow(sel)
 	})
 
 	formFieldRow(a.tr("E-Mail-Adresse", "Email Address"), func() {
-		fieldGrow(ui.TextInput(c.Key("dir-email"), &d.accEmail).Placeholder("name@domain.de"))
+		fieldGrow(a.textInput(&d.accEmail).Placeholder("name@domain.de").Key("dir-email"))
 	})
 	formFieldRow(a.tr("Dein Name", "Your Name"), func() {
-		fieldGrow(ui.TextInput(c.Key("dir-sender"), &d.accSender).Placeholder(a.tr("optional, erscheint als Absender", "optional, shown as sender")))
+		fieldGrow(a.textInput(&d.accSender).Placeholder(a.tr("optional, erscheint als Absender", "optional, shown as sender")).Key("dir-sender"))
 	})
 	pwHint := a.tr("Passwort / App-Passwort", "Password / App password")
 	if d.editingID != "" {
@@ -1492,37 +1536,43 @@ func (a *App) renderDirectMailTab(c *ui.Context) {
 	}
 	if d.authType == "xoauth2" {
 		formFieldRow("", func() {
-			ui.Text(c, a.tr(
+			ui.Text(a.tr(
 				"Erfordert eine eigene Desktop-App Client-ID (Google Cloud Console / Entra ID). Schneller für Gmail: Vorlage „Gmail (App-Passwort)“ wählen.",
 				"Requires your own desktop app Client ID (Google Cloud Console / Entra ID). Faster for Gmail: choose preset “Gmail (App-Passwort)”.")).
-				FontSize(11).TextColor(t.TextMuted)
+				Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		})
 		formFieldRow("OAuth Client-ID", func() {
-			fieldGrow(ui.TextInput(c.Key("dir-oauth-cid"), &d.oauthClientID).Placeholder("Client-ID (Google Cloud / Entra ID)"))
+			fieldGrow(a.textInput(&d.oauthClientID).Placeholder("Client-ID (Google Cloud / Entra ID)").Key("dir-oauth-cid"))
 		})
 		if d.oauthProvider == "microsoft" {
 			formFieldRow("Tenant", func() {
-				fieldGrow(ui.TextInput(c.Key("dir-oauth-ten"), &d.oauthTenant).Placeholder("common"))
+				fieldGrow(a.textInput(&d.oauthTenant).Placeholder("common").Key("dir-oauth-ten"))
 			})
 		} else {
 			formFieldRow("Client-Secret", func() {
-				fieldGrow(ui.TextInput(c.Key("dir-oauth-sec"), &d.oauthClientSecret).Password().Placeholder(a.tr("optional (Google Desktop Client)", "optional (Google Desktop Client)")))
+				fieldGrow(a.textInput(&d.oauthClientSecret).Password(true).Placeholder(a.tr("optional (Google Desktop Client)", "optional (Google Desktop Client)")).Key("dir-oauth-sec"))
 			})
 		}
 		formFieldRow("", func() {
-			if ui.Button(c.Key("dir-oauth-go"), a.tr("Per OAuth2 im Browser anmelden…", "Sign in via OAuth2 in Browser…")).Clicked() && !d.accBusy {
+			ui.Button(a.tr("Per OAuth2 im Browser anmelden…", "Sign in via OAuth2 in Browser…")).Key("dir-oauth-go").OnClick(func() {
+				if d.accBusy {
+					return
+				}
 				acc, _, berr := a.buildDirectAccountFromForm()
 				if berr != nil {
 					d.accStatusMsg = berr.Error()
 					d.accStatusErr = true
+					a.notifyUI()
 				} else if strings.TrimSpace(acc.OAuthClientID) == "" {
 					d.accStatusMsg = a.tr("Bitte OAuth Client-ID angeben.", "Please enter OAuth Client ID.")
 					d.accStatusErr = true
+					a.notifyUI()
 				} else {
 					sec := strings.TrimSpace(d.oauthClientSecret)
 					d.accBusy = true
 					d.accStatusMsg = a.tr("Browser wird für OAuth2-Anmeldung geöffnet…", "Opening browser for OAuth2 sign-in…")
 					d.accStatusErr = false
+					a.notifyUI()
 					go func() {
 						ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 						defer cancel()
@@ -1551,27 +1601,27 @@ func (a *App) renderDirectMailTab(c *ui.Context) {
 						})
 					}()
 				}
-			}
+			})
 		})
 	} else {
 		formFieldRow(a.tr("Passwort", "Password"), func() {
-			a.renderPasswordInput(c, "dir-pw", &d.accPassword, &d.accPasswordShow, &d.accPasswordPaste, pwHint, a.isPhone())
+			a.renderPasswordInput("dir-pw", &d.accPassword, &d.accPasswordShow, &d.accPasswordPaste, pwHint, a.isPhone())
 		})
 		if d.accPassword != "" && strings.TrimSpace(d.accPassword) != d.accPassword {
 			formFieldRow("", func() {
-				ui.Text(c, a.tr("Hinweis: Das Passwort beginnt oder endet mit einem Leerzeichen.", "Note: Password starts or ends with a space.")).FontSize(11).TextColor(t.Warning)
+				ui.Text(a.tr("Hinweis: Das Passwort beginnt oder endet mit einem Leerzeichen.", "Note: Password starts or ends with a space.")).Style(style.FontSize(11), style.TextColor(style.Palette.Warning))
 			})
 		}
 		if strings.Contains(strings.ToLower(strings.TrimSpace(d.imapHost)), "gmail.com") {
 			formFieldRow("", func() {
-				ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-					ui.Text(c, a.tr(
+				ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
+					ui.Text(a.tr(
 						"Google verlangt ein 16-stelliges App-Passwort (kein normales Login-Passwort).",
 						"Google requires a 16-character App Password (not your regular login password).")).
-						FontSize(11).TextColor(t.TextMuted).Grow(1)
-					if ui.Button(c.Key("dir-gmail-apppw"), a.tr("App-Passwort erstellen ↗", "Create App Password ↗")).Padding(3, 8).Clicked() {
+						Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Grow(1))
+					ui.Button(a.tr("App-Passwort erstellen ↗", "Create App Password ↗")).Key("dir-gmail-apppw").Style(style.Padding(3, 8)).OnClick(func() {
 						_ = openExternalURL("https://myaccount.google.com/apppasswords")
-					}
+					})
 				})
 			})
 		}
@@ -1583,139 +1633,145 @@ func (a *App) renderDirectMailTab(c *ui.Context) {
 	if advOpen {
 		advLabel = a.tr("▾ Erweiterte Einstellungen ausblenden", "▾ Hide advanced settings")
 	}
-	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Padding(4, 0, 2, 0).Children(func() {
-		if ui.Button(c.Key("dir-adv-toggle"), advLabel).Padding(4, 10).Clicked() {
+	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Padding(4, 0, 2, 0)).Children(func() {
+		ui.Button(advLabel).Key("dir-adv-toggle").Style(style.Padding(4, 10)).OnClick(func() {
 			d.accShowAdvanced = !advOpen
-		}
+			a.notifyUI()
+		})
 		if !advOpen && strings.TrimSpace(d.imapHost) != "" {
 			summary := fmt.Sprintf("%s:%s · %s:%s", strings.TrimSpace(d.imapHost), strings.TrimSpace(d.imapPort), strings.TrimSpace(d.smtpHost), strings.TrimSpace(d.smtpPort))
-			ui.Text(c, summary).FontSize(11).TextColor(t.TextMuted).SingleLine().Grow(1)
+			ui.Text(summary).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Grow(1))
 		}
 	})
 
 	if advOpen {
 		formFieldRow(a.tr("Kontoname", "Account Name"), func() {
-			fieldGrow(ui.TextInput(c.Key("dir-name"), &d.accName).Placeholder(a.tr("optional, z. B. IONOS Privat", "optional, e.g. Work")))
+			fieldGrow(a.textInput(&d.accName).Placeholder(a.tr("optional, z. B. IONOS Privat", "optional, e.g. Work")).Key("dir-name"))
 		})
 		formFieldRow(a.tr("Benutzername", "Username"), func() {
-			fieldGrow(ui.TextInput(c.Key("dir-user"), &d.accUser).Placeholder(a.tr("leer = E-Mail-Adresse", "empty = email address")))
+			fieldGrow(a.textInput(&d.accUser).Placeholder(a.tr("leer = E-Mail-Adresse", "empty = email address")).Key("dir-user"))
 		})
-		a.renderDirectAliasRows(c, formFieldRow)
+		a.renderDirectAliasRows(formFieldRow)
 		authChoices := []string{"password", "xoauth2"}
 		formFieldRow(a.tr("Anmeldung", "Auth Method"), func() {
-			ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-				ui.Select(c.Key("dir-auth"), &d.authType, authChoices).Width(130)
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
+				a.selectBox(&d.authType, authChoices).Key("dir-auth").Style(style.Width(130))
 				if d.authType == "xoauth2" {
 					provChoices := []string{"google", "microsoft"}
 					if d.oauthProvider == "" {
 						d.oauthProvider = "google"
 					}
-					ui.Select(c.Key("dir-oauth-prov"), &d.oauthProvider, provChoices).Width(120)
+					a.selectBox(&d.oauthProvider, provChoices).Key("dir-oauth-prov").Style(style.Width(120))
 				}
 			})
 		})
 
 		tlsChoices := []string{"tls", "starttls"}
 		formFieldRow("IMAP-Server", func() {
-			ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-				ui.TextInput(c.Key("dir-imap-h"), &d.imapHost).Placeholder("imap.ionos.de").Grow(1).MinWidth(140)
-				ui.TextInput(c.Key("dir-imap-p"), &d.imapPort).Placeholder("993").Width(68)
-				ui.Select(c.Key("dir-imap-t"), &d.imapTLS, tlsChoices).Width(100)
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
+				a.textInput(&d.imapHost).Placeholder("imap.ionos.de").Key("dir-imap-h").Style(style.Grow(1), style.MinWidth(140))
+				a.textInput(&d.imapPort).Placeholder("993").Key("dir-imap-p").Style(style.Width(68))
+				a.selectBox(&d.imapTLS, tlsChoices).Key("dir-imap-t").Style(style.Width(100))
 			})
 		})
 		formFieldRow("SMTP-Server", func() {
-			ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-				ui.TextInput(c.Key("dir-smtp-h"), &d.smtpHost).Placeholder("smtp.ionos.de").Grow(1).MinWidth(140)
-				ui.TextInput(c.Key("dir-smtp-p"), &d.smtpPort).Placeholder("465").Width(68)
-				ui.Select(c.Key("dir-smtp-t"), &d.smtpTLS, tlsChoices).Width(100)
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
+				a.textInput(&d.smtpHost).Placeholder("smtp.ionos.de").Key("dir-smtp-h").Style(style.Grow(1), style.MinWidth(140))
+				a.textInput(&d.smtpPort).Placeholder("465").Key("dir-smtp-p").Style(style.Width(68))
+				a.selectBox(&d.smtpTLS, tlsChoices).Key("dir-smtp-t").Style(style.Width(100))
 			})
 		})
 		if a.isPhone() {
-			ui.Column(c).FillWidth().Gap(6).Children(func() {
-				ui.Text(c, a.tr("Signatur (Text)", "Signature (plain text)")).FontSize(12).TextColor(t.TextMuted)
-				ui.TextArea(c.Key("dir-sig"), &d.accSignature).Placeholder(a.tr("optional, wird automatisch an neue Mails angehängt…", "optional, automatically appended to new emails…")).FillWidth().Height(64)
-				ui.Text(c, a.tr("HTML-Signatur (optional)", "HTML signature (optional)")).FontSize(12).TextColor(t.TextMuted)
-				ui.TextArea(c.Key("dir-sig-html"), &d.accSignatureHTML).Placeholder(a.tr("leer = automatisch aus Text-Signatur formatiert; sonst eigenes HTML…", "empty = auto-styled from plain signature; else custom HTML…")).FillWidth().Height(64)
-				ui.Text(c, a.tr("Signatur-Position bei Antworten", "Signature position in replies")).FontSize(12).TextColor(t.TextMuted)
-				ui.Segmented(c.Key("dir-sig-pos"), &d.accSigPos, a.tr("Über Zitat", "Above quote"), a.tr("Unter Zitat", "Below quote"))
+			ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+				ui.Text(a.tr("Signatur (Text)", "Signature (plain text)")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				a.textArea(&d.accSignature).Placeholder(a.tr("optional, wird automatisch an neue Mails angehängt…", "optional, automatically appended to new emails…")).Key("dir-sig").Style(style.Width(style.Fill), style.Height(64))
+				ui.Text(a.tr("HTML-Signatur (optional)", "HTML signature (optional)")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				a.textArea(&d.accSignatureHTML).Placeholder(a.tr("leer = automatisch aus Text-Signatur formatiert; sonst eigenes HTML…", "empty = auto-styled from plain signature; else custom HTML…")).Key("dir-sig-html").Style(style.Width(style.Fill), style.Height(64))
+				ui.Text(a.tr("Signatur-Position bei Antworten", "Signature position in replies")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				a.segmented(&d.accSigPos, a.tr("Über Zitat", "Above quote"), a.tr("Unter Zitat", "Below quote")).Key("dir-sig-pos")
 			})
 		} else {
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
-				ui.Text(c, a.tr("Signatur (Text)", "Signature (plain)")).FontSize(12).Width(135).TextColor(t.TextMuted).Padding(6, 0, 0, 0)
-				ui.TextArea(c.Key("dir-sig"), &d.accSignature).Placeholder(a.tr("optional, wird automatisch an neue Mails angehängt…", "optional, automatically appended to new emails…")).Grow(1).Height(64)
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Start)).Children(func() {
+				ui.Text(a.tr("Signatur (Text)", "Signature (plain)")).Style(style.FontSize(12), style.Width(135), style.TextColor(style.Palette.TextMuted), style.Padding(6, 0, 0, 0))
+				a.textArea(&d.accSignature).Placeholder(a.tr("optional, wird automatisch an neue Mails angehängt…", "optional, automatically appended to new emails…")).Key("dir-sig").Style(style.Grow(1), style.Height(64))
 			})
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
-				ui.Column(c).Width(135).Gap(4).Padding(4, 0, 0, 0).Children(func() {
-					ui.Text(c, a.tr("HTML-Signatur", "HTML signature")).FontSize(12).TextColor(t.TextMuted)
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Start)).Children(func() {
+				ui.Column().Style(style.Width(135), style.Gap(4), style.Padding(4, 0, 0, 0)).Children(func() {
+					ui.Text(a.tr("HTML-Signatur", "HTML signature")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 					if strings.TrimSpace(d.accSignature) != "" {
-						if ui.Button(c.Key("dir-sig-gen"), a.tr("Aus Text erzeugen", "Generate from text")).Padding(2, 6).Clicked() {
+						ui.Button(a.tr("Aus Text erzeugen", "Generate from text")).Key("dir-sig-gen").Style(style.Padding(2, 6)).OnClick(func() {
 							d.accSignatureHTML = composeSignatureBlockHTML(stripSignatureDelim(d.accSignature))
-						}
+							a.notifyUI()
+						})
 					}
 				})
-				ui.TextArea(c.Key("dir-sig-html"), &d.accSignatureHTML).Placeholder(a.tr("optional (leer = wird automatisch aus Text-Signatur hübsch formatiert; oder eigenes HTML z. B. <p><b>Name</b></p>)", "optional (empty = auto-styled from plain signature; or custom HTML e.g. <p><b>Name</b></p>)")).Grow(1).Height(64)
+				a.textArea(&d.accSignatureHTML).Placeholder(a.tr("optional (leer = wird automatisch aus Text-Signatur hübsch formatiert; oder eigenes HTML z. B. <p><b>Name</b></p>)", "optional (empty = auto-styled from plain signature; or custom HTML e.g. <p><b>Name</b></p>)")).Key("dir-sig-html").Style(style.Grow(1), style.Height(64))
 			})
 			formFieldRow(a.tr("Signatur-Position", "Signature position"), func() {
-				ui.Segmented(c.Key("dir-sig-pos"), &d.accSigPos, a.tr("Über Zitat (Standard)", "Above quote (default)"), a.tr("Unter Zitat (ganz unten)", "Below quote (bottom)"))
+				a.segmented(&d.accSigPos, a.tr("Über Zitat (Standard)", "Above quote (default)"), a.tr("Unter Zitat (ganz unten)", "Below quote (bottom)")).Key("dir-sig-pos")
 			})
 		}
 
 		formFieldRow(a.tr("Mails pro Ordner synchronisieren", "Emails synced per folder"), func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.TextInput(c.Key("dir-sync-limit"), &d.accSyncLimit).Placeholder(strconv.Itoa(config.DefaultSyncLimit)).Width(90)
-				ui.Text(c, a.tr(
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+				a.textInput(&d.accSyncLimit).Placeholder(strconv.Itoa(config.DefaultSyncLimit)).Key("dir-sync-limit").Style(style.Width(90))
+				ui.Text(a.tr(
 					fmt.Sprintf("Neueste Mails, die jeder Abgleich prüft (%d–%d, leer = %d). Gilt für den Posteingang; andere Ordner höchstens 200. Ältere Mails werden nach und nach nachgeladen.", config.MinSyncLimit, config.MaxSyncLimit, config.DefaultSyncLimit),
 					fmt.Sprintf("Newest emails every sync checks (%d–%d, empty = %d). Applies to the inbox; other folders at most 200. Older emails are loaded gradually.", config.MinSyncLimit, config.MaxSyncLimit, config.DefaultSyncLimit))).
-					FontSize(11).TextColor(t.TextMuted)
+					Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 			})
 		})
 		if d.editingID != "" {
 			formFieldRow("", func() {
-				ui.Checkbox(c.Key("dir-acc-enabled"), &d.accEnabled, a.tr("Dieses Konto synchronisieren", "Sync this account"))
+				a.checkbox(&d.accEnabled, a.tr("Dieses Konto synchronisieren", "Sync this account")).Key("dir-acc-enabled")
 			})
 			if !d.accEnabled {
 				formFieldRow("", func() {
-					ui.Text(c, a.tr("Pausiert: keine Abrufe mehr, bereits geladene Mails bleiben sichtbar.", "Paused: no more fetching, emails already loaded stay visible.")).FontSize(11).TextColor(t.TextMuted)
+					ui.Text(a.tr("Pausiert: keine Abrufe mehr, bereits geladene Mails bleiben sichtbar.", "Paused: no more fetching, emails already loaded stay visible.")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 				})
 			}
 		}
 	}
 
 	if d.accStatusMsg != "" {
-		clr := t.Success
+		clr := style.Palette.Success
 		if d.accStatusErr {
-			clr = t.Danger
+			clr = style.Palette.Danger
 		}
-		ui.Row(c).FillWidth().Padding(8, 10).Radius(8).Background(withAlpha(clr, 0.14)).Border(1, withAlpha(clr, 0.4)).Children(func() {
-			ui.Text(c, d.accStatusMsg).FontSize(12).TextColor(clr)
+		ui.Row().Style(style.Width(style.Fill), style.Padding(8, 10), style.Radius(8), style.Background(withAlpha(clr, 0.14)), style.BorderWidth(1), style.BorderColor(withAlpha(clr, 0.4))).Children(func() {
+			ui.Text(d.accStatusMsg).Style(style.FontSize(12), style.TextColor(clr))
 		})
 	}
 
-	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Spacer(c)
+	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.Spacer()
 		testLbl := a.tr("Verbindung testen", "Test Connection")
 		if d.accTesting {
 			testLbl = a.tr("Teste…", "Testing…")
 		}
-		testBtn := ui.Button(c.Key("dir-test"), testLbl)
+		testBtn := ui.Button(testLbl).Key("dir-test")
 		if d.accTesting || d.accBusy {
 			testBtn.Disabled(true)
 		}
-		if testBtn.Clicked() && !d.accTesting && !d.accBusy {
-			a.testDirectAccountForm(context.Background())
-		}
+		testBtn.OnClick(func() {
+			if !d.accTesting && !d.accBusy {
+				a.testDirectAccountForm(context.Background())
+			}
+		})
 
 		saveLbl := a.tr("Speichern & synchronisieren", "Save & Sync")
 		if d.accBusy {
 			saveLbl = a.tr("Speichere…", "Saving…")
 		}
-		saveBtn := ui.PrimaryButton(c.Key("dir-save"), saveLbl)
+		saveBtn := ui.PrimaryButton(saveLbl).Key("dir-save")
 		if d.accBusy || d.accTesting {
 			saveBtn.Disabled(true)
 		}
-		if saveBtn.Clicked() && !d.accBusy && !d.accTesting {
-			a.saveDirectAccountForm(context.Background())
-		}
+		saveBtn.OnClick(func() {
+			if !d.accBusy && !d.accTesting {
+				a.saveDirectAccountForm(context.Background())
+			}
+		})
 	})
 }
 
@@ -1730,21 +1786,21 @@ func googleCloudSetupLinks(a *App) []ExtractedLink {
 	}
 }
 
-func (a *App) renderDirectCalendarTab(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderDirectCalendarTab() {
 	d := &a.direct
 
 	// Section 1: Google Calendar bidirectional OAuth2 PKCE
-	ui.Column(c).FillWidth().Padding(12).Radius(8).Background(t.Background).Border(1, t.Border).Gap(8).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, a.tr("Google Kalender (Bidirektional)", "Google Calendar (Bidirectional)")).FontSize(13).Bold().Grow(1)
+	ui.Column().Style(style.Width(style.Fill), style.Padding(12), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(8)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+			ui.Text(a.tr("Google Kalender (Bidirektional)", "Google Calendar (Bidirectional)")).Style(style.FontSize(13), style.FontWeight(style.Bold), style.Grow(1))
 			if d.gcalStatus.Connected {
-				pillBadge(c, a.tr("Verbunden", "Connected"), withAlpha(t.Success, 0.18), t.Success)
+				pillBadge(a.tr("Verbunden", "Connected"), withAlpha(style.Palette.Success, 0.18), style.Palette.Success)
 			} else {
-				pillBadge(c, a.tr("Nicht verbunden", "Not Connected"), t.Surface, t.TextMuted)
+				pillBadge(a.tr("Nicht verbunden", "Not Connected"), style.Palette.Surface, style.Palette.TextMuted)
 			}
 		})
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if d.gcalStatus.Connected {
 			info := d.gcalStatus.AccountEmail
 			if d.gcalStatus.CalendarNum > 0 {
@@ -1753,28 +1809,28 @@ func (a *App) renderDirectCalendarTab(c *ui.Context) {
 			if d.gcalStatus.LastSync != "" {
 				info += " · Sync " + formatDateTimeLang(d.gcalStatus.LastSync, a.uiLang())
 			}
-			ui.Text(c, info).FontSize(12).TextColor(t.TextMuted)
+			ui.Text(info).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		} else {
-			ui.Text(c, a.tr(
+			ui.Text(a.tr(
 				"Erstelle in der Google Cloud Console unter „OAuth-Client-IDs“ eine Desktop-App (Calendar API aktivieren). Die Anmeldung erfolgt per Browser-Loopback (PKCE).",
 				"Create a Desktop App OAuth Client ID in Google Cloud Console (enable Calendar API). Sign-in uses local browser loopback (PKCE).",
-			)).FontSize(11.5).TextColor(t.TextMuted)
-			ui.Row(c.Key("dir-gc-links")).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
+			)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
+			ui.Row().Key("dir-gc-links").Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 				for i, lk := range googleCloudSetupLinks(a) {
-					if ui.Button(c.Key(fmt.Sprintf("dir-gc-link-%d", i)), lk.Label).Padding(3, 8).Clicked() {
+					ui.Button(lk.Label).Key(fmt.Sprintf("dir-gc-link-%d", i)).Style(style.Padding(3, 8)).OnClick(func() {
 						_ = openExternalURL(lk.URL)
-					}
+					})
 				}
 			})
 		}
 
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "OAuth Client-ID").FontSize(12).Width(135).TextColor(t.TextMuted)
-			ui.TextInput(c.Key("dir-gc-id"), &d.gcalClientID).Placeholder("123456-abc.apps.googleusercontent.com").Grow(1)
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Text("OAuth Client-ID").Style(style.FontSize(12), style.Width(135), style.TextColor(style.Palette.TextMuted))
+			a.textInput(&d.gcalClientID).Placeholder("123456-abc.apps.googleusercontent.com").Key("dir-gc-id").Style(style.Grow(1))
 		})
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "Client-Secret").FontSize(12).Width(135).TextColor(t.TextMuted)
-			ui.TextInput(c.Key("dir-gc-sec"), &d.gcalSecret).Password().Placeholder(a.tr("optional / bei Desktop-Clients empfohlen", "optional / recommended for Desktop clients")).Grow(1)
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Text("Client-Secret").Style(style.FontSize(12), style.Width(135), style.TextColor(style.Palette.TextMuted))
+			a.textInput(&d.gcalSecret).Password(true).Placeholder(a.tr("optional / bei Desktop-Clients empfohlen", "optional / recommended for Desktop clients")).Key("dir-gc-sec").Style(style.Grow(1))
 		})
 
 		if d.gcalMsg != "" || d.gcalStatus.Error != "" {
@@ -1784,49 +1840,60 @@ func (a *App) renderDirectCalendarTab(c *ui.Context) {
 				msg = d.gcalStatus.Error
 				isErr = true
 			}
-			clr := t.Success
+			clr := style.Palette.Success
 			if isErr {
-				clr = t.Danger
+				clr = style.Palette.Danger
 			}
-			ui.Text(c, msg).FontSize(11.5).TextColor(clr)
+			ui.Text(msg).Style(style.FontSize(11.5), style.TextColor(clr))
 		}
 
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Spacer(c)
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Spacer()
 			if d.gcalStatus.Connected {
-				if ui.Button(c.Key("dir-gc-disc"), a.tr("Trennen", "Disconnect")).Clicked() && !d.gcalBusy {
-					a.disconnectGoogleCalendar(context.Background())
-				}
-				if ui.Button(c.Key("dir-gc-sync"), a.tr("Jetzt synchronisieren", "Sync Now")).Clicked() && !d.icsBusy {
-					a.syncDirectCalendarsNow(context.Background())
-				}
+				ui.Button(a.tr("Trennen", "Disconnect")).Key("dir-gc-disc").OnClick(func() {
+					if !d.gcalBusy {
+						a.disconnectGoogleCalendar(context.Background())
+					}
+				})
+				ui.Button(a.tr("Jetzt synchronisieren", "Sync Now")).Key("dir-gc-sync").OnClick(func() {
+					if !d.icsBusy {
+						a.syncDirectCalendarsNow(context.Background())
+					}
+				})
 			}
 			connLbl := a.tr("Mit Google verbinden", "Connect Google Calendar")
 			if d.gcalBusy {
 				connLbl = a.tr("Warte auf Browser…", "Waiting for browser…")
 			}
-			btn := ui.PrimaryButton(c.Key("dir-gc-conn"), connLbl)
+			btn := ui.PrimaryButton(connLbl).Key("dir-gc-conn")
 			if d.gcalBusy {
 				btn.Disabled(true)
 			}
-			if btn.Clicked() && !d.gcalBusy {
-				a.startGoogleCalendarConnect(context.Background())
-			}
+			btn.OnClick(func() {
+				if !d.gcalBusy {
+					a.startGoogleCalendarConnect(context.Background())
+				}
+			})
 		})
 	})
 
 	// Section 2: iCal (.ics) File Import & URL Subscriptions
-	ui.Column(c).FillWidth().Padding(12).Radius(8).Background(t.Background).Border(1, t.Border).Gap(8).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, a.tr("iCal (.ics) Import & Kalender-Abos", "iCal (.ics) Import & Subscriptions")).FontSize(13).Bold().Grow(1)
-			if ui.Button(c.Key("dir-ics-sync"), a.tr("Alle aktualisieren", "Refresh All")).Clicked() && !d.icsBusy {
-				a.syncDirectCalendarsNow(context.Background())
-			}
+	ui.Column().Style(style.Width(style.Fill), style.Padding(12), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(8)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+			ui.Text(a.tr("iCal (.ics) Import & Kalender-Abos", "iCal (.ics) Import & Subscriptions")).Style(style.FontSize(13), style.FontWeight(style.Bold), style.Grow(1))
+			ui.Button(a.tr("Alle aktualisieren", "Refresh All")).Key("dir-ics-sync").OnClick(func() {
+				if !d.icsBusy {
+					a.syncDirectCalendarsNow(context.Background())
+				}
+			})
 		})
 
-		ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, a.tr(".ics-Datei", ".ics File")).FontSize(12).Width(135).TextColor(t.TextMuted)
-			if ui.Button(c.Key("dir-ics-browse"), a.tr("Öffnen…", "Browse…")).Clicked() && !d.icsBusy {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
+			ui.Text(a.tr(".ics-Datei", ".ics File")).Style(style.FontSize(12), style.Width(135), style.TextColor(style.Palette.TextMuted))
+			ui.Button(a.tr("Öffnen…", "Browse…")).Key("dir-ics-browse").OnClick(func() {
+				if d.icsBusy {
+					return
+				}
 				a.pickFile(FilePickRequest{
 					Mode:       "open",
 					Title:      a.tr("iCal-Datei (.ics) auswählen", "Select iCal (.ics) File"),
@@ -1838,79 +1905,90 @@ func (a *App) renderDirectCalendarTab(c *ui.Context) {
 						a.importICSFileFromForm(context.Background())
 					}
 				})
-			}
-			ui.TextInput(c.Key("dir-ics-file"), &d.icsFilePath).Placeholder("~/Downloads/termine.ics").Grow(1)
-			impBtn := ui.Button(c.Key("dir-ics-imp"), a.tr("Importieren", "Import"))
+			})
+			a.textInput(&d.icsFilePath).Placeholder("~/Downloads/termine.ics").Key("dir-ics-file").Style(style.Grow(1))
+			impBtn := ui.Button(a.tr("Importieren", "Import")).Key("dir-ics-imp")
 			if d.icsBusy {
 				impBtn.Disabled(true)
 			}
-			if impBtn.Clicked() && !d.icsBusy {
-				a.importICSFileFromForm(context.Background())
-			}
+			impBtn.OnClick(func() {
+				if !d.icsBusy {
+					a.importICSFileFromForm(context.Background())
+				}
+			})
 		})
 
-		ui.Divider(c)
-		ui.Text(c, a.tr("Kalender-Abo hinzufügen (https:// oder webcal://)", "Add Calendar Subscription (https:// or webcal://)")).FontSize(12).TextColor(t.TextMuted)
-		ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-			ui.TextInput(c.Key("dir-feed-name"), &d.icsFeedName).Placeholder(a.tr("Name (z. B. Feiertage)", "Name (e.g. Holidays)")).Width(170)
-			ui.TextInput(c.Key("dir-feed-url"), &d.icsFeedURL).Placeholder("https://…/calendar.ics").Grow(1)
-			addBtn := ui.PrimaryButton(c.Key("dir-feed-add"), a.tr("Abonnieren", "Subscribe"))
+		ui.Divider()
+		ui.Text(a.tr("Kalender-Abo hinzufügen (https:// oder webcal://)", "Add Calendar Subscription (https:// or webcal://)")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
+			a.textInput(&d.icsFeedName).Placeholder(a.tr("Name (z. B. Feiertage)", "Name (e.g. Holidays)")).Key("dir-feed-name").Style(style.Width(170))
+			a.textInput(&d.icsFeedURL).Placeholder("https://…/calendar.ics").Key("dir-feed-url").Style(style.Grow(1))
+			addBtn := ui.PrimaryButton(a.tr("Abonnieren", "Subscribe")).Key("dir-feed-add")
 			if d.icsBusy {
 				addBtn.Disabled(true)
 			}
-			if addBtn.Clicked() && !d.icsBusy {
-				a.addICSFeedFromForm(context.Background())
-			}
+			addBtn.OnClick(func() {
+				if !d.icsBusy {
+					a.addICSFeedFromForm(context.Background())
+				}
+			})
 		})
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if d.icsMsg != "" {
-			clr := t.Success
+			clr := style.Palette.Success
 			if d.icsErr {
-				clr = t.Danger
+				clr = style.Palette.Danger
 			}
-			ui.Text(c, d.icsMsg).FontSize(11.5).TextColor(clr)
+			ui.Text(d.icsMsg).Style(style.FontSize(11.5), style.TextColor(clr))
 		}
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(d.icsFeeds) > 0 {
 			for _, f := range d.icsFeeds {
 				fCopy := f
-				ui.Column(c.Key("dir-feed-"+fCopy.ID)).FillWidth().Padding(6, 8).Radius(6).Background(t.Surface).Border(1, t.Border).Gap(6).Children(func() {
-					ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-							ui.Text(c, fCopy.Name).FontSize(12.5).Bold().SingleLine()
-							ui.Text(c, fCopy.URL).FontSize(11).TextColor(t.TextMuted).SingleLine()
+				ui.Column().Key("dir-feed-"+fCopy.ID).Style(style.Width(style.Fill), style.Padding(6, 8), style.Radius(6), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(6)).Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+						ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+							ui.Text(fCopy.Name).Style(style.FontSize(12.5), style.FontWeight(style.Bold), style.SingleLine(true))
+							ui.Text(fCopy.URL).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 						})
-						if iconBtn(c.Key("dir-feed-rm-"+fCopy.ID), iconTrash, a.tr("Abo entfernen", "Remove feed"), t.Danger, false).Clicked() {
+						// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
+						iconBtn("", iconTrash, a.tr("Abo entfernen", "Remove feed"), style.Palette.Danger, false).OnClick(func() {
 							a.deleteICSFeed(context.Background(), fCopy.ID)
-						}
+						})
 					})
-					a.renderCalendarSourceControls(c, "ical", fCopy.ID, fCopy.Enabled, fCopy.Color, true)
+					a.renderCalendarSourceControls("ical", fCopy.ID, fCopy.Enabled, fCopy.Color, true)
 				})
 			}
 		}
 	})
 
 	// Section 3: CalDAV (Calendars) & CardDAV (Contacts) — Nextcloud, iCloud, Fastmail, Radicale, Baïkal
-	ui.Column(c.Key("dir-dav-sec")).FillWidth().Padding(12).Radius(8).Background(t.Background).Border(1, t.Border).Gap(8).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, a.tr("CalDAV & CardDAV (Nextcloud, Fastmail, Radicale…)", "CalDAV & CardDAV (Nextcloud, Fastmail, Radicale…)")).FontSize(13).Bold().Grow(1)
-			ui.Segmented(c.Key("dir-dav-kind"), &d.davKind, "CalDAV", "CardDAV")
+	ui.Column().Key("dir-dav-sec").Style(style.Width(style.Fill), style.Padding(12), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(8)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+			ui.Text(a.tr("CalDAV & CardDAV (Nextcloud, Fastmail, Radicale…)", "CalDAV & CardDAV (Nextcloud, Fastmail, Radicale…)")).Style(style.FontSize(13), style.FontWeight(style.Bold), style.Grow(1))
+			a.segmented(&d.davKind, "CalDAV", "CardDAV").Key("dir-dav-kind")
 		})
-		ui.Row(c).FillWidth().Gap(8).Children(func() {
-			ui.TextInput(c.Key("dir-dav-name"), &d.davName).Placeholder(a.tr("Name (z. B. Nextcloud)", "Name (e.g. Nextcloud)")).Width(160)
-			ui.TextInput(c.Key("dir-dav-url"), &d.davURL).Placeholder("https://cloud.example.org/remote.php/dav/…").Grow(1)
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+			a.textInput(&d.davName).Placeholder(a.tr("Name (z. B. Nextcloud)", "Name (e.g. Nextcloud)")).Key("dir-dav-name").Style(style.Width(160))
+			a.textInput(&d.davURL).Placeholder("https://cloud.example.org/remote.php/dav/…").Key("dir-dav-url").Style(style.Grow(1))
 		})
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.TextInput(c.Key("dir-dav-user"), &d.davUser).Placeholder(a.tr("Benutzername", "Username")).Grow(1)
-			a.renderPasswordInput(c, "dir-dav-pass", &d.davPass, &d.davPassShow, &d.davPassPaste, a.tr("Passwort / App-Passwort", "Password / App password"), false)
-			davBtn := ui.PrimaryButton(c.Key("dir-dav-add"), a.tr("Verbinden", "Connect"))
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+			a.textInput(&d.davUser).Placeholder(a.tr("Benutzername", "Username")).Key("dir-dav-user").Style(style.Grow(1))
+			a.renderPasswordInput("dir-dav-pass", &d.davPass, &d.davPassShow, &d.davPassPaste, a.tr("Passwort / App-Passwort", "Password / App password"), false)
+			davBtn := ui.PrimaryButton(a.tr("Verbinden", "Connect")).Key("dir-dav-add")
 			if d.davBusy {
 				davBtn.Disabled(true)
 			}
-			if davBtn.Clicked() && !d.davBusy && strings.TrimSpace(d.davURL) != "" {
+			davBtn.OnClick(func() {
+				if d.davBusy || strings.TrimSpace(d.davURL) == "" {
+					return
+				}
 				kind, name, rawURL, user, pass := d.davKind, strings.TrimSpace(d.davName), strings.TrimSpace(d.davURL), strings.TrimSpace(d.davUser), stripPasswordLineBreaks(d.davPass)
 				d.davBusy = true
 				d.davMsg = ""
+				a.notifyUI()
 				go func() {
 					ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 					defer cancel()
@@ -1940,25 +2018,28 @@ func (a *App) renderDirectCalendarTab(c *ui.Context) {
 						a.RefreshAll(context.Background())
 					})
 				}()
-			}
+			})
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if d.davMsg != "" {
-			clr := t.Success
+			clr := style.Palette.Success
 			if d.davErr {
-				clr = t.Danger
+				clr = style.Palette.Danger
 			}
-			ui.Text(c, d.davMsg).FontSize(11.5).TextColor(clr)
+			ui.Text(d.davMsg).Style(style.FontSize(11.5), style.TextColor(clr))
 		}
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, dv := range d.caldavList {
 			dvCopy := dv
-			ui.Column(c.Key("dir-caldav-"+dvCopy.ID)).FillWidth().Padding(6, 8).Radius(6).Background(t.Surface).Border(1, t.Border).Gap(6).Children(func() {
-				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-					pillBadge(c, "CalDAV", withAlpha(t.Accent, 0.16), t.Accent)
-					ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-						ui.Text(c, dvCopy.Name).FontSize(12).Bold().SingleLine()
-						ui.Text(c, dvCopy.URL).FontSize(10.5).TextColor(t.TextMuted).SingleLine()
+			ui.Column().Key("dir-caldav-"+dvCopy.ID).Style(style.Width(style.Fill), style.Padding(6, 8), style.Radius(6), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(6)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+					pillBadge("CalDAV", withAlpha(style.Palette.Accent, 0.16), style.Palette.Accent)
+					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+						ui.Text(dvCopy.Name).Style(style.FontSize(12), style.FontWeight(style.Bold), style.SingleLine(true))
+						ui.Text(dvCopy.URL).Style(style.FontSize(10.5), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 					})
-					if iconBtn(c.Key("dir-caldav-rm-"+dvCopy.ID), iconTrash, a.tr("CalDAV entfernen", "Remove CalDAV"), t.Danger, false).Clicked() {
+					// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
+					iconBtn("", iconTrash, a.tr("CalDAV entfernen", "Remove CalDAV"), style.Palette.Danger, false).OnClick(func() {
 						go func(id string) {
 							_ = a.opts.Direct.DeleteCalDAVAccount(context.Background(), id)
 							a.emitUpdate(func() {
@@ -1966,62 +2047,67 @@ func (a *App) renderDirectCalendarTab(c *ui.Context) {
 								a.RefreshAll(context.Background())
 							})
 						}(dvCopy.ID)
-					}
+					})
 				})
-				a.renderCalendarSourceControls(c, "caldav", dvCopy.ID, dvCopy.Enabled, dvCopy.Color, true)
+				a.renderCalendarSourceControls("caldav", dvCopy.ID, dvCopy.Enabled, dvCopy.Color, true)
 			})
 		}
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, dv := range d.carddavList {
 			dvCopy := dv
-			ui.Column(c.Key("dir-carddav-"+dvCopy.ID)).FillWidth().Padding(6, 8).Radius(6).Background(t.Surface).Border(1, t.Border).Gap(6).Children(func() {
-				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-					pillBadge(c, "CardDAV", withAlpha(t.Success, 0.16), t.Success)
-					ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-						ui.Text(c, dvCopy.Name).FontSize(12).Bold().SingleLine()
-						ui.Text(c, dvCopy.URL).FontSize(10.5).TextColor(t.TextMuted).SingleLine()
+			ui.Column().Key("dir-carddav-"+dvCopy.ID).Style(style.Width(style.Fill), style.Padding(6, 8), style.Radius(6), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(6)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+					pillBadge("CardDAV", withAlpha(style.Palette.Success, 0.16), style.Palette.Success)
+					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+						ui.Text(dvCopy.Name).Style(style.FontSize(12), style.FontWeight(style.Bold), style.SingleLine(true))
+						ui.Text(dvCopy.URL).Style(style.FontSize(10.5), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 					})
-					if iconBtn(c.Key("dir-carddav-rm-"+dvCopy.ID), iconTrash, a.tr("CardDAV entfernen", "Remove CardDAV"), t.Danger, false).Clicked() {
+					// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
+					iconBtn("", iconTrash, a.tr("CardDAV entfernen", "Remove CardDAV"), style.Palette.Danger, false).OnClick(func() {
 						go func(id string) {
 							_ = a.opts.Direct.DeleteCardDAVAccount(context.Background(), id)
 							a.emitUpdate(func() {
 								a.reloadDirectState(context.Background())
 							})
 						}(dvCopy.ID)
-					}
+					})
 				})
-				a.renderCalendarSourceControls(c, "carddav", dvCopy.ID, dvCopy.Enabled, dvCopy.Color, false)
+				a.renderCalendarSourceControls("carddav", dvCopy.ID, dvCopy.Enabled, dvCopy.Color, false)
 			})
 		}
 	})
 }
 
-func (a *App) renderDirectRulesTab(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderDirectRulesTab() {
 	d := &a.direct
 
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-		ui.Text(c, a.tr(
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+		ui.Text(a.tr(
 			"Lokale MailCove-Filterregeln laufen automatisch auf neu eintreffenden Posteingangs- und Unterordner-Mails (z. B. INBOX, INBOX/Projekte).",
 			"Local MailCove filter rules automatically run on newly arriving inbox and subfolder emails (e.g. INBOX, INBOX/Projects).",
-		)).FontSize(12).TextColor(t.TextMuted).Grow(1)
-		if ui.Button(c.Key("dir-new-rule"), a.tr("+ Neue Regel", "+ New Rule")).Clicked() {
+		)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Grow(1))
+		ui.Button(a.tr("+ Neue Regel", "+ New Rule")).Key("dir-new-rule").OnClick(func() {
 			a.openRuleEditor(nil)
-		}
+		})
 		if len(d.rules) > 0 {
-			runAllBtn := ui.PrimaryButton(c.Key("dir-run-all-rules"), a.tr("Alle jetzt ausführen", "Run All Now"))
+			runAllBtn := ui.PrimaryButton(a.tr("Alle jetzt ausführen", "Run All Now")).Key("dir-run-all-rules")
 			if d.rulesBusy {
 				runAllBtn.Disabled(true)
 			}
-			if runAllBtn.Clicked() && !d.rulesBusy {
-				a.runAllDirectRulesNow(context.Background())
-			}
+			runAllBtn.OnClick(func() {
+				if !d.rulesBusy {
+					a.runAllDirectRulesNow(context.Background())
+				}
+			})
 		}
 	})
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if d.rulesErr != "" {
-		ui.Text(c, d.rulesErr).FontSize(12).TextColor(t.Danger)
+		ui.Text(d.rulesErr).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 	}
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if issues := triage.FindFilterIssues(d.rules, ""); len(issues) > 0 {
 		errCnt := 0
 		for _, is := range issues {
@@ -2030,14 +2116,14 @@ func (a *App) renderDirectRulesTab(c *ui.Context) {
 			}
 		}
 		if errCnt > 0 {
-			ui.Column(c.Key("dir-rule-issues")).FillWidth().Padding(8, 10).Radius(8).Background(withAlpha(t.Warning, 0.12)).Border(1, withAlpha(t.Warning, 0.45)).Gap(3).Children(func() {
-				ui.Text(c, a.trf("Erkannte Regel-Hinweise (%d):", "Detected rule issues (%d):", errCnt)).FontSize(11.5).Bold().TextColor(t.Warning)
+			ui.Column().Key("dir-rule-issues").Style(style.Width(style.Fill), style.Padding(8, 10), style.Radius(8), style.Background(withAlpha(style.Palette.Warning, 0.12)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Warning, 0.45)), style.Gap(3)).Children(func() {
+				ui.Text(a.trf("Erkannte Regel-Hinweise (%d):", "Detected rule issues (%d):", errCnt)).Style(style.FontSize(11.5), style.FontWeight(style.Bold), style.TextColor(style.Palette.Warning))
 				shown := 0
 				for _, is := range issues {
 					if is.Severity != "error" {
 						continue
 					}
-					ui.Text(c, "• "+is.FilterName+": "+is.Detail).FontSize(11).TextColor(t.Text)
+					ui.Text("• "+is.FilterName+": "+is.Detail).Style(style.FontSize(11), style.TextColor(style.Palette.Text))
 					shown++
 					if shown >= 4 {
 						break
@@ -2048,13 +2134,14 @@ func (a *App) renderDirectRulesTab(c *ui.Context) {
 	}
 
 	if d.ruleEditOpen {
-		a.renderRuleEditorPanel(c)
+		a.renderRuleEditorPanel()
 	}
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(d.rules) == 0 {
-		ui.Column(c).FillWidth().Padding(18).Radius(8).Background(t.Background).Border(1, t.Border).Center().Gap(6).Children(func() {
-			ui.Text(c, a.tr("Noch keine Filterregeln gespeichert.", "No filter rules saved yet.")).FontSize(13).Bold()
-			ui.Text(c, a.tr("Aktiviere unten eine 1-Klick-Vorlage oder markiere Mails in der Liste → „Quick-Regel“.", "Enable a 1-click preset below or select emails in the list → “Quick Rule”.")).FontSize(12).TextColor(t.TextMuted)
+		ui.Column().Style(style.Width(style.Fill), style.Padding(18), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Align(style.Center), style.Justify(style.Center), style.Gap(6)).Children(func() {
+			ui.Text(a.tr("Noch keine Filterregeln gespeichert.", "No filter rules saved yet.")).Style(style.FontSize(13), style.FontWeight(style.Bold))
+			ui.Text(a.tr("Aktiviere unten eine 1-Klick-Vorlage oder markiere Mails in der Liste → „Quick-Regel“.", "Enable a 1-click preset below or select emails in the list → “Quick Rule”.")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		})
 	} else {
 		accFirst := map[string]int{}
@@ -2078,85 +2165,91 @@ func (a *App) renderDirectRulesTab(c *ui.Context) {
 					acts = append(acts, ac.Type)
 				}
 			}
-			ui.Column(c.Key(fmt.Sprintf("dir-rule-%d-%s", i, fCopy.Name))).FillWidth().Padding(10, 12).Radius(8).Background(t.Background).Border(1, t.Border).Gap(6).Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, fCopy.Name).FontSize(13).Bold().Grow(1).SingleLine()
+			ui.Column().Key(fmt.Sprintf("dir-rule-%d-%s", i, fCopy.Name)).Style(style.Width(style.Fill), style.Padding(10, 12), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(6)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6)).Children(func() {
+					ui.Text(fCopy.Name).Style(style.FontSize(13), style.FontWeight(style.Bold), style.Grow(1), style.SingleLine(true))
 					if fCopy.AccountID != "" {
-						pillBadge(c, a.accountDisplayName(fCopy.AccountID), t.Surface, t.TextMuted)
+						pillBadge(a.accountDisplayName(fCopy.AccountID), style.Palette.Surface, style.Palette.TextMuted)
 					}
 					if fCopy.Enabled {
-						pillBadge(c, a.tr("Aktiv", "Active"), withAlpha(t.Success, 0.18), t.Success)
+						pillBadge(a.tr("Aktiv", "Active"), withAlpha(style.Palette.Success, 0.18), style.Palette.Success)
 					} else {
-						pillBadge(c, a.tr("Pausiert", "Paused"), t.Surface, t.TextMuted)
+						pillBadge(a.tr("Pausiert", "Paused"), style.Palette.Surface, style.Palette.TextMuted)
 					}
-					if ui.Button(c.Key(fmt.Sprintf("dir-rup-%d", i)), "↑").Tooltip(a.tr("Nach oben", "Move up")).Padding(2, 6).Disabled(isFirstForAcc).Clicked() {
+					ui.Button("↑").Key(fmt.Sprintf("dir-rup-%d", i)).Tooltip(a.tr("Nach oben", "Move up")).Style(style.Padding(2, 6)).Disabled(isFirstForAcc).OnClick(func() {
 						a.moveDirectRule(context.Background(), fCopy.AccountID, fCopy.Name, -1)
-					}
-					if ui.Button(c.Key(fmt.Sprintf("dir-rdn-%d", i)), "↓").Tooltip(a.tr("Nach unten", "Move down")).Padding(2, 6).Disabled(isLastForAcc).Clicked() {
+					})
+					ui.Button("↓").Key(fmt.Sprintf("dir-rdn-%d", i)).Tooltip(a.tr("Nach unten", "Move down")).Style(style.Padding(2, 6)).Disabled(isLastForAcc).OnClick(func() {
 						a.moveDirectRule(context.Background(), fCopy.AccountID, fCopy.Name, 1)
-					}
+					})
 					toggleLbl := a.tr("Pausieren", "Pause")
 					if !fCopy.Enabled {
 						toggleLbl = a.tr("Aktivieren", "Enable")
 					}
-					if ui.Button(c.Key(fmt.Sprintf("dir-rtog-%d", i)), toggleLbl).Clicked() {
+					ui.Button(toggleLbl).Key(fmt.Sprintf("dir-rtog-%d", i)).OnClick(func() {
 						a.toggleDirectRule(context.Background(), fCopy.AccountID, fCopy.Name, !fCopy.Enabled)
-					}
-					runBtn := ui.Button(c.Key(fmt.Sprintf("dir-rrun-%d", i)), a.tr("Ausführen", "Run"))
+					})
+					runBtn := ui.Button(a.tr("Ausführen", "Run")).Key(fmt.Sprintf("dir-rrun-%d", i))
 					if d.rulesBusy {
 						runBtn.Disabled(true)
 					}
-					if runBtn.Clicked() && !d.rulesBusy {
-						a.runDirectRuleNow(context.Background(), fCopy.AccountID, fCopy.Name)
-					}
-					if iconBtn(c.Key(fmt.Sprintf("dir-redit-%d", i)), iconPen, a.tr("Regel bearbeiten", "Edit rule"), ui.Color{}, false).Clicked() {
+					runBtn.OnClick(func() {
+						if !d.rulesBusy {
+							a.runDirectRuleNow(context.Background(), fCopy.AccountID, fCopy.Name)
+						}
+					})
+					iconBtn(fmt.Sprintf("dir-redit-%d", i), iconPen, a.tr("Regel bearbeiten", "Edit rule"), style.Color{}, false).OnClick(func() {
 						a.openRuleEditor(&fCopy)
-					}
-					if iconBtn(c.Key(fmt.Sprintf("dir-rdel-%d", i)), iconTrash, a.tr("Regel löschen", "Delete rule"), t.Danger, false).Clicked() {
+						a.notifyUI()
+					})
+					iconBtn(fmt.Sprintf("dir-rdel-%d", i), iconTrash, a.tr("Regel löschen", "Delete rule"), style.Palette.Danger, false).OnClick(func() {
 						a.deleteDirectRule(context.Background(), fCopy.AccountID, fCopy.Name)
-					}
+					})
 				})
 				if condSummary != "" {
-					ui.Text(c, condSummary).FontSize(11).TextColor(t.TextMuted)
+					ui.Text(condSummary).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 				}
 				if len(acts) > 0 {
-					ui.Text(c, "→ "+strings.Join(acts, ", ")).FontSize(11.5).TextColor(t.Accent)
+					ui.Text("→ "+strings.Join(acts, ", ")).Style(style.FontSize(11.5), style.TextColor(style.Palette.Accent))
 				}
 			})
 		}
 	}
 
 	// Curated 1-click preset rules (Atlassian Access/App requests, Backups/Sandbox, Server updates).
-	ui.Divider(c)
-	ui.Text(c, a.tr("Regel-Vorlagen (1-Klick)", "Rule Presets (1-Click)")).FontSize(13).Bold()
+	ui.Divider()
+	ui.Text(a.tr("Regel-Vorlagen (1-Klick)", "Rule Presets (1-Click)")).Style(style.FontSize(13), style.FontWeight(style.Bold))
 	accID := a.presetAccountID()
 	existingNames := make(map[string]bool, len(d.rules))
 	for _, r := range d.rules {
 		existingNames[strings.ToLower(strings.TrimSpace(r.Name))] = true
 	}
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, preset := range triage.BuiltinFilterPresets(a.uiLang(), "") {
 		pCopy := preset
 		target := a.resolvePresetTargetFolder(accID, pCopy.DefaultFolder)
 		installed := existingNames[strings.ToLower(strings.TrimSpace(pCopy.Name))]
-		ui.Row(c.Key("dir-preset-"+pCopy.ID)).FillWidth().Padding(8, 10).Radius(8).Background(t.Background).Border(1, t.Border).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, pCopy.Name).FontSize(12.5).Bold().SingleLine()
-					pillBadge(c, "→ "+target, t.Surface, t.TextMuted)
+		ui.Row().Key("dir-preset-"+pCopy.ID).Style(style.Width(style.Fill), style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(10), style.Align(style.Center)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+				ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+					ui.Text(pCopy.Name).Style(style.FontSize(12.5), style.FontWeight(style.Bold), style.SingleLine(true))
+					pillBadge("→ "+target, style.Palette.Surface, style.Palette.TextMuted)
 				})
-				ui.Text(c, pCopy.Description).FontSize(11).TextColor(t.TextMuted)
+				ui.Text(pCopy.Description).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 			})
 			lbl := a.tr("Hinzufügen", "Add")
 			if installed {
 				lbl = a.tr("Aktualisieren", "Update")
 			}
-			btn := ui.Button(c.Key("dir-preset-add-"+pCopy.ID), lbl)
+			btn := ui.Button(lbl).Key("dir-preset-add-" + pCopy.ID)
 			if d.rulesBusy || accID == "" {
 				btn.Disabled(true)
 			}
-			if btn.Clicked() && !d.rulesBusy && accID != "" {
-				a.installFilterPreset(context.Background(), pCopy)
-			}
+			btn.OnClick(func() {
+				if !d.rulesBusy && accID != "" {
+					a.installFilterPreset(context.Background(), pCopy)
+				}
+			})
 		})
 	}
 }
@@ -2768,29 +2861,30 @@ func (a *App) applyThunderbirdImport(ctx context.Context) {
 	}()
 }
 
-func (a *App) renderDirectTBImportTab(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderDirectTBImportTab() {
 	d := &a.direct
 
 	// Read-only safety notice
-	ui.Row(c).FillWidth().Padding(10, 12).Radius(8).Background(withAlpha(t.Accent, 0.10)).Border(1, withAlpha(t.Accent, 0.35)).Gap(10).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, iconLock).Size(16, 16).TextColor(t.Accent).Shrink(0)
-		ui.Text(c, a.tr(
+	ui.Row().Style(style.Width(style.Fill), style.Padding(10, 12), style.Radius(8), style.Background(withAlpha(style.Palette.Accent, 0.10)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Accent, 0.35)), style.Gap(10), style.Align(style.Center)).Children(func() {
+		ui.Icon(iconLock).Style(style.Width(16), style.Height(16), style.TextColor(style.Palette.Accent), style.NoShrink(true))
+		ui.Text(a.tr(
 			"Nur-Lese-Import ohne Thunderbird-Add-on: Dein bestehendes Thunderbird-Profil wird niemals verändert. Passwörter werden aus Sicherheitsgründen nicht entschlüsselt und nach dem Import einmalig im E-Mail-Tab eingetragen.",
 			"Read-only import without any Thunderbird add-on: your existing Thunderbird profile is never modified. Passwords are not decrypted for security and can be entered once in the Email tab afterwards.",
-		)).FontSize(11.5).TextColor(t.Text).Grow(1)
+		)).Style(style.FontSize(11.5), style.TextColor(style.Palette.Text), style.Grow(1))
 	})
 
 	// Profile discovery & folder selection
-	ui.Column(c).FillWidth().Padding(12).Radius(8).Background(t.Background).Border(1, t.Border).Gap(8).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, a.tr("Thunderbird-Profil auswählen", "Select Thunderbird Profile")).FontSize(13).Bold().Grow(1)
-			if ui.Button(c.Key("tb-rescan"), a.tr("Neu suchen", "Rescan")).Clicked() {
+	ui.Column().Style(style.Width(style.Fill), style.Padding(12), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(8)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+			ui.Text(a.tr("Thunderbird-Profil auswählen", "Select Thunderbird Profile")).Style(style.FontSize(13), style.FontWeight(style.Bold), style.Grow(1))
+			// TODO(mygo 1.0): this handler changes d.tbProfilePath, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			ui.Button(a.tr("Neu suchen", "Rescan")).Key("tb-rescan").OnClick(func() {
 				d.tbProfilePath = ""
 				a.discoverThunderbirdProfiles()
-			}
+			})
 		})
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(d.tbProfiles) > 0 {
 			labels := make([]string, 0, len(d.tbProfiles))
 			byLabel := make(map[string]string, len(d.tbProfiles))
@@ -2802,24 +2896,24 @@ func (a *App) renderDirectTBImportTab(c *ui.Context) {
 			if d.tbSelectedLabel == "" && len(labels) > 0 {
 				d.tbSelectedLabel = labels[0]
 			}
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, a.tr("Gefundene Profile", "Detected Profiles")).FontSize(12).Width(135).TextColor(t.TextMuted)
-				if ui.Select(c.Key("tb-prof-sel"), &d.tbSelectedLabel, labels).Grow(1).Changed() {
-					if path := byLabel[d.tbSelectedLabel]; path != "" {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Text(a.tr("Gefundene Profile", "Detected Profiles")).Style(style.FontSize(12), style.Width(135), style.TextColor(style.Palette.TextMuted))
+				a.selectBox(&d.tbSelectedLabel, labels, func(v string) {
+					if path := byLabel[v]; path != "" {
 						a.inspectThunderbirdProfile(path)
 					}
-				}
+				}).Key("tb-prof-sel").Style(style.Grow(1))
 			})
 		} else {
-			ui.Text(c, a.tr(
+			ui.Text(a.tr(
 				"Kein Standard-Thunderbird-Profil automatisch gefunden — wähle unten den Profilordner manuell aus.",
 				"No default Thunderbird profile auto-detected — select your profile folder manually below.",
-			)).FontSize(11.5).TextColor(t.TextMuted)
+			)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 		}
 
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, a.tr("Profilordner", "Profile Folder")).FontSize(12).Width(135).TextColor(t.TextMuted)
-			if ui.Button(c.Key("tb-browse"), a.tr("Ordner wählen…", "Browse…")).Clicked() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Text(a.tr("Profilordner", "Profile Folder")).Style(style.FontSize(12), style.Width(135), style.TextColor(style.Palette.TextMuted))
+			ui.Button(a.tr("Ordner wählen…", "Browse…")).Key("tb-browse").OnClick(func() {
 				a.pickFile(FilePickRequest{
 					Mode:       "dir",
 					Title:      a.tr("Thunderbird-Profilordner auswählen", "Select Thunderbird Profile Folder"),
@@ -2827,48 +2921,54 @@ func (a *App) renderDirectTBImportTab(c *ui.Context) {
 				}, func(paths []string) {
 					if len(paths) > 0 {
 						a.inspectThunderbirdProfile(paths[0])
+						a.notifyUI()
 					}
 				})
-			}
-			pathIn := ui.TextInput(c.Key("tb-path"), &d.tbProfilePath).Placeholder("~/Library/Thunderbird/Profiles/xxxx.default-release").Grow(1)
-			if ui.Button(c.Key("tb-inspect"), a.tr("Prüfen", "Inspect")).Clicked() || pathIn.Submitted() {
+			})
+			inspectPath := func() {
 				a.inspectThunderbirdProfile(d.tbProfilePath)
+				a.notifyUI()
 			}
+			pathIn := a.textInput(&d.tbProfilePath).Placeholder("~/Library/Thunderbird/Profiles/xxxx.default-release")
+			pathIn.OnSubmit(inspectPath)
+			pathIn.Key("tb-path").Style(style.Grow(1))
+			ui.Button(a.tr("Prüfen", "Inspect")).Key("tb-inspect").OnClick(inspectPath)
 		})
 
 		if d.tbInspectErr != "" {
-			ui.Text(c, d.tbInspectErr).FontSize(12).TextColor(t.Danger)
+			ui.Text(d.tbInspectErr).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 		}
 	})
 
 	// Live preview & selective import options
 	if d.tbPreview != nil {
 		prev := d.tbPreview
-		ui.Column(c).FillWidth().Padding(12).Radius(8).Background(t.Background).Border(1, t.Border).Gap(8).Children(func() {
-			ui.Text(c, a.tr("Gefundene Daten (Vorschau)", "Detected Data (Preview)")).FontSize(13).Bold()
+		ui.Column().Style(style.Width(style.Fill), style.Padding(12), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(8)).Children(func() {
+			ui.Text(a.tr("Gefundene Daten (Vorschau)", "Detected Data (Preview)")).Style(style.FontSize(13), style.FontWeight(style.Bold))
 
-			ui.Checkbox(c.Key("tb-opt-acc"), &d.tbOptAccounts, a.trf(
+			a.checkbox(&d.tbOptAccounts, a.trf(
 				"E-Mail-Konten inkl. Signaturen (%d Konten, davon %d mit Signatur)",
 				"Email accounts incl. signatures (%d accounts, %d with signature)",
 				len(prev.Accounts), prev.SignatureCnt,
-			))
+			)).Key("tb-opt-acc")
+
 			if len(prev.Accounts) > 0 {
-				ui.Column(c).FillWidth().Padding(0, 0, 0, 22).Gap(3).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Padding(0, 0, 0, 22), style.Gap(3)).Children(func() {
 					for i, acc := range prev.Accounts {
-						ui.Row(c.Key(fmt.Sprintf("tb-acc-%d", i))).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, fmt.Sprintf("%s <%s> (%s / %s)", acc.Name, acc.Email, acc.IMAPHost, acc.SMTPHost)).FontSize(11.5).TextColor(t.TextMuted).Grow(1).SingleLine()
+						ui.Row().Key(fmt.Sprintf("tb-acc-%d", i)).Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
+							ui.Textf("%s <%s> (%s / %s)", acc.Name, acc.Email, acc.IMAPHost, acc.SMTPHost).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.SingleLine(true))
 							if strings.TrimSpace(acc.Signature) != "" {
-								pillBadge(c, a.tr("✓ Signatur", "✓ Signature"), withAlpha(t.Success, 0.16), t.Success)
+								pillBadge(a.tr("✓ Signatur", "✓ Signature"), withAlpha(style.Palette.Success, 0.16), style.Palette.Success)
 							}
 						})
 					}
 				})
 			}
 
-			ui.Checkbox(c.Key("tb-opt-ical"), &d.tbOptICal, a.trf("iCal-Kalender-Abos (%d)", "iCal calendar feeds (%d)", len(prev.ICalFeeds)))
-			ui.Checkbox(c.Key("tb-opt-lev"), &d.tbOptLocalEv, a.trf("Lokale Kalendertermine (%d Termine)", "Local calendar events (%d events)", len(prev.LocalEvents)))
-			ui.Checkbox(c.Key("tb-opt-ct"), &d.tbOptContacts, a.trf("Adressbuch-Kontakte (%d Kontakte)", "Address book contacts (%d contacts)", len(prev.Contacts)))
-			ui.Checkbox(c.Key("tb-opt-flt"), &d.tbOptFilters, a.trf("Filterregeln (%d Regeln)", "Filter rules (%d rules)", len(prev.Filters)))
+			a.checkbox(&d.tbOptICal, a.trf("iCal-Kalender-Abos (%d)", "iCal calendar feeds (%d)", len(prev.ICalFeeds))).Key("tb-opt-ical")
+			a.checkbox(&d.tbOptLocalEv, a.trf("Lokale Kalendertermine (%d Termine)", "Local calendar events (%d events)", len(prev.LocalEvents))).Key("tb-opt-lev")
+			a.checkbox(&d.tbOptContacts, a.trf("Adressbuch-Kontakte (%d Kontakte)", "Address book contacts (%d contacts)", len(prev.Contacts))).Key("tb-opt-ct")
+			a.checkbox(&d.tbOptFilters, a.trf("Filterregeln (%d Regeln)", "Filter rules (%d rules)", len(prev.Filters))).Key("tb-opt-flt")
 
 			// Inform user about Google / CalDAV calendars that need OAuth sign-in
 			var cloudCals []string
@@ -2878,53 +2978,57 @@ func (a *App) renderDirectTBImportTab(c *ui.Context) {
 				}
 			}
 			if len(cloudCals) > 0 {
-				ui.Text(c, a.trf(
+				ui.Text(a.trf(
 					"Hinweis: %d Cloud-Kalender erkannt (%s). Bitte verbinde Google Kalender zusätzlich im Tab „Kalender (Google & iCal)“.",
 					"Note: %d cloud calendar(s) detected (%s). Please connect Google Calendar in the “Calendar (Google & iCal)” tab.",
 					len(cloudCals), strings.Join(cloudCals, ", "),
-				)).FontSize(11.5).TextColor(t.Warning)
+				)).Style(style.FontSize(11.5), style.TextColor(style.Palette.Warning))
 			}
 
 			if len(prev.Warnings) > 0 {
 				for _, w := range prev.Warnings {
-					ui.Text(c, "• "+w).FontSize(11).TextColor(t.TextMuted)
+					ui.Text("• "+w).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 				}
 			}
 
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Spacer(c)
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Spacer()
 				lbl := a.tr("Ausgewählte Daten importieren", "Import Selected Data")
 				if d.tbBusy {
 					lbl = a.tr("Importiere…", "Importing…")
 				}
-				btn := ui.PrimaryButton(c.Key("tb-run"), lbl)
+				btn := ui.PrimaryButton(lbl).Key("tb-run")
 				if d.tbBusy {
 					btn.Disabled(true)
 				}
-				if btn.Clicked() && !d.tbBusy {
-					a.applyThunderbirdImport(context.Background())
-				}
+				btn.OnClick(func() {
+					if !d.tbBusy {
+						a.applyThunderbirdImport(context.Background())
+					}
+				})
 			})
 		})
 	}
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if d.tbResultErr != "" {
-		ui.Text(c, d.tbResultErr).FontSize(12).TextColor(t.Danger)
+		ui.Text(d.tbResultErr).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if d.tbResult != nil {
 		r := d.tbResult
-		ui.Column(c).FillWidth().Padding(12).Radius(8).Background(withAlpha(t.Success, 0.12)).Border(1, withAlpha(t.Success, 0.4)).Gap(4).Children(func() {
-			ui.Text(c, a.tr("Import abgeschlossen", "Import Complete")).FontSize(13).Bold().TextColor(t.Success)
-			ui.Text(c, a.trf(
+		ui.Column().Style(style.Width(style.Fill), style.Padding(12), style.Radius(8), style.Background(withAlpha(style.Palette.Success, 0.12)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Success, 0.4)), style.Gap(4)).Children(func() {
+			ui.Text(a.tr("Import abgeschlossen", "Import Complete")).Style(style.FontSize(13), style.FontWeight(style.Bold), style.TextColor(style.Palette.Success))
+			ui.Text(a.trf(
 				"Konten: %d neu (%d übersprungen, %d Signaturen) · iCal-Abos: %d neu · Lokale Termine: %d · Kontakte: %d neu (%d übersprungen) · Filterregeln: %d neu (%d übersprungen)",
 				"Accounts: %d new (%d skipped, %d signatures) · iCal feeds: %d new · Local events: %d · Contacts: %d new (%d skipped) · Filter rules: %d new (%d skipped)",
 				r.AccountsAdded, r.AccountsSkipped, r.SignaturesLoaded, r.FeedsAdded, r.EventsAdded, r.ContactsAdded, r.ContactsSkipped, r.FiltersAdded, r.FiltersSkipped,
-			)).FontSize(11.5).TextColor(t.Text)
+			)).Style(style.FontSize(11.5), style.TextColor(style.Palette.Text))
 			if r.AccountsAdded > 0 {
-				ui.Text(c, a.tr(
+				ui.Text(a.tr(
 					"Nächster Schritt: Wechsle in den Tab „E-Mail (IMAP/SMTP)“, klicke bei jedem importierten Konto auf „Bearbeiten“ und gib einmalig das Passwort ein (Signatur & Serverdaten sind schon ausgefüllt).",
 					"Next step: switch to the “Email (IMAP/SMTP)” tab, click “Edit” on each imported account and enter its password once (signature & server settings are already filled in).",
-				)).FontSize(11.5).TextColor(t.TextMuted)
+				)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 			}
 		})
 	}
@@ -2932,41 +3036,43 @@ func (a *App) renderDirectTBImportTab(c *ui.Context) {
 
 // renderDirectAliasRows edits the sender aliases of the account form: name, address and an
 // optional per-alias signature (compose uses it instead of the account signature).
-func (a *App) renderDirectAliasRows(c *ui.Context, formFieldRow func(string, func())) {
-	t := c.Theme()
+func (a *App) renderDirectAliasRows(formFieldRow func(string, func())) {
 	d := &a.direct
 	formFieldRow(a.tr("Aliase", "Aliases"), func() {
-		ui.Column(c).Grow(1).FillWidth().MinWidth(0).Gap(6).Children(func() {
-			remove := -1
+		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.MinWidth(0), style.Gap(6)).Children(func() {
 			for i := range d.accAliasRows {
-				row := &d.accAliasRows[i]
-				key := fmt.Sprintf("dir-alias-%d", i)
-				ui.Column(c.Key(key)).FillWidth().Padding(8, 8).Radius(6).Border(1, t.Border).Gap(6).Children(func() {
-					ui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
-						name := ui.TextInput(c.Key(key+"-name"), &row.name).Placeholder(a.tr("Name (optional)", "Name (optional)"))
-						email := ui.TextInput(c.Key(key+"-email"), &row.email).Placeholder("alias@domain.de")
+				idx := i
+				row := &d.accAliasRows[idx]
+				key := fmt.Sprintf("dir-alias-%d", idx)
+				ui.Column().Key(key).Style(style.Width(style.Fill), style.Padding(8, 8), style.Radius(6), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(6)).Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+						name := a.textInput(&row.name).Placeholder(a.tr("Name (optional)", "Name (optional)"))
+						name.Key(key + "-name")
+						email := a.textInput(&row.email).Placeholder("alias@domain.de")
+						email.Key(key + "-email")
 						if a.isPhone() {
-							name.FillWidth()
-							email.Grow(1).MinWidth(0)
+							name.Style(style.Width(style.Fill))
+							email.Style(style.Grow(1), style.MinWidth(0))
 						} else {
-							name.Width(150)
-							email.Grow(1).MinWidth(140)
+							name.Style(style.Width(150))
+							email.Style(style.Grow(1), style.MinWidth(140))
 						}
-						if iconBtn(c.Key(key+"-del"), iconTrash, a.tr("Alias entfernen", "Remove alias"), t.Danger, false).Clicked() {
-							remove = i
-						}
+						iconBtn(key+"-rm", iconTrash, a.tr("Alias entfernen", "Remove alias"), style.Palette.Danger, false).OnClick(func() {
+							if idx < len(d.accAliasRows) {
+								d.accAliasRows = append(d.accAliasRows[:idx], d.accAliasRows[idx+1:]...)
+								a.notifyUI()
+							}
+						})
 					})
-					ui.TextArea(c.Key(key+"-sig"), &row.signature).
-						Placeholder(a.tr("Signatur für diesen Alias (leer = Konto-Signatur)", "Signature for this alias (empty = account signature)")).
-						FillWidth().Height(48)
+					a.textArea(&row.signature).
+						Placeholder(a.tr("Signatur für diesen Alias (leer = Konto-Signatur)", "Signature for this alias (empty = account signature)")).Key(key+"-sig").
+						Style(style.Width(style.Fill), style.Height(48))
 				})
 			}
-			if remove >= 0 {
-				d.accAliasRows = append(d.accAliasRows[:remove], d.accAliasRows[remove+1:]...)
-			}
-			if ui.Button(c.Key("dir-alias-add"), a.tr("+ Alias hinzufügen", "+ Add alias")).Padding(3, 8).Clicked() {
+			ui.Button(a.tr("+ Alias hinzufügen", "+ Add alias")).Key("dir-alias-add").Style(style.Padding(3, 8)).OnClick(func() {
 				d.accAliasRows = append(d.accAliasRows, aliasRow{})
-			}
+				a.notifyUI()
+			})
 		})
 	})
 }
@@ -2976,23 +3082,22 @@ var calendarPalette = []string{"#7aa2f7", "#73daca", "#9ece6a", "#e0af68", "#ff9
 
 // renderCalendarSourceControls shows the sync switch and (for calendars) the color palette of an
 // iCal feed or CalDAV/CardDAV source. Address books have no color, so withColor is false there.
-func (a *App) renderCalendarSourceControls(c *ui.Context, kind, id string, enabled bool, color string, withColor bool) {
-	t := c.Theme()
+func (a *App) renderCalendarSourceControls(kind, id string, enabled bool, color string, withColor bool) {
 	key := "dir-src-" + kind + "-" + id
-	ui.Row(c.Key(key)).FillWidth().Gap(10).Wrap().AlignItems(ui.Center).Children(func() {
-		on := enabled
-		if ui.Checkbox(c.Key(key+"-en"), &on, a.tr("Synchronisieren", "Sync")).Changed() {
-			a.updateCalendarSource(kind, id, on, "")
-		}
+	ui.Row().Key(key).Style(style.Width(style.Fill), style.Gap(10), style.Wrap(true), style.Align(style.Center)).Children(func() {
+		onSig := ui.NewSignal(enabled)
+		ui.Checkbox(onSig, a.tr("Synchronisieren", "Sync")).Key(key + "-en").OnChange(func() {
+			a.updateCalendarSource(kind, id, onSig.Peek(), "")
+		})
 		if !withColor {
 			return
 		}
-		ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
 			for _, hex := range calendarPalette {
 				clr, _ := parseHexColorUI(hex)
-				sw := ui.Box(c.Key(key+"-c-"+hex)).Size(18, 18).Radius(9).Background(clr).Shrink(0).Tooltip(hex)
+				sw := ui.Box().Key(key+"-c-"+hex).Style(style.Width(18), style.Height(18), style.Radius(9), style.Background(clr), style.NoShrink(true)).Tooltip(hex)
 				if strings.EqualFold(hex, color) {
-					sw.Border(2, t.Text)
+					sw.Style(style.BorderWidth(2), style.BorderColor(style.Palette.Text))
 				}
 				pick := hex
 				sw.OnClick(func() { a.updateCalendarSource(kind, id, enabled, pick) })
