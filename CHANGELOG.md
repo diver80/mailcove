@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.0 (2026-12-07)
+
+### Platform & UI Architecture
+- **MyGo 1.0 reactive UI migration (`github.com/egoist/mygo v1.0.0-beta.2`):** migrated the entire native desktop and phone UI to MyGo 1.0's retained reactive signal tree, style attributes, keyed virtual lists, reactive `Router`, `CommandPalette`, `Popover`, and `Sidebar` APIs (zero `mygo vet` findings across all 4 platforms).
+
+### Fixes & Daily-Driver Polish
+- **Fluid typing in Search, Compose, Attendees & live filters:** unmounted single-key window shortcuts reactively while any text input has focus so macOS IME receives every letter without suppression, preserved text focus & caret selection across reactive refreshes (`bindTextFocus`), and isolated Compose `To`/`CC`/`BCC` and Event Attendee autocomplete suggestions into fine-grained `ui.DynamicOn` regions.
+- **Key-anchored scroll stability & immediate delete/mark-read updates:** anchored desktop mail list, phone mail list, and contacts list scroll positions by item key across rebuilds so removing items above or at the top of the viewport never pushes the top visible row off-screen; attached persistent `TrackScroll` state to the mail sidebar and all interactive scroll containers; updated `a.messages` and bulk selection immediately on delete, archive, move, and Focus mark-read with proper `Grow(1)` / `NoShrink(true)` flex layout.
+
 ## 0.9.4 (2026-12-06)
 
 ### Improvements
