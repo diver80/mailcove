@@ -324,11 +324,10 @@ func TestPhoneMultiSelectAndBulkActions(t *testing.T) {
 	tt.FingerUp(pt(archRect.X+archRect.W/2, archRect.Y+archRect.H/2))
 	tt.Frame()
 	deadline = time.Now().Add(2 * time.Second)
-	for rpc.actionCount() < 3 && time.Now().Before(deadline) {
+	for (rpc.actionCount() < 3 || len(app.messages) > 0) && time.Now().Before(deadline) {
 		drain()
 		time.Sleep(10 * time.Millisecond)
 	}
-	time.Sleep(30 * time.Millisecond)
 	drain()
 	acts := rpc.takeActions()
 	if len(acts) != 3 {
@@ -348,6 +347,7 @@ func TestPhoneMultiSelectAndBulkActions(t *testing.T) {
 	}
 	app.SetMailChecked(0, true, false)
 	app.SetMailChecked(1, true, false)
+	app.NotifyUI()
 	tt.Frame()
 	delRect, ok := tt.Find("Löschen")
 	if !ok {
@@ -366,11 +366,10 @@ func TestPhoneMultiSelectAndBulkActions(t *testing.T) {
 	tt.FingerUp(pt(delRect.X+delRect.W/2, delRect.Y+delRect.H/2))
 	tt.Frame()
 	deadline = time.Now().Add(2 * time.Second)
-	for rpc.actionCount() < 2 && time.Now().Before(deadline) {
+	for (rpc.actionCount() < 2 || len(app.messages) > 0) && time.Now().Before(deadline) {
 		drain()
 		time.Sleep(10 * time.Millisecond)
 	}
-	time.Sleep(30 * time.Millisecond)
 	drain()
 	if got := rpc.takeActions(); len(got) != 2 {
 		t.Fatalf("second tap on Löschen dispatched %d actions, want 2", len(got))
@@ -382,6 +381,7 @@ func TestPhoneMultiSelectAndBulkActions(t *testing.T) {
 		{ID: "m1", AccountID: "acc1", FolderID: "f1", Folder: "INBOX", Subject: "Erste Mail", From: "Alice <alice@example.com>", Date: today.Format(time.RFC3339), Unread: true},
 	}
 	app.SetMailChecked(0, true, false)
+	app.NotifyUI()
 	tt.Frame()
 	if err := tt.Click("Auswahl aufheben"); err != nil {
 		t.Fatalf("Click clear selection: %v", err)
