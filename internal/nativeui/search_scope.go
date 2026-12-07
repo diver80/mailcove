@@ -141,7 +141,7 @@ func (a *App) renderSearchScopeBar(c *ui.Context, key string) {
 		scopes = append(scopes, searchFolder)
 	}
 	cur := a.effectiveSearchScope()
-	ui.Row(c.Key(key)).FillWidth().Padding(6, 10).Gap(6).Wrap().AlignItems(ui.Center).Background(t.Surface).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
+	ui.Row(c.Key(key)).FillWidth().Padding(6, 10).Gap(6).Wrap().AlignItems(ui.Center).Shrink(0).Background(t.Surface).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 		ui.Text(c, a.tr("Suchen in:", "Search in:")).FontSize(11.5).TextColor(t.TextMuted).Shrink(0)
 		for _, sc := range scopes {
 			name := a.searchScopeName(sc)

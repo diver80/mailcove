@@ -848,7 +848,7 @@ func (a *App) renderPhoneList(c *ui.Context) {
 		// A tapped row is opened after the list is drawn (see the desktop list): opening it
 		// mid-list can prune the previous read mail from Focus and shift a.messages.
 		a.phone.openID = ""
-		list := ui.List(c, ls, len(visibleIdx), func(i int) {
+		list := ui.List(c.Key("ph-mail-list"), ls, len(visibleIdx), func(i int) {
 			if i < 0 || i >= len(visibleIdx) {
 				return
 			}

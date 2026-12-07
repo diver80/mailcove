@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -372,4 +373,114 @@ func TestSendLaterFitsPhone(t *testing.T) {
 		t.Fatalf("mixed outbox: %v", tt.Texts())
 	}
 	assertNoClipping(t, tt, 380, "phone outbox")
+}
+
+func TestMailListPreservesScrollPositionOnSelectAndCheck(t *testing.T) {
+	app, loop, _ := keymapApp(t)
+	msgs := make([]backend.MessageHeader, 50)
+	for i := range msgs {
+		msgs[i] = backend.MessageHeader{
+			ID:        fmt.Sprintf("m%02d", i),
+			MessageID: fmt.Sprintf("m%02d@x", i),
+			AccountID: "acc1",
+			Folder:    "INBOX",
+			From:      fmt.Sprintf("Sender %02d <s%02d@example.org>", i, i),
+			Subject:   fmt.Sprintf("Mail Subject %02d", i),
+			Snippet:   "Preview snippet line",
+			Date:      time.Now().Add(-time.Duration(i) * time.Minute).Format(time.RFC3339),
+		}
+	}
+	app.setMessages(msgs)
+
+	tt := ui.NewTester(app.RenderMain, 1380, 860)
+	tt.Frame()
+
+	first, ok := tt.Find("Mail Subject 00")
+	if !ok {
+		t.Fatalf("expected Mail Subject 00 visible initially; texts=%v", tt.Texts())
+	}
+	tt.Move(first.X+20, first.Y+40)
+	for range 12 {
+		tt.Wheel(first.X+20, first.Y+40, 0, 120)
+		tt.Advance(300 * time.Millisecond)
+		tt.Frame()
+	}
+	if tt.HasText("Mail Subject 00") {
+		t.Fatalf("expected Mail Subject 00 scrolled out of view")
+	}
+
+	var targetIdx int
+	var targetSubj string
+	for i := 5; i < len(msgs); i++ {
+		if r, ok := tt.Find(msgs[i].Subject); ok && r.Y >= first.Y+80 && r.Y+r.H <= 700 {
+			targetIdx = i
+			targetSubj = msgs[i].Subject
+			break
+		}
+	}
+	if targetSubj == "" {
+		t.Fatalf("expected a scrolled-down mail visible; texts=%v", tt.Texts())
+	}
+	if err := tt.Click(targetSubj); err != nil {
+		t.Fatalf("Click(%q): %v", targetSubj, err)
+	}
+	loop.drain()
+	tt.Frame()
+	if !tt.HasText(targetSubj) || tt.HasText("Mail Subject 00") {
+		t.Fatalf("selecting %q jumped mail list back to top", targetSubj)
+	}
+
+	// Checking toggles bulk-bar above ui.List: keyed ui.List must keep its scroll offset.
+	app.ToggleMailChecked(targetIdx, false)
+	tt.Frame()
+	if !tt.HasText(targetSubj) || tt.HasText("Mail Subject 00") {
+		t.Fatalf("checking %q jumped mail list back to top", targetSubj)
+	}
+
+	// Unchecking hides bulk-bar: scroll position must stay intact.
+	app.ToggleMailChecked(targetIdx, false)
+	tt.Frame()
+	if !tt.HasText(targetSubj) || tt.HasText("Mail Subject 00") {
+		t.Fatalf("unchecking %q jumped mail list back to top", targetSubj)
+	}
+}
+
+func TestDeleteAndBulkReadUpdateListImmediatelyAndKeepTopRowVisible(t *testing.T) {
+	app, loop, st := keymapApp(t)
+	app.navID = "focus"
+	app.setMessages([]backend.MessageHeader{
+		{ID: "m1", MessageID: "m1@x", AccountID: "acc1", Folder: "INBOX", Subject: "Top Mail", Unread: true},
+		{ID: "m2", MessageID: "m2@x", AccountID: "acc1", Folder: "INBOX", Subject: "Second Mail", Unread: true},
+		{ID: "m3", MessageID: "m3@x", AccountID: "acc1", Folder: "INBOX", Subject: "Third Mail", Unread: true},
+	})
+	tt := ui.NewTester(app.RenderMain, 1380, 860)
+	tt.Frame()
+
+	app.SetMailChecked(1, true, false)
+	tt.Frame()
+	if err := tt.Click("Markierte als gelesen markieren (u)"); err != nil {
+		t.Fatalf("click bulk-read: %v", err)
+	}
+	if !loop.waitUntil(t, 3*time.Second, func() bool { return len(writesFor(st, "read")) == 1 }) {
+		t.Fatalf("expected bulk read RPC, writes=%v", writesFor(st, "read"))
+	}
+	loop.drain()
+	tt.Frame()
+	if len(app.CheckedMessageIDs()) != 0 {
+		t.Fatalf("bulk-read must clear checked selection, got %v", app.CheckedMessageIDs())
+	}
+	if tt.HasText("Second Mail") {
+		t.Fatalf("marked-read Focus mail must be removed immediately; texts=%v", tt.Texts())
+	}
+	topR, ok := tt.Find("Top Mail")
+	if !ok {
+		t.Fatalf("expected Top Mail visible after bulk-read; texts=%v", tt.Texts())
+	}
+	undoR, okUndo := tt.Find("Rückgängig (⌘Z)")
+	if !okUndo {
+		t.Fatalf("expected undo bar visible after bulk-read; texts=%v", tt.Texts())
+	}
+	if topR.Y < undoR.Y+undoR.H-2 {
+		t.Fatalf("top mail row overlaps undo bar: top=%+v undo=%+v", topR, undoR)
+	}
 }

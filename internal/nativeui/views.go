@@ -367,7 +367,7 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 			searching := a.searchActive()
 			visibleIdx := a.visibleMessageIndices()
 			showFilterBar := !searching && len(a.messages) > 0
-			hdrRow := ui.Row(c).FillWidth().Padding(8, 12, 6, 10).Gap(8).AlignItems(ui.Center)
+			hdrRow := ui.Row(c).FillWidth().Padding(8, 12, 6, 10).Gap(8).AlignItems(ui.Center).Shrink(0)
 			if !showFilterBar {
 				hdrRow.BorderWidth(0, 0, 1, 0).BorderColor(t.Border)
 			}
@@ -476,7 +476,7 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 			})
 
 			if showFilterBar {
-				ui.Row(c.Key("list-filter-bar")).FillWidth().Padding(0, 12, 8, 12).Gap(5).Wrap().AlignItems(ui.Center).
+				ui.Row(c.Key("list-filter-bar")).FillWidth().Padding(0, 12, 8, 12).Gap(5).Wrap().AlignItems(ui.Center).Shrink(0).
 					BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 					filterPill := func(key, label string, mode int) {
 						active := a.mailListFilter == mode
@@ -500,7 +500,7 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 
 			// Server-side IMAP full-text search bar (searches mail bodies not yet downloaded locally).
 			if q := strings.TrimSpace(a.searchQuery); q != "" && a.engineReady {
-				ui.Row(c.Key("srv-search-bar")).FillWidth().Padding(6, 10).Gap(8).AlignItems(ui.Center).Background(t.Surface).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
+				ui.Row(c.Key("srv-search-bar")).FillWidth().Padding(6, 10).Gap(8).AlignItems(ui.Center).Shrink(0).Background(t.Surface).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 					if a.serverSearchBusy {
 						ui.Spinner(c)
 						ui.Text(c, a.tr("Suche auf IMAP-Server…", "Searching on IMAP server…")).FontSize(11.5).TextColor(t.TextMuted).Grow(1).SingleLine()
@@ -523,7 +523,7 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 
 			// Inline Undo bar for recent reversible mail actions (Archive, Move, Trash, Read, Star).
 			if a.undo != nil && time.Since(a.undo.CreatedAt) <= undoExpiry {
-				ui.Row(c.Key("undo-bar")).FillWidth().Padding(6, 10).Gap(8).AlignItems(ui.Center).Background(withAlpha(t.Accent, 0.10)).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
+				ui.Row(c.Key("undo-bar")).FillWidth().Padding(6, 10).Gap(8).AlignItems(ui.Center).Shrink(0).Background(withAlpha(t.Accent, 0.10)).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 					ui.Icon(c, iconUndo).Size(13, 13).TextColor(t.Accent).Shrink(0)
 					ui.Text(c, a.undo.Label).FontSize(11.5).Grow(1).MinWidth(0).SingleLine()
 					undoBtn := ui.Button(c.Key("undo-do"), a.tr("Rückgängig (⌘Z)", "Undo (⌘Z)")).Padding(2, 8)
@@ -540,7 +540,7 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 			}
 
 			if len(checked) > 0 {
-				ui.Column(c.Key("bulk-bar")).FillWidth().Padding(6, 10).Gap(5).Background(withAlpha(t.Accent, 0.12)).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
+				ui.Column(c.Key("bulk-bar")).FillWidth().Padding(6, 10).Gap(5).Shrink(0).Background(withAlpha(t.Accent, 0.12)).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 					ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, a.trf("%d / %d markiert", "%d / %d selected", len(checked), len(visibleIdx))).FontSize(11.5).Bold().TextColor(t.Accent).Grow(1).MinWidth(0).SingleLine()
 						allBtnLbl := a.tr("Alle", "All")
@@ -586,6 +586,7 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 									msg = a.tr("Als ungelesen markiert", "Marked as unread")
 								}
 								a.PerformBatchAction(context.Background(), checked, backend.MessageActionsRequest{Read: &target}, msg)
+								a.ClearMailSelection()
 							}
 							starIcon, starClr, starTip := iconStarFilled, t.Warning, a.tr("Markierung entfernen (s)", "Remove star (s)")
 							if anyUnflagged {
@@ -598,6 +599,7 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 							}
 							if iconBtn(c.Key("bulk-archive"), iconArchive, a.tr("Markierte archivieren (e)", "Archive selected (e)"), ui.Color{}, false).Clicked() {
 								a.PerformBatchAction(context.Background(), checked, backend.MessageActionsRequest{Archive: true}, a.tr("Archiviert", "Archived"))
+								a.ClearMailSelection()
 							}
 							bulkSnzBtn := iconBtn(c.Key("bulk-snooze"), iconClock, a.tr("Markierte zurückstellen", "Snooze selected"), ui.Color{}, false)
 							if bulkSnzBtn.Clicked() {
@@ -681,7 +683,7 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 			// right away can prune the previous (now read) mail from Focus, which shrinks
 			// a.messages while the remaining rows still use this frame's visibleIdx.
 			openID := ""
-			listEl := ui.List(c, ls, len(visibleIdx), func(i int) {
+			listEl := ui.List(c.Key("mail-list"), ls, len(visibleIdx), func(i int) {
 				if i < 0 || i >= len(visibleIdx) {
 					return
 				}
@@ -832,7 +834,7 @@ func (a *App) renderMailWorkspace(c *ui.Context) {
 						}
 					}
 				})
-			}).Fill().Padding(4, 6)
+			}).FillWidth().Grow(1).MinHeight(0).Padding(4, 6)
 
 			if openID != "" {
 				a.SelectMessage(context.Background(), openID)
