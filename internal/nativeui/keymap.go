@@ -191,146 +191,153 @@ func (a *App) handleShortcuts() {
 		a.notifyUI()
 	})
 
-	singleKey := func(mods ui.Modifiers, key ui.Key, fn func()) {
-		ui.Shortcut(mods, key, func() {
-			if c.FocusTakesText() || a.modalOpen() {
-				return
-			}
-			fn()
+	// Single-key shortcuts MUST be unmounted while any text input has focus (or a modal is open).
+	// In MyGo 1.0, a registered ui.Shortcut claims KeyPressed (returning ev.Handled=true) even if
+	// its callback returns early, which suppresses macOS IME TextInput for every shortcut letter
+	// (a, c, d, e, f, h, j, k, n, q, r, s, u, v, x, /).
+	textFocused := a.textFocusedSig(c)
+	ui.Show(func() bool { return !textFocused.Get() && !a.modalOpen() }, func() {
+		singleKey := func(mods ui.Modifiers, key ui.Key, fn func()) {
+			ui.Shortcut(mods, key, func() {
+				if c.FocusTakesText() || a.modalOpen() {
+					return
+				}
+				fn()
+			})
+		}
+
+		singleKey(0, ui.KeySlash, func() {
+			a.focusSearch = true
+			a.notifyUI()
 		})
-	}
+		singleKey(ui.Shift, ui.KeySlash, func() {
+			a.focusSearch = true
+			a.notifyUI()
+		})
+		singleKey(0, ui.KeyC, func() {
+			a.OpenComposeNew()
+			a.notifyUI()
+		})
+		singleKey(0, ui.KeyH, func() {
+			a.toggleHelp("shortcuts")
+			a.notifyUI()
+		})
 
-	singleKey(0, ui.KeySlash, func() {
-		a.focusSearch = true
-		a.notifyUI()
-	})
-	singleKey(ui.Shift, ui.KeySlash, func() {
-		a.focusSearch = true
-		a.notifyUI()
-	})
-	singleKey(0, ui.KeyC, func() {
-		a.OpenComposeNew()
-		a.notifyUI()
-	})
-	singleKey(0, ui.KeyH, func() {
-		a.toggleHelp("shortcuts")
-		a.notifyUI()
-	})
+		switch a.currentKeyContext() {
+		case keyCtxCalendar:
+			singleKey(0, ui.KeyN, func() {
+				if !a.readOnly {
+					a.OpenNewEventModal(nil)
+					a.notifyUI()
+				}
+			})
+			return
+		case keyCtxContacts:
+			singleKey(0, ui.KeyN, func() {
+				if a.isDirectMode() {
+					a.startNewContact()
+					a.notifyUI()
+				}
+			})
+			return
+		case keyCtxList, keyCtxMessage, keyCtxSelection:
+		default:
+			return
+		}
 
-	switch a.currentKeyContext() {
-	case keyCtxCalendar:
-		singleKey(0, ui.KeyN, func() {
-			if !a.readOnly {
-				a.OpenNewEventModal(nil)
+		singleKey(0, ui.KeyJ, func() {
+			a.moveSelection(ctx, 1)
+			a.notifyUI()
+		})
+		singleKey(0, ui.KeyK, func() {
+			a.moveSelection(ctx, -1)
+			a.notifyUI()
+		})
+		singleKey(ui.Shift, ui.KeyJ, func() {
+			a.scrollReader(1)
+		})
+		singleKey(ui.Shift, ui.KeyK, func() {
+			a.scrollReader(-1)
+		})
+		singleKey(0, ui.KeyX, func() {
+			a.toggleCheckCurrent(false)
+			a.notifyUI()
+		})
+		singleKey(ui.Shift, ui.KeyX, func() {
+			a.toggleCheckCurrent(true)
+			a.notifyUI()
+		})
+		ui.Shortcut(ui.Cmd, ui.KeyA, func() {
+			if !c.FocusTakesText() && !a.modalOpen() && len(a.messages) > 0 {
+				a.ToggleSelectAllVisibleMails()
 				a.notifyUI()
 			}
 		})
-		return
-	case keyCtxContacts:
-		singleKey(0, ui.KeyN, func() {
-			if a.isDirectMode() {
-				a.startNewContact()
+		singleKey(0, ui.KeyS, func() {
+			a.starKey(ctx)
+			a.notifyUI()
+		})
+		singleKey(0, ui.KeyU, func() {
+			a.readKey(ctx)
+			a.notifyUI()
+		})
+		// Delete and Backspace (the Mac's "delete" key) trash like "d". Ignore auto-repeat so a
+		// held key cannot confirm "press again" by itself.
+		trashOnKey := func() {
+			if !c.ShortcutRepeated() {
+				a.trashKey(ctx)
+				a.notifyUI()
+			}
+		}
+		singleKey(0, ui.KeyD, trashOnKey)
+		singleKey(0, ui.KeyDelete, trashOnKey)
+		singleKey(0, ui.KeyBackspace, trashOnKey)
+		singleKey(0, ui.KeyE, func() {
+			a.archiveKey(ctx)
+			a.notifyUI()
+		})
+		singleKey(0, ui.KeyV, func() {
+			a.OpenMovePicker()
+			a.notifyUI()
+		})
+		singleKey(0, ui.KeyR, func() {
+			if a.selectedMsg != nil {
+				a.OpenComposeReply(a.selectedMsg, a.inspectorDraft)
 				a.notifyUI()
 			}
 		})
-		return
-	case keyCtxList, keyCtxMessage, keyCtxSelection:
-	default:
-		return
-	}
-
-	singleKey(0, ui.KeyJ, func() {
-		a.moveSelection(ctx, 1)
-		a.notifyUI()
-	})
-	singleKey(0, ui.KeyK, func() {
-		a.moveSelection(ctx, -1)
-		a.notifyUI()
-	})
-	singleKey(ui.Shift, ui.KeyJ, func() {
-		a.scrollReader(1)
-	})
-	singleKey(ui.Shift, ui.KeyK, func() {
-		a.scrollReader(-1)
-	})
-	singleKey(0, ui.KeyX, func() {
-		a.toggleCheckCurrent(false)
-		a.notifyUI()
-	})
-	singleKey(ui.Shift, ui.KeyX, func() {
-		a.toggleCheckCurrent(true)
-		a.notifyUI()
-	})
-	ui.Shortcut(ui.Cmd, ui.KeyA, func() {
-		if !c.FocusTakesText() && !a.modalOpen() && len(a.messages) > 0 {
-			a.ToggleSelectAllVisibleMails()
-			a.notifyUI()
+		replyAllOnKey := func() {
+			if a.selectedMsg != nil {
+				a.OpenComposeReplyAll(a.selectedMsg, a.inspectorDraft)
+				a.notifyUI()
+			}
 		}
-	})
-	singleKey(0, ui.KeyS, func() {
-		a.starKey(ctx)
-		a.notifyUI()
-	})
-	singleKey(0, ui.KeyU, func() {
-		a.readKey(ctx)
-		a.notifyUI()
-	})
-	// Delete and Backspace (the Mac's "delete" key) trash like "d". Ignore auto-repeat so a
-	// held key cannot confirm "press again" by itself.
-	trashOnKey := func() {
-		if !c.ShortcutRepeated() {
-			a.trashKey(ctx)
-			a.notifyUI()
-		}
-	}
-	singleKey(0, ui.KeyD, trashOnKey)
-	singleKey(0, ui.KeyDelete, trashOnKey)
-	singleKey(0, ui.KeyBackspace, trashOnKey)
-	singleKey(0, ui.KeyE, func() {
-		a.archiveKey(ctx)
-		a.notifyUI()
-	})
-	singleKey(0, ui.KeyV, func() {
-		a.OpenMovePicker()
-		a.notifyUI()
-	})
-	singleKey(0, ui.KeyR, func() {
-		if a.selectedMsg != nil {
-			a.OpenComposeReply(a.selectedMsg, a.inspectorDraft)
-			a.notifyUI()
-		}
-	})
-	replyAllOnKey := func() {
-		if a.selectedMsg != nil {
-			a.OpenComposeReplyAll(a.selectedMsg, a.inspectorDraft)
-			a.notifyUI()
-		}
-	}
-	singleKey(0, ui.KeyA, replyAllOnKey)
-	singleKey(ui.Shift, ui.KeyR, replyAllOnKey)
-	singleKey(0, ui.KeyF, func() {
-		if a.selectedMsg != nil {
-			a.OpenComposeForward(a.selectedMsg)
-			a.notifyUI()
-		}
-	})
-	singleKey(0, ui.KeyQ, func() {
+		singleKey(0, ui.KeyA, replyAllOnKey)
+		singleKey(ui.Shift, ui.KeyR, replyAllOnKey)
+		singleKey(0, ui.KeyF, func() {
+			if a.selectedMsg != nil {
+				a.OpenComposeForward(a.selectedMsg)
+				a.notifyUI()
+			}
+		})
+		singleKey(0, ui.KeyQ, func() {
+			if len(a.CheckedMessageIDs()) > 0 || a.selectedID != "" {
+				a.OpenQuickRuleWizard()
+				a.notifyUI()
+			}
+		})
+		// Escape is only claimed while there is something to go back from, so it still reaches the
+		// window (e.g. leaving full screen) otherwise.
 		if len(a.CheckedMessageIDs()) > 0 || a.selectedID != "" {
-			a.OpenQuickRuleWizard()
-			a.notifyUI()
+			ui.Shortcut(0, ui.KeyEscape, func() {
+				if a.modalOpen() {
+					return
+				}
+				a.escapeKey()
+				a.notifyUI()
+			})
 		}
 	})
-	// Escape is only claimed while there is something to go back from, so it still reaches the
-	// window (e.g. leaving full screen) otherwise.
-	if len(a.CheckedMessageIDs()) > 0 || a.selectedID != "" {
-		ui.Shortcut(0, ui.KeyEscape, func() {
-			if a.modalOpen() {
-				return
-			}
-			a.escapeKey()
-			a.notifyUI()
-		})
-	}
 }
 
 func (a *App) toggleHelp(topic string) {
