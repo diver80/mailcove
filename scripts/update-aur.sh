@@ -40,10 +40,9 @@ url="https://diver80.github.io/mailcove/"
 license=('MIT')
 provides=('mailcove')
 conflicts=('mailcove' 'mailcove-git')
-depends=('gtk3' 'libsecret' 'libnotify')
+depends=('gtk4' 'libsecret' 'libnotify')
 optdepends=(
-  'webkit2gtk-4.1: rich HTML compose editor and inline split-panel browser preview'
-  'libayatana-appindicator: system tray status widget'
+  'webkitgtk-6.0: rich HTML compose editor and inline split-panel browser preview'
   'ollama: local private AI assistant'
 )
 options=('!strip' '!debug')
@@ -92,11 +91,10 @@ pkgbase = mailcove-bin
 	arch = x86_64
 	arch = aarch64
 	license = MIT
-	depends = gtk3
+	depends = gtk4
 	depends = libsecret
 	depends = libnotify
-	optdepends = webkit2gtk-4.1: rich HTML compose editor and inline split-panel browser preview
-	optdepends = libayatana-appindicator: system tray status widget
+	optdepends = webkitgtk-6.0: rich HTML compose editor and inline split-panel browser preview
 	optdepends = ollama: local private AI assistant
 	provides = mailcove
 	conflicts = mailcove

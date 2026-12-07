@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/ai"
@@ -230,6 +231,7 @@ func TestNativeUIRendersMainAndStatusWidgetHeadlessly(t *testing.T) {
 	}
 	// AI Assistant starts collapsed by default and opens when toggled.
 	app.showCopilot = true
+	app.NotifyUI()
 	tt.Frame()
 	if !tt.HasText("KI-Assistent") {
 		t.Fatalf("expected renamed KI-Assistent header in DE mode; texts=%v", tt.Texts())
@@ -238,6 +240,7 @@ func TestNativeUIRendersMainAndStatusWidgetHeadlessly(t *testing.T) {
 
 	// Switch to Calendar workspace and re-render.
 	app.navID = "calendar"
+	app.NotifyUI()
 	tt.Frame()
 	if _, ok := tt.Find("Design Review"); !ok {
 		t.Fatal("expected Design Review event in calendar view")
@@ -249,12 +252,14 @@ func TestNativeUIRendersMainAndStatusWidgetHeadlessly(t *testing.T) {
 		t.Fatalf("expected flexoki-light applied, got %+v", cur.Theme)
 	}
 	app.OpenComposeNew()
+	app.NotifyUI()
 	tt.Frame()
 	if _, ok := tt.Find("Neue E-Mail"); !ok {
 		t.Fatal("expected compose modal rendered")
 	}
 	app.composeOpen = false
 	app.navID = "focus"
+	app.NotifyUI()
 
 	// 3. Run AI Assistant prompt with tool calling and verify markdown renders cleanly.
 	app.SendCopilotPrompt(ctx, "Was ist wichtig?")
@@ -271,11 +276,13 @@ func TestNativeUIRendersMainAndStatusWidgetHeadlessly(t *testing.T) {
 
 	// 3b. Open Help Modal and verify Overview, Interactive TOC, Filter rules note, and AI transparency.
 	app.helpOpen = true
+	app.NotifyUI()
 	tt.Frame()
 	if !tt.HasText("Was MailCove macht · Überblick") || !tt.HasText("Inhalt:") || !tt.HasText("100% Lokal") || !tt.HasText("4. Quick-Regeln & Automatische Filter") || !tt.HasText("Filterregeln verwalten") {
 		t.Fatalf("expected help modal overview, TOC, and filter rule sections rendered; texts=%v", tt.Texts())
 	}
 	app.helpTopic = "rules"
+	app.NotifyUI()
 	tt.Frame()
 	if tt.HasText("1. 100% Lokal · Keine KI, 0 Tokens") || !tt.HasText("Filterregeln verwalten") {
 		t.Fatalf("expected help TOC filtering to show only rules chapter; texts=%v", tt.Texts())
@@ -283,6 +290,7 @@ func TestNativeUIRendersMainAndStatusWidgetHeadlessly(t *testing.T) {
 	app.helpTopic = "all"
 	assertNoLegacyCopilot(tt.Texts())
 	app.helpOpen = false
+	app.NotifyUI()
 
 	// 3c. Verify contact discovery cross-check against address book & enrich flow.
 	props := buildContactProposals([]ai.ExtractedContact{
@@ -306,6 +314,7 @@ func TestNativeUIRendersMainAndStatusWidgetHeadlessly(t *testing.T) {
 	app.selectedContactBook = "Persönliches Adressbuch"
 	app.inspectorMode = "extract_contacts"
 	app.inspectorContacts = props
+	app.NotifyUI()
 	tt.Frame()
 	if !tt.HasText("Daten vervollständigen") || !tt.HasText("Kontakt importieren") {
 		t.Fatalf("expected contact import/enrich buttons rendered; texts=%v", tt.Texts())
@@ -346,6 +355,7 @@ func TestNativeUIRendersMainAndStatusWidgetHeadlessly(t *testing.T) {
 	assertNoLegacyCopilot(tt.Texts())
 
 	app.helpOpen = true
+	app.NotifyUI()
 	tt.Frame()
 	if !tt.HasText("Help · Overview, Filter Rules & AI Transparency") || !tt.HasText("What MailCove Does · Overview") || !tt.HasText("4. Quick Rules & Automatic Filters") || !tt.HasText("Manage Filter Rules") {
 		t.Fatalf("expected English help modal with overview, TOC, and filter rules; texts=%v", tt.Texts())
@@ -354,6 +364,7 @@ func TestNativeUIRendersMainAndStatusWidgetHeadlessly(t *testing.T) {
 	app.helpOpen = false
 	app.inspectorContacts = nil
 	app.inspectorMode = ""
+	app.NotifyUI()
 
 	fly.Frame()
 	if !fly.HasText("Today's Calendar") || !fly.HasText("Unread") {
@@ -526,7 +537,7 @@ func TestRenderScreens(t *testing.T) {
 	app.selectedMsg = &backend.MessageDetail{
 		MessageHeader: app.messages[0],
 		BodyText:      "Hallo Alex,\n\ndie finale Kalkulation f\u00fcr das Q4-Rollout liegt vor:\n- Lizenzen & Infrastruktur: 14.200 EUR\n- Migration & Workshop (2 Tage): 3.600 EUR\n\nK\u00f6nnen wir heute um 14:00 Uhr kurz abstimmen, ob das Budget so freigegeben werden kann?\n\nViele Gr\u00fc\u00dfe\nAlice",
-		BodyHtml: `<p>Hallo Alex,</p><p>die finale Kalkulation f&uuml;r das Q4-Rollout liegt vor:</p><ul><li>Lizenzen &amp; Infrastruktur: <b>14.200 EUR</b></li><li>Migration &amp; Workshop (2 Tage): <b>3.600 EUR</b></li></ul><p>K&ouml;nnen wir heute um 14:00 Uhr kurz abstimmen, ob das Budget so freigegeben werden kann?</p><p>Viele Gr&uuml;&szlig;e<br>Alice</p><img src="https://track.example.com/open.gif" width="1" height="1" alt="">`,
+		BodyHtml:      `<p>Hallo Alex,</p><p>die finale Kalkulation f&uuml;r das Q4-Rollout liegt vor:</p><ul><li>Lizenzen &amp; Infrastruktur: <b>14.200 EUR</b></li><li>Migration &amp; Workshop (2 Tage): <b>3.600 EUR</b></li></ul><p>K&ouml;nnen wir heute um 14:00 Uhr kurz abstimmen, ob das Budget so freigegeben werden kann?</p><p>Viele Gr&uuml;&szlig;e<br>Alice</p><img src="https://track.example.com/open.gif" width="1" height="1" alt="">`,
 		Attachments: []backend.Attachment{
 			{Name: "Q4-Kalkulation.pdf", Size: 248000, ContentType: "application/pdf"},
 		},
@@ -590,8 +601,8 @@ func TestRenderScreens(t *testing.T) {
 		},
 	}
 
-	saveShot := func(name string, view func(*ui.Context), w, h int) {
-		tt := ui.NewTester(view, w, h)
+	saveShot := func(name string, view func(), w, h int) {
+		tt := ui.NewTester(view, float32(w), float32(h))
 		tt.SetScale(2)
 		tt.Frame()
 		tt.Advance(120 * time.Millisecond)
@@ -722,12 +733,12 @@ func TestRenderScreens(t *testing.T) {
 		tt.SetScale(2)
 		tt.Frame()
 		// Scroll Settings AI tab down so the 1-Click MCP client setup section is clearly visible.
-		tt.Move(690, 480)
+		tt.MoveTo(pt(690, 480))
 		for range 12 {
 			if r, ok := tt.Find("Cursor"); ok && r.Y >= 240 && r.Y <= 620 {
 				break
 			}
-			tt.Wheel(690, 480, 0, 90)
+			tt.Wheel(pt(690, 480), 0, 90, false, 0)
 			tt.Advance(300 * time.Millisecond)
 			tt.Frame()
 		}
@@ -874,11 +885,11 @@ func TestPasswordInputToggleAndPasteSanitize(t *testing.T) {
 	var pw, pending string
 	show := false
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).FillWidth().Padding(8).Children(func() {
-			app.renderPasswordInput(c, "test-pw", &pw, &show, &pending, "Password", true)
+	tt := ui.NewTester(app.reactiveTestView(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(8)).Children(func() {
+			app.renderPasswordInput("test-pw", &pw, &show, &pending, "Password", true)
 		})
-	}, 420, 120)
+	}), 420, 120)
 
 	// Paste with trailing CRLF should strip line breaks while keeping characters intact.
 	tt.Click("Password")
@@ -1000,5 +1011,16 @@ func TestCalendarMonthShowsISOWeeksAndJumpsToWeek(t *testing.T) {
 	}
 	if _, kw := app.calCursor.ISOWeek(); kw != 51 {
 		t.Fatalf("expected calCursor in ISO week 51, got week %d (%s)", kw, app.calCursor.Format("2006-01-02"))
+	}
+}
+
+func pt(x, y float32) ui.Point { return ui.Point{X: x, Y: y} }
+
+func (a *App) reactiveTestView(fn func()) func() {
+	return func() {
+		ui.DynamicOn(func() uint64 { return a.revSignal().Get() }, func(_ uint64) {
+			a.syncSignals()
+			fn()
+		})
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/ai"
@@ -35,15 +36,15 @@ type subsState struct {
 	archivingSender string
 }
 
-var avatarPalette = []ui.Color{
-	ui.RGB(45, 118, 210), // Ocean Blue
-	ui.RGB(34, 139, 126), // Teal
-	ui.RGB(108, 92, 198), // Indigo
-	ui.RGB(184, 92, 56),  // Terracotta
-	ui.RGB(48, 138, 86),  // Forest
-	ui.RGB(158, 72, 138), // Plum
-	ui.RGB(178, 124, 34), // Ochre
-	ui.RGB(72, 110, 152), // Slate Steel
+var avatarPalette = []s.Color{
+	s.RGB(45, 118, 210), // Ocean Blue
+	s.RGB(34, 139, 126), // Teal
+	s.RGB(108, 92, 198), // Indigo
+	s.RGB(184, 92, 56),  // Terracotta
+	s.RGB(48, 138, 86),  // Forest
+	s.RGB(158, 72, 138), // Plum
+	s.RGB(178, 124, 34), // Ochre
+	s.RGB(72, 110, 152), // Slate Steel
 }
 
 func senderInitials(from string) string {
@@ -92,7 +93,7 @@ func senderInitials(from string) string {
 	return "?"
 }
 
-func senderAvatarColor(seed string) ui.Color {
+func senderAvatarColor(seed string) s.Color {
 	key := strings.ToLower(strings.TrimSpace(extractSenderEmail(seed)))
 	if key == "" {
 		key = strings.ToLower(strings.TrimSpace(seed))
@@ -102,7 +103,7 @@ func senderAvatarColor(seed string) ui.Color {
 	return avatarPalette[int(h.Sum32())%len(avatarPalette)]
 }
 
-func (a *App) renderSenderAvatar(c *ui.Context, from string, size float32) {
+func (a *App) renderSenderAvatar(from string, size float32) {
 	initials := senderInitials(from)
 	seed := extractSenderEmail(from)
 	if seed == "" {
@@ -113,8 +114,9 @@ func (a *App) renderSenderAvatar(c *ui.Context, from string, size float32) {
 	if fontSize < 10 {
 		fontSize = 10
 	}
-	ui.Box(c).Size(size, size).Radius(size/2).Background(bg).Center().Shrink(0).Children(func() {
-		ui.Text(c, initials).FontSize(fontSize).Bold().TextColor(ui.RGB(255, 255, 255)).SingleLine()
+	// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Box().Style(s.Width(size), s.Height(size), s.Radius(size/2), s.Background(bg), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
+		ui.Text(initials).Style(s.FontSize(fontSize), s.FontWeight(s.Bold), s.TextColor(s.RGB(255, 255, 255)), s.SingleLine(true))
 	})
 }
 
@@ -273,31 +275,31 @@ func (a *App) snoozeMailsBatch(ctx context.Context, ids []string, until time.Tim
 	}()
 }
 
-func (a *App) renderSnoozeMenuContent(c *ui.Context, msgID string, snoozedUntil int64, closeFn func()) {
-	a.renderSnoozeMenuForIDs(c, []string{msgID}, snoozedUntil > time.Now().Unix(), closeFn)
+func (a *App) renderSnoozeMenuContent(msgID string, snoozedUntil int64, closeFn func()) {
+	a.renderSnoozeMenuForIDs([]string{msgID}, snoozedUntil > time.Now().Unix(), closeFn)
 }
 
-func (a *App) renderSnoozeMenuForIDs(c *ui.Context, ids []string, anySnoozed bool, closeFn func()) {
-	t := c.Theme()
-	ui.Column(c).MinWidth(220).Padding(8).Gap(4).Background(t.Surface).Radius(8).Border(1, t.Border).Children(func() {
-		ui.Text(c, a.tr("Später erinnern", "Snooze until")).FontSize(11.5).Bold().TextColor(t.TextMuted).Padding(2, 6)
+func (a *App) renderSnoozeMenuForIDs(ids []string, anySnoozed bool, closeFn func()) {
+	ui.Column().Style(s.MinWidth(220), s.Padding(8), s.Gap(4), s.Background(s.Palette.Surface), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
+		ui.Text(a.tr("Später erinnern", "Snooze until")).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.Padding(2, 6))
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, p := range nextSnoozePresets(time.Now(), a.uiLang()) {
 			pr := p
-			if ui.Button(c.Key("snz-p-"+pr.ID), pr.Label).FillWidth().Padding(4, 8).Clicked() {
+			ui.Button(pr.Label).Key("snz-p-"+pr.ID).Style(s.Width(s.Fill), s.Padding(4, 8)).OnClick(func() {
 				if closeFn != nil {
 					closeFn()
 				}
 				a.snoozeMailsBatch(context.Background(), ids, pr.Until)
-			}
+			})
 		}
 		if anySnoozed {
-			ui.Divider(c)
-			if ui.Button(c.Key("snz-clear"), a.tr("Zurückstellung aufheben", "Unsnooze")).FillWidth().Padding(4, 8).TextColor(t.Accent).Clicked() {
+			ui.Divider()
+			ui.Button(a.tr("Zurückstellung aufheben", "Unsnooze")).Key("snz-clear").Style(s.Width(s.Fill), s.Padding(4, 8), s.TextColor(s.Palette.Accent)).OnClick(func() {
 				if closeFn != nil {
 					closeFn()
 				}
 				a.snoozeMailsBatch(context.Background(), ids, time.Time{})
-			}
+			})
 		}
 	})
 }
@@ -306,15 +308,15 @@ func (a *App) appendSnoozeMenuItems(menu *ui.Menu, ids []string, anySnoozed bool
 	ctx := context.Background()
 	for _, p := range nextSnoozePresets(time.Now(), a.uiLang()) {
 		pr := p
-		if menu.Item(pr.Label).ID("snooze-" + pr.ID).Chosen() {
+		menu.Item(pr.Label).ID("snooze-" + pr.ID).OnClick(func() {
 			a.snoozeMailsBatch(ctx, ids, pr.Until)
-		}
+		})
 	}
 	if anySnoozed {
 		menu.Separator()
-		if menu.Item(a.tr("Zurückstellung aufheben", "Unsnooze")).ID("snooze-clear").Chosen() {
+		menu.Item(a.tr("Zurückstellung aufheben", "Unsnooze")).ID("snooze-clear").OnClick(func() {
 			a.snoozeMailsBatch(ctx, ids, time.Time{})
-		}
+		})
 	}
 }
 
@@ -508,95 +510,111 @@ func (a *App) SendQuickReply(ctx context.Context, msg *backend.MessageDetail) {
 	a.sendPreparedCompose(ctx, req, backend.NewIdempotencyKey(), "", "", false, "", "", "", "", 0, &backup)
 }
 
-func (a *App) renderInlineQuickReplyCard(c *ui.Context, msg *backend.MessageDetail) {
+func (a *App) renderInlineQuickReplyCard(msg *backend.MessageDetail) {
 	if msg == nil || a.readOnly || a.isDraftsMessage(msg) {
 		return
 	}
 	if a.quickReply.msgID != msg.ID {
 		a.resetQuickReply(msg.ID)
 	}
-	t := c.Theme()
+
 	phone := a.isPhone()
 	own := a.accountAllEmails(msg.AccountID)
 	target := shortSender(replyRecipient(msg, own))
-	ui.Column(c.Key("qr-card")).FillWidth().Padding(12).Radius(10).Background(t.Surface).Border(1, t.Border).Gap(8).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconReply).Size(13, 13).TextColor(t.TextMuted).Shrink(0)
-			ui.Text(c, a.tr("Schnellantwort an ", "Quick reply to ")+target).FontSize(12).Bold().TextColor(t.TextMuted).Grow(1).MinWidth(0).SingleLine()
+	ui.Column().Key("qr-card").Style(s.Width(s.Fill), s.Padding(12), s.Radius(10), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Icon(iconReply).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+			ui.Text(a.tr("Schnellantwort an ", "Quick reply to ")+target).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 			if a.cfg.Features.Assistant && !detailIsEncrypted(*msg) {
 				aiLbl := a.tr("Vorschläge", "Suggestions")
 				if a.quickReply.aiLoading {
 					aiLbl = a.tr("Läuft…", "Thinking…")
 				}
-				aiBtn := iconLabelBtn(c.Key("qr-ai-btn"), iconSparkles, aiLbl, false, a.tr("3 kurze Antwortvorschläge per KI erzeugen", "Generate 3 quick reply suggestions with AI"))
+				aiBtn := iconLabelBtn("qr-ai-btn", iconSparkles, aiLbl, false, a.tr("3 kurze Antwortvorschläge per KI erzeugen", "Generate 3 quick reply suggestions with AI"))
 				if phone {
-					aiBtn.MinHeight(40).Padding(8, 12)
+					aiBtn.Style(s.MinHeight(40), s.Padding(8, 12))
 				} else {
-					aiBtn.Padding(2, 8)
+					aiBtn.Style(s.Padding(2, 8))
 				}
-				if aiBtn.Clicked() && !a.quickReply.aiLoading {
-					a.RunQuickReplySuggestions(context.Background(), msg)
-				}
+				aiBtn.OnClick(func() {
+					if !a.quickReply.aiLoading {
+						a.RunQuickReplySuggestions(context.Background(), msg)
+						a.notifyUI()
+					}
+				})
 			}
-			popBtn := iconBtn(c.Key("qr-popout"), iconExternal, a.tr("Im großen Antwort-Fenster öffnen", "Open full reply editor"), t.TextMuted, false)
+			popBtn := iconBtn("qr-pop-btn", iconExternal, a.tr("Im großen Antwort-Fenster öffnen", "Open full reply editor"), s.Palette.TextMuted, false)
 			if phone {
-				popBtn.MinHeight(40).Padding(8, 12)
+				popBtn.Style(s.MinHeight(40), s.Padding(8, 12))
 			}
-			if popBtn.Clicked() {
+			popBtn.OnClick(func() {
 				draft := a.quickReply.body
 				a.quickReply.body = ""
 				a.OpenComposeReply(msg, draft)
-			}
+				a.notifyUI()
+			})
 		})
 
 		if a.quickReply.aiErr != "" {
-			ui.Text(c, a.quickReply.aiErr).FontSize(11.5).TextColor(t.Danger)
+			ui.Text(a.quickReply.aiErr).Style(s.FontSize(11.5), s.TextColor(s.Palette.Danger))
 		}
 		if len(a.quickReply.suggestions) > 0 {
-			ui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				for i, sug := range a.quickReply.suggestions {
 					idx := i
 					sText := sug
-					chip := ui.Button(c.Key(fmt.Sprintf("qr-chip-%d", idx)), truncateText(sText, 64)).Tooltip(sText)
+					chip := ui.Button(truncateText(sText, 64)).Key(fmt.Sprintf("qr-chip-%d", idx)).Tooltip(sText)
 					if phone {
-						chip.MinHeight(40).Padding(8, 12)
+						chip.Style(s.MinHeight(40), s.Padding(8, 12))
 					} else {
-						chip.Padding(3, 9)
+						chip.Style(s.Padding(3, 9))
 					}
-					if chip.Clicked() {
+					chip.OnClick(func() {
 						a.quickReply.body = sText
-					}
+						a.notifyUI()
+					})
 				}
 			})
 		}
 
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.End).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.End)).Children(func() {
 			ph := a.tr("Kurze Antwort… (⌘↩)", "Quick reply… (⌘↩)")
 			sendTip := a.tr("Schnellantwort senden (⌘↩)", "Send quick reply (⌘↩)")
 			if phone {
 				ph = a.tr("Kurze Antwort…", "Quick reply…")
 				sendTip = a.tr("Schnellantwort senden", "Send quick reply")
 			}
-			inp := ui.TextArea(c.Key("qr-input"), &a.quickReply.body).
+			qrSig := a.strSig(&a.quickReply.body)
+			inp := a.textArea(&a.quickReply.body).
 				Placeholder(ph).
-				CaretWidth(2).
-				Grow(1).MinWidth(0).MinHeight(0).Lines(1, 5)
-			canSend := !a.quickReply.sending && strings.TrimSpace(a.quickReply.body) != ""
-			sendBtn := iconLabelBtn(c.Key("qr-send"), iconSend, a.tr("Senden", "Send"), true, sendTip)
+				Lines(1, 5).Key("qr-input").
+				Style(s.CaretWidth(2), s.Grow(1), s.MinWidth(0), s.MinHeight(0))
+			if !phone {
+				inp.OnShortcut(ui.Cmd, ui.KeyEnter, func() {
+					if !a.quickReply.sending && strings.TrimSpace(a.quickReply.body) != "" {
+						a.SendQuickReply(context.Background(), msg)
+						a.notifyUI()
+					}
+				})
+			}
+			sendBtn := iconLabelBtn("qr-send-btn", iconSend, a.tr("Senden", "Send"), true, sendTip)
 			if phone {
-				sendBtn.MinHeight(40).Padding(8, 14)
+				sendBtn.Style(s.MinHeight(40), s.Padding(8, 14))
 			}
-			if !canSend {
-				sendBtn.Disabled(true)
-			}
-			if (sendBtn.Clicked() || (canSend && !phone && inp.Shortcut(ui.Cmd, ui.KeyEnter))) && canSend {
-				a.SendQuickReply(context.Background(), msg)
-			}
+			sendBtn.Disabled(func() bool {
+				return a.quickReply.sending || strings.TrimSpace(qrSig.Get()) == ""
+			})
+			sendBtn.OnClick(func() {
+				if !a.quickReply.sending && strings.TrimSpace(a.quickReply.body) != "" {
+					a.SendQuickReply(context.Background(), msg)
+					a.notifyUI()
+				}
+			})
 		})
 	})
 }
 
-func (a *App) renderReaderPrivacyPill(c *ui.Context, msg *backend.MessageDetail) {
+func (a *App) renderReaderPrivacyPill(msg *backend.MessageDetail) {
 	if msg == nil || a.readerBody.MsgID != msg.ID {
 		return
 	}
@@ -605,7 +623,7 @@ func (a *App) renderReaderPrivacyPill(c *ui.Context, msg *backend.MessageDetail)
 	if px <= 0 && blk <= 0 {
 		return
 	}
-	t := c.Theme()
+
 	var parts []string
 	if px > 0 {
 		if px == 1 {
@@ -621,41 +639,38 @@ func (a *App) renderReaderPrivacyPill(c *ui.Context, msg *backend.MessageDetail)
 			parts = append(parts, a.trf("%d externe Bilder geschützt", "%d remote images blocked", blk))
 		}
 	}
-	fg := t.Success
-	bg := withAlpha(t.Success, 0.13)
+	fg := s.Palette.Success
+	bg := withAlpha(s.Palette.Success, 0.13)
 	if px == 0 {
-		fg = t.TextMuted
-		bg = t.Surface
+		fg = s.Palette.TextMuted
+		bg = s.Palette.Surface
 	}
-	ui.Row(c.Key("rdr-privacy-pill")).Padding(2, 8).Radius(999).Background(bg).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Icon(c, iconShieldChk).Size(11, 11).TextColor(fg)
-		ui.Text(c, strings.Join(parts, " · ")).FontSize(11).Bold().TextColor(fg).SingleLine()
+	ui.Row().Key("rdr-privacy-pill").Style(s.Padding(2, 8), s.Radius(999), s.Background(bg), s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		ui.Icon(iconShieldChk).Style(s.Width(11), s.Height(11), s.TextColor(fg))
+		ui.Text(strings.Join(parts, " · ")).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(fg), s.SingleLine(true))
 	})
 }
 
-func (a *App) renderWaitingFollowUpBanner(c *ui.Context, msg *backend.MessageDetail) {
+func (a *App) renderWaitingFollowUpBanner(msg *backend.MessageDetail) {
 	if msg == nil || !a.waitingReplyIDs[msg.ID] || a.readOnly {
 		return
 	}
-	t := c.Theme()
+
 	phone := a.isPhone()
-	banner := ui.Row(c.Key("wait-followup-banner")).FillWidth().Padding(8, 12).Radius(8).Background(withAlpha(t.Warning, 0.12)).
-		Border(1, withAlpha(t.Warning, 0.40)).Gap(8).AlignItems(ui.Center)
-	if phone {
-		banner.Wrap()
-	}
+	banner := ui.Row().Key("wait-followup-banner").Style(s.Width(s.Fill), s.Padding(8, 12), s.Radius(8), s.Background(withAlpha(s.Palette.Warning, 0.12)), s.BorderWidth(1), s.BorderColor(withAlpha(s.Palette.
+		Warning, 0.40)), s.Gap(8), s.Align(s.Center), s.Wrap(phone))
 	banner.Children(func() {
-		ui.Icon(c, iconClock).Size(14, 14).TextColor(t.Warning).Shrink(0)
-		ui.Text(c, a.trf(
+		ui.Icon(iconClock).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.Warning), s.NoShrink(true))
+		ui.Text(a.trf(
 			"Wartet auf Antwort (gesendet %s) — noch keine Rückmeldung im Thread.",
 			"Waiting for reply (sent %s) — no response in this thread yet.",
 			formatRelTimeLang(msg.Date, a.uiLang()),
-		)).FontSize(12).Bold().TextColor(t.Text).Grow(1).MinWidth(0)
-		followBtn := iconLabelBtn(c.Key("wait-followup-btn"), iconReply, a.tr("Nachfassen", "Follow up"), false, a.tr("Freundliche Erinnerung im Antwort-Fenster öffnen", "Open gentle follow-up in reply editor"))
+		)).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text), s.Grow(1), s.MinWidth(0))
+		followBtn := iconLabelBtn("wait-followup-btn", iconReply, a.tr("Nachfassen", "Follow up"), false, a.tr("Freundliche Erinnerung im Antwort-Fenster öffnen", "Open gentle follow-up in reply editor"))
 		if phone {
-			followBtn.MinHeight(40).Padding(8, 12)
+			followBtn.Style(s.MinHeight(40), s.Padding(8, 12))
 		}
-		if followBtn.Clicked() {
+		followBtn.OnClick(func() {
 			own := a.accountAllEmails(msg.AccountID)
 			peer := shortSender(replyRecipient(msg, own))
 			template := a.trf(
@@ -664,7 +679,7 @@ func (a *App) renderWaitingFollowUpBanner(c *ui.Context, msg *backend.MessageDet
 				peer,
 			)
 			a.OpenComposeReply(msg, template)
-		}
+		})
 	})
 }
 
@@ -705,48 +720,57 @@ func (a *App) OpenSubscriptionsModal(ctx context.Context) {
 	}()
 }
 
-func (a *App) renderSubscriptionsModal(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderSubscriptionsModal() {
 	phone := a.isPhone()
-	a.modal(c, &a.subs.open, func() {
-		ui.Column(c.Key("subs-modal")).Width(a.modalW(660)).MaxHeight(a.modalH(c, 560)).Padding(18).Radius(12).Background(t.Surface).Border(1, t.Border).Gap(10).Children(func() {
-			a.modalHeader(c, "subs-close", iconMailOpen,
+	a.modal(&a.subs.open, func() {
+		// TODO(mygo 1.0): .Width(a.modalW(660)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .MaxHeight(a.modalH(560)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Key("subs-modal").Style(s.Width(a.modalW(660)), s.MaxHeight(a.modalH(560)), s.Padding(18), s.Radius(12), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(10)).Children(func() {
+			a.modalHeader("subs-close", iconMailOpen,
 				a.tr("Abos & Newsletter aufräumen", "Subscriptions & Newsletter Cleanup"),
 				a.tr("Absender in deinem Postfach mit aktivem List-Unsubscribe-Header.", "Senders in your mailbox with a List-Unsubscribe header."),
 				func() {
-					refBtn := iconBtn(c.Key("subs-refresh"), iconRefresh, a.tr("Aktualisieren", "Refresh"), ui.Color{}, false)
+					refBtn := iconBtn("subs-refresh", iconRefresh, a.tr("Aktualisieren", "Refresh"), s.Color{}, false)
 					if phone {
-						refBtn.MinHeight(40).Padding(8, 10)
+						refBtn.Style(s.MinHeight(40), s.Padding(8, 10))
 					}
-					if refBtn.Clicked() && !a.subs.loading {
-						a.OpenSubscriptionsModal(context.Background())
-					}
+					refBtn.OnClick(func() {
+						if !a.subs.loading {
+							a.OpenSubscriptionsModal(context.Background())
+							a.notifyUI()
+						}
+					})
 				}, func() {
 					a.subs.open = false
+					a.notifyUI()
 				})
-			ui.Divider(c)
+			ui.Divider()
 
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.subs.loading {
-				ui.Row(c).FillWidth().Padding(24).Center().Gap(8).Children(func() {
-					ui.Spinner(c)
-					ui.Text(c, a.tr("Durchsuche Newsletter-Header…", "Scanning newsletter headers…")).FontSize(12.5).TextColor(t.TextMuted)
+				ui.Row().Style(s.Width(s.Fill), s.Padding(24), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
+					ui.Spinner()
+					ui.Text(a.tr("Durchsuche Newsletter-Header…", "Scanning newsletter headers…")).Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted))
 				})
 				return
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.subs.err != "" {
-				ui.Text(c, a.subs.err).FontSize(12).TextColor(t.Danger)
+				ui.Text(a.subs.err).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
 				return
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(a.subs.items) == 0 {
-				ui.Column(c).FillWidth().Padding(24).Center().Gap(6).Children(func() {
-					ui.Text(c, a.tr("Keine offenen Newsletter-Abos gefunden", "No active newsletter subscriptions found")).FontSize(13).Bold()
-					ui.Text(c, a.tr("Nur geladene Mails außerhalb von Archiv & Papierkorb werden berücksichtigt.", "Only downloaded messages outside Archive & Trash are counted.")).FontSize(12).TextColor(t.TextMuted)
+				ui.Column().Style(s.Width(s.Fill), s.Padding(24), s.Align(s.Center), s.Justify(s.Center), s.Gap(6)).Children(func() {
+					ui.Text(a.tr("Keine offenen Newsletter-Abos gefunden", "No active newsletter subscriptions found")).Style(s.FontSize(13), s.FontWeight(s.Bold))
+					ui.Text(a.tr("Nur geladene Mails außerhalb von Archiv & Papierkorb werden berücksichtigt.", "Only downloaded messages outside Archive & Trash are counted.")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 				})
 				return
 			}
 
-			ui.Scroll(c.Key("subs-scroll")).FillWidth().Grow(1).MinHeight(120).Children(func() {
-				ui.Column(c).FillWidth().Gap(6).Children(func() {
+			ui.ScrollView().Key("subs-scroll").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(120)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+					// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					for _, sub := range a.subs.items {
 						item := sub
 						name := strings.TrimSpace(item.SenderName)
@@ -756,53 +780,56 @@ func (a *App) renderSubscriptionsModal(c *ui.Context) {
 						rowKey := item.AccountID + "-" + item.SenderEmail
 						meta := fmt.Sprintf("%s · %s", item.SenderEmail, a.trf("%d Mails (%d ungelesen)", "%d emails (%d unread)", item.Count, item.UnreadCount))
 						renderHeader := func() {
-							a.renderSenderAvatar(c, name+" <"+item.SenderEmail+">", 30)
-							ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-								ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-									ui.Text(c, name).FontSize(12.5).Bold().SingleLine().MinWidth(0)
+							a.renderSenderAvatar(name+" <"+item.SenderEmail+">", 30)
+							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+								ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+									ui.Text(name).Style(s.FontSize(12.5), s.FontWeight(s.Bold), s.SingleLine(true), s.MinWidth(0))
 									if item.OneClick {
-										miniTag(c, "One-Click", t.Success, withAlpha(t.Success, 0.14))
+										miniTag("One-Click", s.Palette.Success, withAlpha(s.Palette.Success, 0.14))
 									}
 								})
-								ui.Text(c, meta).FontSize(11).TextColor(t.TextMuted).SingleLine().MinWidth(0)
+								ui.Text(meta).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0))
 							})
 						}
 						renderActions := func() {
-							unsubBtn := ui.Button(c.Key("sub-unsub-"+rowKey), a.tr("Abmelden", "Unsubscribe"))
+							unsubBtn := ui.Button(a.tr("Abmelden", "Unsubscribe")).Key("sub-unsub-" + rowKey)
 							if phone {
-								unsubBtn.MinHeight(40).Padding(8, 12)
+								unsubBtn.Style(s.MinHeight(40), s.Padding(8, 12))
 							} else {
-								unsubBtn.Padding(4, 10)
+								unsubBtn.Style(s.Padding(4, 10))
 							}
-							if unsubBtn.Clicked() {
+							unsubBtn.OnClick(func() {
 								accID := item.AccountID
 								if accID == "" {
 									accID = a.selectedAccount
 								}
 								a.executeUnsubscribeTarget(context.Background(), accID, item.UnsubscribeHTTPS, item.UnsubscribeMailto, item.OneClick)
-							}
+							})
 							if !a.readOnly && len(item.MessageIDs) > 0 {
-								archBtn := ui.Button(c.Key("sub-arch-"+rowKey), a.trf("Archiv (%d)", "Archive (%d)", len(item.MessageIDs)))
+								archBtn := ui.Button(a.trf("Archiv (%d)", "Archive (%d)", len(item.MessageIDs))).Key("sub-arch-" + rowKey)
 								if phone {
-									archBtn.MinHeight(40).Padding(8, 12)
+									archBtn.Style(s.MinHeight(40), s.Padding(8, 12))
 								} else {
-									archBtn.Padding(4, 10)
+									archBtn.Style(s.Padding(4, 10))
 								}
 								if a.subs.archivingSender != "" {
 									archBtn.Disabled(true)
 								}
-								if archBtn.Clicked() && a.subs.archivingSender == "" {
-									a.archiveSubscription(context.Background(), item)
-								}
+								archBtn.OnClick(func() {
+									if a.subs.archivingSender == "" {
+										a.archiveSubscription(context.Background(), item)
+										a.notifyUI()
+									}
+								})
 							}
 						}
 						if phone {
-							ui.Column(c.Key("sub-row-"+rowKey)).FillWidth().Padding(10, 12).Radius(8).Background(t.Background).Border(1, t.Border).Gap(8).Children(func() {
-								ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(renderHeader)
-								ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(renderActions)
+							ui.Column().Key("sub-row-"+rowKey).Style(s.Width(s.Fill), s.Padding(10, 12), s.Radius(8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(8)).Children(func() {
+								ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(renderHeader)
+								ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Wrap(true), s.Align(s.Center)).Children(renderActions)
 							})
 						} else {
-							ui.Row(c.Key("sub-row-"+rowKey)).FillWidth().Padding(10, 12).Radius(8).Background(t.Background).Border(1, t.Border).Gap(10).AlignItems(ui.Center).Children(func() {
+							ui.Row().Key("sub-row-"+rowKey).Style(s.Width(s.Fill), s.Padding(10, 12), s.Radius(8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(10), s.Align(s.Center)).Children(func() {
 								renderHeader()
 								renderActions()
 							})

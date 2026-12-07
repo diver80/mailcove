@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/diver80/mailcove/internal/backend"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -144,21 +145,22 @@ func (a *App) OpenTeamsScheduling() {
 }
 
 // renderEventTeamsRow offers to plan a new event as a Teams meeting instead of saving it here.
-func (a *App) renderEventTeamsRow(c *ui.Context) {
+func (a *App) renderEventTeamsRow() {
 	if a.eventEditingID != "" {
 		return
 	}
-	t := c.Theme()
-	ui.Column(c.Key("ev-teams")).FillWidth().Gap(6).Padding(8, 10).Radius(8).Background(t.Background).Border(1, t.Border).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, a.tr("Als Teams-Besprechung?", "As a Teams meeting?")).FontSize(11.5).Bold().TextColor(t.TextMuted).Grow(1)
-			if iconLabelBtn(c.Key("ev-teams-open"), iconExternal, a.tr("In Teams planen", "Plan in Teams"), false,
-				a.tr("Öffnet das Teams-Formular mit Titel, Zeit, Notizen und Teilnehmern; gesendet wird in Teams", "Opens Teams' form with title, time, notes and attendees; it is sent from Teams")).Clicked() {
+
+	ui.Column().Key("ev-teams").Style(style.Width(style.Fill), style.Gap(6), style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
+			ui.Text(a.tr("Als Teams-Besprechung?", "As a Teams meeting?")).Style(style.FontSize(11.5), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted), style.Grow(1))
+			// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
+			iconLabelBtn("", iconExternal, a.tr("In Teams planen", "Plan in Teams"), false,
+				a.tr("Öffnet das Teams-Formular mit Titel, Zeit, Notizen und Teilnehmern; gesendet wird in Teams", "Opens Teams' form with title, time, notes and attendees; it is sent from Teams")).OnClick(func() {
 				a.OpenTeamsScheduling()
-			}
+			})
 		})
 		if self := a.teamsSelfAddress(); self != "" {
-			ui.Checkbox(c.Key("ev-teams-self"), &a.eventTeamsSelf, a.trf("Mich selbst einladen (%s), damit der Termin in MailCove erscheint", "Invite myself (%s) so the meeting shows up in MailCove", self))
+			a.checkbox(&a.eventTeamsSelf, a.trf("Mich selbst einladen (%s), damit der Termin in MailCove erscheint", "Invite myself (%s) so the meeting shows up in MailCove", self)).Key("ev-teams-self")
 		}
 	})
 }

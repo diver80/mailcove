@@ -137,8 +137,10 @@ func TestSingleKeysDriveTheListHeadless(t *testing.T) {
 
 	// "/" focuses search; letters then type text instead of triggering shortcuts.
 	press(0, ui.KeySlash)
-	tt.TypeKey(0, ui.KeyJ, "j")
-	tt.TypeKey(0, ui.KeyX, "x")
+	tt.Key(0, ui.KeyJ)
+	tt.Type("j")
+	tt.Key(0, ui.KeyX)
+	tt.Type("x")
 	loop.drain()
 	tt.Frame()
 	if app.searchQuery != "jx" || app.selectedID != "" || len(app.checkedIDs) != 0 {
@@ -333,7 +335,8 @@ func TestMovePickerKeyboardHeadless(t *testing.T) {
 		t.Fatalf("v must open the picker, open=%v", app.moveOpen)
 	}
 	for _, r := range "arch" {
-		tt.TypeKey(0, ui.KeyA+ui.Key(r-'a'), string(r))
+		tt.Key(0, ui.KeyA+ui.Key(r-'a'))
+		tt.Type(string(r))
 	}
 	loop.drain()
 	tt.Frame()

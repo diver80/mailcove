@@ -53,10 +53,10 @@ func TestDirectAccountFormSyncLimitSwitchAndAliases(t *testing.T) {
 	// The form starts compact and expands advanced settings (sync limit, switch, aliases) on click.
 	d.accSyncLimit = ""
 	app.opts.Direct = struct{ DirectController }{}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(app.reactiveTestView(func() {
 		app.winW, app.winH = 380, 760
-		app.renderDirectMailTab(c)
-	}, 380, 2400)
+		app.renderDirectMailTab()
+	}), 380, 2400)
 	tt.Frame()
 	if tt.HasText("Emails synced per folder") {
 		t.Fatalf("advanced fields should be collapsed by default: %v", tt.Texts())
@@ -96,9 +96,9 @@ func TestCalendarSourcesSwitchAndColor(t *testing.T) {
 	app := newParityApp(t, fd, nil)
 	app.direct.icsFeeds = []config.ICalFeedConfig{{ID: "feed1", Name: "Feiertage", URL: "https://example.org/f.ics", Color: "#73daca", Enabled: true}}
 	app.direct.carddavList = []config.DAVAccountConfig{{ID: "dav1", Name: "Adressen", URL: "https://example.org/dav", Enabled: false}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
 		app.winW, app.winH = 380, 760
-		app.renderDirectCalendarTab(c)
+		app.renderDirectCalendarTab()
 	}, 380, 2400)
 	tt.Frame()
 	n := 0

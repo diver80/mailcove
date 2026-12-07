@@ -165,6 +165,7 @@ func (a *App) SetMailChecked(idx int, checked bool, shiftRange bool) {
 		}
 	}
 	a.lastCheckedIndex = idx
+	a.notifyUI()
 }
 
 func (a *App) ToggleMailChecked(idx int, shiftRange bool) {
@@ -182,6 +183,7 @@ func (a *App) SelectAllVisibleMails() {
 	for _, origIdx := range a.visibleMessageIndices() {
 		a.checkedIDs[a.messages[origIdx].ID] = true
 	}
+	a.notifyUI()
 }
 
 func (a *App) AllVisibleMailsChecked() bool {
@@ -211,6 +213,7 @@ func (a *App) ToggleSelectAllVisibleMails() {
 func (a *App) ClearMailSelection() {
 	a.checkedIDs = make(map[string]bool)
 	a.lastCheckedIndex = -1
+	a.notifyUI()
 }
 
 type actionTarget struct {
@@ -493,6 +496,7 @@ func (a *App) OpenQuickRuleForMessages(msgs []backend.MessageHeader) {
 	a.quickRuleConfirmSig = ""
 	a.selectQuickRuleAccount(acc)
 	a.quickRuleOpen = true
+	a.notifyUI()
 }
 
 // selectQuickRuleAccount restricts the wizard to one account and re-derives the draft from that
@@ -954,6 +958,7 @@ func (a *App) SaveAndApplyQuickRule(ctx context.Context) {
 			"Breite Regel mit destruktiver Aktion: Bitte Warnungen prüfen und „Breite Regel bestätigen“ klicken – oder die Regel eingrenzen.",
 			"Broad rule with a destructive action: review the warnings and click “Confirm broad rule” – or narrow the rule.",
 		)
+		a.notifyUI()
 		return
 	}
 

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/backend"
@@ -275,87 +276,99 @@ func activityRows(list []mailengine.ActivityEntry, expanded map[string]bool) [][
 	return rows
 }
 
-func (a *App) renderActivityWorkspace(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderActivityWorkspace() {
 	ac := &a.activity
 	if !ac.loaded && !ac.loading {
 		a.LoadActivity(context.Background(), false)
 	}
-	ui.Column(c).Fill().Background(t.Background).Children(func() {
-		ui.Column(c).FillWidth().Padding(10, 14).Gap(8).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-			ui.Row(c).FillWidth().Gap(10).Wrap().AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(28, 28).Radius(8).Background(withAlpha(t.Accent, 0.14)).Center().Shrink(0).Children(func() {
-					ui.Icon(c, iconActivity).Size(15, 15).TextColor(t.Accent)
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(10, 14), s.Gap(8), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ui.Box().Style(s.Width(28), s.Height(28), s.Radius(8), s.Background(withAlpha(s.Palette.Accent, 0.14)), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
+					ui.Icon(iconActivity).Style(s.Width(15), s.Height(15), s.TextColor(s.Palette.Accent))
 				})
-				ui.Text(c, a.tr("Aktivität", "Activity")).FontSize(15).Bold().Grow(1)
-				sf := ui.SearchField(c.Key("act-search"), &ac.search).Placeholder(a.tr("Betreff, Absender, Regel…", "Subject, sender, rule…")).Width(260)
-				if sf.Submitted() || strings.TrimSpace(ac.search) != ac.lastQuery {
+				ui.Text(a.tr("Aktivität", "Activity")).Style(s.FontSize(15), s.FontWeight(s.Bold), s.Grow(1))
+				sf := a.searchField(&ac.search, func(v string) {
+					if strings.TrimSpace(v) != ac.lastQuery {
+						a.LoadActivity(context.Background(), false)
+					}
+				}).Placeholder(a.tr("Betreff, Absender, Regel…", "Subject, sender, rule…"))
+				sf.Key("act-search").Style(s.Width(260))
+				sf.OnSubmit(func() {
 					a.LoadActivity(context.Background(), false)
-				}
-				if iconBtn(c.Key("act-refresh"), iconRefresh, a.tr("Aktualisieren", "Refresh"), ui.Color{}, false).Clicked() {
+				})
+				iconBtn("act-refresh", iconRefresh, a.tr("Aktualisieren", "Refresh"), s.Color{}, false).OnClick(func() {
 					a.LoadActivity(context.Background(), false)
-				}
+				})
 			})
 			// What the log covers, so nobody looks here for what happened elsewhere.
-			ui.Row(c.Key("act-scope")).FillWidth().Gap(8).Padding(6, 10).Radius(6).AlignItems(ui.Center).
-				Background(t.Surface).Border(1, t.Border).Children(func() {
-				ui.Icon(c, iconHelp).Size(14, 14).TextColor(t.TextMuted).Shrink(0)
-				ui.Text(c, a.tr(
+			ui.Row().Key("act-scope").Style(s.Width(s.Fill), s.Gap(8), s.Padding(6, 10), s.Radius(6), s.Align(s.Center), s.Background(s.Palette.
+				Surface), s.BorderWidth(1), s.BorderColor(s.Palette.
+				Border)).Children(func() {
+				ui.Icon(iconHelp).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+				ui.Text(a.tr(
 					"Zeigt nur die Mail-Aktivitäten in MailCove auf diesem Gerät. Was in anderen Mail-Programmen, im Webmail oder auf anderen Geräten passiert, erscheint hier nicht. Einträge werden nach 90 Tagen gelöscht.",
 					"Shows only the mail activity in MailCove on this device. What happens in other mail apps, webmail or on other devices does not appear here. Entries are deleted after 90 days.",
-				)).FontSize(11.5).TextColor(t.TextMuted).Grow(1).MinWidth(0)
+				)).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0))
 			})
-			ui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				a.activityKinds() // makes sure the defaults are set
+				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for _, f := range activityFilters {
 					on := !ac.off[f.key]
-					bg, fg, border := t.Surface, t.TextMuted, t.Border
+					bg, fg, border := s.Palette.Surface, s.Palette.TextMuted, s.Palette.Border
 					if on {
-						bg, fg, border = withAlpha(t.Accent, 0.16), t.Accent, withAlpha(t.Accent, 0.5)
+						bg, fg, border = withAlpha(s.Palette.Accent, 0.16), s.Palette.Accent, withAlpha(s.Palette.Accent, 0.5)
 					}
 					lbl := a.tr(f.de, f.en)
 					if on {
 						lbl = "✓ " + lbl
 					}
-					chip := ui.Button(c.Key("act-chip-"+f.key), lbl).Padding(3, 10).Radius(999).Background(bg).Border(1, border).TextColor(fg)
-					if chip.Clicked() {
+					chip := ui.Button(lbl).Key("act-chip-"+f.key).Style(s.Padding(3, 10), s.Radius(999), s.Background(bg), s.BorderWidth(1), s.BorderColor(border), s.TextColor(fg))
+					// TODO(mygo 1.0): this handler changes ac.off[f.key], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+					chip.OnClick(func() {
 						ac.off[f.key] = on
 						a.LoadActivity(context.Background(), false)
-					}
+					})
 				}
 			})
 		})
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if ac.err != "" {
-			ui.Text(c, ac.err).FontSize(12).TextColor(t.Danger).Padding(10, 14)
+			ui.Text(ac.err).Style(s.FontSize(12), s.TextColor(s.Palette.Danger), s.Padding(10, 14))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if ac.loaded && len(ac.list) == 0 {
-			ui.Column(c).Fill().Center().Padding(28).Gap(8).Children(func() {
-				ui.Icon(c, iconActivity).Size(28, 28).TextColor(t.TextMuted)
-				ui.Text(c, a.tr("Noch keine Aktivität", "No activity yet")).FontSize(14).Bold()
-				ui.Text(c, a.tr("Sobald du hier Mails liest, verschiebst, löschst oder sendest, erscheint es in dieser Liste.", "Once you read, move, delete or send mails here, it shows up in this list.")).FontSize(12).TextColor(t.TextMuted)
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(28), s.Gap(8)).Children(func() {
+				ui.Icon(iconActivity).Style(s.Width(28), s.Height(28), s.TextColor(s.Palette.TextMuted))
+				ui.Text(a.tr("Noch keine Aktivität", "No activity yet")).Style(s.FontSize(14), s.FontWeight(s.Bold))
+				ui.Text(a.tr("Sobald du hier Mails liest, verschiebst, löschst oder sendest, erscheint es in dieser Liste.", "Once you read, move, delete or send mails here, it shows up in this list.")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			})
 			return
 		}
 
-		ui.Scroll(c.Key("act-scroll")).TrackScroll(&a.widgets.activityScroll).Fill().Children(func() {
-			ui.Column(c).FillWidth().Padding(4, 14, 14, 14).Children(func() {
+		ui.ScrollView().Key("act-scroll").TrackScroll(ensureScroll(&a.widgets.activityScroll)).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(4, 14, 14, 14)).Children(func() {
 				day := ""
+				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for i, row := range activityRows(ac.list, ac.expanded) {
 					e := row[0]
 					if d := a.activityDayLabel(e.At); d != day {
 						day = d
-						ui.Text(c, d).FontSize(12).Bold().TextColor(t.TextMuted).Padding(12, 0, 4, 0)
+						ui.Text(d).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.Padding(12, 0, 4, 0))
 					}
-					a.renderActivityRow(c, i, row)
+					a.renderActivityRow(i, row)
 				}
 				if ac.more {
-					ui.Row(c).FillWidth().Padding(10, 0).Children(func() {
-						ui.Spacer(c)
-						if ui.Button(c.Key("act-more"), a.tr("Ältere laden", "Load older")).Clicked() && !ac.loading {
-							a.LoadActivity(context.Background(), true)
-						}
-						ui.Spacer(c)
+					ui.Row().Style(s.Width(s.Fill), s.Padding(10, 0)).Children(func() {
+						ui.Spacer()
+						ui.Button(a.tr("Ältere laden", "Load older")).Key("act-more").OnClick(func() {
+							if !ac.loading {
+								a.LoadActivity(context.Background(), true)
+							}
+						})
+						ui.Spacer()
 					})
 				}
 			})
@@ -363,21 +376,20 @@ func (a *App) renderActivityWorkspace(c *ui.Context) {
 	})
 }
 
-func (a *App) renderActivityRow(c *ui.Context, i int, row []mailengine.ActivityEntry) {
-	t := c.Theme()
+func (a *App) renderActivityRow(i int, row []mailengine.ActivityEntry) {
 	ac := &a.activity
 	e := row[0]
 	verb, icon := a.activityVerb(e)
-	clr := t.TextMuted
+	clr := s.Palette.TextMuted
 	switch e.Kind {
 	case mailengine.ActivityTrash, mailengine.ActivityDelete, mailengine.ActivitySpam:
-		clr = t.Danger
+		clr = s.Palette.Danger
 	case mailengine.ActivitySend, mailengine.ActivitySchedule:
-		clr = t.Success
+		clr = s.Palette.Success
 	case mailengine.ActivityFlag:
-		clr = t.Warning
+		clr = s.Palette.Warning
 	case mailengine.ActivityMove, mailengine.ActivityArchive, mailengine.ActivityRestore:
-		clr = t.Accent
+		clr = s.Palette.Accent
 	}
 	subject := strings.TrimSpace(e.Subject)
 	if subject == "" && e.Kind != mailengine.ActivityReadAll {
@@ -387,20 +399,20 @@ func (a *App) renderActivityRow(c *ui.Context, i int, row []mailengine.ActivityE
 		verb = a.trf("%s · %d Mails", "%s · %d mails", verb, len(row))
 		subject = a.trf("%s und %d weitere", "%s and %d more", subject, len(row)-1)
 	}
-	ui.Row(c.Key(fmt.Sprintf("act-row-%d", e.ID))).FillWidth().Gap(10).Padding(7, 8).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(withAlpha(t.Border, 0.6)).Children(func() {
-		ui.Text(c, e.At.Format("15:04")).FontSize(11.5).TextColor(t.TextMuted).Width(40).Shrink(0)
-		ui.Icon(c, icon).Size(15, 15).TextColor(clr).Shrink(0)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, verb).FontSize(12).Bold().TextColor(clr).SingleLine().Shrink(0)
+	ui.Row().Key(fmt.Sprintf("act-row-%d", e.ID)).Style(s.Width(s.Fill), s.Gap(10), s.Padding(7, 8), s.Align(s.Center), s.BorderColor(withAlpha(s.Palette.
+		Border, 0.6)), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+		ui.Text(e.At.Format("15:04")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.Width(40), s.NoShrink(true))
+		ui.Icon(icon).Style(s.Width(15), s.Height(15), s.TextColor(clr), s.NoShrink(true))
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(verb).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(clr), s.SingleLine(true), s.NoShrink(true))
 				if subject != "" {
-					ui.Text(c, subject).FontSize(12.5).Bold().TextColor(t.Text).SingleLine().Grow(1).MinWidth(0)
+					ui.Text(subject).Style(s.FontSize(12.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 				} else {
-					ui.Spacer(c)
+					ui.Spacer()
 				}
 				if src := a.activitySourceLabel(e); src != "" {
-					miniTag(c, src, t.Accent, withAlpha(t.Accent, 0.14))
+					miniTag(src, s.Palette.Accent, withAlpha(s.Palette.Accent, 0.14))
 				}
 			})
 			var meta []string
@@ -424,33 +436,36 @@ func (a *App) renderActivityRow(c *ui.Context, i int, row []mailengine.ActivityE
 				meta = append(meta, acc)
 			}
 			if len(meta) > 0 {
-				ui.Text(c, strings.Join(meta, " · ")).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+				ui.Text(strings.Join(meta, " · ")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 			}
 		})
 		if len(row) > 1 {
-			if ui.Button(c.Key(fmt.Sprintf("act-exp-%d", e.ID)), a.tr("Einzeln zeigen", "Show each")).Padding(2, 8).Clicked() {
+			ui.Button(a.tr("Einzeln zeigen", "Show each")).Key(fmt.Sprintf("act-exp-%d", e.ID)).Style(s.Padding(2, 8)).OnClick(func() {
 				if ac.expanded == nil {
 					ac.expanded = map[string]bool{}
 				}
 				ac.expanded[e.Batch] = true
-			}
+				a.notifyUI()
+			})
 			return
 		}
 		if activityUndoable(e) && !a.readOnly {
 			undone := ac.undoneIDs[e.ID]
-			b := iconLabelBtn(c.Key(fmt.Sprintf("act-undo-%d", e.ID)), iconUndo, a.tr("Rückgängig", "Undo"), false,
+			b := iconLabelBtn(fmt.Sprintf("act-undo-%d", e.ID), iconUndo, a.tr("Rückgängig", "Undo"), false,
 				a.trf("Zurück nach „%s“ verschieben", "Move back to “%s”", cleanFolderPath(e.Folder)))
 			if ac.busyID != 0 || undone {
 				b.Disabled(true)
 			}
-			if b.Clicked() && ac.busyID == 0 && !undone {
-				a.undoActivity(context.Background(), e)
-			}
+			b.OnClick(func() {
+				if ac.busyID == 0 && !undone {
+					a.undoActivity(context.Background(), e)
+				}
+			})
 		}
 		if e.MessageID != "" || e.LocalID != "" {
-			if iconLabelBtn(c.Key(fmt.Sprintf("act-open-%d", e.ID)), iconExternal, a.tr("Öffnen", "Open"), false, a.tr("Mail dort öffnen, wo sie jetzt liegt", "Open the mail where it is now")).Clicked() {
+			iconLabelBtn(fmt.Sprintf("act-open-%d", e.ID), iconExternal, a.tr("Öffnen", "Open"), false, a.tr("Mail dort öffnen, wo sie jetzt liegt", "Open the mail where it is now")).OnClick(func() {
 				a.openActivityMail(context.Background(), e)
-			}
+			})
 		}
 	})
 }

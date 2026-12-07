@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
@@ -142,57 +143,61 @@ func (a *App) closeSelectionSummary() {
 }
 
 // renderSelectionSummaryCard shows the summary as the reading pane shows AI results.
-func (a *App) renderSelectionSummaryCard(c *ui.Context) {
+func (a *App) renderSelectionSummaryCard() {
 	if !a.selSum.open {
 		return
 	}
-	t := c.Theme()
-	ui.Column(c.Key("selsum-card")).FillWidth().Padding(14).Radius(10).Border(1, t.Accent).Background(t.Surface).Gap(10).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Icon(c, iconSparkles).Size(14, 14).TextColor(t.Accent).Shrink(0)
-			ui.Text(c, a.trf("KI: Zusammenfassung von %d Mails", "AI: Summary of %d emails", a.selSum.count)).FontSize(12.5).Bold().TextColor(t.Accent).Grow(1).MinWidth(0)
+
+	ui.Column().Key("selsum-card").Style(style.Width(style.Fill), style.Padding(14), style.Radius(10), style.BorderWidth(1), style.BorderColor(style.Palette.Accent), style.Background(style.Palette.Surface), style.Gap(10)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+			ui.Icon(iconSparkles).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.Accent), style.NoShrink(true))
+			ui.Text(a.trf("KI: Zusammenfassung von %d Mails", "AI: Summary of %d emails", a.selSum.count)).Style(style.FontSize(12.5), style.FontWeight(style.Bold), style.TextColor(style.Palette.Accent), style.Grow(1), style.MinWidth(0))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.selSum.loading {
-				ui.Spinner(c)
+				ui.Spinner()
 			}
-			if iconBtn(c.Key("selsum-x"), iconX, a.tr("Schließen", "Close"), t.TextMuted, false).Padding(3, 5).Clicked() {
+			// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
+			iconBtn("", iconX, a.tr("Schließen", "Close"), style.Palette.TextMuted, false).Style(style.Padding(3, 5)).OnClick(func() {
 				a.closeSelectionSummary()
-			}
+			})
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.selSum.encrypted > 0 {
-			ui.Text(c, a.trf("%d verschlüsselte Mail(s): nur Betreff und Absender gesendet, Inhalt nicht entschlüsselt.",
-				"%d encrypted email(s): only subject and sender sent, content not decrypted.", a.selSum.encrypted)).FontSize(11.5).TextColor(t.Warning)
+			ui.Text(a.trf("%d verschlüsselte Mail(s): nur Betreff und Absender gesendet, Inhalt nicht entschlüsselt.",
+				"%d encrypted email(s): only subject and sender sent, content not decrypted.", a.selSum.encrypted)).Style(style.FontSize(11.5), style.TextColor(style.Palette.Warning))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.selSum.skipped > 0 {
-			ui.Text(c, a.trf("%d weitere markierte Mail(s) nicht berücksichtigt (höchstens %d).", "%d more checked email(s) left out (at most %d).",
-				a.selSum.skipped, maxSelectionSummary)).FontSize(11.5).TextColor(t.TextMuted)
+			ui.Text(a.trf("%d weitere markierte Mail(s) nicht berücksichtigt (höchstens %d).", "%d more checked email(s) left out (at most %d).",
+				a.selSum.skipped, maxSelectionSummary)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.selSum.loading && a.selSum.result == "" {
-			ui.Text(c, a.tr("Lese Mails und frage die KI…", "Reading emails and asking the AI…")).FontSize(12).TextColor(t.TextMuted)
+			ui.Text(a.tr("Lese Mails und frage die KI…", "Reading emails and asking the AI…")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.selSum.err != "" {
-			ui.Text(c, a.selSum.err).FontSize(12).TextColor(t.Danger)
+			ui.Text(a.selSum.err).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 		}
 		if a.selSum.result != "" {
-			markdown.View(c, a.selSum.result, &a.selSum.md)
+			markdown.View(a.selSum.result, &a.selSum.md)
 		}
 	})
 }
 
 // renderSelectionSummaryModal shows the summary in a full-width dialog on phones.
-func (a *App) renderSelectionSummaryModal(c *ui.Context) {
+func (a *App) renderSelectionSummaryModal() {
 	if !a.isPhone() || !a.selSum.open {
 		return
 	}
-	t := c.Theme()
-	open := a.selSum.open
-	a.modal(c, &open, func() {
-		ui.Scroll(c.Key("selsum-scroll")).FillWidth().MaxHeight(a.modalH(c, 640)).Background(t.Surface).Radius(12).Children(func() {
-			ui.Column(c).FillWidth().Padding(12).Children(func() {
-				a.renderSelectionSummaryCard(c)
+
+	a.modal(&a.selSum.open, func() {
+		ui.ScrollView().Key("selsum-scroll").Style(style.Width(style.Fill), style.MaxHeight(a.modalH(640)), style.Background(style.Palette.Surface), style.Radius(12)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(12)).Children(func() {
+				a.renderSelectionSummaryCard()
 			})
 		})
-	})
-	if !open {
+	}, func() {
 		a.closeSelectionSummary()
-	}
+	})
 }

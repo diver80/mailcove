@@ -105,13 +105,13 @@ func TestDragMailRowOntoFolderMoves(t *testing.T) {
 	}
 	sx, sy := src.X+src.W/2, src.Y+src.H/2
 	dx, dy := dst.X+dst.W/2, dst.Y+dst.H/2
-	tt.Press(sx, sy)
+	tt.Press(pt(sx, sy), 0)
 	for i := 1; i <= 8; i++ {
 		f := float32(i) / 8
-		tt.Move(sx+(dx-sx)*f, sy+(dy-sy)*f)
+		tt.MoveTo(pt(sx+(dx-sx)*f, sy+(dy-sy)*f))
 		tt.Frame()
 	}
-	tt.Release(dx, dy)
+	tt.Release(pt(dx, dy))
 	tt.Frame()
 	if !loop.waitUntil(t, 3*time.Second, func() bool { return len(writesFor(st, "moveToFolderId")) == 1 }) {
 		w, _ := st.rpc.snapshot()
@@ -152,7 +152,8 @@ func TestBackspaceAndDeleteTrashLikeD(t *testing.T) {
 	loop.drain()
 	app.selectedID = "m3"
 	press(ui.KeySlash)
-	tt.TypeKey(0, ui.KeyX, "x")
+	tt.Key(0, ui.KeyX)
+	tt.Type("x")
 	tt.Frame()
 	press(ui.KeyBackspace)
 	press(ui.KeyDelete)
@@ -217,6 +218,7 @@ func TestSelectionBarsOfferSpamAndAISummary(t *testing.T) {
 		}
 	}
 	app.selSum = selectionSummary{open: true, count: 2, encrypted: 1, result: "## Überblick\n- Angebot Q4"}
+	app.NotifyUI()
 	desk.Frame()
 	if !desk.HasText("KI: Zusammenfassung von 2 Mails") || !desk.HasText("Angebot Q4") || !strings.Contains(strings.Join(desk.Texts(), " "), "verschlüsselte Mail") {
 		t.Fatalf("summary card with encryption hint expected in the reading pane: %v", desk.Texts())
@@ -235,10 +237,10 @@ func TestSelectionBarsOfferSpamAndAISummary(t *testing.T) {
 	}
 	app.phone.bulkMore = false
 	app.selSum = selectionSummary{open: true, count: 2, result: "Kurzfassung der Auswahl"}
-	ph = ui.NewTester(func(c *ui.Context) { // the phone's dialogs come after its screen
+	ph = ui.NewTester(func() { // the phone's dialogs come after its screen
 		app.winW, app.winH = 380, 760
-		app.renderPhone(c)
-		app.renderDialogs(c)
+		app.renderPhone()
+		app.renderDialogs()
 	}, 380, 760)
 	ph.Frame()
 	if !ph.HasText("Kurzfassung der Auswahl") {
@@ -268,6 +270,7 @@ func TestListPreviewLineFollowsSetting(t *testing.T) {
 	}
 	off := false
 	app.cfg.App.ListSnippets = &off
+	app.NotifyUI()
 	for _, tt := range []*ui.Tester{desk, ph} {
 		tt.Frame()
 		if tt.HasText("Hallo Max, anbei das Angebot") {
@@ -342,11 +345,11 @@ func TestSendLaterFitsPhone(t *testing.T) {
 	app.engineReady = true
 	app.OpenComposeNew()
 	app.composeAutoSaveSavedAt = time.Now()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(app.reactiveTestView(func() {
 		app.winW, app.winH = 380, 800
-		app.renderPhone(c)
-		app.renderDialogs(c)
-	}, 380, 800)
+		app.renderPhone()
+		app.renderDialogs()
+	}), 380, 800)
 	tt.Frame()
 	if !tt.HasText("Später senden…") {
 		t.Fatalf("phone compose lacks send later: %v", tt.Texts())
@@ -354,6 +357,7 @@ func TestSendLaterFitsPhone(t *testing.T) {
 	assertNoClipping(t, tt, 380, "phone compose")
 
 	app.sendLater = sendLaterUI{open: true, at: time.Now().Add(-time.Hour)}
+	app.NotifyUI()
 	tt.Frame()
 	if !tt.HasText("Der Zeitpunkt muss in der Zukunft liegen.") {
 		t.Fatalf("a past time must be refused: %v", tt.Texts())
@@ -367,6 +371,7 @@ func TestSendLaterFitsPhone(t *testing.T) {
 		{ID: "ob-2", Subject: "Offline", Recipients: []string{"max.muster@example.org"}, Status: "failed", Attempts: 3, LastError: "dial tcp: i/o timeout"},
 	}
 	app.outboxOpen = true
+	app.NotifyUI()
 	tt.Frame()
 	if !tt.HasText("Alle jetzt senden") || !tt.HasText("Verwerfen") || !tt.HasText("Zurück zu Entwürfen") {
 		t.Fatalf("mixed outbox: %v", tt.Texts())

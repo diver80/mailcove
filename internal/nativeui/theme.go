@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/theme"
@@ -48,18 +49,18 @@ func PaletteToUITheme(pal theme.Palette) *ui.Theme {
 	}
 	surfacePressed := blendColor(surfaceHover, bg, 0.25)
 
-	var accentHover, accentPressed, accentText ui.Color
+	var accentHover, accentPressed, accentText style.Color
 	if pal.IsLight {
 		accentHover = darkenColor(accent, 0.10)
 		accentPressed = darkenColor(accent, 0.20)
-		accentText = ui.Hex("#ffffff")
+		accentText = style.Hex("#ffffff")
 	} else {
 		accentHover = lightenColor(accent, 0.12)
 		accentPressed = darkenColor(accent, 0.12)
 		if luminance(accent) > 0.58 {
-			accentText = hexColor(pal.DarkerBackground, ui.Hex("#11111b"))
+			accentText = hexColor(pal.DarkerBackground, style.Hex("#11111b"))
 		} else {
-			accentText = ui.Hex("#ffffff")
+			accentText = style.Hex("#ffffff")
 		}
 	}
 
@@ -102,7 +103,7 @@ func PaletteToUITheme(pal theme.Palette) *ui.Theme {
 	return &out
 }
 
-func hexColor(raw string, fallback ui.Color) ui.Color {
+func hexColor(raw string, fallback style.Color) style.Color {
 	s := strings.TrimSpace(raw)
 	if s == "" {
 		return fallback
@@ -113,14 +114,14 @@ func hexColor(raw string, fallback ui.Color) ui.Color {
 	if len(s) != 7 && len(s) != 4 && len(s) != 9 {
 		return fallback
 	}
-	return ui.Hex(s)
+	return style.Hex(s)
 }
 
-func withAlpha(c ui.Color, alpha float32) ui.Color {
-	return ui.RGBA(c.R, c.G, c.B, alpha)
+func withAlpha(c style.Color, alpha float32) style.Color {
+	return c.Alpha(alpha)
 }
 
-func blendColor(a, b ui.Color, t float32) ui.Color {
+func blendColor(a, b style.Color, t float32) style.Color {
 	if t < 0 {
 		t = 0
 	}
@@ -130,18 +131,18 @@ func blendColor(a, b ui.Color, t float32) ui.Color {
 	lerp := func(x, y uint8) uint8 {
 		return uint8(float32(x)*(1-t) + float32(y)*t)
 	}
-	return ui.RGB(lerp(a.R, b.R), lerp(a.G, b.G), lerp(a.B, b.B))
+	return style.RGB(lerp(a.R, b.R), lerp(a.G, b.G), lerp(a.B, b.B))
 }
 
-func darkenColor(c ui.Color, amount float32) ui.Color {
-	return blendColor(c, ui.RGB(0, 0, 0), amount)
+func darkenColor(c style.Color, amount float32) style.Color {
+	return blendColor(c, style.RGB(0, 0, 0), amount)
 }
 
-func lightenColor(c ui.Color, amount float32) ui.Color {
-	return blendColor(c, ui.RGB(255, 255, 255), amount)
+func lightenColor(c style.Color, amount float32) style.Color {
+	return blendColor(c, style.RGB(255, 255, 255), amount)
 }
 
-func luminance(c ui.Color) float32 {
+func luminance(c style.Color) float32 {
 	return (0.2126*float32(c.R) + 0.7152*float32(c.G) + 0.0722*float32(c.B)) / 255.0
 }
 

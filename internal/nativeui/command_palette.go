@@ -11,14 +11,28 @@ import (
 	"github.com/diver80/mailcove/internal/backend"
 )
 
+func (a *App) ensureCmdPalette() *command.State {
+	if a.cmdPalette.Open == nil {
+		a.cmdPalette = *command.NewState()
+	}
+	return &a.cmdPalette
+}
+
+func (a *App) cmdPaletteOpen() bool {
+	return a.cmdPalette.Open != nil && a.cmdPalette.Open.Peek()
+}
+
 // OpenCommandPalette opens the searchable Cmd/Ctrl+K command palette (UI thread).
 func (a *App) OpenCommandPalette() {
-	a.cmdPalette.Open = true
+	a.ensureCmdPalette().Open.Set(true)
+	a.notifyUI()
 }
 
 // ToggleCommandPalette toggles the Cmd/Ctrl+K command palette (UI thread).
 func (a *App) ToggleCommandPalette() {
-	a.cmdPalette.Open = !a.cmdPalette.Open
+	st := a.ensureCmdPalette()
+	st.Open.Set(!st.Open.Peek())
+	a.notifyUI()
 }
 
 // buildCommandPaletteItems constructs the live, context-aware list of commands, views,
@@ -470,17 +484,21 @@ func (a *App) jumpToNav(ctx context.Context, nav string) {
 	}
 }
 
-func (a *App) renderCommandPalette(c *ui.Context) {
-	a.cmdPalette.Label = a.tr("Befehlspalette", "Command Palette")
-	a.cmdPalette.Placeholder = a.tr("Befehl, Ordner, Konto oder Design suchen…", "Search commands, folders, accounts or themes…")
-	a.cmdPalette.EmptyText = a.tr("Keine passenden Befehle gefunden", "No matching commands")
-	var items []command.Item
-	if a.cmdPalette.Open {
-		items = a.buildCommandPaletteItems()
-	}
-	if chosen, ok := command.Palette(c, &a.cmdPalette, items); ok {
+func (a *App) renderCommandPalette() {
+	st := a.ensureCmdPalette()
+	st.Label = a.tr("Befehlspalette", "Command Palette")
+	st.Placeholder = a.tr("Befehl, Ordner, Konto oder Design suchen…", "Search commands, folders, accounts or themes…")
+	st.EmptyText = a.tr("Keine passenden Befehle gefunden", "No matching commands")
+	command.Palette(st, func() []command.Item {
+		_ = a.revSignal().Get()
+		if !st.Open.Get() {
+			return nil
+		}
+		return a.buildCommandPaletteItems()
+	}, func(chosen string) {
 		a.dispatchCommandPalette(context.Background(), chosen)
-	}
+		a.notifyUI()
+	})
 }
 
 func (a *App) applyThemeSelection(label string) {

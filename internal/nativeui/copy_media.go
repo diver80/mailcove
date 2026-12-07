@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -198,7 +199,7 @@ func mailMarkdownImagesOnly(in []parser.Inline) bool {
 
 // renderMailMarkdownBlock intercepts image-only paragraphs in the mail body so inline images
 // support right-click copying (PNG clipboard), saving, and click-to-zoom preview.
-func (a *App) renderMailMarkdownBlock(c *ui.Context, d *parser.Document, i int) bool {
+func (a *App) renderMailMarkdownBlock(d *parser.Document, i int) bool {
 	b := d.Block(i)
 	if b.Kind != parser.Paragraph {
 		return false
@@ -207,8 +208,9 @@ func (a *App) renderMailMarkdownBlock(c *ui.Context, d *parser.Document, i int) 
 	if !mailMarkdownImagesOnly(in) {
 		return false
 	}
-	t := c.Theme()
-	ui.Row(c).Wrap().Gap(7).AlignSelf(ui.Stretch).Children(func() {
+
+	ui.Row().Style(style.Wrap(true), style.Gap(7), style.AlignSelf(style.Stretch)).Children(func() {
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for k := 0; k < len(in); k = in[k].Next {
 			n := &in[k]
 			if n.Kind != parser.Image {
@@ -225,15 +227,16 @@ func (a *App) renderMailMarkdownBlock(c *ui.Context, d *parser.Document, i int) 
 				if label == "" {
 					label = a.tr("Bild", "Image")
 				}
-				ph := ui.Row(c).Padding(6, 10).Radius(4).Background(t.Surface)
+				ph := ui.Row().Style(style.Padding(6, 10), style.Radius(4), style.Background(style.Palette.Surface))
 				ph.Role(ui.RoleImage).Label(alt)
 				ph.Children(func() {
-					ui.Text(c, label).TextColor(t.TextMuted).FontSize(11.5)
+					ui.Text(label).Style(style.TextColor(style.Palette.TextMuted), style.FontSize(11.5))
 				})
 				continue
 			}
 			imgKey := fmt.Sprintf("mail-img-%d-%d", i, k)
-			img := ui.Image(c.Key(imgKey), src).Radius(4).MaxWidthPercent(100).Label(alt)
+			imgSrc := src
+			imgAttrs := []style.Attr{style.Radius(4), style.MaxWidth(style.Percent(100))}
 			var w, h float32
 			switch s := src.(type) {
 			case *ui.Bitmap:
@@ -243,8 +246,10 @@ func (a *App) renderMailMarkdownBlock(c *ui.Context, d *parser.Document, i int) 
 				w, h = s.Size()
 			}
 			if w > 0 && h > 0 {
-				img.AspectRatio(w / h)
+				imgAttrs = append(imgAttrs, style.AspectRatio(w/h))
 			}
+			img := ui.Image(func() ui.ImageSource { return imgSrc })
+			img.Key(imgKey).Style(imgAttrs...).Label(alt)
 			tip := n.Title
 			if tip == "" {
 				tip = a.tr("Klicken für Großansicht · Rechtsklick zum Kopieren", "Click to zoom · Right-click to copy")
@@ -252,23 +257,25 @@ func (a *App) renderMailMarkdownBlock(c *ui.Context, d *parser.Document, i int) 
 			img.Tooltip(tip)
 			destCopy, altCopy := dest, alt
 			img.ContextMenu(func(m *ui.Menu) {
-				if m.Item(a.tr("Bild kopieren", "Copy Image")).Chosen() {
+				m.Item(a.tr("Bild kopieren", "Copy Image")).OnClick(func() {
 					a.CopyReaderImage(context.Background(), destCopy)
-				}
-				if m.Item(a.tr("Groß anzeigen", "View Larger")).Chosen() {
+				})
+				m.Item(a.tr("Groß anzeigen", "View Larger")).OnClick(func() {
 					a.OpenInlineImagePreview(context.Background(), destCopy, altCopy)
-				}
-				if m.Item(a.tr("Bild speichern…", "Save Image…")).Chosen() {
+					a.notifyUI()
+				})
+				m.Item(a.tr("Bild speichern…", "Save Image…")).OnClick(func() {
 					a.SaveReaderImage(context.Background(), destCopy, altCopy)
-				}
+				})
 				m.Separator()
-				if m.Item(a.tr("Mail inkl. Bildern kopieren", "Copy email with images")).Chosen() {
+				m.Item(a.tr("Mail inkl. Bildern kopieren", "Copy email with images")).OnClick(func() {
 					a.CopySelectedMessageWithImages(context.Background())
-				}
+				})
 			})
-			if img.Clicked() {
+			img.OnClick(func() {
 				a.OpenInlineImagePreview(context.Background(), destCopy, altCopy)
-			}
+				a.notifyUI()
+			})
 		}
 	})
 	return true

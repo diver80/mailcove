@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/backend"
@@ -85,8 +86,8 @@ func TestReaderRendersSignatureBlock(t *testing.T) {
 	app.SetHooks(func(func()) {}, nil, nil, nil, nil)
 	h := mailengine.BuildStyledEmailHTML(testSigPlain)
 	rb := buildReaderBody(&backend.MessageDetail{ID: "x", BodyText: testSigPlain, BodyHtml: h})
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { app.renderBodyMarkdown(c, "mail-body-x", rb.Markdown, rb.MarkdownSig) })
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { app.renderBodyMarkdown("mail-body-x", rb.Markdown, rb.MarkdownSig) })
 	}, 900, 700)
 	tt.Frame()
 	for _, want := range []string{"Viele Grüße", "Frank Hess", "avono AG"} {

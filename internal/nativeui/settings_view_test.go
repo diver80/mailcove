@@ -39,6 +39,7 @@ func TestSettingsDialogSavesAIAndKeys(t *testing.T) {
 	}
 	for _, tc := range tabChecks {
 		app.settings.tab = tc.tab
+		app.NotifyUI()
 		tt.Frame()
 		if !tt.HasText(tc.want) {
 			t.Fatalf("tab %d missing %q: %v", tc.tab, tc.want, tt.Texts())

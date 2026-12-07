@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -97,11 +98,11 @@ type mdWriter struct {
 	link    int // depth of links around
 	pre     int
 
-	listSeq    int // numbers the lists, so that two lists in a row stay apart
-	itemRoot   int // the outermost list of the item being written
-	lastRoot   int
-	lastItem   bool
-	lastQuote  int
+	listSeq        int // numbers the lists, so that two lists in a row stay apart
+	itemRoot       int // the outermost list of the item being written
+	lastRoot       int
+	lastItem       bool
+	lastQuote      int
 	lastRule       bool
 	ruleAt         int // where the last rule's block starts in out
 	blocked        int
@@ -1164,24 +1165,27 @@ func (a *App) buildMarkdownLinkMenu(m *ui.Menu, rawURL string) {
 	if len(u) >= 7 && strings.EqualFold(u[:7], "mailto:") {
 		addr := mailtoAddressForCopy(u)
 		if addr != "" {
-			if m.Item(a.tr("E-Mail-Adresse kopieren", "Copy Email Address")).Chosen() {
+			m.Item(a.tr("E-Mail-Adresse kopieren", "Copy Email Address")).OnClick(func() {
 				clipboardWriteTextFn(addr)
 				a.toast(a.tr("E-Mail-Adresse kopiert", "Email address copied"), "success")
-			}
+				a.notifyUI()
+			})
 		}
-		if m.Item(a.tr("E-Mail schreiben", "Compose Email")).Chosen() {
+		m.Item(a.tr("E-Mail schreiben", "Compose Email")).OnClick(func() {
 			a.OpenComposeFromMailto(u)
-		}
+			a.notifyUI()
+		})
 		m.Separator()
 		m.EditItems()
 		return
 	}
 	if isSafeWebURL(u) {
-		if m.Item(a.tr("Link-Adresse kopieren", "Copy Link Address")).Chosen() {
+		m.Item(a.tr("Link-Adresse kopieren", "Copy Link Address")).OnClick(func() {
 			clipboardWriteTextFn(u)
 			a.toast(a.tr("Link in Zwischenablage kopiert", "Link copied to clipboard"), "success")
-		}
-		if m.Item(a.tr("Im Browser öffnen", "Open in Browser")).Chosen() {
+			a.notifyUI()
+		})
+		m.Item(a.tr("Im Browser öffnen", "Open in Browser")).OnClick(func() {
 			go func(target string) {
 				if err := openExternalURLFn(target); err != nil {
 					a.emitUpdate(func() {
@@ -1189,12 +1193,13 @@ func (a *App) buildMarkdownLinkMenu(m *ui.Menu, rawURL string) {
 					})
 				}
 			}(u)
-		}
+		})
 		if !a.isPhone() && a.preview.host != nil {
-			if m.Item(a.tr("In Web-Vorschau öffnen", "Open in Web Preview")).Chosen() {
+			m.Item(a.tr("In Web-Vorschau öffnen", "Open in Web Preview")).OnClick(func() {
 				a.preview.open = true
 				a.LoadPreviewURL(u, "")
-			}
+				a.notifyUI()
+			})
 		}
 		m.Separator()
 	}
@@ -1202,8 +1207,7 @@ func (a *App) buildMarkdownLinkMenu(m *ui.Menu, rawURL string) {
 }
 
 // renderMailBody shows the open mail's body, formatted from its HTML or from its text version.
-func (a *App) renderMailBody(c *ui.Context, msg *backend.MessageDetail) {
-	t := c.Theme()
+func (a *App) renderMailBody(msg *backend.MessageDetail) {
 	senderAllowed := a.senderRemoteImagesAllowed(msg.From)
 	showRemote := a.readerRemoteImagesAllowedForMsg(msg)
 	if a.readerBody.MsgID != msg.ID || a.readerBody.ShowRemote != showRemote {
@@ -1216,43 +1220,50 @@ func (a *App) renderMailBody(c *ui.Context, msg *backend.MessageDetail) {
 	if plain {
 		md, split = body.Plain, body.PlainSig
 	}
-	a.renderSecurityNote(c, msg)
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Wrap().Children(func() {
+	a.renderSecurityNote(msg)
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6), style.Wrap(true)).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if body.BlockedImages > 0 && !plain && !a.readerSource {
-			ui.Icon(c, iconImageOff).Size(13, 13).TextColor(t.TextMuted)
-			ui.Text(c, a.trf("%d Bilder nicht geladen", "%d images not loaded", body.BlockedImages)).FontSize(11.5).TextColor(t.TextMuted).
+			ui.Icon(iconImageOff).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.TextMuted))
+			ui.Text(a.trf("%d Bilder nicht geladen", "%d images not loaded", body.BlockedImages)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted)).
 				Tooltip(a.tr("Externe Bilder sind aus Datenschutzgründen blockiert, bis du sie für diese Mail erlaubst.", "Remote images are blocked for privacy until you allow them for this email."))
-			if iconLabelBtn(c.Key("img-show"), iconImage, a.tr("Bilder anzeigen", "Show Images"), false, a.tr("Externe Bilder für diese Mail laden", "Load remote images for this email")).Clicked() {
+			iconLabelBtn("img-show", iconImage, a.tr("Bilder anzeigen", "Show Images"), false, a.tr("Externe Bilder für diese Mail laden", "Load remote images for this email")).OnClick(func() {
 				a.setReaderRemoteImagesAllowed(msg.ID, true)
 				a.readerBody = buildReaderBodyWithImages(msg, true)
-			}
+				a.notifyUI()
+			})
 			if extractSenderEmail(msg.From) != "" {
-				if ui.Button(c.Key("img-allow-sender"), a.tr("Absender immer erlauben", "Always allow sender")).Padding(2, 7).Clicked() {
+				ui.Button(a.tr("Absender immer erlauben", "Always allow sender")).Key("img-allow-sender").Style(style.Padding(2, 7)).OnClick(func() {
 					a.SetSenderRemoteImagesAllowed(msg.From, true)
 					a.setReaderRemoteImagesAllowed(msg.ID, true)
 					a.readerBody = buildReaderBodyWithImages(msg, true)
 					a.toast(a.trf("Bilder von %s werden ab jetzt immer geladen", "Remote images from %s will always load", extractSenderEmail(msg.From)), "success")
-				}
+					a.notifyUI()
+				})
 			}
 		} else if body.ShowRemote && body.RemoteImages > 0 && !plain && !a.readerSource {
-			ui.Icon(c, iconImage).Size(13, 13).TextColor(t.Accent)
+			ui.Icon(iconImage).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.Accent))
 			lbl := a.tr("Externe Bilder geladen", "Remote images shown")
 			if senderAllowed {
 				lbl = a.tr("Bilder erlaubt (Absender-Allowlist)", "Images allowed (sender allowlist)")
 			}
-			ui.Text(c, lbl).FontSize(11.5).TextColor(t.TextMuted)
+			ui.Text(lbl).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 			if senderAllowed {
-				if ui.Button(c.Key("img-revoke-sender"), a.tr("Absender blockieren", "Block sender")).Padding(2, 7).Clicked() {
+				ui.Button(a.tr("Absender blockieren", "Block sender")).Key("img-revoke-sender").Style(style.Padding(2, 7)).OnClick(func() {
 					a.SetSenderRemoteImagesAllowed(msg.From, false)
 					a.setReaderRemoteImagesAllowed(msg.ID, false)
 					a.readerBody = buildReaderBodyWithImages(msg, false)
-				}
-			} else if ui.Button(c.Key("img-hide"), a.tr("Ausblenden", "Hide")).Padding(2, 7).Clicked() {
-				a.setReaderRemoteImagesAllowed(msg.ID, false)
-				a.readerBody = buildReaderBodyWithImages(msg, false)
+					a.notifyUI()
+				})
+			} else {
+				ui.Button(a.tr("Ausblenden", "Hide")).Key("img-hide").Style(style.Padding(2, 7)).OnClick(func() {
+					a.setReaderRemoteImagesAllowed(msg.ID, false)
+					a.readerBody = buildReaderBodyWithImages(msg, false)
+					a.notifyUI()
+				})
 			}
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		if body.FromHTML {
 			idx := 0
 			if a.readerSource {
@@ -1260,42 +1271,48 @@ func (a *App) renderMailBody(c *ui.Context, msg *backend.MessageDetail) {
 			} else if a.readerPlain {
 				idx = 1
 			}
-			if ui.Segmented(c.Key("body-view-mode"), &idx, a.tr("Formatiert", "Formatted"), a.tr("Text", "Text"), a.tr("Quelltext", "Source")).Changed() {
-				a.readerPlain = idx == 1
-				a.readerSource = idx == 2
+			idxSig := ui.NewSignal(idx)
+			ui.Segmented(idxSig, a.tr("Formatiert", "Formatted"), a.tr("Text", "Text"), a.tr("Quelltext", "Source")).Key("body-view-mode").OnChange(func() {
+				v := idxSig.Peek()
+				a.readerPlain = v == 1
+				a.readerSource = v == 2
 				if a.readerSource {
 					a.ensureMessageSourceLoaded(context.Background(), msg)
 				}
-			}
+				a.notifyUI()
+			})
 		} else {
 			idx := 0
 			if a.readerSource {
 				idx = 1
 			}
-			if ui.Segmented(c.Key("body-view-mode-txt"), &idx, a.tr("Text", "Text"), a.tr("Quelltext", "Source")).Changed() {
-				a.readerSource = idx == 1
+			idxSig := ui.NewSignal(idx)
+			ui.Segmented(idxSig, a.tr("Text", "Text"), a.tr("Quelltext", "Source")).Key("body-view-mode-txt").OnChange(func() {
+				v := idxSig.Peek()
+				a.readerSource = v == 1
 				if a.readerSource {
 					a.ensureMessageSourceLoaded(context.Background(), msg)
 				}
-			}
+				a.notifyUI()
+			})
 		}
 	})
 	if a.readerSource {
-		a.renderMailSource(c, msg)
+		a.renderMailSource(msg)
 		return
 	}
 	if strings.TrimSpace(md) == "" {
 		if !msg.Security.Readable() {
-			ui.Text(c, a.tr("(Inhalt verschlüsselt)", "(Content encrypted)")).FontSize(13).TextColor(t.TextMuted)
+			ui.Text(a.tr("(Inhalt verschlüsselt)", "(Content encrypted)")).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
 			return
 		}
-		ui.Text(c, a.tr("(Kein Textinhalt)", "(No text content)")).FontSize(13).TextColor(t.TextMuted)
+		ui.Text(a.tr("(Kein Textinhalt)", "(No text content)")).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
 		return
 	}
-	mv := a.renderBodyMarkdown(c, "mail-body-"+msg.ID, md, split)
+	mv := a.renderBodyMarkdown("mail-body-"+msg.ID, md, split)
 	if a.isPhone() {
 		// Keep the first line clear of the view-mode buttons above (> 14 DIPs touchReach).
-		mv.Padding(8, 0, 0, 0)
+		mv.Style(style.Padding(8, 0, 0, 0))
 	}
 }
 
@@ -1447,8 +1464,7 @@ func formatSourceDisplayText(src mailengine.MessageSource, onlyHeaders bool, fil
 	return sb.String(), matchedCount, totalCount
 }
 
-func (a *App) renderMailSource(c *ui.Context, msg *backend.MessageDetail) {
-	t := c.Theme()
+func (a *App) renderMailSource(msg *backend.MessageDetail) {
 	a.ensureMessageSourceLoaded(context.Background(), msg)
 
 	src := a.readerSourceData
@@ -1457,37 +1473,41 @@ func (a *App) renderMailSource(c *ui.Context, msg *backend.MessageDetail) {
 	}
 	displayText, matchedCount, totalCount := formatSourceDisplayText(src, a.readerSourceOnlyHdr, a.readerSourceFilter)
 
-	ui.Column(c.Key("mail-src-box-"+msg.ID)).FillWidth().Gap(8).Children(func() {
+	ui.Column().Key("mail-src-box-"+msg.ID).Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
 		// Compact toolbar: Full Raw vs Headers-Only, live filter, and 1-click Copy.
-		ui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 			subIdx := 0
 			if a.readerSourceOnlyHdr {
 				subIdx = 1
 			}
-			if ui.Segmented(c.Key("src-submode"), &subIdx, a.tr("Header + Quelltext", "Headers + Raw"), a.tr("Nur Header", "Headers only")).Changed() {
-				a.readerSourceOnlyHdr = subIdx == 1
-			}
-			ui.TextInput(c.Key("src-filter"), &a.readerSourceFilter).
-				Placeholder(a.tr("Header / Text filtern (z. B. X-, List-Id, Received)…", "Filter headers / text (e.g. X-, List-Id, Received)…")).
-				Grow(1)
-			if ui.Button(c.Key("src-copy"), a.tr("Kopieren", "Copy")).Padding(3, 9).Clicked() {
+			subSig := ui.NewSignal(subIdx)
+			ui.Segmented(subSig, a.tr("Header + Quelltext", "Headers + Raw"), a.tr("Nur Header", "Headers only")).Key("src-submode").OnChange(func() {
+				a.readerSourceOnlyHdr = subSig.Peek() == 1
+				a.notifyUI()
+			})
+			a.textInput(&a.readerSourceFilter, func(string) { a.notifyUI() }).
+				Placeholder(a.tr("Header / Text filtern (z. B. X-, List-Id, Received)…", "Filter headers / text (e.g. X-, List-Id, Received)…")).Key("src-filter").
+				Style(style.Grow(1))
+			ui.Button(a.tr("Kopieren", "Copy")).Key("src-copy").Style(style.Padding(3, 9)).OnClick(func() {
 				if displayText != "" {
 					mygo.Clipboard.WriteText(displayText)
 					a.toast(a.tr("Quelltext / Header in Zwischenablage kopiert", "Source / headers copied to clipboard"), "success")
 				}
-			}
+			})
 		})
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.readerSourceBusy {
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Padding(8, 0).Children(func() {
-				ui.Spinner(c)
-				ui.Text(c, a.tr("Lade vollständige Header & Quelltext…", "Loading full headers & raw source…")).FontSize(12).TextColor(t.TextMuted)
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Padding(8, 0)).Children(func() {
+				ui.Spinner()
+				ui.Text(a.tr("Lade vollständige Header & Quelltext…", "Loading full headers & raw source…")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			})
 			return
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.readerSourceErr != "" {
-			ui.Row(c).FillWidth().Padding(8, 10).Radius(6).Background(withAlpha(t.Danger, 0.12)).Border(1, withAlpha(t.Danger, 0.35)).Children(func() {
-				ui.Text(c, a.tr("Quelltext konnte nicht geladen werden: ", "Could not load raw source: ")+a.readerSourceErr).FontSize(12).TextColor(t.Danger).Grow(1)
+			ui.Row().Style(style.Width(style.Fill), style.Padding(8, 10), style.Radius(6), style.Background(withAlpha(style.Palette.Danger, 0.12)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Danger, 0.35))).Children(func() {
+				ui.Text(a.tr("Quelltext konnte nicht geladen werden: ", "Could not load raw source: ")+a.readerSourceErr).Style(style.FontSize(12), style.TextColor(style.Palette.Danger), style.Grow(1))
 			})
 		}
 
@@ -1506,23 +1526,24 @@ func (a *App) renderMailSource(c *ui.Context, msg *backend.MessageDetail) {
 		if src.Truncated {
 			metaParts = append(metaParts, a.tr("Gekürzt ab 128 KB (komplett über „Als .eml speichern“)", "Truncated at 128 KB (use “Save as .eml” for full file)"))
 		}
-		ui.Text(c, strings.Join(metaParts, " · ")).FontSize(11).TextColor(t.TextMuted)
+		ui.Text(strings.Join(metaParts, " · ")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if strings.TrimSpace(displayText) == "" {
-			ui.Text(c, a.tr("Keine passenden Header oder Zeilen gefunden.", "No matching headers or lines found.")).FontSize(12.5).TextColor(t.TextMuted)
+			ui.Text(a.tr("Keine passenden Header oder Zeilen gefunden.", "No matching headers or lines found.")).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
 			return
 		}
-		markdown.View(c.Key("mail-src-view-"+msg.ID), fencedCodeMarkdown(displayText), a.bodyMarkdownOpts()).FillWidth().MaxWidth(980)
+		markdown.View(fencedCodeMarkdown(displayText), a.bodyMarkdownOpts()).Key("mail-src-view-" + msg.ID).Style(style.Width(style.Fill), style.MaxWidth(980))
 	})
 }
 
 // renderSecurityNote says that a mail is encrypted or signed.
-func (a *App) renderSecurityNote(c *ui.Context, msg *backend.MessageDetail) {
+func (a *App) renderSecurityNote(msg *backend.MessageDetail) {
 	sec := msg.Security
 	if !sec.Encrypted && !sec.Signed {
 		return
 	}
-	t := c.Theme()
+
 	var lines []string
 	if sec.Encrypted {
 		switch {
@@ -1591,37 +1612,37 @@ func (a *App) renderSecurityNote(c *ui.Context, msg *backend.MessageDetail) {
 			lines = append(lines, a.tr("Signiert (PGP/S/MIME).", "Signed (PGP/S/MIME)."))
 		}
 	}
-	secTint := ui.Color{}
+	secTint := style.Color{}
 	secIcon := iconSignature
 	switch {
 	case (sec.SMIME || sec.PGP) && sec.Signed && (!sec.SignatureValid || sec.SignerAddressMismatch):
-		secTint = t.Danger
+		secTint = style.Palette.Danger
 	case sec.Encrypted && !sec.Readable():
-		secTint = t.Warning
+		secTint = style.Palette.Warning
 		secIcon = iconLock
 	case sec.Encrypted || (sec.SignatureValid && (sec.SignatureTrusted || sec.PGP)):
-		secTint = t.Success
+		secTint = style.Palette.Success
 		secIcon = iconLock
 	case sec.SMIME && sec.SignatureValid:
-		secTint = t.Warning
+		secTint = style.Palette.Warning
 	}
-	boxBg := t.Surface
-	boxBorder := t.Border
-	iconClr := t.TextMuted
-	lineClr := t.TextMuted
-	if secTint.A > 0 {
+	boxBg := style.Palette.Surface
+	boxBorder := style.Palette.Border
+	iconClr := style.Palette.TextMuted
+	lineClr := style.Palette.TextMuted
+	if secTint.IsSet() {
 		boxBg = withAlpha(secTint, 0.08)
 		boxBorder = withAlpha(secTint, 0.32)
 		iconClr = secTint
-		if secTint == t.Danger || secTint == t.Warning {
-			lineClr = t.Text
+		if secTint == style.Palette.Danger || secTint == style.Palette.Warning {
+			lineClr = style.Palette.Text
 		}
 	}
-	ui.Row(c.Key("sec-note")).FillWidth().AlignItems(ui.Center).Gap(8).Padding(7, 10).Radius(8).Background(boxBg).Border(1, boxBorder).Children(func() {
-		ui.Icon(c, secIcon).Size(14, 14).TextColor(iconClr).Shrink(0)
-		ui.Column(c).Grow(1).Gap(2).Children(func() {
+	ui.Row().Key("sec-note").Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(7, 10), style.Radius(8), style.Background(boxBg), style.BorderWidth(1), style.BorderColor(boxBorder)).Children(func() {
+		ui.Icon(secIcon).Style(style.Width(14), style.Height(14), style.TextColor(iconClr), style.NoShrink(true))
+		ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
 			for _, line := range lines {
-				ui.Text(c, line).FontSize(11.5).TextColor(lineClr)
+				ui.Text(line).Style(style.FontSize(11.5), style.TextColor(lineClr))
 			}
 		})
 	})

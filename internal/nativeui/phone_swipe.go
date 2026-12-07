@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,17 +21,17 @@ type phoneSwipeAction struct {
 
 // phoneSwipes keeps where each row rests, by mail ID, and which one is open.
 type phoneSwipes struct {
-	offsets map[string]*ui.Point
+	offsets map[string]*ui.Signal[ui.Point]
 	open    string
 }
 
-func (s *phoneSwipes) offset(id string) *ui.Point {
+func (s *phoneSwipes) offset(id string) *ui.Signal[ui.Point] {
 	if s.offsets == nil {
-		s.offsets = map[string]*ui.Point{}
+		s.offsets = map[string]*ui.Signal[ui.Point]{}
 	}
 	p := s.offsets[id]
 	if p == nil {
-		p = &ui.Point{}
+		p = ui.NewSignal(ui.Point{})
 		s.offsets[id] = p
 	}
 	return p
@@ -38,47 +39,58 @@ func (s *phoneSwipes) offset(id string) *ui.Point {
 
 // closeAll puts every row back, as when the list shows other mails.
 func (s *phoneSwipes) closeAll() {
+	for _, p := range s.offsets {
+		if p != nil {
+			p.Set(ui.Point{})
+		}
+	}
 	s.offsets, s.open = nil, ""
 }
 
-func (a *App) phoneSwipeRow(c *ui.Context, id string, leading *phoneSwipeAction, trailing []phoneSwipeAction, content func()) {
+type swipeWatchState struct {
+	pt            ui.Point
+	dragging      bool
+	transitioning bool
+}
+
+func (a *App) phoneSwipeRow(id string, leading *phoneSwipeAction, trailing []phoneSwipeAction, content func()) {
 	if leading == nil && len(trailing) == 0 {
 		content()
 		return
 	}
-	t := c.Theme()
+
 	sw := &a.phone.swipes
 	off := sw.offset(id)
-	box := ui.Grid(c).Columns(1).Clip().FillWidth()
+	box := ui.Box().Style(style.Columns(style.Repeat(1, style.Fr(1))), style.Overflow(style.Clip), style.Width(style.Fill))
 	box.Children(func() {
 		lead := float32(0)
 		if leading != nil {
 			lead = phoneSwipeActionWidth
 		}
 		trail := float32(len(trailing)) * phoneSwipeActionWidth
-		button := func(key int, act phoneSwipeAction, bg ui.Color) {
-			b := ui.Row(c.Key(key)).Width(phoneSwipeActionWidth).AlignItems(ui.Center).Justify(ui.Center).
-				Background(bg).Role(ui.RoleButton).Label(act.label).Children(func() {
-				ui.Text(c, act.label).TextColor(ui.RGB(255, 255, 255)).FontSize(14).TextAlign(ui.Center)
+		button := func(key int, act phoneSwipeAction, bg style.Color) {
+			b := ui.Row().Key(key).Style(style.Width(phoneSwipeActionWidth), style.Align(style.Center), style.Justify(style.Center), style.Background(bg)).Role(ui.RoleButton).Label(act.label).Children(func() {
+				ui.Text(act.label).Style(style.TextColor(style.RGB(255, 255, 255)), style.FontSize(14), style.TextAlign(style.Center))
 			})
-			if b.Clicked() {
-				*off = ui.Point{}
+			b.OnClick(func() {
+				off.Set(ui.Point{})
 				sw.open = ""
 				act.run()
-			}
+				a.notifyUI()
+			})
 		}
 		// Behind the content: the leading action fills the side it shows on, so the whole strip a
 		// finger uncovers says what letting go does.
 		if leading != nil {
-			ui.Row(c).ColumnStart(1).RowStart(1).AlignSelf(ui.Stretch).AlignItems(ui.Stretch).JustifySelf(ui.Start).
-				Children(func() { button(-1, *leading, t.Accent) })
+			ui.Row().Style(style.ColumnStart(1), style.RowStart(1), style.AlignSelf(style.Stretch), style.Align(style.Stretch), style.JustifySelf(style.Start)).
+				Children(func() { button(-1, *leading, style.Palette.Accent) })
 		}
 		if len(trailing) > 0 {
-			ui.Row(c).ColumnStart(1).RowStart(1).AlignSelf(ui.Stretch).AlignItems(ui.Stretch).JustifySelf(ui.End).Children(func() {
+			ui.Row().Style(style.ColumnStart(1), style.RowStart(1), style.AlignSelf(style.Stretch), style.Align(style.Stretch), style.JustifySelf(style.End)).Children(func() {
 				for i, act := range trailing {
-					bg := t.Accent
+					bg := style.Palette.Accent
 					if act.destructive {
-						bg = t.Danger
+						bg = style.Palette.Danger
 					}
 					button(i, act, bg)
 				}
@@ -91,34 +103,43 @@ func (a *App) phoneSwipeRow(c *ui.Context, id string, leading *phoneSwipeAction,
 		if lead > 0 {
 			points = append(points, ui.Point{X: lead})
 		}
-		face := ui.Box(c).ColumnStart(1).RowStart(1).Background(t.Background).Draggable(off, ui.DraggableOptions{
-			Axis:   ui.Horizontal,
-			Bounds: &ui.Rect{X: -trail, W: trail + lead},
-			Snap:   ui.Nearest(points...),
+		dragging := ui.NewSignal(false)
+		face := ui.Box().Style(style.ColumnStart(1), style.RowStart(1), style.Background(style.Palette.Background)).Draggable(off, ui.DraggableOptions{
+			Axis:     style.Horizontal,
+			Bounds:   &ui.Rect{X: -trail, W: trail + lead},
+			Snap:     ui.Nearest(points...),
+			Dragging: dragging,
 		})
 		face.Children(content)
-		if face.Dragging() || face.Transitioning() {
-			return
-		}
-		switch {
-		case lead > 0 && off.X >= lead:
-			// Let go on the leading side: run it, and the row slides back.
-			*off = ui.Point{}
-			if sw.open == id {
+		ui.Watch(func() swipeWatchState {
+			return swipeWatchState{
+				pt:            off.Get(),
+				dragging:      dragging.Get(),
+				transitioning: face.Transitioning().Get(),
+			}
+		}, func(st, _ swipeWatchState) {
+			if st.dragging || st.transitioning {
+				return
+			}
+			switch {
+			case lead > 0 && st.pt.X >= lead:
+				// Let go on the leading side: run it, and the row slides back.
+				off.Set(ui.Point{})
+				if sw.open == id {
+					sw.open = ""
+				}
+				leading.run()
+				a.notifyUI()
+			case st.pt.X != 0:
+				if sw.open != id {
+					if prev := sw.offsets[sw.open]; prev != nil {
+						prev.Set(ui.Point{})
+					}
+					sw.open = id
+				}
+			case sw.open == id:
 				sw.open = ""
 			}
-			c.Invalidate()
-			leading.run()
-		case off.X != 0:
-			if sw.open != id {
-				if prev := sw.offsets[sw.open]; prev != nil {
-					*prev = ui.Point{}
-					c.Invalidate() // it may have been drawn already this frame
-				}
-				sw.open = id
-			}
-		case sw.open == id:
-			sw.open = ""
-		}
+		})
 	})
 }

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/backend"
@@ -70,7 +71,7 @@ func TestRenderVideo(t *testing.T) {
 	unr, _ := v.win.tt.Find("Ungelesen")
 	v.moveTo(unr.X-34, unr.Y+unr.H/2, 0.45)
 	v.step(2)
-	v.active.tt.ClickAt(unr.X-34, unr.Y+unr.H/2)
+	v.active.tt.ClickAt(pt(unr.X-34, unr.Y+unr.H/2))
 	v.rx, v.ry, v.ripple = v.px, v.py, 14
 	v.step(8)
 	v.hold(0.8)
@@ -204,12 +205,12 @@ func TestRenderVideo(t *testing.T) {
 	app.settings.mcpInstalled = map[string]bool{"claude-desktop": true}
 	v.active.tt.Frame()
 	// Smoothly scroll Settings AI tab down so 1-Click MCP client setup buttons sit clearly in the viewport.
-	v.active.tt.Move(float32(winLW)/2, float32(winLH)/2)
+	v.active.tt.MoveTo(pt(float32(winLW)/2, float32(winLH)/2))
 	for range 12 {
 		if r, ok := v.active.tt.Find("Cursor"); ok && r.Y >= 240 && r.Y <= 580 {
 			break
 		}
-		v.active.tt.Wheel(float32(winLW)/2, float32(winLH)/2, 0, 90)
+		v.active.tt.Wheel(pt(float32(winLW)/2, float32(winLH)/2), 0, 90, false, 0)
 		v.step(4)
 	}
 	v.step(4)
@@ -288,25 +289,25 @@ func sampleVideoApp(t *testing.T) (*App, chan func()) {
 			ID: "m1", AccountID: "acc1", Folder: "INBOX",
 			From: "Alice Meyer <alice@acme.example>", To: []string{"alex@example.org"},
 			Subject: "Q4 Rollout & Budget-Freigabe bis Freitag",
-			Date: today + "T09:15:00+01:00", Unread: true, Flagged: true, HasAttachments: true,
+			Date:    today + "T09:15:00+01:00", Unread: true, Flagged: true, HasAttachments: true,
 		},
 		{
 			ID: "m2", AccountID: "acc1", Folder: "Spaces/ACME",
-			From: "Markus Klein <m.klein@partner.example>",
+			From:    "Markus Klein <m.klein@partner.example>",
 			Subject: "Cloud Migration: Terminvorschlag Workshop",
-			Date: today + "T08:40:00+01:00", Unread: true,
+			Date:    today + "T08:40:00+01:00", Unread: true,
 		},
 		{
 			ID: "m3", AccountID: "acc1", Folder: "Rechnungen",
-			From: "Cloud Billing <billing@cloud.example>",
+			From:    "Cloud Billing <billing@cloud.example>",
 			Subject: "Rechnung #2026-11-4821 f\u00e4llig",
-			Date: today + "T07:20:00+01:00", Unread: true,
+			Date:    today + "T07:20:00+01:00", Unread: true,
 		},
 		{
 			ID: "m4", AccountID: "acc1", Folder: "INBOX",
-			From: "Sarah M\u00fcller <sarah@example.org>",
+			From:    "Sarah M\u00fcller <sarah@example.org>",
 			Subject: "Review Notes: MailCove Native UI",
-			Date: now.AddDate(0, 0, -1).Format("2006-01-02") + "T16:45:00+01:00", Read: true,
+			Date:    now.AddDate(0, 0, -1).Format("2006-01-02") + "T16:45:00+01:00", Read: true,
 		},
 	}
 	app.totalMessages = len(app.messages)
@@ -319,7 +320,7 @@ func sampleVideoApp(t *testing.T) (*App, chan func()) {
 	app.selectedMsg = &backend.MessageDetail{
 		MessageHeader: app.messages[0],
 		BodyText:      "Hallo Alex,\n\ndie finale Kalkulation für das Q4-Rollout liegt vor:\n- Lizenzen & Infrastruktur: 14.200 EUR\n- Migration & Workshop: 3.600 EUR\n\nKönnen wir heute um 14:00 Uhr kurz abstimmen?\n\nViele Grüße\nAlice",
-		BodyHtml: `<p>Hallo Alex,</p><p>die finale Kalkulation f&uuml;r das Q4-Rollout liegt vor:</p><ul><li>Lizenzen &amp; Infrastruktur: <b>14.200 EUR</b></li><li>Migration &amp; Workshop: <b>3.600 EUR</b></li></ul><p>K&ouml;nnen wir heute um 14:00 Uhr kurz abstimmen?</p><p>Viele Gr&uuml;&szlig;e<br>Alice</p><img src="https://track.example.com/pixel.gif" width="1" height="1" alt="">`,
+		BodyHtml:      `<p>Hallo Alex,</p><p>die finale Kalkulation f&uuml;r das Q4-Rollout liegt vor:</p><ul><li>Lizenzen &amp; Infrastruktur: <b>14.200 EUR</b></li><li>Migration &amp; Workshop: <b>3.600 EUR</b></li></ul><p>K&ouml;nnen wir heute um 14:00 Uhr kurz abstimmen?</p><p>Viele Gr&uuml;&szlig;e<br>Alice</p><img src="https://track.example.com/pixel.gif" width="1" height="1" alt="">`,
 		Attachments: []backend.Attachment{
 			{Name: "Q4-Kalkulation.pdf", Size: 248000, ContentType: "application/pdf"},
 		},
@@ -503,7 +504,7 @@ func (v *video) drainUpdates() {
 	}
 }
 
-func (v *video) window(view func(*ui.Context)) *videoSurface {
+func (v *video) window(view func()) *videoSurface {
 	tt := ui.NewTester(view, winLW, winLH)
 	tt.SetScale(winScale)
 	tt.Frame()
@@ -593,7 +594,8 @@ func (v *video) moveTo(x, y float32, secs float64) {
 		f = f * f * (3 - 2*f)
 		v.px, v.py = fx+(tx-fx)*f, fy+(ty-fy)*f
 		if v.active != nil {
-			v.active.tt.Move(v.toSurface(v.px, v.py))
+			sx, sy := v.toSurface(v.px, v.py)
+			v.active.tt.MoveTo(pt(sx, sy))
 		}
 		v.step(1)
 	}
@@ -611,7 +613,7 @@ func (v *video) click(text string) {
 	x, y := v.find(text)
 	v.moveTo(x, y, 0.5)
 	v.step(3)
-	v.active.tt.ClickAt(x, y)
+	v.active.tt.ClickAt(pt(x, y))
 	v.rx, v.ry, v.ripple = v.px, v.py, 14
 	v.step(8)
 }
@@ -702,25 +704,27 @@ func (v *video) finish() {
 
 // --- Video Graphic Cards -------------------------------------------------------------------------
 
-var vidWhite = ui.RGB(255, 255, 255)
+var vidWhite = style.RGB(255, 255, 255)
 
-func vidCaptionView(title, sub string) func(*ui.Context) {
-	return func(c *ui.Context) {
-		ui.Column(c).Fill().Background(ui.RGB(vidBG.R, vidBG.G, vidBG.B)).Justify(ui.Center).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, title).FontSize(38).Bold().TextColor(vidWhite)
-			ui.Text(c, sub).FontSize(21).TextColor(ui.RGBA(255, 255, 255, 0.75))
+func vidCaptionView(title, sub string) func() {
+	return func() {
+		// TODO(mygo 1.0): .Background(style.RGB(vidBG.R, vidBG.G, vidBG.B)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(vidBG.R, vidBG.G, vidBG.B)), style.Justify(style.Center), style.Align(style.Center), style.Gap(8)).Children(func() {
+			ui.Text(title).Style(style.FontSize(38), style.FontWeight(style.Bold), style.TextColor(vidWhite))
+			ui.Text(sub).Style(style.FontSize(21), style.TextColor(style.RGBA(255, 255, 255, 0.75)))
 		})
 	}
 }
 
-func vidTitleBar(bar color.NRGBA, dark bool) func(*ui.Context) {
-	return func(c *ui.Context) {
-		fg := ui.RGBA(0, 0, 0, 0.62)
+func vidTitleBar(bar color.NRGBA, dark bool) func() {
+	return func() {
+		fg := style.RGBA(0, 0, 0, 0.62)
 		if dark {
-			fg = ui.RGBA(255, 255, 255, 0.72)
+			fg = style.RGBA(255, 255, 255, 0.72)
 		}
-		ui.Row(c).Fill().Background(ui.RGB(bar.R, bar.G, bar.B)).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "MailCove").FontSize(13).FontWeight(600).TextColor(fg)
+		// TODO(mygo 1.0): .Background(style.RGB(bar.R, bar.G, bar.B)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(bar.R, bar.G, bar.B)), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+			ui.Text("MailCove").Style(style.FontSize(13), style.FontWeight(600), style.TextColor(fg))
 		})
 	}
 }
@@ -732,90 +736,90 @@ func overviewCard(icon image.Image) *image.RGBA {
 	icShield := ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>`))
 	icSparkles := ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>`))
 
-	cardBg := ui.RGBA(255, 255, 255, 0.055)
-	cardBorder := ui.RGBA(255, 255, 255, 0.14)
-	muted := ui.RGBA(255, 255, 255, 0.72)
-	blue := ui.RGB(96, 165, 250)
-	green := ui.RGB(74, 222, 128)
-	amber := ui.RGB(251, 191, 36)
-	purple := ui.RGB(192, 132, 252)
+	cardBg := style.RGBA(255, 255, 255, 0.055)
+	cardBorder := style.RGBA(255, 255, 255, 0.14)
+	muted := style.RGBA(255, 255, 255, 0.72)
+	blue := style.RGB(96, 165, 250)
+	green := style.RGB(74, 222, 128)
+	amber := style.RGB(251, 191, 36)
+	purple := style.RGB(192, 132, 252)
 
-	badge := func(c *ui.Context, text string, col ui.Color) {
-		ui.Text(c, text).FontSize(14).FontWeight(600).Padding(5, 13).Radius(14).
-			Background(col.Alpha(0.18)).Border(1, col.Alpha(0.45)).TextColor(col)
+	badge := func(text string, col style.Color) {
+		// TODO(mygo 1.0): .Background(col.Alpha(0.18)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Border(col.Alpha(0.45)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Border(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(text).Style(style.FontSize(14), style.FontWeight(600), style.Padding(5, 13), style.Radius(14), style.Background(col.Alpha(0.18)), style.BorderWidth(1), style.BorderColor(col.Alpha(0.45)), style.TextColor(col))
 	}
-	bullet := func(c *ui.Context, dotCol ui.Color, title, desc string) {
-		ui.Row(c).Gap(12).AlignItems(ui.Start).Children(func() {
-			ui.Box(c).Size(9, 9).Radius(5).Background(dotCol).Margin(7, 0, 0, 0)
-			ui.Column(c).Gap(3).Grow(1).Children(func() {
-				ui.Text(c, title).FontSize(18).Bold().TextColor(vidWhite)
-				ui.Text(c, desc).FontSize(15).TextColor(muted)
+	bullet := func(dotCol style.Color, title, desc string) {
+		ui.Row().Style(style.Gap(12), style.Align(style.Start)).Children(func() {
+			ui.Box().Style(style.Width(9), style.Height(9), style.Radius(5), style.Background(dotCol), style.Margin(7, 0, 0, 0))
+			ui.Column().Style(style.Gap(3), style.Grow(1)).Children(func() {
+				ui.Text(title).Style(style.FontSize(18), style.FontWeight(style.Bold), style.TextColor(vidWhite))
+				ui.Text(desc).Style(style.FontSize(15), style.TextColor(muted))
 			})
 		})
 	}
 
-	return vidRender(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(ui.RGB(vidBG.R, vidBG.G, vidBG.B)).Padding(52, 72).Gap(32).Justify(ui.Center).Children(func() {
-			ui.Row(c).Gap(26).AlignItems(ui.Center).Children(func() {
-				ui.Image(c, bmp).Size(108, 108)
-				ui.Column(c).Gap(8).Grow(1).Children(func() {
-					ui.Row(c).Gap(14).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, "MailCove 0.8.0").FontSize(50).Bold().TextColor(vidWhite)
-						badge(c, "macOS · Linux · Windows · Android", blue)
+	return vidRender(func() {
+		// TODO(mygo 1.0): .Background(style.RGB(vidBG.R, vidBG.G, vidBG.B)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(vidBG.R, vidBG.G, vidBG.B)), style.Padding(52, 72), style.Gap(32), style.Justify(style.Center)).Children(func() {
+			ui.Row().Style(style.Gap(26), style.Align(style.Center)).Children(func() {
+				ui.Image(bmp).Style(style.Width(108), style.Height(108))
+				ui.Column().Style(style.Gap(8), style.Grow(1)).Children(func() {
+					ui.Row().Style(style.Gap(14), style.Align(style.Center)).Children(func() {
+						ui.Text("MailCove 0.8.0").Style(style.FontSize(50), style.FontWeight(style.Bold), style.TextColor(vidWhite))
+						badge("macOS · Linux · Windows · Android", blue)
 					})
-					ui.Text(c, "Nativer E-Mail-, Kalender- & Kontakt-Client — mit ruhiger Oberfläche, Cron-Kalender & flexibler KI").
-						FontSize(22).TextColor(ui.RGBA(255, 255, 255, 0.85))
+					ui.Text("Nativer E-Mail-, Kalender- & Kontakt-Client — mit ruhiger Oberfläche, Cron-Kalender & flexibler KI").
+						Style(style.FontSize(22), style.TextColor(style.RGBA(255, 255, 255, 0.85)))
 				})
 			})
 
-			ui.Row(c).Gap(16).AlignItems(ui.Center).Justify(ui.Center).Padding(16, 26).Radius(16).
-				Background(ui.RGBA(59, 130, 246, 0.10)).Border(1, ui.RGBA(96, 165, 250, 0.30)).Children(func() {
-				badge(c, "IMAP / SMTP · CalDAV & Google", blue)
-				ui.Text(c, "──▶").FontSize(22).Bold().TextColor(blue)
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(7, 18).Radius(12).
-					Background(ui.RGBA(255, 255, 255, 0.12)).Border(1, ui.RGBA(255, 255, 255, 0.28)).Children(func() {
-					ui.Icon(c, icSparkles).FontSize(20).TextColor(vidWhite)
-					ui.Text(c, "Diver UI · KI-Panel rechts · Schnellantwort · Cron-Kalender").FontSize(17).Bold().TextColor(vidWhite)
+			ui.Row().Style(style.Gap(16), style.Align(style.Center), style.Justify(style.Center), style.Padding(16, 26), style.Radius(16), style.Background(style.RGBA(59, 130, 246, 0.10)), style.BorderWidth(1), style.BorderColor(style.RGBA(96, 165, 250, 0.30))).Children(func() {
+				badge("IMAP / SMTP · CalDAV & Google", blue)
+				ui.Text("──▶").Style(style.FontSize(22), style.FontWeight(style.Bold), style.TextColor(blue))
+				ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Padding(7, 18), style.Radius(12), style.Background(style.RGBA(255, 255, 255, 0.12)), style.BorderWidth(1), style.BorderColor(style.RGBA(255, 255, 255, 0.28))).Children(func() {
+					ui.Icon(icSparkles).Style(style.FontSize(20), style.TextColor(vidWhite))
+					ui.Text("Diver UI · KI-Panel rechts · Schnellantwort · Cron-Kalender").Style(style.FontSize(17), style.FontWeight(style.Bold), style.TextColor(vidWhite))
 				})
-				ui.Text(c, "──▶").FontSize(22).Bold().TextColor(green)
-				badge(c, "Lokal (MTPLX / Ollama) · Cloud · 1-Klick-MCP", green)
+				ui.Text("──▶").Style(style.FontSize(22), style.FontWeight(style.Bold), style.TextColor(green))
+				badge("Lokal (MTPLX / Ollama) · Cloud · 1-Klick-MCP", green)
 			})
 
-			ui.Row(c).Gap(24).Grow(1).AlignItems(ui.Stretch).Children(func() {
-				ui.Column(c).Grow(1).Basis(0).Padding(26, 28).Radius(18).Background(cardBg).Border(1, cardBorder).Gap(16).Children(func() {
-					ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-						ui.Icon(c, icMail).FontSize(26).TextColor(blue)
-						ui.Text(c, "Ruhiges Mail-UI & KI rechts").FontSize(23).Bold().TextColor(vidWhite)
+			ui.Row().Style(style.Gap(24), style.Grow(1), style.Align(style.Stretch)).Children(func() {
+				ui.Column().Style(style.Grow(1), style.Basis(0), style.Padding(26, 28), style.Radius(18), style.Background(cardBg), style.BorderWidth(1), style.BorderColor(cardBorder), style.Gap(16)).Children(func() {
+					ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
+						ui.Icon(icMail).Style(style.FontSize(26), style.TextColor(blue))
+						ui.Text("Ruhiges Mail-UI & KI rechts").Style(style.FontSize(23), style.FontWeight(style.Bold), style.TextColor(vidWhite))
 					})
-					ui.Divider(c)
-					bullet(c, blue, "Diver & Diver Light Themes", "24 eingebaute Themes inkl. Omarchy-Live-Sync — ruhig & kontraststark")
-					bullet(c, purple, "Fokus, Filter-Pills & Schnellantwort", "Absender-Avatare, Ungelesen/★/Anhang-Filter, Undo-Send & KI-Chips")
-					bullet(c, amber, "Konsistentes KI-Dock rechts", "Im Hauptfenster und im Antworten-Dialog immer an derselben Stelle")
-					bullet(c, green, "HTML-WYSIWYG & Unterhaltungen", "Inline-Bilder, Tabellen, Drag & Drop-Anhänge & gefaltete Threads")
+					ui.Divider()
+					bullet(blue, "Diver & Diver Light Themes", "24 eingebaute Themes inkl. Omarchy-Live-Sync — ruhig & kontraststark")
+					bullet(purple, "Fokus, Filter-Pills & Schnellantwort", "Absender-Avatare, Ungelesen/★/Anhang-Filter, Undo-Send & KI-Chips")
+					bullet(amber, "Konsistentes KI-Dock rechts", "Im Hauptfenster und im Antworten-Dialog immer an derselben Stelle")
+					bullet(green, "HTML-WYSIWYG & Unterhaltungen", "Inline-Bilder, Tabellen, Drag & Drop-Anhänge & gefaltete Threads")
 				})
 
-				ui.Column(c).Grow(1).Basis(0).Padding(26, 28).Radius(18).Background(cardBg).Border(1, cardBorder).Gap(16).Children(func() {
-					ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-						ui.Icon(c, icCal).FontSize(26).TextColor(amber)
-						ui.Text(c, "Cron-Kalender & Triage").FontSize(23).Bold().TextColor(vidWhite)
+				ui.Column().Style(style.Grow(1), style.Basis(0), style.Padding(26, 28), style.Radius(18), style.Background(cardBg), style.BorderWidth(1), style.BorderColor(cardBorder), style.Gap(16)).Children(func() {
+					ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
+						ui.Icon(icCal).Style(style.FontSize(26), style.TextColor(amber))
+						ui.Text("Cron-Kalender & Triage").Style(style.FontSize(23), style.FontWeight(style.Bold), style.TextColor(vidWhite))
 					})
-					ui.Divider(c)
-					bullet(c, blue, "24h-Tag/Woche & Mini-Monat-Seitenleiste", "Einklappbare Kalender-Liste nach Konten, Frei/Belegt-Check bei .ics")
-					bullet(c, green, "Live-Meeting-Pill in der Toolbar", "Zeigt laufende/bevorstehende Calls mit 1-Klick-Beitritt (Teams/Meet/Zoom)")
-					bullet(c, purple, "Snooze, Warten & Abo-Aufräumer", "Wiedervorlage ohne Token-Verbrauch inkl. 1-Klick-Newsletter-Abmeldung")
-					bullet(c, amber, "Google, CalDAV, iCal & Teams", "Bidirektionale Synchronisation & direkte Einladungen mit Antworten")
+					ui.Divider()
+					bullet(blue, "24h-Tag/Woche & Mini-Monat-Seitenleiste", "Einklappbare Kalender-Liste nach Konten, Frei/Belegt-Check bei .ics")
+					bullet(green, "Live-Meeting-Pill in der Toolbar", "Zeigt laufende/bevorstehende Calls mit 1-Klick-Beitritt (Teams/Meet/Zoom)")
+					bullet(purple, "Snooze, Warten & Abo-Aufräumer", "Wiedervorlage ohne Token-Verbrauch inkl. 1-Klick-Newsletter-Abmeldung")
+					bullet(amber, "Google, CalDAV, iCal & Teams", "Bidirektionale Synchronisation & direkte Einladungen mit Antworten")
 				})
 
-				ui.Column(c).Grow(1).Basis(0).Padding(26, 28).Radius(18).Background(cardBg).Border(1, cardBorder).Gap(16).Children(func() {
-					ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-						ui.Icon(c, icShield).FontSize(26).TextColor(green)
-						ui.Text(c, "Datenschutz, Crypto & MCP").FontSize(23).Bold().TextColor(vidWhite)
+				ui.Column().Style(style.Grow(1), style.Basis(0), style.Padding(26, 28), style.Radius(18), style.Background(cardBg), style.BorderWidth(1), style.BorderColor(cardBorder), style.Gap(16)).Children(func() {
+					ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
+						ui.Icon(icShield).Style(style.FontSize(26), style.TextColor(green))
+						ui.Text("Datenschutz, Crypto & MCP").Style(style.FontSize(23), style.FontWeight(style.Bold), style.TextColor(vidWhite))
 					})
-					ui.Divider(c)
-					bullet(c, green, "S/MIME & natives OpenPGP", "Verschlüsselte & entschlüsselte Mails werden niemals an KI-Anbieter gesendet")
-					bullet(c, amber, "Tracker-Zähler & Bild-Blocker", "Externe Tracking-Pixel gezählt & blockiert, SSRF-geschütztes Unsubscribe")
-					bullet(c, blue, "1-Klick-MCP & Android-Parität", "Claude Desktop, Cursor & Antigravity per Klick verbinden — auch mobil")
-					bullet(c, purple, "0-Token-Filterregeln & LAN-QR", "Schnellregeln aus Headern & verschlüsselter Konto-Umzug per QR")
+					ui.Divider()
+					bullet(green, "S/MIME & natives OpenPGP", "Verschlüsselte & entschlüsselte Mails werden niemals an KI-Anbieter gesendet")
+					bullet(amber, "Tracker-Zähler & Bild-Blocker", "Externe Tracking-Pixel gezählt & blockiert, SSRF-geschütztes Unsubscribe")
+					bullet(blue, "1-Klick-MCP & Android-Parität", "Claude Desktop, Cursor & Antigravity per Klick verbinden — auch mobil")
+					bullet(purple, "0-Token-Filterregeln & LAN-QR", "Schnellregeln aus Headern & verschlüsselter Konto-Umzug per QR")
 				})
 			})
 		})
@@ -824,25 +828,25 @@ func overviewCard(icon image.Image) *image.RGBA {
 
 func titleCard(icon image.Image, title, sub, foot string) *image.RGBA {
 	bmp := ui.NewBitmap(icon)
-	return vidRender(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(ui.RGB(vidBG.R, vidBG.G, vidBG.B)).Justify(ui.Center).AlignItems(ui.Center).Gap(22).Children(func() {
-			ui.Image(c, bmp).Size(164, 164)
-			ui.Text(c, title).FontSize(64).Bold().TextColor(vidWhite)
+	return vidRender(func() {
+		// TODO(mygo 1.0): .Background(style.RGB(vidBG.R, vidBG.G, vidBG.B)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(vidBG.R, vidBG.G, vidBG.B)), style.Justify(style.Center), style.Align(style.Center), style.Gap(22)).Children(func() {
+			ui.Image(bmp).Style(style.Width(164), style.Height(164))
+			ui.Text(title).Style(style.FontSize(64), style.FontWeight(style.Bold), style.TextColor(vidWhite))
 			if strings.HasPrefix(sub, "brew ") {
-				ui.Text(c, sub).FontSize(30).FontWeight(500).Padding(14, 26).Radius(14).
-					Background(ui.RGBA(255, 255, 255, 0.1)).TextColor(vidWhite)
+				ui.Text(sub).Style(style.FontSize(30), style.FontWeight(500), style.Padding(14, 26), style.Radius(14), style.Background(style.RGBA(255, 255, 255, 0.1)), style.TextColor(vidWhite))
 			} else {
-				ui.Text(c, sub).FontSize(28).TextColor(ui.RGBA(255, 255, 255, 0.8))
+				ui.Text(sub).Style(style.FontSize(28), style.TextColor(style.RGBA(255, 255, 255, 0.8)))
 			}
 			if foot != "" {
-				ui.Text(c, foot).FontSize(20).TextColor(ui.RGBA(255, 255, 255, 0.6))
+				ui.Text(foot).Style(style.FontSize(20), style.TextColor(style.RGBA(255, 255, 255, 0.6)))
 			}
 		})
 	}, vidW, vidH, 1)
 }
 
-func vidRender(view func(*ui.Context), w, h int, scale float32) *image.RGBA {
-	tt := ui.NewTester(view, w, h)
+func vidRender(view func(), w, h int, scale float32) *image.RGBA {
+	tt := ui.NewTester(view, float32(w), float32(h))
 	tt.SetScale(scale)
 	tt.Frame()
 	tt.Advance(200 * time.Millisecond)

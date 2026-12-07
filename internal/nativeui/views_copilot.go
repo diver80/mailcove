@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
@@ -12,43 +13,46 @@ import (
 	"github.com/diver80/mailcove/internal/copilot"
 )
 
-func (a *App) renderCopilotPane(c *ui.Context) {
-	t := c.Theme()
-	ui.Column(c).Fill().MinWidth(280).Background(t.Surface).Children(func() {
-		a.sidePanelHeader(c, "cp-hd", iconSparkles, a.tr("KI-Assistent", "AI Assistant"),
-			func() { a.renderCopilotModelPill(c, "cp-model-pill") },
-			func() { a.renderCopilotHeaderActions(c, false) },
+func (a *App) renderCopilotPane() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(280), s.Background(s.Palette.Surface)).Children(func() {
+		a.sidePanelHeader("cp-hd", iconSparkles, a.tr("KI-Assistent", "AI Assistant"),
+			func() { a.renderCopilotModelPill("cp-model-pill") },
+			func() { a.renderCopilotHeaderActions(false) },
 			a.tr("KI-Assistent schließen (⌘J)", "Close AI Assistant (⌘J)"),
 			func() { a.showCopilot = false })
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.copilotModelOpen {
-			ui.Column(c.Key("cp-settings")).FillWidth().Padding(10, 12).Gap(8).Background(t.Background).
-				BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-				a.renderCopilotModelSettings(c)
+			ui.Column().Key("cp-settings").Style(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8), s.Background(s.Palette.Background), s.BorderColor(s.Palette.
+				Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+				a.renderCopilotModelSettings()
 			})
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !a.isPhone() && isMailNav(a.navID) && a.selectedMsg != nil && a.hasInspectorAIContent() {
-			ui.Scroll(c.Key("cp-insp-scroll")).FillWidth().MaxHeight(340).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-				ui.Column(c).FillWidth().Padding(10, 12).Children(func() {
-					a.renderInspectorAIResult(c, a.selectedMsg)
+			ui.ScrollView().Key("cp-insp-scroll").Style(s.Width(s.Fill), s.MaxHeight(340), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Padding(10, 12)).Children(func() {
+					a.renderInspectorAIResult(a.selectedMsg)
 				})
 			})
 		}
-		a.renderCopilotChat(c, false)
+		a.renderCopilotChat(false)
 	})
 }
 
 // renderCopilotHeaderActions shows stop (while streaming) or clear chat in the panel header.
-func (a *App) renderCopilotHeaderActions(c *ui.Context, phone bool) {
-	t := c.Theme()
+func (a *App) renderCopilotHeaderActions(phone bool) {
 	if a.chatStreaming {
-		ui.Spinner(c)
-		if iconBtn(c.Key("cp-stop"), iconStop, a.tr("Generierung stoppen", "Stop generating"), t.Danger, false).Clicked() && a.chatCancel != nil {
-			a.chatCancel()
-		}
+		ui.Spinner()
+		iconBtn("cp-stop", iconStop, a.tr("Generierung stoppen", "Stop generating"), s.Palette.Danger, false).OnClick(func() {
+			if a.chatCancel != nil {
+				a.chatCancel()
+			}
+		})
 	} else if len(a.chatEntries) > 0 {
-		if iconBtn(c.Key("cp-clear"), iconTrash, a.tr("Chat leeren", "Clear chat"), t.TextMuted, false).Clicked() {
+		iconBtn("cp-clear", iconTrash, a.tr("Chat leeren", "Clear chat"), s.Palette.TextMuted, false).OnClick(func() {
 			a.ClearChat()
-		}
+			a.notifyUI()
+		})
 	}
 }
 
@@ -70,178 +74,182 @@ func (a *App) copilotModelLabel() string {
 
 // renderCopilotModelPill shows the active backend/model under the panel title; a click
 // unfolds the provider and model settings, which stay out of the way otherwise.
-func (a *App) renderCopilotModelPill(c *ui.Context, key string) {
-	if sidePanelPill(c, key, a.copilotModelLabel(), a.tr("KI-Anbieter und Modell wählen", "Choose AI provider and model"), a.copilotModelOpen) {
+func (a *App) renderCopilotModelPill(key string) {
+	a.sidePanelPill(key, a.copilotModelLabel(), a.tr("KI-Anbieter und Modell wählen", "Choose AI provider and model"), a.copilotModelOpen, func() {
 		a.copilotModelOpen = !a.copilotModelOpen
-	}
+	})
 }
 
 // renderCopilotControls is the phone's settings strip: the model pill and, unfolded, the
 // provider and model choice (the quick prompts live in the chat's empty state).
-func (a *App) renderCopilotControls(c *ui.Context, phone bool) {
-	a.renderCopilotModelPill(c, "ph-cp-model-pill")
+func (a *App) renderCopilotControls(phone bool) {
+	a.renderCopilotModelPill("ph-cp-model-pill")
 	if a.copilotModelOpen {
-		a.renderCopilotModelSettings(c)
+		a.renderCopilotModelSettings()
 	}
 }
 
 // renderCopilotModelSettings shows the provider and model choice.
-func (a *App) renderCopilotModelSettings(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderCopilotModelSettings() {
 	cliHint, hasCLIHint := ai.CLIModelHints(a.agentBackend)
-	sidePanelSectionLabel(c, a.tr("Anbieter & Modell", "Provider & model"))
-	ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+	sidePanelSectionLabel(a.tr("Anbieter & Modell", "Provider & model"))
+	ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
 		if len(a.providerLabels) > 0 {
-			label := a.providerLabel
-			if ui.Select(c.Key("cp-prov"), &label, a.providerLabels).Grow(1).MinWidth(0).Changed() {
-				a.selectProvider(context.Background(), label)
-			}
+			a.selectValue(a.providerLabel, a.providerLabels, func(picked string) {
+				a.selectProvider(context.Background(), picked)
+			}).Key("cp-prov").Style(s.Grow(1), s.MinWidth(0))
 		}
 		if len(a.modelChoices) > 0 {
-			ui.Select(c.Key("cp-model"), &a.agentModel, a.modelChoices).Grow(1).MinWidth(0)
+			a.selectBox(&a.agentModel, a.modelChoices).Key("cp-model").Style(s.Grow(1), s.MinWidth(0))
 		} else {
 			ph := a.tr("Modell…", "Model…")
 			if hasCLIHint {
 				ph = a.tr(cliHint.PlaceholderDE, cliHint.PlaceholderEN)
 			}
-			ui.TextInput(c.Key("cp-model-in"), &a.agentModel).Placeholder(ph).Grow(1).MinWidth(0)
+			a.textInput(&a.agentModel).Placeholder(ph).Key("cp-model-in").Style(s.Grow(1), s.MinWidth(0))
 		}
 		if !hasCLIHint {
-			ref := iconBtn(c.Key("cp-model-refresh"), iconRefresh, a.tr("Modelle neu laden", "Reload models"), ui.Color{}, false)
+			ref := iconBtn("cp-models-ref", iconRefresh, a.tr("Modelle neu laden", "Reload models"), s.Color{}, false)
 			if a.modelsLoading {
 				ref.Disabled(true)
 			}
-			if ref.Clicked() && !a.modelsLoading {
-				a.LoadModelsAsync(context.Background())
-			}
+			ref.OnClick(func() {
+				if !a.modelsLoading {
+					a.LoadModelsAsync(context.Background())
+					a.notifyUI()
+				}
+			})
 		}
 	})
 	if hasCLIHint {
-		a.renderCLIModelHintChips(c, "cp-cli-m", &a.agentModel, cliHint)
+		a.renderCLIModelHintChips("cp-cli-m", &a.agentModel, cliHint)
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.modelsError != "" {
-		ui.Text(c, a.tr("Modelle nicht ladbar: ", "Could not load models: ")+a.modelsError).FontSize(11).TextColor(t.Warning)
+		ui.Text(a.tr("Modelle nicht ladbar: ", "Could not load models: ")+a.modelsError).Style(s.FontSize(11), s.TextColor(s.Palette.Warning))
 	}
 }
 
 // renderCopilotSuggestions lists the quick prompts as full-width rows.
-func (a *App) renderCopilotSuggestions(c *ui.Context) {
+func (a *App) renderCopilotSuggestions() {
 	busy := a.chatStreaming
-	ui.Column(c.Key("cp-sugg")).FillWidth().Gap(6).Children(func() {
+	ui.Column().Key("cp-sugg").Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 		if a.selectedMsg != nil {
-			if sidePanelSuggestion(c, "qp-sel", iconMail, a.tr("Diese Mail", "This email"),
-				a.tr("Zusammenfassen und nächsten Schritt vorschlagen", "Summarize and suggest the next step"), busy) {
-				a.SendCopilotPrompt(context.Background(), a.tr(
-					"Fasse die aktuell ausgewählte Mail zusammen und schlage die nächste sinnvolle Aktion oder einen Antwort-Entwurf vor.",
-					"Summarize the currently selected email and suggest the next best action or reply draft.",
-				))
-			}
+			a.sidePanelSuggestion("qp-sel", iconMail, a.tr("Diese Mail", "This email"),
+				a.tr("Zusammenfassen und nächsten Schritt vorschlagen", "Summarize and suggest the next step"), busy, func() {
+					a.SendCopilotPrompt(context.Background(), a.tr(
+						"Fasse die aktuell ausgewählte Mail zusammen und schlage die nächste sinnvolle Aktion oder einen Antwort-Entwurf vor.",
+						"Summarize the currently selected email and suggest the next best action or reply draft.",
+					))
+				})
 		}
 		if checkedCount := len(a.CheckedMessageIDs()); checkedCount > 0 {
-			if sidePanelSuggestion(c, "qp-checked", iconCheck, a.trf("%d markierte Mails", "%d selected emails", checkedCount),
-				a.tr("Zusammenhänge und offene Aktionen", "Connections and open action items"), busy) {
-				a.SendCopilotPrompt(context.Background(), a.trf(
-					"Fasse die %d markierten Mails kurz zusammen, zeige Zusammenhänge und nenne offene Aktionen.",
-					"Briefly summarize the %d marked emails, highlight connections, and list open action items.",
-					checkedCount,
+			a.sidePanelSuggestion("qp-checked", iconCheck, a.trf("%d markierte Mails", "%d selected emails", checkedCount),
+				a.tr("Zusammenhänge und offene Aktionen", "Connections and open action items"), busy, func() {
+					a.SendCopilotPrompt(context.Background(), a.trf(
+						"Fasse die %d markierten Mails kurz zusammen, zeige Zusammenhänge und nenne offene Aktionen.",
+						"Briefly summarize the %d marked emails, highlight connections, and list open action items.",
+						checkedCount,
+					))
+				})
+		}
+		a.sidePanelSuggestion("qp-action", iconBolt, a.tr("Action-Mails", "Action emails"),
+			a.tr("Was braucht heute eine Antwort von mir?", "What needs a reply from me today?"), busy, func() {
+				a.SendCopilotPrompt(context.Background(), a.tr(
+					"Welche ungelesenen Mails erfordern heute eine Antwort oder Entscheidung von mir?",
+					"Which unread emails require a reply or decision from me today?",
 				))
-			}
-		}
-		if sidePanelSuggestion(c, "qp-action", iconBolt, a.tr("Action-Mails", "Action emails"),
-			a.tr("Was braucht heute eine Antwort von mir?", "What needs a reply from me today?"), busy) {
-			a.SendCopilotPrompt(context.Background(), a.tr(
-				"Welche ungelesenen Mails erfordern heute eine Antwort oder Entscheidung von mir?",
-				"Which unread emails require a reply or decision from me today?",
-			))
-		}
-		if sidePanelSuggestion(c, "qp-free", iconCal, a.tr("Freie Slots", "Free slots"),
-			a.tr("Freie Zeitfenster heute und morgen", "Free time today and tomorrow"), busy) {
-			a.SendCopilotPrompt(context.Background(), a.tr(
-				"Prüfe meinen Kalender für heute und morgen und nenne freie Zeitfenster.",
-				"Check my calendar for today and tomorrow and list free time slots.",
-			))
-		}
-		if sidePanelSuggestion(c, "qp-followup", iconReply, a.tr("Follow-ups", "Follow-ups"),
-			a.tr("Wo warte ich noch auf Rückmeldung?", "Where am I still waiting for a reply?"), busy) {
-			a.SendCopilotPrompt(context.Background(), a.tr(
-				"Prüfe meine letzten Mails der vergangenen 7 Tage: Wo warte ich noch auf eine Rückmeldung oder sollte nachfassen? Liste konkrete offene Threads mit Empfänger und schlage bei Bedarf Nachfass-Entwürfe vor.",
-				"Check my recent emails from the last 7 days: where am I still waiting for a reply or need to follow up? List open threads with recipients and offer follow-up drafts if helpful.",
-			))
-		}
-		if sidePanelSuggestion(c, "qp-brief", iconBookOpen, a.tr("Tagesbriefing", "Daily briefing"),
-			a.tr("Mails, Termine und offene Punkte von heute", "Today's mail, events and open items"), busy) {
-			a.OpenDayBriefing(context.Background())
-		}
+			})
+		a.sidePanelSuggestion("qp-free", iconCal, a.tr("Freie Slots", "Free slots"),
+			a.tr("Freie Zeitfenster heute und morgen", "Free time today and tomorrow"), busy, func() {
+				a.SendCopilotPrompt(context.Background(), a.tr(
+					"Prüfe meinen Kalender für heute und morgen und nenne freie Zeitfenster.",
+					"Check my calendar for today and tomorrow and list free time slots.",
+				))
+			})
+		a.sidePanelSuggestion("qp-followup", iconReply, a.tr("Follow-ups", "Follow-ups"),
+			a.tr("Wo warte ich noch auf Rückmeldung?", "Where am I still waiting for a reply?"), busy, func() {
+				a.SendCopilotPrompt(context.Background(), a.tr(
+					"Prüfe meine letzten Mails der vergangenen 7 Tage: Wo warte ich noch auf eine Rückmeldung oder sollte nachfassen? Liste konkrete offene Threads mit Empfänger und schlage bei Bedarf Nachfass-Entwürfe vor.",
+					"Check my recent emails from the last 7 days: where am I still waiting for a reply or need to follow up? List open threads with recipients and offer follow-up drafts if helpful.",
+				))
+			})
+		a.sidePanelSuggestion("qp-brief", iconBookOpen, a.tr("Tagesbriefing", "Daily briefing"),
+			a.tr("Mails, Termine und offene Punkte von heute", "Today's mail, events and open items"), busy, func() {
+				a.OpenDayBriefing(context.Background())
+			})
 	})
 }
 
 // renderCopilotChat shows the conversation and the composer below it.
-func (a *App) renderCopilotChat(c *ui.Context, phone bool) {
-	t := c.Theme()
+func (a *App) renderCopilotChat(phone bool) {
 	// Streaming chat log
-	if a.chatStreaming && a.widgets.chatScroll.Y >= a.widgets.chatScroll.MaxY-2 {
-		a.widgets.chatScroll.Y = math.MaxFloat32
+	chatSc := ensureScroll(&a.widgets.chatScroll)
+	if a.chatStreaming && chatSc.Y() >= chatSc.MaxY()-2 {
+		chatSc.ScrollTo(0, math.MaxFloat32)
 	}
-	ui.Scroll(c.Key("cp-scroll")).TrackScroll(&a.widgets.chatScroll).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Column(c).FillWidth().Padding(12).Gap(10).Children(func() {
+	ui.ScrollView().Key("cp-scroll").TrackScroll(chatSc).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(10)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(a.chatEntries) == 0 {
-				ui.Column(c.Key("cp-empty")).FillWidth().Gap(12).Children(func() {
-					ui.Column(c).FillWidth().Gap(4).Padding(4, 2).Children(func() {
-						ui.Text(c, a.tr("Wie kann ich helfen?", "How can I help?")).FontSize(15).Bold()
-						ui.Text(c, a.tr(
+				ui.Column().Key("cp-empty").Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.Gap(4), s.Padding(4, 2)).Children(func() {
+						ui.Text(a.tr("Wie kann ich helfen?", "How can I help?")).Style(s.FontSize(15), s.FontWeight(s.Bold))
+						ui.Text(a.tr(
 							"Live-Zugriff auf Mail & Kalender. Schreibende Aktionen schlage ich nur vor — ausgeführt wird erst nach deinem Klick.",
 							"Live access to mail & calendar. Write actions are only proposed — nothing runs until you click.",
-						)).FontSize(11.5).TextColor(t.TextMuted)
+						)).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 					})
-					sidePanelSectionLabel(c, a.tr("Vorschläge", "Suggestions"))
-					a.renderCopilotSuggestions(c)
+					sidePanelSectionLabel(a.tr("Vorschläge", "Suggestions"))
+					a.renderCopilotSuggestions()
 				})
 			}
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, entry := range a.chatEntries {
 				e := entry
 				if e.Role == "user" {
-					ui.Row(c.Key(e.ID)).FillWidth().Children(func() {
-						ui.Spacer(c)
-						ui.Column(c).Padding(9, 12).Radius(10).Background(withAlpha(t.Accent, 0.22)).Border(1, withAlpha(t.Accent, 0.45)).Children(func() {
-							ui.Text(c, e.Content).FontSize(12.5).Selectable()
+					ui.Row().Key(e.ID).Style(s.Width(s.Fill)).Children(func() {
+						ui.Spacer()
+						ui.Column().Style(s.Padding(9, 12), s.Radius(10), s.Background(withAlpha(s.Palette.Accent, 0.22)), s.BorderWidth(1), s.BorderColor(withAlpha(s.Palette.Accent, 0.45))).Children(func() {
+							ui.Text(e.Content).Style(s.FontSize(12.5)).Selectable()
 						})
 					})
 					continue
 				}
-				ui.Column(c.Key(e.ID)).FillWidth().Padding(10, 12).Radius(10).Background(t.Background).Border(1, t.Border).Gap(8).Children(func() {
+				ui.Column().Key(e.ID).Style(s.Width(s.Fill), s.Padding(10, 12), s.Radius(10), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(8)).Children(func() {
 					if len(e.Tools) > 0 {
-						ui.Row(c).FillWidth().Gap(6).Wrap().Children(func() {
+						ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
 							for _, tr := range e.Tools {
 								lbl := "⚙ " + tr.Name
-								bg, fg := withAlpha(t.Warning, 0.16), t.Warning
+								bg, fg := withAlpha(s.Palette.Warning, 0.16), s.Palette.Warning
 								if tr.Done {
 									lbl = "✓ " + tr.Name
 									if tr.Summary != "" {
 										lbl += ": " + tr.Summary
 									}
-									bg, fg = withAlpha(t.Success, 0.16), t.Success
+									bg, fg = withAlpha(s.Palette.Success, 0.16), s.Palette.Success
 								}
-								pillBadge(c, lbl, bg, fg)
+								pillBadge(lbl, bg, fg)
 							}
 						})
 					}
 					if e.Status != "" {
-						ui.Text(c, e.Status).FontSize(11.5).TextColor(t.TextMuted)
+						ui.Text(e.Status).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 					}
 					if e.Error != "" {
-						ui.Text(c, a.tr("Fehler: ", "Error: ")+e.Error).FontSize(12).TextColor(t.Danger)
+						ui.Text(a.tr("Fehler: ", "Error: ")+e.Error).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
 					}
 					if e.Content != "" {
 						opts := a.chatMarkdownOpts(e.ID, e.Streaming)
 						if e.Streaming {
-							markdown.Stream(c, e.Content, opts)
+							markdown.Stream(e.Content, false, opts)
 						} else {
-							markdown.View(c, e.Content, opts)
+							markdown.View(e.Content, opts)
 						}
 					}
 					for _, id := range e.ActionIDs {
 						if pa := a.pendingActions[id]; pa != nil {
-							a.renderActionCard(c, id, pa)
+							a.renderActionCard(id, pa)
 						}
 					}
 				})
@@ -255,7 +263,7 @@ func (a *App) renderCopilotChat(c *ui.Context, phone bool) {
 	if phone {
 		hint = ""
 	}
-	res := sidePanelComposer(c, sidePanelComposerOpts{
+	a.sidePanelComposer(sidePanelComposerOpts{
 		Key:         "cp-input",
 		Text:        &a.chatInput,
 		Placeholder: ph,
@@ -270,46 +278,45 @@ func (a *App) renderCopilotChat(c *ui.Context, phone bool) {
 			if checkedCount == 0 {
 				return
 			}
-			ui.Row(c.Key("cp-ctx-checked")).FillWidth().AlignItems(ui.Center).Gap(6).Padding(4, 8).Radius(6).Background(withAlpha(t.Accent, 0.12)).Border(1, withAlpha(t.Accent, 0.35)).Children(func() {
-				ui.Icon(c, iconCheck).Size(12, 12).TextColor(t.Accent).Shrink(0)
+			ui.Row().Key("cp-ctx-checked").Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.Padding(4, 8), s.Radius(6), s.Background(withAlpha(s.Palette.Accent, 0.12)), s.BorderWidth(1), s.BorderColor(withAlpha(s.Palette.Accent, 0.35))).Children(func() {
+				ui.Icon(iconCheck).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.Accent), s.NoShrink(true))
 				ctxLbl := a.trf("Kontext: %d markierte Mails", "Context: %d marked emails", checkedCount)
 				if checkedCount == 1 {
 					ctxLbl = a.tr("Kontext: 1 markierte Mail", "Context: 1 marked email")
 				} else if checkedCount > copilot.MaxCheckedContextMessages {
 					ctxLbl = a.trf("Kontext: %d von %d markierten Mails", "Context: %d of %d marked emails", copilot.MaxCheckedContextMessages, checkedCount)
 				}
-				ui.Text(c, ctxLbl).FontSize(11).TextColor(t.Accent).Grow(1).SingleLine()
+				ui.Text(ctxLbl).Style(s.FontSize(11), s.TextColor(s.Palette.Accent), s.Grow(1), s.SingleLine(true))
 			})
 		},
+		OnSubmit: func(bool) {
+			a.SendCopilotPrompt(context.Background(), a.chatInput)
+		},
 	})
-	if res.Shortcut || (res.Clicked && !a.chatStreaming) {
-		a.SendCopilotPrompt(context.Background(), a.chatInput)
-	}
 }
 
 // renderActionCard shows a proposed write action with every detail and Execute/Discard buttons.
-func (a *App) renderActionCard(c *ui.Context, id string, pa *pendingAction) {
-	t := c.Theme()
+func (a *App) renderActionCard(id string, pa *pendingAction) {
 	act := pa.Action
-	border := t.Warning
+	border := s.Palette.Warning
 	switch pa.Status {
 	case actionDone:
-		border = t.Success
+		border = s.Palette.Success
 	case actionDiscarded:
-		border = t.Border
+		border = s.Palette.Border
 	case actionFailed:
-		border = t.Danger
+		border = s.Palette.Danger
 	}
 	row := func(label, value string) {
 		if strings.TrimSpace(value) == "" {
 			return
 		}
-		ui.Row(c).FillWidth().Gap(6).Children(func() {
-			ui.Text(c, label).FontSize(11.5).Bold().TextColor(t.TextMuted).Width(78).Shrink(0)
-			ui.Text(c, value).FontSize(11.5).Grow(1).MinWidth(0).Selectable()
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+			ui.Text(label).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.Width(78), s.NoShrink(true))
+			ui.Text(value).Style(s.FontSize(11.5), s.Grow(1), s.MinWidth(0)).Selectable()
 		})
 	}
-	ui.Column(c.Key("pa-"+id)).FillWidth().Padding(10, 12).Radius(8).Background(t.Surface).Border(1.2, border).Gap(6).Children(func() {
+	ui.Column().Key("pa-"+id).Style(s.Width(s.Fill), s.Padding(10, 12), s.Radius(8), s.Background(s.Palette.Surface), s.BorderWidth(1.2), s.BorderColor(border), s.Gap(6)).Children(func() {
 		var title string
 		switch act.Kind {
 		case copilot.ActionDraft:
@@ -337,23 +344,25 @@ func (a *App) renderActionCard(c *ui.Context, id string, pa *pendingAction) {
 				title = a.tr("Vorschlag: Mit Stern markieren", "Proposal: star emails")
 			}
 		}
-		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconShieldChk).Size(13, 13).TextColor(border)
-			ui.Text(c, title).FontSize(12.5).Bold().Grow(1)
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Icon(iconShieldChk).Style(s.Width(13), s.Height(13), s.TextColor(border))
+			ui.Text(title).Style(s.FontSize(12.5), s.FontWeight(s.Bold), s.Grow(1))
+			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch pa.Status {
 			case actionPending:
-				pillBadge(c, a.tr("Wartet auf Bestätigung", "Awaiting confirmation"), withAlpha(t.Warning, 0.18), t.Warning)
+				pillBadge(a.tr("Wartet auf Bestätigung", "Awaiting confirmation"), withAlpha(s.Palette.Warning, 0.18), s.Palette.Warning)
 			case actionRunning:
-				ui.Spinner(c)
+				ui.Spinner()
 			case actionDone:
-				pillBadge(c, a.tr("Ausgeführt", "Executed"), withAlpha(t.Success, 0.18), t.Success)
+				pillBadge(a.tr("Ausgeführt", "Executed"), withAlpha(s.Palette.Success, 0.18), s.Palette.Success)
 			case actionDiscarded:
-				pillBadge(c, a.tr("Verworfen", "Discarded"), t.Background, t.TextMuted)
+				pillBadge(a.tr("Verworfen", "Discarded"), s.Palette.Background, s.Palette.TextMuted)
 			case actionFailed:
-				pillBadge(c, a.tr("Fehler", "Failed"), withAlpha(t.Danger, 0.18), t.Danger)
+				pillBadge(a.tr("Fehler", "Failed"), withAlpha(s.Palette.Danger, 0.18), s.Palette.Danger)
 			}
 		})
 
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch act.Kind {
 		case copilot.ActionDraft:
 			if d := act.Draft; d != nil {
@@ -374,10 +383,10 @@ func (a *App) renderActionCard(c *ui.Context, id string, pa *pendingAction) {
 				row(a.tr("An:", "To:"), to)
 				row("CC:", strings.Join(d.CC, ", "))
 				row(a.tr("Betreff:", "Subject:"), d.Subject)
-				ui.Column(c).FillWidth().Padding(8).Radius(6).Background(t.Background).Border(1, t.Border).Children(func() {
-					ui.Text(c, truncateText(d.Body, 700)).FontSize(11.5).Selectable()
+				ui.Column().Style(s.Width(s.Fill), s.Padding(8), s.Radius(6), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
+					ui.Text(truncateText(d.Body, 700)).Style(s.FontSize(11.5)).Selectable()
 				})
-				ui.Text(c, a.tr("Wird im Entwürfe-Ordner gespeichert — nicht gesendet.", "Saved to Drafts folder — not sent.")).FontSize(11).TextColor(t.TextMuted)
+				ui.Text(a.tr("Wird im Entwürfe-Ordner gespeichert — nicht gesendet.", "Saved to Drafts folder — not sent.")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 			}
 		case copilot.ActionCalendarEvent:
 			if ev := act.Event; ev != nil {
@@ -392,9 +401,9 @@ func (a *App) renderActionCard(c *ui.Context, id string, pa *pendingAction) {
 				row(a.tr("Ort:", "Location:"), ev.Location)
 				row(a.tr("Notiz:", "Notes:"), truncateText(ev.Description, 300))
 				if len(a.eventCalLabels) > 0 && (pa.Status == actionPending || pa.Status == actionFailed) {
-					ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, a.tr("Kalender:", "Calendar:")).FontSize(11.5).Bold().TextColor(t.TextMuted).Width(78).Shrink(0)
-						ui.Select(c.Key("pa-cal-"+id), &pa.CalendarLabel, a.eventCalLabels).Grow(1)
+					ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+						ui.Text(a.tr("Kalender:", "Calendar:")).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.Width(78), s.NoShrink(true))
+						a.selectBox(&pa.CalendarLabel, a.eventCalLabels).Key("pa-cal-" + id).Style(s.Grow(1))
 					})
 				} else {
 					row(a.tr("Kalender:", "Calendar:"), pa.CalendarLabel)
@@ -413,41 +422,47 @@ func (a *App) renderActionCard(c *ui.Context, id string, pa *pendingAction) {
 				maxShow := min(len(targets), 5)
 				for i := 0; i < maxShow; i++ {
 					tg := targets[i]
-					ui.Row(c).FillWidth().Gap(6).Children(func() {
-						ui.Text(c, "•").FontSize(11.5).TextColor(t.TextMuted).Shrink(0)
-						ui.Text(c, truncateText(shortSender(tg.From), 24)).FontSize(11.5).Bold().Shrink(0)
-						ui.Text(c, truncateText(tg.Subject, 60)).FontSize(11.5).TextColor(t.TextMuted).SingleLine().Grow(1)
+					ui.Row().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+						ui.Text("•").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+						ui.Text(truncateText(shortSender(tg.From), 24)).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.NoShrink(true))
+						ui.Text(truncateText(tg.Subject, 60)).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1))
 					})
 				}
 				if len(targets) > maxShow {
-					ui.Text(c, a.trf("… und %d weitere", "… and %d more", len(targets)-maxShow)).FontSize(11).TextColor(t.TextMuted)
+					ui.Text(a.trf("… und %d weitere", "… and %d more", len(targets)-maxShow)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 				}
 			}
 		}
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if pa.Err != "" {
-			ui.Text(c, pa.Err).FontSize(11.5).TextColor(t.Danger)
+			ui.Text(pa.Err).Style(s.FontSize(11.5), s.TextColor(s.Palette.Danger))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if pa.Result != "" {
-			ui.Text(c, pa.Result).FontSize(11.5).TextColor(t.Success)
+			ui.Text(pa.Result).Style(s.FontSize(11.5), s.TextColor(s.Palette.Success))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if pa.Status == actionPending || pa.Status == actionFailed {
 			blocked := a.actionBlockedReason()
 			if blocked != "" {
-				ui.Text(c, blocked).FontSize(11).TextColor(t.Warning)
+				ui.Text(blocked).Style(s.FontSize(11), s.TextColor(s.Palette.Warning))
 			}
-			ui.Row(c).FillWidth().Gap(8).Children(func() {
-				ui.Spacer(c)
-				if ui.Button(c.Key("pa-discard-"+id), a.tr("Verwerfen", "Discard")).Clicked() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+				ui.Spacer()
+				ui.Button(a.tr("Verwerfen", "Discard")).Key("pa-discard-" + id).OnClick(func() {
 					a.DiscardCopilotAction(id)
-				}
-				exec := iconLabelBtn(c.Key("pa-exec-"+id), iconCheck, a.tr("Ausführen", "Execute"), true, a.tr("Aktion jetzt ausführen", "Run this action now"))
+				})
+				exec := iconLabelBtn("pa-exec-"+id, iconCheck, a.tr("Ausführen", "Execute"), true, a.tr("Aktion jetzt ausführen", "Run this action now"))
 				if blocked != "" {
 					exec.Disabled(true)
 				}
-				if exec.Clicked() && blocked == "" {
-					a.ExecuteCopilotAction(context.Background(), id)
-				}
+				exec.OnClick(func() {
+					if blocked == "" {
+						a.ExecuteCopilotAction(context.Background(), id)
+						a.notifyUI()
+					}
+				})
 			})
 		}
 	})
@@ -455,29 +470,30 @@ func (a *App) renderActionCard(c *ui.Context, id string, pa *pendingAction) {
 
 // renderCLIModelHintChips shows clickable model suggestions (aliases + full IDs) and a short
 // naming guide for CLI backends so users never have to guess valid --model / -m values.
-func (a *App) renderCLIModelHintChips(c *ui.Context, keyPrefix string, model *string, hint ai.CLIModelHint) {
-	t := c.Theme()
+func (a *App) renderCLIModelHintChips(keyPrefix string, model *string, hint ai.CLIModelHint) {
 	cur := strings.TrimSpace(*model)
-	ui.Column(c.Key(keyPrefix + "-box")).FillWidth().Gap(4).Children(func() {
-		ui.Row(c).FillWidth().Gap(4).Wrap().AlignItems(ui.Center).Children(func() {
-			defBtn := ui.Button(c.Key(keyPrefix+"-def"), a.tr("Standard", "Default")).Padding(2, 7)
+	ui.Column().Key(keyPrefix+"-box").Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Wrap(true), s.Align(s.Center)).Children(func() {
+			defAttrs := []s.Attr{s.Padding(2, 7)}
 			if cur == "" {
-				defBtn.Background(withAlpha(t.Accent, 0.2)).Border(1, t.Accent)
+				defAttrs = append(defAttrs, s.Background(withAlpha(s.Palette.Accent, 0.2)), s.BorderWidth(1), s.BorderColor(s.Palette.Accent))
 			}
-			if defBtn.Clicked() {
+			ui.Button(a.tr("Standard", "Default")).Key(keyPrefix + "-def").Style(defAttrs...).OnClick(func() {
 				*model = ""
-			}
+				a.notifyUI()
+			})
 			for _, m := range hint.Models {
 				mCopy := m
-				btn := ui.Button(c.Key(keyPrefix+"-"+mCopy), mCopy).Padding(2, 7)
+				btnAttrs := []s.Attr{s.Padding(2, 7)}
 				if strings.EqualFold(cur, mCopy) {
-					btn.Background(withAlpha(t.Accent, 0.2)).Border(1, t.Accent)
+					btnAttrs = append(btnAttrs, s.Background(withAlpha(s.Palette.Accent, 0.2)), s.BorderWidth(1), s.BorderColor(s.Palette.Accent))
 				}
-				if btn.Clicked() {
+				ui.Button(mCopy).Key(keyPrefix + "-" + mCopy).Style(btnAttrs...).OnClick(func() {
 					*model = mCopy
-				}
+					a.notifyUI()
+				})
 			}
 		})
-		ui.Text(c, a.tr(hint.HintDE, hint.HintEN)).FontSize(10.5).TextColor(t.TextMuted)
+		ui.Text(a.tr(hint.HintDE, hint.HintEN)).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
 	})
 }

@@ -234,9 +234,9 @@ func TestPhoneUndoBarsOnEveryScreenAndSuspendFlush(t *testing.T) {
 	app.selectedID = "m1"
 	for _, route := range []string{phoneRouteMailboxes, phoneRouteList, phoneRouteMail} {
 		app.phone.router = ui.NewRouter(route)
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
 			app.winW, app.winH = 360, 740
-			app.renderPhone(c)
+			app.renderPhone()
 		}, 360, 740)
 		tt.Frame()
 		if !hasTextContaining(tt, "Sende „Projekt“") || !tt.HasText("Archiviert") {
@@ -396,9 +396,9 @@ func TestNotificationSwitchInSettingsAndBackground(t *testing.T) {
 	}
 
 	app.OpenSettings()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
 		app.winW, app.winH = 360, 740
-		app.renderSettingsBody(c)
+		app.renderSettingsBody()
 	}, 360, 1400)
 	tt.Frame()
 	if err := tt.Click("Systembenachrichtigungen anzeigen"); err != nil {
@@ -475,9 +475,9 @@ func TestPhoneSheetHidesEMLWithoutDirectEngine(t *testing.T) {
 	app.selectedID = "m1"
 	app.phone.router = ui.NewRouter(phoneRouteMail)
 	app.phone.more = true
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
 		app.winW, app.winH = 360, 740
-		app.renderPhone(c)
+		app.renderPhone()
 	}, 360, 740)
 	tt.Frame()
 	if !hasTextContaining(tt, "Filterregel erstellen") {

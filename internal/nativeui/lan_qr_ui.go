@@ -3,11 +3,12 @@ package nativeui
 import (
 	"context"
 	"errors"
-	"fmt"
+
 	"os"
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/config"
@@ -187,94 +188,106 @@ func (a *App) ScanPairingQR(ctx context.Context) {
 	}()
 }
 
-func (a *App) renderSettingsLANQRSection(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderSettingsLANQRSection() {
 	s := &a.settings
 
-	a.settingsSection(c, a.tr("Geräte-Übertragung im WLAN (QR-Code)", "Device Transfer over LAN (QR Code)"))
-	ui.Text(c, a.tr(
+	a.settingsSection(a.tr("Geräte-Übertragung im WLAN (QR-Code)", "Device Transfer over LAN (QR Code)"))
+	ui.Text(a.tr(
 		"Überträgt Konten, Passwörter und Einstellungen Ende-zu-Ende AES-256-GCM-verschlüsselt an ein anderes Gerät oder Handy (Android) im selben Netzwerk. Einmalig gültig, max. 3 Minuten.",
 		"Transfers accounts, credentials and settings end-to-end AES-256-GCM encrypted to another device or Android phone on the same Wi-Fi. One-shot, expires in 3 minutes.",
-	)).FontSize(11.5).TextColor(t.TextMuted)
+	)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 
-	ui.Column(c.Key("set-lan-qr")).FillWidth().Padding(10).Radius(8).Background(t.Background).Border(1, t.Border).Gap(8).Children(func() {
+	ui.Column().Key("set-lan-qr").Style(style.Width(style.Fill), style.Padding(10), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(8)).Children(func() {
 		if s.lanSession == nil || s.lanSession.Completed() {
-			ui.Checkbox(c.Key("lan-qr-ai"), &s.lanIncludeAI, a.tr("KI-Einstellungen & API-Schlüssel mit übertragen", "Include AI settings & API keys"))
+			a.checkbox(&s.lanIncludeAI, a.tr("KI-Einstellungen & API-Schlüssel mit übertragen", "Include AI settings & API keys")).Key("lan-qr-ai")
 		}
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if s.lanSession == nil || s.lanSession.Completed() {
-				if ui.PrimaryButton(c.Key("lan-qr-start"), a.tr("QR-Code zum Übertragen erzeugen", "Generate Transfer QR Code")).Clicked() {
+				ui.PrimaryButton(a.tr("QR-Code zum Übertragen erzeugen", "Generate Transfer QR Code")).Key("lan-qr-start").OnClick(func() {
 					a.startLANQRSession()
-				}
+				})
 			} else {
 				rem := int(time.Until(s.lanSession.ExpiresAt).Seconds())
 				if rem < 0 {
 					rem = 0
 				}
-				ui.Text(c, fmt.Sprintf("%s (%ds)", a.tr("Transfer aktiv", "Transfer active"), rem)).FontSize(12).Bold().TextColor(t.Success).Grow(1)
-				if ui.Button(c.Key("lan-qr-stop"), a.tr("Beenden", "Stop")).Clicked() {
+				ui.Textf("%s (%ds)", a.tr("Transfer aktiv", "Transfer active"), rem).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(style.Palette.Success), style.Grow(1))
+				ui.Button(a.tr("Beenden", "Stop")).Key("lan-qr-stop").OnClick(func() {
 					a.stopLANQRSession()
-				}
+				})
 			}
 		})
 
 		if s.lanSession != nil && !s.lanSession.Completed() {
-			ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
 				if s.lanQRImg != nil {
-					ui.Image(c, s.lanQRImg).Size(160, 160).Radius(8)
+					qrImg := s.lanQRImg
+					ui.Image(func() ui.ImageSource { return qrImg }).Style(style.Width(160), style.Height(160), style.Radius(8))
 				}
-				ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-					ui.Text(c, a.tr("Pairing-Code (alternativ kopierbar):", "Pairing code (copyable fallback):")).FontSize(11).TextColor(t.TextMuted)
-					ui.Text(c, s.lanSession.URI).FontSize(10.5).TextColor(t.Text).Selectable()
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
+					ui.Text(a.tr("Pairing-Code (alternativ kopierbar):", "Pairing code (copyable fallback):")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+					ui.Text(s.lanSession.URI).Style(style.FontSize(10.5), style.TextColor(style.Palette.Text)).Selectable()
 				})
 			})
 		}
 
-		ui.Divider(c)
-		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.TextInput(c.Key("lan-imp-uri"), &s.lanImportURI).Placeholder("mailcove-pair://v1?…").Grow(1)
-			if ui.Button(c.Key("lan-imp-btn"), a.tr("Empfangen", "Import")).Disabled(s.lanBusy).Clicked() && strings.TrimSpace(s.lanImportURI) != "" {
-				a.importLANPairingURI(context.Background())
-			}
+		ui.Divider()
+		ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
+			uriIn := a.textInput(&s.lanImportURI).Placeholder("mailcove-pair://v1?…")
+			uriIn.Key("lan-imp-uri").Style(style.Grow(1))
+			ui.Button(a.tr("Empfangen", "Import")).Key("lan-imp-btn").Disabled(s.lanBusy).OnClick(func() {
+				if !s.lanBusy && strings.TrimSpace(s.lanImportURI) != "" {
+					a.importLANPairingURI(context.Background())
+				}
+			})
 		})
 		if isMobileOS() {
 			if s.lanLiveScanOpen && a.liveQRHost != nil {
 				if wv := a.liveQRHost.Widget(); wv != nil {
-					ui.Column(c.Key("lan-live-cam")).FillWidth().Gap(6).Children(func() {
-						ui.WebView(c.Key("lan-cam-wv"), wv).FillWidth().Height(260).Radius(8)
-						ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-							if ui.Button(c.Key("lan-cam-stop"), a.tr("Kamera schließen", "Close camera")).Grow(1).Clicked() {
+					ui.Column().Key("lan-live-cam").Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+						ui.WebView(wv).Key("lan-cam-wv").Style(style.Width(style.Fill), style.Height(260), style.Radius(8))
+						ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+							ui.Button(a.tr("Kamera schließen", "Close camera")).Key("lan-cam-stop").Style(style.Grow(1)).OnClick(func() {
 								a.StopLiveQRScan()
-							}
-							if ui.Button(c.Key("lan-cam-photo"), a.tr("Foto/Screenshot…", "Photo/Screenshot…")).Grow(1).Clicked() {
+								a.notifyUI()
+							})
+							ui.Button(a.tr("Foto/Screenshot…", "Photo/Screenshot…")).Key("lan-cam-photo").Style(style.Grow(1)).OnClick(func() {
 								a.StopLiveQRScan()
 								a.ScanPairingQR(context.Background())
-							}
+								a.notifyUI()
+							})
 						})
 					})
 				}
 			} else {
-				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 					if a.liveQRHost != nil {
-						if iconLabelBtn(c.Key("lan-scan-live"), iconCamera, a.tr("QR-Code live scannen", "Scan QR code live"), true, "").Disabled(s.lanBusy).Grow(1).Clicked() {
+						iconLabelBtn("lan-scan-live", iconCamera, a.tr("QR-Code live scannen", "Scan QR code live"), true, "").Disabled(s.lanBusy).Style(style.Grow(1)).OnClick(func() {
 							a.StartLiveQRScan(context.Background())
-						}
-						if ui.Button(c.Key("lan-scan-photo"), a.tr("Foto…", "Photo…")).Disabled(s.lanBusy).Clicked() {
+							a.notifyUI()
+						})
+						ui.Button(a.tr("Foto…", "Photo…")).Key("lan-scan-photo").Disabled(s.lanBusy).OnClick(func() {
 							a.ScanPairingQR(context.Background())
-						}
-					} else if iconLabelBtn(c.Key("lan-scan"), iconCamera, a.tr("QR-Code mit Kamera scannen", "Scan QR code with camera"), true, "").Disabled(s.lanBusy).FillWidth().Clicked() {
-						a.ScanPairingQR(context.Background())
+							a.notifyUI()
+						})
+					} else {
+						iconLabelBtn("lan-scan-cam", iconCamera, a.tr("QR-Code mit Kamera scannen", "Scan QR code with camera"), true, "").Disabled(s.lanBusy).Style(style.Width(style.Fill)).OnClick(func() {
+							a.ScanPairingQR(context.Background())
+							a.notifyUI()
+						})
 					}
 				})
 			}
 		}
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if s.lanMsg != "" {
-			clr := t.Success
+			clr := style.Palette.Success
 			if s.lanErr {
-				clr = t.Danger
+				clr = style.Palette.Danger
 			}
-			ui.Text(c, s.lanMsg).FontSize(11.5).TextColor(clr)
+			ui.Text(s.lanMsg).Style(style.FontSize(11.5), style.TextColor(clr))
 		}
 	})
 }

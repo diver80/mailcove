@@ -47,6 +47,7 @@ func TestReaderSecurityNotes(t *testing.T) {
 		},
 	}
 	app.readerBody = readerBody{}
+	app.NotifyUI()
 	tt.Frame()
 	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "S/MIME-Signatur gültig & vertrauenswürdig") {
 		t.Fatalf("expected verified S/MIME badge in reader")
@@ -55,6 +56,7 @@ func TestReaderSecurityNotes(t *testing.T) {
 	// Not decrypted: no "(Kein Textinhalt)", clear MailCove message.
 	app.selectedMsg = &backend.MessageDetail{MessageHeader: app.messages[0], Security: backend.MessageSecurity{Encrypted: true, Decryption: "fail"}}
 	app.readerBody = readerBody{} // the converted body is cached per mail ID
+	app.NotifyUI()
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{"(Inhalt verschlüsselt)", "MailCove konnte den Inhalt nicht entschlüsseln"} {
@@ -69,6 +71,7 @@ func TestReaderSecurityNotes(t *testing.T) {
 	// A plain mail has no security note.
 	app.selectedMsg = &backend.MessageDetail{MessageHeader: app.messages[0], BodyText: "Hallo"}
 	app.readerBody = readerBody{}
+	app.NotifyUI()
 	tt.Frame()
 	if tt.HasText("MailCove konnte den Inhalt nicht entschlüsseln") || tt.HasText("Signiert (PGP/S/MIME)") {
 		t.Error("a plain mail must not show a security note")

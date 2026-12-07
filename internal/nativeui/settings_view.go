@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	anyllm "github.com/mozilla-ai/any-llm-go"
 
@@ -92,17 +93,17 @@ type settingsUI struct {
 	clfModelsSeq                      uint64
 	clfModelsErr                      string
 	clfModelCustom                    bool
-	maxCalls           string
-	allowCLI           bool
-	customInstructions string
-	mcpMode            int // 0: read-only, 1: +drafts, 2: +writes
-	mcpTargets         []mcpClientTarget
-	mcpCmd             string
-	mcpInstalled       map[string]bool
-	mcpProbing         bool
-	mcpProbed          bool
-	mcpBusyID          string
-	mcpProbeSeq        uint64
+	maxCalls                          string
+	allowCLI                          bool
+	customInstructions                string
+	mcpMode                           int // 0: read-only, 1: +drafts, 2: +writes
+	mcpTargets                        []mcpClientTarget
+	mcpCmd                            string
+	mcpInstalled                      map[string]bool
+	mcpProbing                        bool
+	mcpProbed                         bool
+	mcpBusyID                         string
+	mcpProbeSeq                       uint64
 
 	scanOnNewMail       bool
 	scanLimit, scanDays string
@@ -569,31 +570,31 @@ func (a *App) SaveSettings() bool {
 	return true
 }
 
-func (a *App) settingsSection(c *ui.Context, title string) {
-	t := c.Theme()
-	ui.Column(c).FillWidth().Margin(10, 0, 2, 0).Gap(4).Children(func() {
-		ui.Text(c, title).FontSize(12).Bold().TextColor(t.Accent)
-		ui.Box(c).FillWidth().Height(1).Background(withAlpha(t.Border, 0.7))
+func (a *App) settingsSection(title string) {
+	ui.Column().Style(style.Width(style.Fill), style.Margin(10, 0, 2, 0), style.Gap(4)).Children(func() {
+		ui.Text(title).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(style.Palette.Accent))
+		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(withAlpha(style.Palette.Border, 0.7)))
 	})
 }
 
-func (a *App) settingsLabel(c *ui.Context, label string) {
-	ui.Text(c, label).FontSize(12).Width(150).TextColor(c.Theme().TextMuted)
+func (a *App) settingsLabel(label string) {
+	ui.Text(label).Style(style.FontSize(12), style.Width(150), style.TextColor(style.Palette.TextMuted))
 }
 
-func (a *App) renderSettingsModal(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderSettingsModal() {
 	s := &a.settings
 	wasOpen := s.open
 	maxScrollH := float32(560)
 	if a.winH > 0 {
 		maxScrollH = min(560, max(220, a.winH-220))
 	}
-	a.modal(c, &s.open, func() {
-		ui.Column(c).Width(a.modalW(760)).Padding(18).Radius(12).Background(t.Surface).Border(1, t.Border).Gap(10).Children(func() {
-			a.modalHeader(c, "set-x", iconSettings, a.tr("Einstellungen", "Settings"), "", func() {
+	a.modal(&s.open, func() {
+		// TODO(mygo 1.0): .Width(a.modalW(760)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(style.Width(a.modalW(760)), style.Padding(18), style.Radius(12), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(10)).Children(func() {
+			a.modalHeader("set-x", iconSettings, a.tr("Einstellungen", "Settings"), "", func() {
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if v := a.versionTag(); v != "" {
-					ui.Text(c, v).FontSize(10.5).TextColor(withAlpha(t.TextMuted, 0.72)).SingleLine()
+					ui.Text(v).Style(style.FontSize(10.5), style.TextColor(withAlpha(style.Palette.TextMuted, 0.72)), style.SingleLine(true))
 				}
 			}, func() {
 				a.stopLANQRSession()
@@ -623,138 +624,146 @@ func (a *App) renderSettingsModal(c *ui.Context) {
 					selIdx = i
 				}
 			}
-			prevTab := s.tab
-			if pillTabs(c, "set-tabs", &selIdx, tabLabels, true, a.isPhone()) && selIdx >= 0 && selIdx < len(tabs) {
-				s.tab = tabs[selIdx].id
-			}
-			ui.Divider(c)
-			if s.tab == settingsTabAccounts && prevTab != settingsTabAccounts {
-				a.initDirectTabState(a.direct.tab)
-			}
-			sc := ui.Scroll(c.Key(fmt.Sprintf("set-scroll-%d", s.tab))).FillWidth().MaxHeight(maxScrollH)
+			a.pillTabs("set-tabs", &selIdx, tabLabels, true, a.isPhone(), func(i int) {
+				if i >= 0 && i < len(tabs) {
+					prevTab := s.tab
+					s.tab = tabs[i].id
+					if s.tab == settingsTabAccounts && prevTab != settingsTabAccounts {
+						a.initDirectTabState(a.direct.tab)
+					}
+				}
+			})
+			ui.Divider()
+			sc := ui.ScrollView().Key(fmt.Sprintf("set-scroll-%d", s.tab)).Style(style.Width(style.Fill), style.MaxHeight(maxScrollH))
 			if s.tab == settingsTabAccounts {
-				sc = sc.TrackScroll(&a.widgets.directScroll)
+				sc = sc.TrackScroll(ensureScroll(&a.widgets.directScroll))
 			}
 			sc.Children(func() {
-				ui.Column(c).FillWidth().Gap(8).Padding(0, 6, 0, 0).Children(func() {
-					a.renderSettingsBody(c)
+				ui.Column().Style(style.Width(style.Fill), style.Gap(8), style.Padding(0, 6, 0, 0)).Children(func() {
+					a.renderSettingsBody()
 				})
 			})
 			if s.err != "" && s.tab != settingsTabAccounts {
-				ui.Text(c, s.err).FontSize(12).TextColor(t.Danger)
+				ui.Text(s.err).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 			}
-			ui.Divider(c)
+			ui.Divider()
 			if s.tab == settingsTabAccounts {
-				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, iconLock).Size(13, 13).TextColor(t.TextMuted)
-					ui.Text(c, a.tr("Passwörter & OAuth-Tokens werden sicher im System-Schlüsselbund gespeichert.", "Passwords & OAuth tokens are stored securely in your system keychain.")).FontSize(11).TextColor(t.TextMuted).Grow(1)
-					if ui.Button(c.Key("set-diag-copy"), a.tr("Diagnose-Log kopieren", "Copy Diag Log")).
-						Tooltip(a.tr("Kopiert das Verbindungs- & Sync-Log (ohne Passwörter/Tokens) in die Zwischenablage", "Copy account connection & sync log (without passwords/tokens) to clipboard")).Clicked() {
+				ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+					ui.Icon(iconLock).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.TextMuted))
+					ui.Text(a.tr("Passwörter & OAuth-Tokens werden sicher im System-Schlüsselbund gespeichert.", "Passwords & OAuth tokens are stored securely in your system keychain.")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Grow(1))
+					ui.Button(a.tr("Diagnose-Log kopieren", "Copy Diag Log")).Key("set-diag-copy").
+						Tooltip(a.tr("Kopiert das Verbindungs- & Sync-Log (ohne Passwörter/Tokens) in die Zwischenablage", "Copy account connection & sync log (without passwords/tokens) to clipboard")).OnClick(func() {
 						a.copyAccountDiagLog()
-					}
-					if ui.Button(c.Key("set-close"), a.tr("Schließen", "Close")).Clicked() {
+					})
+					ui.Button(a.tr("Schließen", "Close")).Key("set-close").OnClick(func() {
 						a.stopLANQRSession()
 						s.open = false
-					}
+						a.notifyUI()
+					})
 				})
 			} else {
-				ui.Row(c).FillWidth().Gap(8).Children(func() {
-					ui.Spacer(c)
-					if ui.Button(c.Key("set-cancel"), a.tr("Abbrechen", "Cancel")).Clicked() {
+				ui.Row().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+					ui.Spacer()
+					ui.Button(a.tr("Abbrechen", "Cancel")).Key("set-cancel").OnClick(func() {
 						a.stopLANQRSession()
 						s.open = false
-					}
-					if ui.PrimaryButton(c.Key("set-save"), a.tr("Speichern", "Save")).Clicked() {
+						a.notifyUI()
+					})
+					ui.PrimaryButton(a.tr("Speichern", "Save")).Key("set-save").OnClick(func() {
 						a.SaveSettings()
-					}
+						a.notifyUI()
+					})
 				})
 			}
 		})
+	}, func() {
+		a.stopLANQRSession()
 	})
 	if wasOpen && !s.open && s.lanSession != nil {
 		a.stopLANQRSession()
 	}
 }
 
-func (a *App) renderSettingsBody(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderSettingsBody() {
 	s := &a.settings
 	field := func(key, label string, body func()) {
 		if a.isPhone() {
 			// Too narrow for label and control side by side: the control goes below.
-			ui.Column(c.Key(key)).FillWidth().Gap(4).Children(func() {
-				ui.Text(c, label).FontSize(12).TextColor(c.Theme().TextMuted)
-				ui.Row(c).FillWidth().Wrap().Gap(6).Children(body)
+			ui.Column().Key(key).Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+				ui.Text(label).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(6)).Children(body)
 			})
 			return
 		}
-		ui.Row(c.Key(key)).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			a.settingsLabel(c, label)
+		ui.Row().Key(key).Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+			a.settingsLabel(label)
 			body()
 		})
 	}
-	note := func(text string, color ui.Color) {
-		ui.Text(c, text).FontSize(11.5).TextColor(color)
+	note := func(text string, color style.Color) {
+		ui.Text(text).Style(style.FontSize(11.5), style.TextColor(color))
 	}
 
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch s.tab {
 	case settingsTabAccounts:
-		a.renderDirectContent(c)
+		a.renderDirectContent()
 	case settingsTabGeneral:
-		a.settingsSection(c, a.tr("Darstellung & Sprache", "Appearance & Language"))
+		a.settingsSection(a.tr("Darstellung & Sprache", "Appearance & Language"))
 		field("set-lang", a.tr("Sprache", "Language"), func() {
-			langLbl := a.langLabel
-			if ui.Select(c.Key("set-lang-s"), &langLbl, langChoiceLabels()).Grow(1).Changed() {
-				a.langLabel = langLbl
-				a.applyLanguageChoice(langLbl)
-			}
+			a.selectValue(a.langLabel, langChoiceLabels(), func(v string) {
+				a.langLabel = v
+				a.applyLanguageChoice(v)
+			}).Key("set-lang-s").Style(style.Grow(1))
 		})
 		field("set-theme", a.tr("Design", "Theme"), func() {
-			thLbl := a.themeLabel
-			if ui.Select(c.Key("set-theme-s"), &thLbl, a.themeLabelList()).Grow(1).Changed() {
-				a.applyThemeChoice(thLbl)
-			}
+			a.selectValue(a.themeLabel, a.themeLabelList(), func(v string) {
+				a.applyThemeChoice(v)
+			}).Key("set-theme-s").Style(style.Grow(1))
 		})
 		field("set-style-body", a.tr("Mail-Inhalt einfärben", "Recolor mail bodies"), func() {
-			sb := a.cfg.Theme.StyleBody
-			if ui.Checkbox(c.Key("set-style-body-c"), &sb, a.tr("HTML-Mails an App-Theme anpassen", "Adapt HTML emails to app theme")).Changed() {
+			sbSig := ui.NewSignal(a.cfg.Theme.StyleBody)
+			ui.Checkbox(sbSig, a.tr("HTML-Mails an App-Theme anpassen", "Adapt HTML emails to app theme")).Key("set-style-body-c").OnChange(func() {
 				cfg, err := a.opts.ConfigLoader()
 				if err != nil {
 					cfg = a.cfg
 				}
-				cfg.Theme.StyleBody = sb
+				cfg.Theme.StyleBody = sbSig.Peek()
 				if a.opts.ConfigSaver != nil {
 					_ = a.opts.ConfigSaver(cfg)
 				}
 				a.applyConfig(cfg)
 				a.readerBody = readerBody{}
-			}
+				a.notifyUI()
+			})
 		})
 
 		field("set-list-snippet", a.tr("Mail-Liste", "Mail list"), func() {
 			// Saved at once, like "Recolor mail bodies".
-			on := a.cfg.App.EffectiveListSnippets()
-			if ui.Checkbox(c.Key("set-list-snippet-c"), &on, a.tr("Vorschauzeile in der Liste", "Preview line in the list")).Changed() {
+			onSig := ui.NewSignal(a.cfg.App.EffectiveListSnippets())
+			ui.Checkbox(onSig, a.tr("Vorschauzeile in der Liste", "Preview line in the list")).Key("set-list-snippet-c").OnChange(func() {
 				cfg, err := a.opts.ConfigLoader()
 				if err != nil {
 					cfg = a.cfg
 				}
-				cfg.App.ListSnippets = &on
+				v := onSig.Peek()
+				cfg.App.ListSnippets = &v
 				if a.opts.ConfigSaver != nil {
 					_ = a.opts.ConfigSaver(cfg)
 				}
 				a.applyConfig(cfg)
-			}
+				a.notifyUI()
+			})
 		})
 
-		a.settingsSection(c, a.tr("Benachrichtigungen", "Notifications"))
+		a.settingsSection(a.tr("Benachrichtigungen", "Notifications"))
 		field("set-notify", a.tr("Neue Mails & Termine", "New mail & events"), func() {
 			// Applies at once and is saved like the toolbar/tray toggle (also on phones).
-			if ui.Checkbox(c.Key("set-notify-c"), &a.notifyEnabled, a.tr("Systembenachrichtigungen anzeigen", "Show system notifications")).Changed() {
+			a.checkbox(&a.notifyEnabled, a.tr("Systembenachrichtigungen anzeigen", "Show system notifications"), func(bool) {
 				a.persistLayoutPrefs()
-			}
+			}).Key("set-notify-c")
 		})
-		a.renderSystemNotifyHint(c)
+		a.renderSystemNotifyHint()
 		field("set-remind", a.tr("Termin-Erinnerung", "Event reminder"), func() {
 			// Applies at once: events without a reminder of their own (Google, subscriptions) and
 			// new events use it.
@@ -767,9 +776,9 @@ func (a *App) renderSettingsBody(c *ui.Context) {
 					sel = labels[i]
 				}
 			}
-			if ui.Select(c.Key("set-remind-s"), &sel, labels).Grow(1).MinWidth(0).Changed() {
+			a.selectValue(sel, labels, func(picked string) {
 				for i, l := range labels {
-					if l != sel {
+					if l != picked {
 						continue
 					}
 					cfg, err := a.opts.ConfigLoader()
@@ -783,59 +792,61 @@ func (a *App) renderSettingsBody(c *ui.Context) {
 					}
 					a.applyConfig(cfg)
 				}
-			}
+			}).Key("set-remind-s").Style(style.Grow(1), style.MinWidth(0))
 		})
-		note(a.tr("Gilt für Termine ohne eigene Erinnerung (z. B. Google und Kalender-Abos) und als Vorgabe für neue Termine. Abgesagte Termine erinnern nicht.", "Applies to events without a reminder of their own (e.g. Google and subscriptions) and as the preset for new events. Declined events do not remind."), t.TextMuted)
-		a.renderBackgroundRunStatus(c, field)
+		note(a.tr("Gilt für Termine ohne eigene Erinnerung (z. B. Google und Kalender-Abos) und als Vorgabe für neue Termine. Abgesagte Termine erinnern nicht.", "Applies to events without a reminder of their own (e.g. Google and subscriptions) and as the preset for new events. Declined events do not remind."), style.Palette.TextMuted)
+		a.renderBackgroundRunStatus(field)
 
-		a.settingsSection(c, a.tr("Lesen", "Reading"))
+		a.settingsSection(a.tr("Lesen", "Reading"))
 		field("set-read", a.tr("Als gelesen markieren", "Mark as read"), func() {
-			ui.Segmented(c.Key("set-read-s"), &s.markRead, a.tr("Beim Öffnen", "On open"), a.tr("Nach 3 Sekunden", "After 3 seconds"), a.tr("Nie", "Never"))
+			a.segmented(&s.markRead, a.tr("Beim Öffnen", "On open"), a.tr("Nach 3 Sekunden", "After 3 seconds"), a.tr("Nie", "Never")).Key("set-read-s")
 		})
 		if a.readOnly {
-			note(a.tr("„Nur lesen“ ist in config.json aktiviert: Mails bleiben ungelesen.", "Read-only is enabled in config.json: emails stay unread."), t.Warning)
+			note(a.tr("„Nur lesen“ ist in config.json aktiviert: Mails bleiben ungelesen.", "Read-only is enabled in config.json: emails stay unread."), style.Palette.Warning)
 		}
 
-		a.settingsSection(c, a.tr("Archiv", "Archive"))
-		field("set-arch", a.tr("Archiv-Ordner", "Archive folder"), func() { ui.TextInput(c.Key("set-arch-i"), &s.archiveDir).Grow(1) })
+		a.settingsSection(a.tr("Archiv", "Archive"))
+		field("set-arch", a.tr("Archiv-Ordner", "Archive folder"), func() {
+			a.textInput(&s.archiveDir).Key("set-arch-i").Style(style.Grow(1))
+		})
 
 	case settingsTabCompose:
-		a.settingsSection(c, a.tr("Verfassen, Undo-Send & Auto-Save", "Compose, Undo Send & Auto-Save"))
+		a.settingsSection(a.tr("Verfassen, Undo-Send & Auto-Save", "Compose, Undo Send & Auto-Save"))
 		field("set-undo-send", a.tr("Senden rückgängig (Verzögerung)", "Undo Send delay"), func() {
-			ui.Segmented(c.Key("set-undo-sends"), &s.undoSendOpt, a.tr("Sofort", "Off (0s)"), "5 s", "10 s", "20 s")
+			a.segmented(&s.undoSendOpt, a.tr("Sofort", "Off (0s)"), "5 s", "10 s", "20 s").Key("set-undo-sends")
 		})
 		field("set-auto-save", a.tr("Entwurf Auto-Save", "Draft auto-save"), func() {
-			ui.Segmented(c.Key("set-auto-saves"), &s.autoSaveOpt, a.tr("Aus", "Off"), "15 s", "25 s", "60 s")
+			a.segmented(&s.autoSaveOpt, a.tr("Aus", "Off"), "15 s", "25 s", "60 s").Key("set-auto-saves")
 		})
 
-		a.settingsSection(c, a.tr("Textbausteine / Vorlagen", "Snippets / Templates"))
-		ui.Column(c.Key("set-tpl-box")).FillWidth().Gap(6).Padding(8).Radius(8).Background(t.Background).Border(1, t.Border).Children(func() {
-			ui.Text(c, a.tr("Vorlagen lassen sich im Verfassen-Fenster direkt am Cursor einfügen.", "Templates can be inserted directly at the cursor while composing.")).FontSize(11.5).TextColor(t.TextMuted)
+		a.settingsSection(a.tr("Textbausteine / Vorlagen", "Snippets / Templates"))
+		ui.Column().Key("set-tpl-box").Style(style.Width(style.Fill), style.Gap(6), style.Padding(8), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
+			ui.Text(a.tr("Vorlagen lassen sich im Verfassen-Fenster direkt am Cursor einfügen.", "Templates can be inserted directly at the cursor while composing.")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 			if len(s.templates) == 0 {
-				ui.Text(c, a.tr("Noch keine Vorlagen angelegt.", "No templates added yet.")).FontSize(11.5).TextColor(t.TextMuted)
+				ui.Text(a.tr("Noch keine Vorlagen angelegt.", "No templates added yet.")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 			} else {
-				delIdx := -1
 				for i, tpl := range s.templates {
-					ui.Row(c.Key(fmt.Sprintf("set-tpl-%d", i))).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, tpl.Name).FontSize(12).Bold().Width(140).SingleLine()
-						ui.Text(c, strings.ReplaceAll(tpl.Body, "\n", " ")).FontSize(11.5).TextColor(t.TextMuted).Grow(1).MinWidth(0).SingleLine()
-						if ui.Button(c.Key(fmt.Sprintf("set-tpl-del-%d", i)), "✕").Padding(1, 6).Clicked() {
-							delIdx = i
-						}
+					idx := i
+					ui.Row().Key(fmt.Sprintf("set-tpl-%d", idx)).Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
+						ui.Text(tpl.Name).Style(style.FontSize(12), style.FontWeight(style.Bold), style.Width(140), style.SingleLine(true))
+						ui.Text(strings.ReplaceAll(tpl.Body, "\n", " ")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+						ui.Button("✕").Key(fmt.Sprintf("set-tpl-del-%d", idx)).Style(style.Padding(1, 6)).OnClick(func() {
+							if idx < len(s.templates) {
+								s.templates = append(s.templates[:idx], s.templates[idx+1:]...)
+								a.notifyUI()
+							}
+						})
 					})
 				}
-				if delIdx >= 0 {
-					s.templates = append(s.templates[:delIdx], s.templates[delIdx+1:]...)
-				}
 			}
-			ui.Divider(c)
-			ui.Row(c.Key("set-tpl-add-hdr")).FillWidth().Gap(6).Wrap().Children(func() {
-				ui.TextInput(c.Key("set-tpl-nn"), &s.newTplName).Placeholder(a.tr("Vorlagenname…", "Template name…")).Width(160)
-				ui.TextInput(c.Key("set-tpl-ns"), &s.newTplSubj).Placeholder(a.tr("Betreff (optional)…", "Subject (optional)…")).Grow(1)
+			ui.Divider()
+			ui.Row().Key("set-tpl-add-hdr").Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true)).Children(func() {
+				a.textInput(&s.newTplName).Placeholder(a.tr("Vorlagenname…", "Template name…")).Key("set-tpl-nn").Style(style.Width(160))
+				a.textInput(&s.newTplSubj).Placeholder(a.tr("Betreff (optional)…", "Subject (optional)…")).Key("set-tpl-ns").Style(style.Grow(1))
 			})
-			ui.Row(c.Key("set-tpl-add-b")).FillWidth().Gap(6).AlignItems(ui.End).Children(func() {
-				ui.TextArea(c.Key("set-tpl-nb"), &s.newTplBody).Placeholder(a.tr("Vorlagentext…", "Template text…")).Grow(1).Height(54)
-				if ui.Button(c.Key("set-tpl-add"), a.tr("+ Vorlage", "+ Template")).Padding(4, 9).Clicked() {
+			ui.Row().Key("set-tpl-add-b").Style(style.Width(style.Fill), style.Gap(6), style.Align(style.End)).Children(func() {
+				a.textArea(&s.newTplBody).Placeholder(a.tr("Vorlagentext…", "Template text…")).Key("set-tpl-nb").Style(style.Grow(1), style.Height(54))
+				ui.Button(a.tr("+ Vorlage", "+ Template")).Key("set-tpl-add").Style(style.Padding(4, 9)).OnClick(func() {
 					name := strings.TrimSpace(s.newTplName)
 					body := strings.TrimSpace(s.newTplBody)
 					if name != "" && body != "" {
@@ -848,49 +859,52 @@ func (a *App) renderSettingsBody(c *ui.Context) {
 						s.newTplName = ""
 						s.newTplSubj = ""
 						s.newTplBody = ""
+						a.notifyUI()
 					}
-				}
+				})
 			})
 		})
 
 	case settingsTabFolders:
-		a.settingsSection(c, a.tr("Ordner in der Seitenleiste (pro Postfach)", "Sidebar folders (per mailbox)"))
-		ui.Checkbox(c.Key("set-fld-compact"), &s.compactFolders, a.tr(
+		a.settingsSection(a.tr("Ordner in der Seitenleiste (pro Postfach)", "Sidebar folders (per mailbox)"))
+		a.checkbox(&s.compactFolders, a.tr(
 			"Kompakte Ordneransicht (weniger genutzte Ordner unter „Weitere Ordner“ einklappen)",
 			"Compact folder view (collapse less-used folders into “More folders”)",
-		))
+		)).Key("set-fld-compact")
+
 		note(a.tr(
 			"Zeigt pro Postfach nur Posteingang (INBOX) und aktive Filterregel-Zielordner direkt an. Archiv, Entwürfe, Gesendet, Papierkorb & Co. bleiben eingeklappt unter „Weitere Ordner“ — ideal auf Handy & Desktop bei mehreren Konten.",
 			"Shows only INBOX and active filter-rule target folders directly per mailbox. Archives, Drafts, Sent, Trash, etc. stay collapsed inside “More folders” — keeping all accounts visible on phone & desktop.",
-		), t.TextMuted)
+		), style.Palette.TextMuted)
 		if len(s.folderAccLabels) == 0 {
-			note(a.tr("Noch keine Postfächer geladen. Verbinde zuerst ein E-Mail-Konto.", "No mailboxes loaded yet. Connect an email account first."), t.TextMuted)
+			note(a.tr("Noch keine Postfächer geladen. Verbinde zuerst ein E-Mail-Konto.", "No mailboxes loaded yet. Connect an email account first."), style.Palette.TextMuted)
 			return
 		}
 		if len(s.folderAccLabels) > 1 {
 			field("set-fld-acc", a.tr("Postfach", "Mailbox"), func() {
-				ui.Select(c.Key("set-fld-accs"), &s.folderAccLabel, s.folderAccLabels).Grow(1)
+				a.selectBox(&s.folderAccLabel, s.folderAccLabels).Key("set-fld-accs").Style(style.Grow(1))
 			})
 		}
 		accID := s.folderAccByLbl[s.folderAccLabel]
 		if pref, ok := s.folderPrefs[accID]; ok {
 			if s.compactFolders {
-				ui.Column(c.Key("set-pin-box-"+accID)).FillWidth().Padding(8, 10).Radius(8).Background(t.Background).Border(1, t.Border).Gap(6).Children(func() {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Wrap().Children(func() {
-						ui.Checkbox(c.Key("set-pin-cust-"+accID), &pref.customPinned, a.tr("Immer sichtbare Ordner manuell wählen", "Customize always-visible folders"))
-						ui.Spacer(c)
+				ui.Column().Key("set-pin-box-"+accID).Style(style.Width(style.Fill), style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(6)).Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6), style.Wrap(true)).Children(func() {
+						a.checkbox(&pref.customPinned, a.tr("Immer sichtbare Ordner manuell wählen", "Customize always-visible folders")).Key("set-pin-cust-" + accID)
+						ui.Spacer()
 						if pref.customPinned {
-							if ui.Button(c.Key("set-pin-rst-"+accID), a.tr("Auto (INBOX + Regeln)", "Auto (INBOX + rules)")).Padding(2, 8).Clicked() {
+							ui.Button(a.tr("Auto (INBOX + Regeln)", "Auto (INBOX + rules)")).Key("set-pin-rst-" + accID).Style(style.Padding(2, 8)).OnClick(func() {
 								pref.customPinned = false
-							}
+								a.notifyUI()
+							})
 						}
 					})
 					if pref.customPinned {
 						roots := a.topLevelFoldersForAccount(accID)
 						ruleTargets := a.activeRuleTargetFolders(accID)
-						ui.Divider(c)
-						ui.Scroll(c.Key("set-pin-scroll-" + accID)).MaxHeight(180).FillWidth().Children(func() {
-							ui.Column(c).FillWidth().Gap(4).Children(func() {
+						ui.Divider()
+						ui.ScrollView().Key("set-pin-scroll-"+accID).Style(style.MaxHeight(180), style.Width(style.Fill)).Children(func() {
+							ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
 								for _, f := range roots {
 									cp := cleanFolderPath(f.Path)
 									low := strings.ToLower(cp)
@@ -899,21 +913,22 @@ func (a *App) renderSettingsBody(c *ui.Context) {
 										lbl = cp
 									}
 									if isInboxFolder(f) {
-										checked := true
-										ui.Checkbox(c.Key("set-pin-c-"+accID+"-"+low), &checked, lbl+a.tr(" (immer sichtbar)", " (always visible)")).Disabled(true)
+										ui.Checkbox(ui.NewSignal(true), lbl+a.tr(" (immer sichtbar)", " (always visible)")).Key("set-pin-c-" + accID + "-" + low).Disabled(true)
 										continue
 									}
 									if ruleTargets[low] {
 										lbl += a.tr(" (Regelziel)", " (rule target)")
 									}
-									checked := pref.pinned[low]
-									if ui.Checkbox(c.Key("set-pin-c-"+accID+"-"+low), &checked, lbl).Changed() {
-										if checked {
-											pref.pinned[low] = true
+									lowKey := low
+									chkSig := ui.NewSignal(pref.pinned[lowKey])
+									ui.Checkbox(chkSig, lbl).Key("set-pin-c-" + accID + "-" + lowKey).OnChange(func() {
+										if chkSig.Peek() {
+											pref.pinned[lowKey] = true
 										} else {
-											delete(pref.pinned, low)
+											delete(pref.pinned, lowKey)
 										}
-									}
+										a.notifyUI()
+									})
 								}
 							})
 						})
@@ -921,35 +936,37 @@ func (a *App) renderSettingsBody(c *ui.Context) {
 				})
 			}
 
-			ui.Column(c.Key("set-fld-box-"+accID)).FillWidth().Padding(8, 10).Radius(8).Background(t.Background).Border(1, t.Border).Gap(6).Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Wrap().Children(func() {
-					ui.Checkbox(c.Key("set-fld-cust-"+accID), &pref.custom, a.tr("Aufgeklappte Unterordner beim Start festlegen", "Custom expanded subfolders on startup"))
-					ui.Spacer(c)
-					if ui.Button(c.Key("set-fld-cap-"+accID), a.tr("Aktuelle Sidebar übernehmen", "Use current sidebar")).Padding(2, 8).Clicked() {
+			ui.Column().Key("set-fld-box-"+accID).Style(style.Width(style.Fill), style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(6)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6), style.Wrap(true)).Children(func() {
+					a.checkbox(&pref.custom, a.tr("Aufgeklappte Unterordner beim Start festlegen", "Custom expanded subfolders on startup")).Key("set-fld-cust-" + accID)
+					ui.Spacer()
+					ui.Button(a.tr("Aktuelle Sidebar übernehmen", "Use current sidebar")).Key("set-fld-cap-" + accID).Style(style.Padding(2, 8)).OnClick(func() {
 						pref.custom = true
 						pref.expanded = make(map[string]bool)
 						for _, p := range a.currentExpandedFolderPaths(accID) {
 							pref.expanded[strings.ToLower(cleanFolderPath(p))] = true
 						}
-					}
+						a.notifyUI()
+					})
 					if pref.custom {
-						if ui.Button(c.Key("set-fld-rst-"+accID), a.tr("Standard", "Reset")).Padding(2, 8).Clicked() {
+						ui.Button(a.tr("Standard", "Reset")).Key("set-fld-rst-" + accID).Style(style.Padding(2, 8)).OnClick(func() {
 							pref.custom = false
-						}
+							a.notifyUI()
+						})
 					}
 				})
 				if pref.custom {
 					rows := a.expandableFoldersForAccount(accID)
 					if len(rows) == 0 {
-						note(a.tr("Dieses Postfach hat keine Ordner mit Unterordnern.", "This mailbox has no folders with subfolders."), t.TextMuted)
+						note(a.tr("Dieses Postfach hat keine Ordner mit Unterordnern.", "This mailbox has no folders with subfolders."), style.Palette.TextMuted)
 					} else {
-						ui.Divider(c)
-						ui.Scroll(c.Key("set-fld-scroll-" + accID)).MaxHeight(180).FillWidth().Children(func() {
-							ui.Column(c).FillWidth().Gap(4).Children(func() {
+						ui.Divider()
+						ui.ScrollView().Key("set-fld-scroll-"+accID).Style(style.MaxHeight(180), style.Width(style.Fill)).Children(func() {
+							ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
 								for _, row := range rows {
 									cp := cleanFolderPath(row.Folder.Path)
-									low := strings.ToLower(cp)
-									checked := pref.expanded[low]
+									lowKey := strings.ToLower(cp)
+									chkSig := ui.NewSignal(pref.expanded[lowKey])
 									lbl := row.Folder.Name
 									if lbl == "" {
 										lbl = cp
@@ -957,14 +974,15 @@ func (a *App) renderSettingsBody(c *ui.Context) {
 									if row.Depth > 0 {
 										lbl = strings.Repeat("   ", row.Depth) + "↳ " + lbl
 									}
-									ui.Row(c.Key("set-fld-r-" + accID + "-" + low)).FillWidth().AlignItems(ui.Center).Children(func() {
-										if ui.Checkbox(c.Key("set-fld-c-"+accID+"-"+low), &checked, lbl).Changed() {
-											if checked {
-												pref.expanded[low] = true
+									ui.Row().Key("set-fld-r-"+accID+"-"+lowKey).Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+										ui.Checkbox(chkSig, lbl).Key("set-fld-c-" + accID + "-" + lowKey).OnChange(func() {
+											if chkSig.Peek() {
+												pref.expanded[lowKey] = true
 											} else {
-												delete(pref.expanded, low)
+												delete(pref.expanded, lowKey)
 											}
-										}
+											a.notifyUI()
+										})
 									})
 								}
 							})
@@ -975,33 +993,34 @@ func (a *App) renderSettingsBody(c *ui.Context) {
 		}
 
 	case settingsTabPrivacy:
-		a.settingsSection(c, a.tr("Externe Bilder — Erlaubte Absender", "Remote Images — Allowed Senders"))
+		a.settingsSection(a.tr("Externe Bilder — Erlaubte Absender", "Remote Images — Allowed Senders"))
 		note(a.tr(
 			"Externe Bilder sind aus Datenschutzgründen standardmäßig blockiert. Für diese Absender werden Bilder automatisch geladen.",
 			"Remote images are blocked by default for privacy. Images from these senders load automatically.",
-		), t.TextMuted)
-		ui.Column(c.Key("set-img-allow")).FillWidth().Gap(4).Padding(8).Radius(8).Background(t.Background).Border(1, t.Border).Children(func() {
+		), style.Palette.TextMuted)
+		ui.Column().Key("set-img-allow").Style(style.Width(style.Fill), style.Gap(4), style.Padding(8), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
 			if len(s.allowedImageSenders) == 0 {
-				ui.Text(c, a.tr("Noch keine Absender freigegeben.", "No senders allowed yet.")).FontSize(11.5).TextColor(t.TextMuted)
+				ui.Text(a.tr("Noch keine Absender freigegeben.", "No senders allowed yet.")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 			} else {
-				rmIdx := -1
 				for i, em := range s.allowedImageSenders {
-					ui.Row(c.Key(fmt.Sprintf("set-imgr-%d", i))).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, em).FontSize(12).Grow(1).SingleLine()
-						if ui.Button(c.Key(fmt.Sprintf("set-imgd-%d", i)), "✕").Padding(1, 6).Clicked() {
-							rmIdx = i
-						}
+					idx := i
+					ui.Row().Key(fmt.Sprintf("set-imgr-%d", idx)).Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
+						ui.Text(em).Style(style.FontSize(12), style.Grow(1), style.SingleLine(true))
+						ui.Button("✕").Key(fmt.Sprintf("set-imgd-%d", idx)).Style(style.Padding(1, 6)).OnClick(func() {
+							if idx < len(s.allowedImageSenders) {
+								s.allowedImageSenders = append(s.allowedImageSenders[:idx], s.allowedImageSenders[idx+1:]...)
+								a.notifyUI()
+							}
+						})
 					})
 				}
-				if rmIdx >= 0 {
-					s.allowedImageSenders = append(s.allowedImageSenders[:rmIdx], s.allowedImageSenders[rmIdx+1:]...)
-				}
 			}
-			ui.Divider(c)
-			ui.Row(c.Key("set-img-add")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-				in := ui.TextInput(c.Key("set-img-in"), &s.newImageSender).Placeholder(a.tr("absender@domain.de", "sender@domain.com")).Grow(1)
-				clicked := ui.Button(c.Key("set-img-addb"), a.tr("+ Hinzufügen", "+ Add")).Padding(3, 8).Clicked()
-				if (clicked || in.Submitted()) && strings.TrimSpace(s.newImageSender) != "" {
+			ui.Divider()
+			ui.Row().Key("set-img-add").Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
+				addSender := func() {
+					if strings.TrimSpace(s.newImageSender) == "" {
+						return
+					}
 					em := extractSenderEmail(s.newImageSender)
 					dup := false
 					for _, existing := range s.allowedImageSenders {
@@ -1014,47 +1033,52 @@ func (a *App) renderSettingsBody(c *ui.Context) {
 						s.allowedImageSenders = append(s.allowedImageSenders, em)
 					}
 					s.newImageSender = ""
+					a.notifyUI()
 				}
+				in := a.textInput(&s.newImageSender).Placeholder(a.tr("absender@domain.de", "sender@domain.com"))
+				in.OnSubmit(addSender)
+				in.Key("set-img-in").Style(style.Grow(1))
+				ui.Button(a.tr("+ Hinzufügen", "+ Add")).Key("set-img-addb").Style(style.Padding(3, 8)).OnClick(addSender)
 			})
 		})
 
-		a.settingsSection(c, a.tr("Browser-Vorschau (Split-Panel)", "Browser Preview (Split Panel)"))
+		a.settingsSection(a.tr("Browser-Vorschau (Split-Panel)", "Browser Preview (Split Panel)"))
 		note(a.tr(
 			"Öffnet passende Links (z. B. Jira-/Confluence-Issues) direkt neben oder unter der Mail im eingebetteten Browser mit persistenter Login-Session.",
 			"Opens matching links (e.g. Jira/Confluence issues) directly beside or below the email in an embedded browser with persistent login session.",
-		), t.TextMuted)
-		ui.Checkbox(c.Key("set-lp-en"), &s.linkPreviewEnabled, a.tr("Browser-Vorschau aktivieren", "Enable Browser Preview"))
-		ui.Checkbox(c.Key("set-lp-auto"), &s.linkPreviewAutoLoad, a.tr("Bei Treffer einer Regel automatisch öffnen (nur aktive Regeln)", "Auto-open when a rule matches (enabled rules only)"))
+		), style.Palette.TextMuted)
+		a.checkbox(&s.linkPreviewEnabled, a.tr("Browser-Vorschau aktivieren", "Enable Browser Preview")).Key("set-lp-en")
+		a.checkbox(&s.linkPreviewAutoLoad, a.tr("Bei Treffer einer Regel automatisch öffnen (nur aktive Regeln)", "Auto-open when a rule matches (enabled rules only)")).Key("set-lp-auto")
 		field("set-lp-lay", a.tr("Standard-Layout", "Default layout"), func() {
-			ui.Segmented(c.Key("set-lp-lays"), &s.linkPreviewLayout, a.tr("Nebeneinander (Rechts)", "Side by side"), a.tr("Übereinander (Unten)", "Top & bottom"))
+			a.segmented(&s.linkPreviewLayout, a.tr("Nebeneinander (Rechts)", "Side by side"), a.tr("Übereinander (Unten)", "Top & bottom")).Key("set-lp-lays")
 		})
-		ui.Column(c.Key("set-lp-rules")).FillWidth().Gap(4).Padding(8).Radius(8).Background(t.Background).Border(1, t.Border).Children(func() {
-			ui.Text(c, a.tr("Auto-Link-Regeln (Absender & URL-Muster)", "Auto-Link Rules (Sender & URL pattern)")).FontSize(11.5).Bold()
-			deleteIdx := -1
+		ui.Column().Key("set-lp-rules").Style(style.Width(style.Fill), style.Gap(4), style.Padding(8), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
+			ui.Text(a.tr("Auto-Link-Regeln (Absender & URL-Muster)", "Auto-Link Rules (Sender & URL pattern)")).Style(style.FontSize(11.5), style.FontWeight(style.Bold))
 			for i := range s.linkPreviewRules {
-				r := &s.linkPreviewRules[i]
-				ui.Row(c.Key(fmt.Sprintf("set-lpr-%d", i))).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Checkbox(c.Key(fmt.Sprintf("set-lpr-en-%d", i)), &r.Enabled, r.Name)
-					ui.Spacer(c)
+				idx := i
+				r := &s.linkPreviewRules[idx]
+				ui.Row().Key(fmt.Sprintf("set-lpr-%d", idx)).Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
+					a.checkbox(&r.Enabled, r.Name).Key(fmt.Sprintf("set-lpr-en-%d", idx))
+					ui.Spacer()
 					meta := r.URLPattern
 					if r.SenderPattern != "" {
 						meta = r.SenderPattern + " → " + r.URLPattern
 					}
-					ui.Text(c, meta).FontSize(11).TextColor(t.TextMuted).SingleLine()
-					if ui.Button(c.Key(fmt.Sprintf("set-lpr-del-%d", i)), "✕").Padding(1, 6).Clicked() {
-						deleteIdx = i
-					}
+					ui.Text(meta).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+					ui.Button("✕").Key(fmt.Sprintf("set-lpr-del-%d", idx)).Style(style.Padding(1, 6)).OnClick(func() {
+						if idx < len(s.linkPreviewRules) {
+							s.linkPreviewRules = append(s.linkPreviewRules[:idx], s.linkPreviewRules[idx+1:]...)
+							a.notifyUI()
+						}
+					})
 				})
 			}
-			if deleteIdx >= 0 {
-				s.linkPreviewRules = append(s.linkPreviewRules[:deleteIdx], s.linkPreviewRules[deleteIdx+1:]...)
-			}
-			ui.Divider(c)
-			ui.Row(c.Key("set-lp-add")).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
-				ui.TextInput(c.Key("set-lpr-nn"), &s.newRuleName).Placeholder(a.tr("Name (z. B. Firmen-Jira)", "Name (e.g. Corp Jira)")).Width(140)
-				ui.TextInput(c.Key("set-lpr-ns"), &s.newRuleSender).Placeholder(a.tr("Absender (optional)", "Sender (optional)")).Width(150)
-				ui.TextInput(c.Key("set-lpr-nu"), &s.newRuleURL).Placeholder(a.tr("URL-Muster (z. B. jira.firma.de/)", "URL pattern (e.g. jira.corp.com/)")).Grow(1)
-				if ui.Button(c.Key("set-lpr-addb"), a.tr("+ Regel", "+ Rule")).Padding(3, 8).Clicked() {
+			ui.Divider()
+			ui.Row().Key("set-lp-add").Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+				a.textInput(&s.newRuleName).Placeholder(a.tr("Name (z. B. Firmen-Jira)", "Name (e.g. Corp Jira)")).Key("set-lpr-nn").Style(style.Width(140))
+				a.textInput(&s.newRuleSender).Placeholder(a.tr("Absender (optional)", "Sender (optional)")).Key("set-lpr-ns").Style(style.Width(150))
+				a.textInput(&s.newRuleURL).Placeholder(a.tr("URL-Muster (z. B. jira.firma.de/)", "URL pattern (e.g. jira.corp.com/)")).Key("set-lpr-nu").Style(style.Grow(1))
+				ui.Button(a.tr("+ Regel", "+ Rule")).Key("set-lpr-addb").Style(style.Padding(3, 8)).OnClick(func() {
 					urlPat := strings.TrimSpace(s.newRuleURL)
 					if urlPat != "" {
 						name := strings.TrimSpace(s.newRuleName)
@@ -1070,19 +1094,23 @@ func (a *App) renderSettingsBody(c *ui.Context) {
 						s.newRuleName = ""
 						s.newRuleSender = ""
 						s.newRuleURL = ""
+						a.notifyUI()
 					}
-				}
+				})
 			})
 		})
 
 	case settingsTabAI:
-		a.settingsSection(c, a.tr("KI-Assistent", "AI assistant"))
+		a.settingsSection(a.tr("KI-Assistent", "AI assistant"))
 		if !a.cfg.Features.Assistant {
-			note(a.tr("Der KI-Assistent ist in config.json ausgeschaltet.", "The AI assistant is switched off in config.json."), t.Warning)
+			note(a.tr("Der KI-Assistent ist in config.json ausgeschaltet.", "The AI assistant is switched off in config.json."), style.Palette.Warning)
 		}
 		prevAgentBackend := s.agentBackend
 		field("set-ag-b", a.tr("Anbieter", "Provider"), func() {
-			if ui.Select(c.Key("set-ag-bs"), &s.agentBackend, s.providers).Grow(1).Changed() && s.agentBackend != prevAgentBackend {
+			a.selectBox(&s.agentBackend, s.providers, func(next string) {
+				if next == prevAgentBackend {
+					return
+				}
 				if s.savedEndpoints == nil {
 					s.savedEndpoints = make(map[string]string)
 				}
@@ -1091,7 +1119,7 @@ func (a *App) renderSettingsBody(c *ui.Context) {
 				} else {
 					delete(s.savedEndpoints, prevAgentBackend)
 				}
-				s.agentEndpoint = s.savedEndpoints[s.agentBackend]
+				s.agentEndpoint = s.savedEndpoints[next]
 				s.agentModel = ""
 				s.agentModels = nil
 				s.agentModelsKey = ""
@@ -1099,44 +1127,51 @@ func (a *App) renderSettingsBody(c *ui.Context) {
 				s.agentModelsSeq++
 				s.agentModelsErr = ""
 				s.agentModelCustom = false
-			}
+			}).Key("set-ag-bs").Style(style.Grow(1))
 		})
-		a.renderSettingsModelField(c, field, "set-ag", s.agentBackend, &s.agentModel, s.agentEndpoint, &s.agentModels, &s.agentModelsKey, &s.agentModelsLoading, &s.agentModelsSeq, &s.agentModelsErr, &s.agentModelCustom, a.tr("leer = Standard des Anbieters", "empty = provider default"))
+		a.renderSettingsModelField(field, "set-ag", s.agentBackend, &s.agentModel, s.agentEndpoint, &s.agentModels, &s.agentModelsKey, &s.agentModelsLoading, &s.agentModelsSeq, &s.agentModelsErr, &s.agentModelCustom, a.tr("leer = Standard des Anbieters", "empty = provider default"))
 		field("set-ag-e", "Endpoint", func() {
-			epIn := ui.TextInput(c.Key("set-ag-ei"), &s.agentEndpoint).Placeholder(a.tr("leer = offizielle Adresse", "empty = official URL")).Grow(1)
-			if epIn.Submitted() && !s.agentModelsLoading {
-				wantKey := s.agentBackend + "|" + strings.TrimSpace(s.agentEndpoint)
-				s.agentModelsKey = wantKey
-				a.loadSettingsModels(s.agentBackend, s.agentEndpoint, &s.agentModels, &s.agentModelsKey, &s.agentModelsLoading, &s.agentModelsSeq, &s.agentModelsErr, wantKey, true)
-			}
+			epIn := a.textInput(&s.agentEndpoint).Placeholder(a.tr("leer = offizielle Adresse", "empty = official URL"))
+			epIn.OnSubmit(func() {
+				if !s.agentModelsLoading {
+					wantKey := s.agentBackend + "|" + strings.TrimSpace(s.agentEndpoint)
+					s.agentModelsKey = wantKey
+					a.loadSettingsModels(s.agentBackend, s.agentEndpoint, &s.agentModels, &s.agentModelsKey, &s.agentModelsLoading, &s.agentModelsSeq, &s.agentModelsErr, wantKey, true)
+					a.notifyUI()
+				}
+			})
+			epIn.Key("set-ag-ei").Style(style.Grow(1))
 		})
 		field("set-ai-inst", a.tr("Persönliche KI-Hinweise", "Custom AI instructions"), func() {
-			ui.TextArea(c.Key("set-ai-inst-ta"), &s.customInstructions).
+			a.textArea(&s.customInstructions).
 				Placeholder(a.tr("z. B. Ich heiße Frank (Avono AG). Kollegen (@avono.de) duzen, Kunden siezen, kurz & direkt ohne Floskeln…",
-					"e.g. My name is Frank (Acme Corp). Informal tone for teammates, formal for customers, concise without fluff…")).
-				Grow(1).Height(68)
+					"e.g. My name is Frank (Acme Corp). Informal tone for teammates, formal for customers, concise without fluff…")).Key("set-ai-inst-ta").
+				Style(style.Grow(1), style.Height(68))
 		})
 		note(a.tr("Wird bei Entwürfen, Zusammenfassungen, Compose-KI-Hilfe und im KI-Assistenten automatisch berücksichtigt.",
-			"Automatically applied to reply drafts, summaries, Compose AI Assist, and the AI Assistant chat."), t.TextMuted)
+			"Automatically applied to reply drafts, summaries, Compose AI Assist, and the AI Assistant chat."), style.Palette.TextMuted)
 
-		a.settingsSection(c, a.tr("Triage-Scan", "Triage scan"))
+		a.settingsSection(a.tr("Triage-Scan", "Triage scan"))
 		if !a.cfg.Features.Triage {
-			note(a.tr("Triage-Scans sind in config.json ausgeschaltet.", "Triage scans are switched off in config.json."), t.Warning)
+			note(a.tr("Triage-Scans sind in config.json ausgeschaltet.", "Triage scans are switched off in config.json."), style.Palette.Warning)
 		}
-		ui.Checkbox(c.Key("set-new"), &s.scanOnNewMail, a.tr("Bei neuer Mail automatisch scannen", "Scan automatically when new mail arrives"))
+		a.checkbox(&s.scanOnNewMail, a.tr("Bei neuer Mail automatisch scannen", "Scan automatically when new mail arrives")).Key("set-new")
 		if len(s.triageAccounts) > 0 {
-			a.settingsLabel(c, a.tr("In KI-Sortierung einbeziehen", "Include in AI sorting"))
+			a.settingsLabel(a.tr("In KI-Sortierung einbeziehen", "Include in AI sorting"))
 			for i := range s.triageAccounts {
 				row := &s.triageAccounts[i]
-				ui.Checkbox(c.Key("set-tri-acc-"+row.id), &row.include, row.label)
+				a.checkbox(&row.include, row.label).Key("set-tri-acc-" + row.id)
 			}
-			note(a.tr("Scans und Archiv-Aufträge lassen nicht einbezogene Konten aus.", "Scans and archive jobs skip accounts that are not included."), t.TextMuted)
+			note(a.tr("Scans und Archiv-Aufträge lassen nicht einbezogene Konten aus.", "Scans and archive jobs skip accounts that are not included."), style.Palette.TextMuted)
 		}
-		ui.Checkbox(c.Key("set-clf"), &s.classifyAI, a.tr("Mails per KI einordnen (sonst lokale Schätzung, 0 Tokens)", "Sort mails with AI (else a local estimate, 0 tokens)"))
+		a.checkbox(&s.classifyAI, a.tr("Mails per KI einordnen (sonst lokale Schätzung, 0 Tokens)", "Sort mails with AI (else a local estimate, 0 tokens)")).Key("set-clf")
 		if s.classifyAI {
 			prevClfBackend := s.clfBackend
 			field("set-clf-b", a.tr("Anbieter", "Provider"), func() {
-				if ui.Select(c.Key("set-clf-bs"), &s.clfBackend, s.providers).Grow(1).Changed() && s.clfBackend != prevClfBackend {
+				a.selectBox(&s.clfBackend, s.providers, func(next string) {
+					if next == prevClfBackend {
+						return
+					}
 					if s.savedEndpoints == nil {
 						s.savedEndpoints = make(map[string]string)
 					}
@@ -1145,7 +1180,7 @@ func (a *App) renderSettingsBody(c *ui.Context) {
 					} else {
 						delete(s.savedEndpoints, prevClfBackend)
 					}
-					s.clfEndpoint = s.savedEndpoints[s.clfBackend]
+					s.clfEndpoint = s.savedEndpoints[next]
 					s.clfModel = ""
 					s.clfModels = nil
 					s.clfModelsKey = ""
@@ -1153,31 +1188,41 @@ func (a *App) renderSettingsBody(c *ui.Context) {
 					s.clfModelsSeq++
 					s.clfModelsErr = ""
 					s.clfModelCustom = false
-				}
+				}).Key("set-clf-bs").Style(style.Grow(1))
 			})
-			a.renderSettingsModelField(c, field, "set-clf", s.clfBackend, &s.clfModel, s.clfEndpoint, &s.clfModels, &s.clfModelsKey, &s.clfModelsLoading, &s.clfModelsSeq, &s.clfModelsErr, &s.clfModelCustom, a.tr("leer = günstiges Standardmodell", "empty = cheap default model"))
+			a.renderSettingsModelField(field, "set-clf", s.clfBackend, &s.clfModel, s.clfEndpoint, &s.clfModels, &s.clfModelsKey, &s.clfModelsLoading, &s.clfModelsSeq, &s.clfModelsErr, &s.clfModelCustom, a.tr("leer = günstiges Standardmodell", "empty = cheap default model"))
 			field("set-clf-e", "Endpoint", func() {
-				epIn := ui.TextInput(c.Key("set-clf-ei"), &s.clfEndpoint).Placeholder(a.tr("leer = offizielle Adresse", "empty = official URL")).Grow(1)
-				if epIn.Submitted() && !s.clfModelsLoading {
-					wantKey := s.clfBackend + "|" + strings.TrimSpace(s.clfEndpoint)
-					s.clfModelsKey = wantKey
-					a.loadSettingsModels(s.clfBackend, s.clfEndpoint, &s.clfModels, &s.clfModelsKey, &s.clfModelsLoading, &s.clfModelsSeq, &s.clfModelsErr, wantKey, true)
-				}
+				epIn := a.textInput(&s.clfEndpoint).Placeholder(a.tr("leer = offizielle Adresse", "empty = official URL"))
+				epIn.OnSubmit(func() {
+					if !s.clfModelsLoading {
+						wantKey := s.clfBackend + "|" + strings.TrimSpace(s.clfEndpoint)
+						s.clfModelsKey = wantKey
+						a.loadSettingsModels(s.clfBackend, s.clfEndpoint, &s.clfModels, &s.clfModelsKey, &s.clfModelsLoading, &s.clfModelsSeq, &s.clfModelsErr, wantKey, true)
+						a.notifyUI()
+					}
+				})
+				epIn.Key("set-clf-ei").Style(style.Grow(1))
 			})
-			field("set-max", a.tr("KI-Aufrufe pro Scan", "AI calls per scan"), func() { ui.TextInput(c.Key("set-max-i"), &s.maxCalls).Width(90) })
-			note(a.tr("Verschlüsselte Mails gehen nur mit Absender und Betreff an die KI, nie mit Inhalt.", "Encrypted emails only reach the AI with sender and subject, never with content."), t.TextMuted)
+			field("set-max", a.tr("KI-Aufrufe pro Scan", "AI calls per scan"), func() {
+				a.textInput(&s.maxCalls).Key("set-max-i").Style(style.Width(90))
+			})
+			note(a.tr("Verschlüsselte Mails gehen nur mit Absender und Betreff an die KI, nie mit Inhalt.", "Encrypted emails only reach the AI with sender and subject, never with content."), style.Palette.TextMuted)
 		}
-		field("set-lim", a.tr("Gelesene Mails je Posteingang", "Read emails per inbox"), func() { ui.TextInput(c.Key("set-lim-i"), &s.scanLimit).Width(90) })
-		field("set-days", a.tr("Zeitraum (Tage)", "Period (days)"), func() { ui.TextInput(c.Key("set-days-i"), &s.scanDays).Width(90) })
+		field("set-lim", a.tr("Gelesene Mails je Posteingang", "Read emails per inbox"), func() {
+			a.textInput(&s.scanLimit).Key("set-lim-i").Style(style.Width(90))
+		})
+		field("set-days", a.tr("Zeitraum (Tage)", "Period (days)"), func() {
+			a.textInput(&s.scanDays).Key("set-days-i").Style(style.Width(90))
+		})
 		if !isMobileOS() {
-			ui.Checkbox(c.Key("set-cli"), &s.allowCLI, a.tr("Unbeschränkte CLIs erlauben (agy, opencode-cli)", "Allow unrestricted CLIs (agy, opencode-cli)"))
+			a.checkbox(&s.allowCLI, a.tr("Unbeschränkte CLIs erlauben (agy, opencode-cli)", "Allow unrestricted CLIs (agy, opencode-cli)")).Key("set-cli")
 			if s.allowCLI {
-				note(a.tr("Diese CLIs lassen sich nicht vollständig ohne Werkzeuge starten (agy sperrt MailCove Werkzeug für Werkzeug): Ein präparierter Mailtext könnte sie Werkzeuge benutzen lassen.", "These CLIs cannot be started fully without tools (MailCove locks agy's tools one by one): a crafted email could make them use tools."), t.Warning)
+				note(a.tr("Diese CLIs lassen sich nicht vollständig ohne Werkzeuge starten (agy sperrt MailCove Werkzeug für Werkzeug): Ein präparierter Mailtext könnte sie Werkzeuge benutzen lassen.", "These CLIs cannot be started fully without tools (MailCove locks agy's tools one by one): a crafted email could make them use tools."), style.Palette.Warning)
 			}
 		}
 
-		a.settingsSection(c, a.tr("API-Schlüssel", "API keys"))
-		note(a.tr("Gespeichert in ", "Stored in ")+config.EnvFilePath()+a.tr(" (nur für dich lesbar). Neue Schlüssel gelten sofort.", " (readable only by you). New keys apply at once."), t.TextMuted)
+		a.settingsSection(a.tr("API-Schlüssel", "API keys"))
+		note(a.tr("Gespeichert in ", "Stored in ")+config.EnvFilePath()+a.tr(" (nur für dich lesbar). Neue Schlüssel gelten sofort.", " (readable only by you). New keys apply at once."), style.Palette.TextMuted)
 		for i := range s.keys {
 			k := &s.keys[i]
 			ph := a.tr("nicht gesetzt", "not set")
@@ -1188,30 +1233,30 @@ func (a *App) renderSettingsBody(c *ui.Context) {
 				ph = a.tr("wird entfernt", "will be removed")
 			}
 			if a.isPhone() {
-				ui.Column(c.Key(fmt.Sprintf("set-key-%d", i))).FillWidth().Gap(4).Children(func() {
-					ui.Text(c, k.backend).FontSize(12).TextColor(t.TextMuted)
-					ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.TextInput(c.Key(fmt.Sprintf("set-key-i-%d", i)), &k.input).Password().Placeholder(ph).Grow(1)
+				ui.Column().Key(fmt.Sprintf("set-key-%d", i)).Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+					ui.Text(k.backend).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+					ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+						a.textInput(&k.input).Password(true).Placeholder(ph).Key(fmt.Sprintf("set-key-i-%d", i)).Style(style.Grow(1))
 						if k.set {
-							ui.Checkbox(c.Key(fmt.Sprintf("set-key-rm-%d", i)), &k.remove, a.tr("Entfernen", "Remove"))
+							a.checkbox(&k.remove, a.tr("Entfernen", "Remove")).Key(fmt.Sprintf("set-key-rm-%d", i))
 						}
 					})
 				})
 			} else {
-				ui.Row(c.Key(fmt.Sprintf("set-key-%d", i))).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, k.backend).FontSize(12).Width(150)
-					ui.TextInput(c.Key(fmt.Sprintf("set-key-i-%d", i)), &k.input).Password().Placeholder(ph).Grow(1)
+				ui.Row().Key(fmt.Sprintf("set-key-%d", i)).Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+					ui.Text(k.backend).Style(style.FontSize(12), style.Width(150))
+					a.textInput(&k.input).Password(true).Placeholder(ph).Key(fmt.Sprintf("set-key-i-%d", i)).Style(style.Grow(1))
 					if k.set {
-						ui.Checkbox(c.Key(fmt.Sprintf("set-key-rm-%d", i)), &k.remove, a.tr("Entfernen", "Remove"))
+						a.checkbox(&k.remove, a.tr("Entfernen", "Remove")).Key(fmt.Sprintf("set-key-rm-%d", i))
 					}
 				})
 			}
 		}
 
 		if !isMobileOS() {
-			a.renderSettingsMCPSection(c)
+			a.renderSettingsMCPSection()
 		}
-		a.renderSettingsLANQRSection(c)
+		a.renderSettingsLANQRSection()
 	}
 }
 
@@ -1226,48 +1271,49 @@ func mcpConfigSnippet(mode int) string {
 	return "{\n  \"mcpServers\": {\n    \"mailcove\": {\n      \"command\": \"mailcove\",\n      \"args\": " + args + "\n    }\n  }\n}"
 }
 
-func (a *App) renderSettingsMCPSection(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderSettingsMCPSection() {
 	s := &a.settings
 	if !s.mcpProbed && !s.mcpProbing && a.updateUI != nil {
 		a.probeMCPClientsBackground()
 	}
-	a.settingsSection(c, a.tr("Lokaler MCP-Server (Claude Code, Cursor, Antigravity, Claude Desktop)", "Local MCP Server (Claude Code, Cursor, Antigravity, Claude Desktop)"))
-	ui.Column(c.Key("set-mcp-box")).FillWidth().Padding(10, 12).Radius(8).Background(t.Background).Border(1, t.Border).Gap(8).Children(func() {
-		ui.Text(c, a.tr(
+	a.settingsSection(a.tr("Lokaler MCP-Server (Claude Code, Cursor, Antigravity, Claude Desktop)", "Local MCP Server (Claude Code, Cursor, Antigravity, Claude Desktop)"))
+	ui.Column().Key("set-mcp-box").Style(style.Width(style.Fill), style.Padding(10, 12), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(8)).Children(func() {
+		ui.Text(a.tr(
 			"Externe KI-Agenten können lokal per stdio (mailcove --mcp) auf Postfach, Kalender & Kontakte zugreifen — ohne offene Ports, ohne direktes Senden/Löschen und ohne S/MIME-/PGP-Entschlüsselung.",
 			"External AI agents can query your local mailbox, calendar & contacts over stdio (mailcove --mcp) — zero open ports, never sends or permanently deletes, and never decrypts S/MIME/PGP.",
-		)).FontSize(11.5).TextColor(t.TextMuted)
-		ui.Segmented(c.Key("set-mcp-mode"), &s.mcpMode,
+		)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
+		a.segmented(&s.mcpMode,
 			a.tr("Nur Lesen", "Read-only"),
 			a.tr("+ Entwürfe", "+ Drafts"),
 			a.tr("+ Kalender & Sortieren", "+ Calendar & Triage"),
-		)
+		).Key("set-mcp-mode")
+
 		snippet := mcpConfigSnippet(s.mcpMode)
-		ui.Column(c).FillWidth().Padding(8, 10).Radius(6).Background(t.Surface).Border(1, t.Border).Children(func() {
-			ui.Text(c, snippet).FontSize(11).Selectable()
+		ui.Column().Style(style.Width(style.Fill), style.Padding(8, 10), style.Radius(6), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
+			ui.Text(snippet).Style(style.FontSize(11)).Selectable()
 		})
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
-			if ui.Button(c.Key("set-mcp-copy"), a.tr("MCP-Config kopieren", "Copy MCP Config")).Padding(3, 10).Clicked() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+			ui.Button(a.tr("MCP-Config kopieren", "Copy MCP Config")).Key("set-mcp-copy").Style(style.Padding(3, 10)).OnClick(func() {
 				mygo.Clipboard.WriteText(snippet)
 				a.toast(a.tr("MCP-Konfiguration in Zwischenablage kopiert", "MCP config copied to clipboard"), "success")
-			}
+			})
 			cliCmd := "claude mcp add mailcove -- mailcove --mcp"
 			if s.mcpMode == 1 {
 				cliCmd += " --allow-drafts"
 			} else if s.mcpMode == 2 {
 				cliCmd += " --allow-writes"
 			}
-			if ui.Button(c.Key("set-mcp-copy-cli"), a.tr("Claude-CLI-Befehl kopieren", "Copy Claude CLI command")).Padding(3, 10).Clicked() {
+			ui.Button(a.tr("Claude-CLI-Befehl kopieren", "Copy Claude CLI command")).Key("set-mcp-copy-cli").Style(style.Padding(3, 10)).OnClick(func() {
 				mygo.Clipboard.WriteText(cliCmd)
 				a.toast(a.tr("Claude-CLI-Befehl kopiert", "Claude CLI command copied"), "success")
-			}
+			})
 		})
 		targets := s.mcpTargets
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(targets) > 0 {
-			ui.Column(c).FillWidth().Gap(4).Padding(4, 0, 0, 0).Children(func() {
-				ui.Text(c, a.tr("1-Klick einrichten:", "One-click setup:")).FontSize(11.5).Bold().TextColor(t.TextMuted)
-				ui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(4), style.Padding(4, 0, 0, 0)).Children(func() {
+				ui.Text(a.tr("1-Klick einrichten:", "One-click setup:")).Style(style.FontSize(11.5), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted))
+				ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 					cmd := s.mcpCmd
 					if cmd == "" {
 						cmd = "mailcove"
@@ -1280,16 +1326,19 @@ func (a *App) renderSettingsMCPSection(c *ui.Context) {
 						if installed {
 							lbl += " ✓"
 						}
-						btn := ui.Button(c.Key("set-mcp-inst-"+tg.ID), lbl).Padding(3, 10).Tooltip(tg.ConfigPath)
+						btn := ui.Button(lbl).Key("set-mcp-inst-" + tg.ID).Style(style.Padding(3, 10)).Tooltip(tg.ConfigPath)
 						if installed {
-							btn.Border(1, withAlpha(t.Success, 0.55)).TextColor(t.Success)
+							btn.Style(style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Success, 0.55)), style.TextColor(style.Palette.Success))
 						}
 						if s.mcpBusyID != "" {
 							btn.Disabled(true)
 						}
-						if btn.Clicked() && s.mcpBusyID == "" {
-							a.installMCPClientAsync(tg, cmd, args)
-						}
+						btn.OnClick(func() {
+							if s.mcpBusyID == "" {
+								a.installMCPClientAsync(tg, cmd, args)
+								a.notifyUI()
+							}
+						})
 					}
 				})
 			})
@@ -1298,7 +1347,7 @@ func (a *App) renderSettingsMCPSection(c *ui.Context) {
 }
 
 func (a *App) renderSettingsModelField(
-	c *ui.Context,
+
 	field func(string, string, func()),
 	keyPrefix string,
 	backendName string,
@@ -1321,6 +1370,7 @@ func (a *App) renderSettingsModelField(
 		a.loadSettingsModels(backendName, endpointVal, models, loadedKey, loading, seqPtr, modelsErr, wantKey, false)
 	}
 	field(keyPrefix+"-m", a.tr("Modell", "Model"), func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !isCLI && len(*models) > 0 && !*customMode {
 			defLbl := a.tr("Standard (Anbieter)", "Default (Provider)")
 			customLbl := a.tr("Eigene Modell-ID…", "Custom model ID…")
@@ -1336,22 +1386,22 @@ func (a *App) renderSettingsModelField(
 			if sel == "" {
 				sel = defLbl
 			}
-			if ui.Select(c.Key(keyPrefix+"-ms"), &sel, choices).Grow(1).Changed() {
-				switch sel {
+			a.selectValue(sel, choices, func(v string) {
+				switch v {
 				case defLbl:
 					*modelVal = ""
 				case customLbl:
 					*customMode = true
 				default:
-					*modelVal = sel
+					*modelVal = v
 				}
-			}
+			}).Key(keyPrefix + "-ms").Style(style.Grow(1))
 		} else {
 			ph := fallbackPH
 			if isCLI {
 				ph = a.tr(hint.PlaceholderDE, hint.PlaceholderEN)
 			}
-			ui.TextInput(c.Key(keyPrefix+"-mi"), modelVal).Placeholder(ph).Grow(1)
+			a.textInput(modelVal).Placeholder(ph).Key(keyPrefix + "-mi").Style(style.Grow(1))
 		}
 		if !isCLI {
 			if len(*models) > 0 {
@@ -1359,24 +1409,29 @@ func (a *App) renderSettingsModelField(
 				if *customMode {
 					toggleTip = a.tr("Aus Modell-Liste wählen", "Choose from model list")
 				}
-				if iconBtn(c.Key(keyPrefix+"-mc"), iconPen, toggleTip, ui.Color{}, *customMode).Clicked() {
+				iconBtn(keyPrefix+"-mtog", iconPen, toggleTip, style.Color{}, *customMode).OnClick(func() {
 					*customMode = !*customMode
-				}
+					a.notifyUI()
+				})
 			}
-			refBtn := iconBtn(c.Key(keyPrefix+"-mr"), iconRefresh, a.tr("Modelle neu laden", "Reload models"), ui.Color{}, false)
+			refBtn := iconBtn(keyPrefix+"-mref", iconRefresh, a.tr("Modelle neu laden", "Reload models"), style.Color{}, false)
 			if *loading {
 				refBtn.Disabled(true)
 			}
-			if refBtn.Clicked() && !*loading {
-				*loadedKey = wantKey
-				a.loadSettingsModels(backendName, endpointVal, models, loadedKey, loading, seqPtr, modelsErr, wantKey, true)
-			}
+			refBtn.OnClick(func() {
+				if !*loading {
+					*loadedKey = wantKey
+					a.loadSettingsModels(backendName, endpointVal, models, loadedKey, loading, seqPtr, modelsErr, wantKey, true)
+					a.notifyUI()
+				}
+			})
 		}
 	})
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if isCLI {
-		a.renderCLIModelHintChips(c, keyPrefix+"-cli", modelVal, hint)
+		a.renderCLIModelHintChips(keyPrefix+"-cli", modelVal, hint)
 	} else if strings.TrimSpace(*modelsErr) != "" {
-		ui.Text(c, a.tr("Modelle nicht ladbar: ", "Could not load models: ")+*modelsErr).FontSize(11).TextColor(c.Theme().Warning)
+		ui.Text(a.tr("Modelle nicht ladbar: ", "Could not load models: ")+*modelsErr).Style(style.FontSize(11), style.TextColor(style.Palette.Warning))
 	}
 }
 

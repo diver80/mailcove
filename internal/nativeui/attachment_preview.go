@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
@@ -250,7 +251,7 @@ func (a *App) OpenAttachmentPreview(ctx context.Context, msgID, partName, filena
 	}(nextSeq)
 }
 
-func (a *App) renderAttachmentPreviewModal(c *ui.Context) {
+func (a *App) renderAttachmentPreviewModal() {
 	p := &a.attPreview
 	if !p.open {
 		if p.imgSrc != nil || p.parsedEML != nil || p.textContent != "" {
@@ -258,23 +259,29 @@ func (a *App) renderAttachmentPreviewModal(c *ui.Context) {
 		}
 		return
 	}
-	t := c.Theme()
-	a.modal(c, &p.open, func() {
-		ui.Column(c).Width(a.modalW(720)).MaxHeight(a.modalH(c, 720)).Padding(18).Radius(12).Background(t.Surface).Border(1, t.Border).Gap(10).Children(func() {
+
+	a.modal(&p.open, func() {
+		// TODO(mygo 1.0): .Width(a.modalW(720)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .MaxHeight(a.modalH(720)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(style.Width(a.modalW(720)), style.MaxHeight(a.modalH(720)), style.Padding(18), style.Radius(12), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(10)).Children(func() {
 			title := p.filename
 			if title == "" {
 				title = a.tr("Anhang-Vorschau", "Attachment Preview")
 			}
-			a.modalHeader(c, "attpv-x", iconPaperclip, title, "", func() {
+			a.modalHeader("attpv-x", iconPaperclip, title, "", func() {
 				if p.sizeBytes > 0 {
-					pillBadge(c, fmt.Sprintf("%d KB", max(1, p.sizeBytes/1024)), t.Background, t.TextMuted)
+					pillBadge(fmt.Sprintf("%d KB", max(1, p.sizeBytes/1024)), style.Palette.Background, style.Palette.TextMuted)
 				}
 				if p.imgSrc != nil && len(p.imgRaw) > 0 {
-					if iconLabelBtn(c.Key("attpv-copy-img"), iconCopy, a.tr("Bild kopieren", "Copy Image"), true, a.tr("Als PNG in Zwischenablage kopieren (z. B. für Wiki, Slack, Docs)", "Copy as PNG to clipboard (e.g. for Wiki, Slack, Docs)")).Clicked() {
+					iconLabelBtn("attpv-copy-img", iconCopy, a.tr("Bild kopieren", "Copy Image"), true, a.tr("Als PNG in Zwischenablage kopieren (z. B. für Wiki, Slack, Docs)", "Copy as PNG to clipboard (e.g. for Wiki, Slack, Docs)")).OnClick(func() {
 						a.CopyImageBytes(p.imgRaw)
-					}
-					if p.msgID == "" && iconLabelBtn(c.Key("attpv-save-inline"), iconDownload, a.tr("Speichern…", "Save…"), false, "").Clicked() {
-						a.SaveImageBytes(p.filename, p.imgRaw)
+						a.notifyUI()
+					})
+					if p.msgID == "" {
+						iconLabelBtn("attpv-save-img", iconDownload, a.tr("Speichern…", "Save…"), false, "").OnClick(func() {
+							a.SaveImageBytes(p.filename, p.imgRaw)
+							a.notifyUI()
+						})
 					}
 				}
 				if p.msgID != "" {
@@ -283,11 +290,15 @@ func (a *App) renderAttachmentPreviewModal(c *ui.Context) {
 						dlLabel = a.tr("Öffnen", "Open")
 					}
 					primaryDL := p.imgSrc == nil || len(p.imgRaw) == 0
-					if iconLabelBtn(c.Key("attpv-dl"), iconDownload, dlLabel, primaryDL, "").Clicked() {
+					iconLabelBtn("attpv-dl", iconDownload, dlLabel, primaryDL, "").OnClick(func() {
 						a.DownloadAndOpenAttachment(context.Background(), p.msgID, p.partName, p.filename)
-					}
-					if a.onSaveCopy != nil && iconLabelBtn(c.Key("attpv-save"), iconDownload, a.tr("Speichern…", "Save…"), false, "").Clicked() {
-						a.SaveAttachmentCopy(context.Background(), p.msgID, p.partName, p.filename)
+						a.notifyUI()
+					})
+					if a.onSaveCopy != nil {
+						iconLabelBtn("attpv-save-copy", iconDownload, a.tr("Speichern…", "Save…"), false, "").OnClick(func() {
+							a.SaveAttachmentCopy(context.Background(), p.msgID, p.partName, p.filename)
+							a.notifyUI()
+						})
 					}
 				}
 			}, func() {
@@ -295,88 +306,91 @@ func (a *App) renderAttachmentPreviewModal(c *ui.Context) {
 				p.resetMedia()
 			})
 
+			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch {
 			case p.loading:
-				ui.Column(c).FillWidth().Height(220).Center().Gap(8).Children(func() {
-					ui.Spinner(c)
-					ui.Text(c, a.tr("Lade Anhang-Vorschau…", "Loading attachment preview…")).FontSize(12.5).TextColor(t.TextMuted)
+				ui.Column().Style(style.Width(style.Fill), style.Height(220), style.Align(style.Center), style.Justify(style.Center), style.Gap(8)).Children(func() {
+					ui.Spinner()
+					ui.Text(a.tr("Lade Anhang-Vorschau…", "Loading attachment preview…")).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
 				})
 			case p.errMsg != "":
-				ui.Column(c).FillWidth().Padding(14).Radius(8).Background(withAlpha(t.Danger, 0.12)).Border(1, withAlpha(t.Danger, 0.4)).Children(func() {
-					ui.Text(c, p.errMsg).FontSize(12.5).TextColor(t.Danger)
+				ui.Column().Style(style.Width(style.Fill), style.Padding(14), style.Radius(8), style.Background(withAlpha(style.Palette.Danger, 0.12)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Danger, 0.4))).Children(func() {
+					ui.Text(p.errMsg).Style(style.FontSize(12.5), style.TextColor(style.Palette.Danger))
 				})
 			case p.imgSrc != nil:
 				if p.imgW > 0 && p.imgH > 0 {
-					ui.Text(c, fmt.Sprintf("%d × %d px · %s", p.imgW, p.imgH, p.contentType)).FontSize(11.5).TextColor(t.TextMuted)
+					ui.Textf("%d × %d px · %s", p.imgW, p.imgH, p.contentType).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 				}
-				ui.Scroll(c.Key("attpv-img-sc")).FillWidth().MaxHeight(520).Children(func() {
-					ui.Column(c).FillWidth().Center().Padding(8).Radius(8).Background(t.Background).Children(func() {
-						ui.Image(c, p.imgSrc).MaxWidth(min(660, a.modalW(720)-52)).MaxHeight(480).Radius(6)
+				ui.ScrollView().Key("attpv-img-sc").Style(style.Width(style.Fill), style.MaxHeight(520)).Children(func() {
+					ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(8), style.Radius(8), style.Background(style.Palette.Background)).Children(func() {
+						imgSrc := p.imgSrc
+						ui.Image(func() ui.ImageSource { return imgSrc }).Style(style.MaxWidth(min(660, a.modalW(720)-52)), style.MaxHeight(480), style.Radius(6))
 					})
 				})
 			case p.parsedEML != nil:
 				eml := p.parsedEML
-				ui.Column(c).FillWidth().Padding(10).Radius(8).Background(t.Background).Border(1, t.Border).Gap(4).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Padding(10), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(4)).Children(func() {
 					subj := strings.TrimSpace(eml.Subject)
 					if subj == "" {
 						subj = a.tr("(Kein Betreff)", "(No Subject)")
 					}
-					ui.Text(c, subj).FontSize(14).Bold().Selectable()
+					ui.Text(subj).Style(style.FontSize(14), style.FontWeight(style.Bold)).Selectable()
 					if eml.From != "" {
-						ui.Text(c, a.tr("Von: ", "From: ")+eml.From).FontSize(11.5).TextColor(t.TextMuted).Selectable()
+						ui.Text(a.tr("Von: ", "From: ")+eml.From).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted)).Selectable()
 					}
 					if len(eml.To) > 0 {
-						ui.Text(c, a.tr("An: ", "To: ")+strings.Join(eml.To, ", ")).FontSize(11.5).TextColor(t.TextMuted).Selectable()
+						ui.Text(a.tr("An: ", "To: ")+strings.Join(eml.To, ", ")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted)).Selectable()
 					}
 					if !eml.Date.IsZero() {
-						ui.Text(c, formatDateTimeLang(eml.Date.Format(time.RFC3339), a.uiLang())).FontSize(11.5).TextColor(t.TextMuted)
+						ui.Text(formatDateTimeLang(eml.Date.Format(time.RFC3339), a.uiLang())).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 					}
 					if len(eml.Attachments) > 0 {
 						var names []string
 						for _, na := range eml.Attachments {
 							names = append(names, na.Name)
 						}
-						ui.Text(c, a.tr("Enthaltene Anhänge: ", "Nested attachments: ")+strings.Join(names, ", ")).FontSize(11.5).TextColor(t.Accent)
+						ui.Text(a.tr("Enthaltene Anhänge: ", "Nested attachments: ")+strings.Join(names, ", ")).Style(style.FontSize(11.5), style.TextColor(style.Palette.Accent))
 					}
 				})
 				bodyTxt := strings.TrimSpace(eml.BodyText)
 				if bodyTxt == "" && strings.TrimSpace(eml.BodyHTML) != "" {
 					bodyTxt, _ = htmlMailMarkdown(eml.BodyHTML)
 				}
-				ui.Scroll(c.Key("attpv-eml-sc")).FillWidth().MaxHeight(380).Children(func() {
-					ui.Column(c).FillWidth().Padding(10).Radius(8).Background(t.Background).Border(1, t.Border).Children(func() {
-						ui.Text(c, bodyTxt).FontSize(12.5).Selectable()
+				ui.ScrollView().Key("attpv-eml-sc").Style(style.Width(style.Fill), style.MaxHeight(380)).Children(func() {
+					ui.Column().Style(style.Width(style.Fill), style.Padding(10), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
+						ui.Text(bodyTxt).Style(style.FontSize(12.5)).Selectable()
 					})
 				})
 			case p.isPDF:
-				ui.Column(c).FillWidth().Padding(18).Radius(8).Background(t.Background).Border(1, t.Border).Gap(10).Center().Children(func() {
-					ui.Text(c, a.tr("PDF-Dokument bereit", "PDF document ready")).FontSize(14).Bold()
-					ui.Text(c, a.tr(
+				ui.Column().Style(style.Width(style.Fill), style.Padding(18), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(10), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					ui.Text(a.tr("PDF-Dokument bereit", "PDF document ready")).Style(style.FontSize(14), style.FontWeight(style.Bold))
+					ui.Text(a.tr(
 						"Klicke auf „Speichern & Öffnen“, um das PDF im System-Viewer (z. B. macOS Vorschau) anzuzeigen.",
 						"Click “Save & Open” to view this PDF in your system viewer (e.g. Preview).",
-					)).FontSize(12).TextColor(t.TextMuted)
-					if ui.PrimaryButton(c.Key("attpv-pdf-open"), a.tr("In System-Viewer öffnen", "Open in System Viewer")).Clicked() {
+					)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+					// TODO(mygo 1.0): this handler changes p.open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+					ui.PrimaryButton(a.tr("In System-Viewer öffnen", "Open in System Viewer")).Key("attpv-pdf-open").OnClick(func() {
 						a.DownloadAndOpenAttachment(context.Background(), p.msgID, p.partName, p.filename)
 						p.open = false
-					}
+					})
 				})
 			case p.csvMarkdown != "":
-				ui.Scroll(c.Key("attpv-csv-sc")).FillWidth().MaxHeight(500).Children(func() {
-					ui.Column(c).FillWidth().Padding(10).Radius(8).Background(t.Background).Border(1, t.Border).Gap(6).Children(func() {
-						markdown.View(c, p.csvMarkdown, &p.mdOpts)
+				ui.ScrollView().Key("attpv-csv-sc").Style(style.Width(style.Fill), style.MaxHeight(500)).Children(func() {
+					ui.Column().Style(style.Width(style.Fill), style.Padding(10), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(6)).Children(func() {
+						markdown.View(p.csvMarkdown, &p.mdOpts)
 						if p.csvRowsCut || p.truncated {
-							ui.Text(c, a.trf("… Tabellen-Vorschau auf %d Zeilen / 128 KB begrenzt — für vollständige Datei „Speichern & Öffnen“ nutzen.",
-								"… table preview capped at %d rows / 128 KB — use “Save & Open” for the full file.", maxCSVPreviewRows)).FontSize(11).TextColor(t.Warning)
+							ui.Text(a.trf("… Tabellen-Vorschau auf %d Zeilen / 128 KB begrenzt — für vollständige Datei „Speichern & Öffnen“ nutzen.",
+								"… table preview capped at %d rows / 128 KB — use “Save & Open” for the full file.", maxCSVPreviewRows)).Style(style.FontSize(11), style.TextColor(style.Palette.Warning))
 						}
 					})
 				})
 			default:
-				ui.Scroll(c.Key("attpv-txt-sc")).FillWidth().MaxHeight(500).Children(func() {
-					ui.Column(c).FillWidth().Padding(10).Radius(8).Background(t.Background).Border(1, t.Border).Gap(6).Children(func() {
-						ui.Text(c, p.textContent).Font("monospace").FontSize(12).Selectable()
+				ui.ScrollView().Key("attpv-txt-sc").Style(style.Width(style.Fill), style.MaxHeight(500)).Children(func() {
+					ui.Column().Style(style.Width(style.Fill), style.Padding(10), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(6)).Children(func() {
+						ui.Text(p.textContent).Style(style.Font("monospace"), style.FontSize(12)).Selectable()
 						if p.truncated {
-							ui.Text(c, a.tr("… Vorschau nach 128 KB abgeschnitten — für vollständige Datei „Speichern & Öffnen“ nutzen.",
-								"… preview truncated at 128 KB — use “Save & Open” for full file.")).FontSize(11).TextColor(t.Warning)
+							ui.Text(a.tr("… Vorschau nach 128 KB abgeschnitten — für vollständige Datei „Speichern & Öffnen“ nutzen.",
+								"… preview truncated at 128 KB — use “Save & Open” for full file.")).Style(style.FontSize(11), style.TextColor(style.Palette.Warning))
 						}
 					})
 				})

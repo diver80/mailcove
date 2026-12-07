@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/backend"
@@ -101,15 +102,18 @@ func (a *App) buildMailRowMenu(menu *ui.Menu, m backend.MessageHeader) {
 	ctx := context.Background()
 	ids, batch := a.rowTargets(m)
 	if !batch {
-		if menu.Item(a.tr("Antworten", "Reply")).ID("reply").Chosen() {
+		menu.Item(a.tr("Antworten", "Reply")).ID("reply").OnClick(func() {
 			a.composeFromRow(m.ID, "reply")
-		}
-		if menu.Item(a.tr("Allen antworten", "Reply All")).ID("reply-all").Chosen() {
+			a.notifyUI()
+		})
+		menu.Item(a.tr("Allen antworten", "Reply All")).ID("reply-all").OnClick(func() {
 			a.composeFromRow(m.ID, "replyAll")
-		}
-		if menu.Item(a.tr("Weiterleiten", "Forward")).ID("forward").Chosen() {
+			a.notifyUI()
+		})
+		menu.Item(a.tr("Weiterleiten", "Forward")).ID("forward").OnClick(func() {
 			a.composeFromRow(m.ID, "forward")
-		}
+			a.notifyUI()
+		})
 		menu.Separator()
 	}
 	if !a.readOnly {
@@ -123,7 +127,7 @@ func (a *App) buildMailRowMenu(menu *ui.Menu, m backend.MessageHeader) {
 		if !anyUnread {
 			readLbl = a.tr("Als ungelesen markieren", "Mark as unread")
 		}
-		if menu.Item(readLbl).ID("read").Chosen() {
+		menu.Item(readLbl).ID("read").OnClick(func() {
 			target := anyUnread
 			msg := a.tr("Als gelesen markiert", "Marked as read")
 			if !target {
@@ -134,32 +138,36 @@ func (a *App) buildMailRowMenu(menu *ui.Menu, m backend.MessageHeader) {
 			} else {
 				a.PerformMessageAction(ctx, m.ID, backend.MessageActionsRequest{Read: &target}, msg)
 			}
-		}
+			a.notifyUI()
+		})
 		starLbl := a.tr("Mit Stern markieren", "Add star")
 		if !anyUnflagged {
 			starLbl = a.tr("Stern entfernen", "Remove star")
 		}
-		if menu.Item(starLbl).ID("star").Chosen() {
+		menu.Item(starLbl).ID("star").OnClick(func() {
 			flag := anyUnflagged
 			if batch {
 				a.PerformBatchAction(ctx, ids, backend.MessageActionsRequest{Flagged: &flag}, a.tr("Markierung aktualisiert", "Star updated"))
 			} else {
 				a.PerformMessageAction(ctx, m.ID, backend.MessageActionsRequest{Flagged: &flag}, a.tr("Markierung aktualisiert", "Star updated"))
 			}
-		}
+			a.notifyUI()
+		})
 		menu.Separator()
-		if menu.Item(a.tr("Archivieren", "Archive")).ID("archive").Chosen() {
+		menu.Item(a.tr("Archivieren", "Archive")).ID("archive").OnClick(func() {
 			archive := backend.MessageActionsRequest{Archive: true}
 			if batch {
 				a.PerformBatchAction(ctx, ids, archive, a.tr("Archiviert", "Archived"))
 			} else {
 				a.performMessageAction(ctx, m.ID, archive, a.tr("Archiviert", "Archived"), a.neighborAfterRemoval(m.ID))
 			}
-		}
-		if menu.Item(a.tr("Verschieben nach…", "Move to…")).ID("move").Chosen() {
+			a.notifyUI()
+		})
+		menu.Item(a.tr("Verschieben nach…", "Move to…")).ID("move").OnClick(func() {
 			account, ok := a.accountOfMails(ids)
 			a.openMovePickerFor(ids, batch, account, ok)
-		}
+			a.notifyUI()
+		})
 		anySnoozed := false
 		nowUnix := time.Now().Unix()
 		for _, h := range hdrs {
@@ -173,29 +181,35 @@ func (a *App) buildMailRowMenu(menu *ui.Menu, m backend.MessageHeader) {
 		})
 		if a.isDirectMode() {
 			if !batch && a.isJunkFolderID(m.FolderID) {
-				if menu.Item(a.tr("Kein Spam", "Not spam")).ID("not-spam").Chosen() {
+				menu.Item(a.tr("Kein Spam", "Not spam")).ID("not-spam").OnClick(func() {
 					a.MarkMailNotSpam(ctx, m.ID)
-				}
-			} else if menu.Item(a.tr("Als Spam markieren", "Mark as spam")).ID("spam").Chosen() {
-				a.MarkMailsSpam(ctx, ids)
+					a.notifyUI()
+				})
+			} else {
+				menu.Item(a.tr("Als Spam markieren", "Mark as spam")).ID("spam").OnClick(func() {
+					a.MarkMailsSpam(ctx, ids)
+					a.notifyUI()
+				})
 			}
 		}
 		delLbl := a.tr("Löschen", "Delete")
 		if a.confirmArmed("trash", ids) {
 			delLbl = a.tr("Wirklich löschen?", "Really delete?")
 		}
-		if menu.Item(delLbl).ID("trash").Danger().Chosen() {
+		menu.Item(delLbl).ID("trash").Danger().OnClick(func() {
 			if batch {
 				a.trashMails(ctx, ids, "")
 			} else {
 				a.trashMails(ctx, nil, m.ID)
 			}
-		}
+			a.notifyUI()
+		})
 		menu.Separator()
 	}
-	if menu.Item(a.tr("Quick-Regel…", "Quick Rule…")).ID("rule").Chosen() {
+	menu.Item(a.tr("Quick-Regel…", "Quick Rule…")).ID("rule").OnClick(func() {
 		a.OpenQuickRuleForMessages(a.headersFor(ids))
-	}
+		a.notifyUI()
+	})
 }
 
 // isJunkFolderID reports whether folderID is a junk/spam folder.
@@ -219,17 +233,25 @@ func containsFold(list []string, s string) bool {
 
 // acceptMailDrop makes sidebar folder item take dragged mail rows: it highlights while mails
 // hover over it and moves them there when dropped (desktop).
-func (a *App) acceptMailDrop(c *ui.Context, item ui.Element, f backend.Folder) {
+func (a *App) acceptMailDrop(item ui.Element, f backend.Folder) {
 	if a.readOnly || a.isPhone() {
 		return
 	}
-	t := c.Theme()
-	if d, ok := ui.DragOver[draggedMails](item); ok && len(d.ids()) > 0 {
-		item.Background(withAlpha(t.Accent, 0.22)).Border(1.5, t.Accent)
-	}
-	if d, ok := ui.Drop[draggedMails](item); ok {
+	over := ui.NewSignal(false)
+	item.Style(style.Dynamic(func() style.Attr {
+		if !over.Get() {
+			return style.Of()
+		}
+		return style.Of(style.Background(withAlpha(style.Palette.Accent, 0.22)), style.BorderWidth(1.5), style.BorderColor(style.Palette.Accent))
+	}))
+	item.OnDragOver(func(d draggedMails, in bool) {
+		over.Set(in && len(d.ids()) > 0)
+	})
+	item.OnDrop(func(d draggedMails, _ ui.Point) {
+		over.Set(false)
 		a.dropMailsOnFolder(context.Background(), d.ids(), f)
-	}
+		a.notifyUI()
+	})
 }
 
 // dropMailsOnFolder moves dropped mails into f, as the move picker would: within one account,

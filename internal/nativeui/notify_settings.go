@@ -3,6 +3,7 @@ package nativeui
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -65,40 +66,44 @@ func (a *App) refreshSystemNotifyStatus() {
 
 // renderSystemNotifyHint warns in the settings when macOS swallows MailCove's notifications: switched
 // off, or allowed with the style "None", which shows no banner (event reminders then go unnoticed).
-func (a *App) renderSystemNotifyHint(c *ui.Context) {
+func (a *App) renderSystemNotifyHint() {
 	if !a.notifyEnabled || a.sysNotifyProbe == nil {
 		return
 	}
 	a.refreshSystemNotifyStatus()
-	t := c.Theme()
+
 	var text string
-	color := t.TextMuted
+	color := s.Palette.TextMuted
 	switch a.sysNotify {
 	case sysNotifyDenied:
 		text = a.tr("macOS blockiert Mitteilungen von MailCove: Termin-Erinnerungen und neue Mails erscheinen nicht.",
 			"macOS blocks MailCove's notifications: event reminders and new mail do not show.")
-		color = t.Danger
+		color = s.Palette.Danger
 	case sysNotifyNoAlerts:
 		text = a.tr("macOS zeigt Mitteilungen von MailCove ohne Banner an (Stil „Ohne“): Termin-Erinnerungen gehen so unter. Stil „Hinweise“ wählen.",
 			"macOS shows MailCove's notifications without a banner (style “None”): event reminders go unnoticed. Choose the style “Alerts”.")
-		color = t.Warning
+		color = s.Palette.Warning
 	case sysNotifyBanners:
 		text = a.tr("Stil „Banner“: Mitteilungen verschwinden nach wenigen Sekunden. „Hinweise“ bleiben stehen, bis sie weggeklickt werden.",
 			"Style “Banners”: notifications disappear after a few seconds. “Alerts” stay until dismissed.")
 	}
-	ui.Column(c.Key("set-sysnotify")).FillWidth().Gap(6).Children(func() {
+	ui.Column().Key("set-sysnotify").Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 		if text != "" {
-			ui.Text(c, text).FontSize(11.5).TextColor(color)
+			ui.Text(text).Style(s.FontSize(11.5), s.TextColor(color))
 		}
-		ui.Text(c, a.tr("Bei aktivem Fokus zeigt macOS nur Mitteilungen von Apps, die der Fokus erlaubt.",
-			"While a Focus is on, macOS only shows notifications of the apps it allows.")).FontSize(11.5).TextColor(t.TextMuted)
-		ui.Row(c).Gap(6).Wrap().Children(func() {
-			if ui.Button(c.Key("set-sysnotify-open"), a.tr("Mitteilungseinstellungen öffnen", "Open notification settings")).Clicked() && a.sysNotifyOpen != nil {
-				a.sysNotifyOpen(false)
-			}
-			if ui.Button(c.Key("set-sysnotify-focus"), a.tr("Fokus-Einstellungen öffnen", "Open Focus settings")).Clicked() && a.sysNotifyOpen != nil {
-				a.sysNotifyOpen(true)
-			}
+		ui.Text(a.tr("Bei aktivem Fokus zeigt macOS nur Mitteilungen von Apps, die der Fokus erlaubt.",
+			"While a Focus is on, macOS only shows notifications of the apps it allows.")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+		ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
+			ui.Button(a.tr("Mitteilungseinstellungen öffnen", "Open notification settings")).Key("set-sysnotify-open").OnClick(func() {
+				if a.sysNotifyOpen != nil {
+					a.sysNotifyOpen(false)
+				}
+			})
+			ui.Button(a.tr("Fokus-Einstellungen öffnen", "Open Focus settings")).Key("set-sysnotify-focus").OnClick(func() {
+				if a.sysNotifyOpen != nil {
+					a.sysNotifyOpen(true)
+				}
+			})
 		})
 	})
 }
