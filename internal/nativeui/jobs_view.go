@@ -435,7 +435,7 @@ func (a *App) renderArchiveModal() {
 					line += a.trf(" – von %d passenden", " – of %d matching", p.TotalMatched)
 				}
 				ui.Text(line).Style(s.FontSize(12.5), s.FontWeight(s.Bold))
-				ui.ScrollView().Key("ar-scroll").Style(s.Width(s.Fill), s.MaxHeight(180)).Children(func() {
+				ui.ScrollView().Key("ar-scroll").TrackScroll(a.scrollState("ar-scroll")).Style(s.Width(s.Fill), s.MaxHeight(180)).Children(func() {
 					for i, cand := range p.Candidates {
 						ui.Textf("%s · %s · %s", shortDate(cand.Date), truncateRunes(cand.From, 32), truncateRunes(cand.Subject, 60)).Key(fmt.Sprintf("ar-c-%d", i)).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 					}

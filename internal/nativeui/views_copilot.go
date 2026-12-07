@@ -29,7 +29,7 @@ func (a *App) renderCopilotPane() {
 		}
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !a.isPhone() && isMailNav(a.navID) && a.selectedMsg != nil && a.hasInspectorAIContent() {
-			ui.ScrollView().Key("cp-insp-scroll").Style(s.Width(s.Fill), s.MaxHeight(340), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.ScrollView().Key("cp-insp-scroll").TrackScroll(a.scrollState("cp-insp-scroll")).Style(s.Width(s.Fill), s.MaxHeight(340), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Padding(10, 12)).Children(func() {
 					a.renderInspectorAIResult(a.selectedMsg)
 				})

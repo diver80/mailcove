@@ -1674,6 +1674,62 @@ func (a *App) setMessages(msgs []backend.MessageHeader) {
 	a.notifyUI()
 }
 
+// removeListedMessages immediately drops ids from a.messages (UI thread) after an action that
+// removes them from the current view (Trash, Archive, Move, or leaving Focus), avoiding a
+// two-step visual jump while the background startMessageLoad refreshes from SQLite.
+func (a *App) removeListedMessages(ids ...string) {
+	if len(ids) == 0 || len(a.messages) == 0 {
+		return
+	}
+	drop := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if id != "" {
+			drop[id] = true
+		}
+	}
+	if len(drop) == 0 {
+		return
+	}
+	out := make([]backend.MessageHeader, 0, len(a.messages))
+	removedCount := 0
+	removedUnread := 0
+	for _, m := range a.messages {
+		if drop[m.ID] {
+			removedCount++
+			if m.Unread {
+				removedUnread++
+			}
+			delete(a.checkedIDs, m.ID)
+			delete(a.focusReadIDs, m.ID)
+			continue
+		}
+		out = append(out, m)
+	}
+	if removedCount == 0 {
+		return
+	}
+	a.messages = out
+	a.lastCheckedIndex = -1
+	if a.totalMessages >= removedCount {
+		a.totalMessages -= removedCount
+	} else {
+		a.totalMessages = len(a.messages)
+	}
+	if a.navID == "focus" {
+		a.focusTotal = max(a.focusTotal-removedCount, 0)
+		a.focusUnread = max(a.focusUnread-removedUnread, 0)
+	}
+	a.mailList.selected = -1
+	if a.selectedID != "" {
+		for vi, origIdx := range a.visibleMessageIndices() {
+			if a.messages[origIdx].ID == a.selectedID {
+				a.mailList.selected = vi
+				break
+			}
+		}
+	}
+}
+
 // setNav switches the view (UI thread) and resets the multi-select anchor.
 func (a *App) setNav(nav string) {
 	if isMailNav(nav) && nav != "" {
@@ -1685,6 +1741,8 @@ func (a *App) setNav(nav string) {
 		a.focusReadIDs = nil
 		a.serverSearchDoneKey = ""
 		a.serverSearchDoneQuery = ""
+		a.mailList.anchor.reset(&a.mailList.scroll)
+		a.widgets.phoneListAnchor.reset(&a.widgets.phoneListScroll)
 	}
 	a.lastCheckedIndex = -1
 	a.notifyUI()
@@ -1790,6 +1848,7 @@ func (a *App) selectMessage(ctx context.Context, id string, userOpened bool) {
 	if !sameMsgReload {
 		a.resetQuickReply(id)
 		ensureScroll(&a.widgets.inspectorScroll).ScrollTo(0, 0)
+		a.resetScroll("ph-mail-scroll")
 		a.inspectorSeq++
 		a.inspectorResult = ""
 		a.inspectorDraft = ""
@@ -1807,6 +1866,7 @@ func (a *App) selectMessage(ctx context.Context, id string, userOpened bool) {
 			break
 		}
 	}
+	a.notifyUI()
 	bc, err := a.client()
 	if err != nil {
 		a.inspectorError = a.errText(err)
@@ -2633,6 +2693,9 @@ func (a *App) performMessageAction(ctx context.Context, id string, patch backend
 			}
 			// In Focus (Unread & ★), explicitly unstarring an already-read mail removes it from Focus.
 			leftFocus := a.navID == "focus" && patch.Flagged != nil && !*patch.Flagged && !isUnread
+			if removed || leftFocus {
+				a.removeListedMessages(id)
+			}
 			if (removed || leftFocus) && a.selectedID == id {
 				a.selectedID = ""
 				a.selectedMsg = nil

@@ -321,7 +321,7 @@ func (a *App) renderAttachmentPreviewModal() {
 				if p.imgW > 0 && p.imgH > 0 {
 					ui.Textf("%d × %d px · %s", p.imgW, p.imgH, p.contentType).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 				}
-				ui.ScrollView().Key("attpv-img-sc").Style(style.Width(style.Fill), style.MaxHeight(520)).Children(func() {
+				ui.ScrollView().Key("attpv-img-sc").TrackScroll(a.scrollState("attpv-img-sc")).Style(style.Width(style.Fill), style.MaxHeight(520)).Children(func() {
 					ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(8), style.Radius(8), style.Background(style.Palette.Background)).Children(func() {
 						imgSrc := p.imgSrc
 						ui.Image(func() ui.ImageSource { return imgSrc }).Style(style.MaxWidth(min(660, a.modalW(720)-52)), style.MaxHeight(480), style.Radius(6))
@@ -356,7 +356,7 @@ func (a *App) renderAttachmentPreviewModal() {
 				if bodyTxt == "" && strings.TrimSpace(eml.BodyHTML) != "" {
 					bodyTxt, _ = htmlMailMarkdown(eml.BodyHTML)
 				}
-				ui.ScrollView().Key("attpv-eml-sc").Style(style.Width(style.Fill), style.MaxHeight(380)).Children(func() {
+				ui.ScrollView().Key("attpv-eml-sc").TrackScroll(a.scrollState("attpv-eml-sc")).Style(style.Width(style.Fill), style.MaxHeight(380)).Children(func() {
 					ui.Column().Style(style.Width(style.Fill), style.Padding(10), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
 						ui.Text(bodyTxt).Style(style.FontSize(12.5)).Selectable()
 					})
@@ -375,7 +375,7 @@ func (a *App) renderAttachmentPreviewModal() {
 					})
 				})
 			case p.csvMarkdown != "":
-				ui.ScrollView().Key("attpv-csv-sc").Style(style.Width(style.Fill), style.MaxHeight(500)).Children(func() {
+				ui.ScrollView().Key("attpv-csv-sc").TrackScroll(a.scrollState("attpv-csv-sc")).Style(style.Width(style.Fill), style.MaxHeight(500)).Children(func() {
 					ui.Column().Style(style.Width(style.Fill), style.Padding(10), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(6)).Children(func() {
 						markdown.View(p.csvMarkdown, &p.mdOpts)
 						if p.csvRowsCut || p.truncated {
@@ -385,7 +385,7 @@ func (a *App) renderAttachmentPreviewModal() {
 					})
 				})
 			default:
-				ui.ScrollView().Key("attpv-txt-sc").Style(style.Width(style.Fill), style.MaxHeight(500)).Children(func() {
+				ui.ScrollView().Key("attpv-txt-sc").TrackScroll(a.scrollState("attpv-txt-sc")).Style(style.Width(style.Fill), style.MaxHeight(500)).Children(func() {
 					ui.Column().Style(style.Width(style.Fill), style.Padding(10), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(6)).Children(func() {
 						ui.Text(p.textContent).Style(style.Font("monospace"), style.FontSize(12)).Selectable()
 						if p.truncated {

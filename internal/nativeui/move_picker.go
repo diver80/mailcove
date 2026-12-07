@@ -238,7 +238,7 @@ func (a *App) renderMovePicker() {
 				}
 			})
 
-			ui.ScrollView().Key("move-scroll").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.MaxHeight(380)).Children(func() {
+			ui.ScrollView().Key("move-scroll").TrackScroll(a.scrollState("move-scroll")).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.MaxHeight(380)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 					if len(rows) == 0 {
 						ui.Text(a.tr("Kein passender Ordner", "No matching folder")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8))

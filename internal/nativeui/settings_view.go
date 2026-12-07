@@ -634,7 +634,7 @@ func (a *App) renderSettingsModal() {
 				}
 			})
 			ui.Divider()
-			sc := ui.ScrollView().Key(fmt.Sprintf("set-scroll-%d", s.tab)).Style(style.Width(style.Fill), style.MaxHeight(maxScrollH))
+			sc := ui.ScrollView().Key(fmt.Sprintf("set-scroll-%d", s.tab)).TrackScroll(ensureScroll(&a.widgets.settingsScroll)).Style(style.Width(style.Fill), style.MaxHeight(maxScrollH))
 			if s.tab == settingsTabAccounts {
 				sc = sc.TrackScroll(ensureScroll(&a.widgets.directScroll))
 			}
@@ -903,7 +903,7 @@ func (a *App) renderSettingsBody() {
 						roots := a.topLevelFoldersForAccount(accID)
 						ruleTargets := a.activeRuleTargetFolders(accID)
 						ui.Divider()
-						ui.ScrollView().Key("set-pin-scroll-"+accID).Style(style.MaxHeight(180), style.Width(style.Fill)).Children(func() {
+						ui.ScrollView().Key("set-pin-scroll-"+accID).TrackScroll(a.scrollState("set-pin-scroll-"+accID)).Style(style.MaxHeight(180), style.Width(style.Fill)).Children(func() {
 							ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
 								for _, f := range roots {
 									cp := cleanFolderPath(f.Path)
@@ -961,7 +961,7 @@ func (a *App) renderSettingsBody() {
 						note(a.tr("Dieses Postfach hat keine Ordner mit Unterordnern.", "This mailbox has no folders with subfolders."), style.Palette.TextMuted)
 					} else {
 						ui.Divider()
-						ui.ScrollView().Key("set-fld-scroll-"+accID).Style(style.MaxHeight(180), style.Width(style.Fill)).Children(func() {
+						ui.ScrollView().Key("set-fld-scroll-"+accID).TrackScroll(a.scrollState("set-fld-scroll-"+accID)).Style(style.MaxHeight(180), style.Width(style.Fill)).Children(func() {
 							ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
 								for _, row := range rows {
 									cp := cleanFolderPath(row.Folder.Path)

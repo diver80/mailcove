@@ -222,6 +222,7 @@ func newPhoneTestApp(t *testing.T) (*App, *phoneTestRPC, func()) {
 
 func TestPhoneMultiSelectAndBulkActions(t *testing.T) {
 	app, rpc, drain := newPhoneTestApp(t)
+	app.navID = "folder:f1"
 	today := time.Now().UTC()
 	app.messages = []backend.MessageHeader{
 		{ID: "m1", AccountID: "acc1", FolderID: "f1", Folder: "INBOX", Subject: "Erste Mail", From: "Alice <alice@example.com>", Date: today.Format(time.RFC3339), Unread: true},

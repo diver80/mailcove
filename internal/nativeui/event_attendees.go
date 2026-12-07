@@ -266,65 +266,65 @@ func (a *App) renderEventAttendeeFields() {
 		return
 	}
 	isEdit := a.eventEditingID != ""
+	attSig := a.strSig(&a.eventAttendees)
 	ui.Column().Key("ev-att").Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
-		in := a.textInput(&a.eventAttendees, func(string) {
-			a.refreshEventAttendeeSuggestions()
-			a.notifyUI()
-		}).Placeholder(a.tr("Teilnehmer einladen (Name oder E-Mail, mit Komma getrennt)…", "Invite attendees (name or email, comma separated)…"))
+		in := a.textInput(&a.eventAttendees).Placeholder(a.tr("Teilnehmer einladen (Name oder E-Mail, mit Komma getrennt)…", "Invite attendees (name or email, comma separated)…"))
 		in.Key("ev-att-in").Style(style.Width(style.Fill))
-		if len(a.eventAttSuggest) > 0 {
-			ui.Row().Key("ev-att-sug").Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-				for i, s := range a.eventAttSuggest {
-					sCopy := s
-					lbl := formatEmailAddress(sCopy.DisplayName, sCopy.Email)
-					ui.Button(lbl).Key(fmt.Sprintf("ev-att-sug-%d", i)).Style(style.Padding(3, 8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Accent, 0.45))).OnClick(func() {
-						a.eventAttendees = replaceLastRecipient(a.eventAttendees, formatEmailAddress(sCopy.DisplayName, sCopy.Email))
-						a.eventAttSuggest = nil
-						a.eventAttLastQuery = ""
-						a.notifyUI()
-					})
-				}
-			})
-		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if bad := invalidAttendees(a.eventAttendees); len(bad) > 0 && len(a.eventAttSuggest) == 0 && !strings.HasSuffix(strings.TrimSpace(a.eventAttendees), ",") {
-			ui.Text(a.tr("Keine E-Mail-Adresse: ", "Not an email address: ")+strings.Join(bad, ", ")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
-		}
-		atts := parseAttendeeList(a.eventAttendees)
-		hadAttendees := isEdit && len(a.eventEditingEv.Attendees) > 0
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if len(atts) > 0 || hadAttendees {
-			label := a.tr("Einladung an die Teilnehmer senden", "Send the invitation to the attendees")
-			if isEdit {
-				label = a.tr("Teilnehmer über die Änderung informieren", "Tell the attendees about the change")
-			}
-			a.checkbox(&a.eventSendInvites, label).Key("ev-att-send")
-		}
-		calType := a.eventCalendarType()
-		if a.eventSendInvites && len(atts) > 0 && calType != "google" && !(isEdit && a.eventEditingEv.Organizer != "") && len(a.accounts) > 1 {
-			labels := make([]string, 0, len(a.accounts))
-			sel := ""
-			for _, acc := range a.accounts {
-				lbl := a.composeAccountLabelFor(acc.ID)
-				labels = append(labels, lbl)
-				if acc.ID == a.eventInviteAccount {
-					sel = lbl
-				}
-			}
-			if sel == "" && len(labels) > 0 {
-				sel = labels[0]
-			}
-			ui.Row().Key("ev-att-acc-row").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-				ui.Text(a.tr("Senden von", "Send from")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
-				a.selectValue(sel, labels, func(picked string) {
-					for i, l := range labels {
-						if l == picked {
-							a.eventInviteAccount = a.accounts[i].ID
-						}
+		ui.DynamicOn(attSig.Get, func(_ string) {
+			a.refreshEventAttendeeSuggestions()
+			if len(a.eventAttSuggest) > 0 {
+				ui.Row().Key("ev-att-sug").Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+					for i, s := range a.eventAttSuggest {
+						sCopy := s
+						lbl := formatEmailAddress(sCopy.DisplayName, sCopy.Email)
+						ui.Button(lbl).Key(fmt.Sprintf("ev-att-sug-%d", i)).Style(style.Padding(3, 8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Accent, 0.45))).OnClick(func() {
+							a.eventAttendees = replaceLastRecipient(a.eventAttendees, formatEmailAddress(sCopy.DisplayName, sCopy.Email))
+							a.eventAttSuggest = nil
+							a.eventAttLastQuery = ""
+							a.notifyUI()
+						})
 					}
-				}).Key("ev-att-acc").Style(style.Grow(1), style.MinWidth(0))
-			})
-		}
+				})
+			}
+			if bad := invalidAttendees(a.eventAttendees); len(bad) > 0 && len(a.eventAttSuggest) == 0 && !strings.HasSuffix(strings.TrimSpace(a.eventAttendees), ",") {
+				ui.Text(a.tr("Keine E-Mail-Adresse: ", "Not an email address: ")+strings.Join(bad, ", ")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+			}
+			atts := parseAttendeeList(a.eventAttendees)
+			hadAttendees := isEdit && len(a.eventEditingEv.Attendees) > 0
+			if len(atts) > 0 || hadAttendees {
+				label := a.tr("Einladung an die Teilnehmer senden", "Send the invitation to the attendees")
+				if isEdit {
+					label = a.tr("Teilnehmer über die Änderung informieren", "Tell the attendees about the change")
+				}
+				a.checkbox(&a.eventSendInvites, label).Key("ev-att-send")
+			}
+			calType := a.eventCalendarType()
+			if a.eventSendInvites && len(atts) > 0 && calType != "google" && !(isEdit && a.eventEditingEv.Organizer != "") && len(a.accounts) > 1 {
+				labels := make([]string, 0, len(a.accounts))
+				sel := ""
+				for _, acc := range a.accounts {
+					lbl := a.composeAccountLabelFor(acc.ID)
+					labels = append(labels, lbl)
+					if acc.ID == a.eventInviteAccount {
+						sel = lbl
+					}
+				}
+				if sel == "" && len(labels) > 0 {
+					sel = labels[0]
+				}
+				ui.Row().Key("ev-att-acc-row").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+					ui.Text(a.tr("Senden von", "Send from")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+					a.selectValue(sel, labels, func(picked string) {
+						for i, l := range labels {
+							if l == picked {
+								a.eventInviteAccount = a.accounts[i].ID
+							}
+						}
+					}).Key("ev-att-acc").Style(style.Grow(1), style.MinWidth(0))
+				})
+			}
+		})
+		calType := a.eventCalendarType()
 		if calType == "google" && !isEdit {
 			a.checkbox(&a.eventAddMeet, a.tr("Google-Meet-Link hinzufügen", "Add a Google Meet link")).Key("ev-meet")
 		}

@@ -192,7 +192,7 @@ func (a *App) renderSelectionSummaryModal() {
 	}
 
 	a.modal(&a.selSum.open, func() {
-		ui.ScrollView().Key("selsum-scroll").Style(style.Width(style.Fill), style.MaxHeight(a.modalH(640)), style.Background(style.Palette.Surface), style.Radius(12)).Children(func() {
+		ui.ScrollView().Key("selsum-scroll").TrackScroll(a.scrollState("selsum-scroll")).Style(style.Width(style.Fill), style.MaxHeight(a.modalH(640)), style.Background(style.Palette.Surface), style.Radius(12)).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Padding(12)).Children(func() {
 				a.renderSelectionSummaryCard()
 			})

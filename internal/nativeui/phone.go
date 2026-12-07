@@ -161,7 +161,7 @@ func (a *App) renderPhone() {
 		})
 		a.guardComposeClose()
 		if a.composeOpen {
-			ui.ScrollView().Key("ph-compose").Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Surface)).Children(func() {
+			ui.ScrollView().Key("ph-compose").TrackScroll(a.scrollState("ph-compose")).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Surface)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(10)).Children(func() {
 					a.renderComposeContent(false)
 				})
@@ -429,7 +429,7 @@ func (a *App) renderPhoneMailboxes() {
 				}
 			})
 		}
-		box := ui.ScrollView().Key("ph-boxes").Style(s.Width(s.Fill), s.Height(s.Fill))
+		box := ui.ScrollView().Key("ph-boxes").TrackScroll(ensureScroll(&a.widgets.phoneBoxesScroll)).Style(s.Width(s.Fill), s.Height(s.Fill))
 		box.PullToRefresh(a.watchedBoolSig(&a.phone.refresh.Refreshing, true), func() {
 			a.phoneSync()
 		})
@@ -907,7 +907,7 @@ func (a *App) renderPhoneList() {
 			})
 		}
 		if !a.searchActive() && len(a.messages) > 0 {
-			ui.Row().Key("ph-list-filters").Style(s.Width(s.Fill), s.Padding(6, 12), s.Gap(6), s.Wrap(true), s.Align(s.Center), s.BorderColor(s.Palette.
+			ui.Row().Key("ph-list-filters").Style(s.Width(s.Fill), s.Padding(6, 12), s.Gap(6), s.Wrap(true), s.Align(s.Center), s.NoShrink(true), s.BorderColor(s.Palette.
 				Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 				phFilterPill := func(key, label string, mode int) {
 					active := a.mailListFilter == mode
@@ -968,8 +968,17 @@ func (a *App) renderPhoneList() {
 		}).NearEnd(15).EndReached(func(int) {
 			a.loadMoreMessages(context.Background())
 		}).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
+		visibleIDs := make([]string, len(visibleIdx))
+		for i, origIdx := range visibleIdx {
+			if origIdx >= 0 && origIdx < len(a.messages) {
+				visibleIDs[i] = a.messages[origIdx].ID
+			}
+		}
+		list.Key("ph-mail-list")
+		a.widgets.phoneListAnchor.bind(&a.widgets.phoneListScroll, list.Element, list.Valid, list.Visible, list.ScrollTo, visibleIDs)
 		a.phone.list.scrollTo = func(i int) {
 			if i >= 0 && i < len(visibleIdx) {
+				a.widgets.phoneListAnchor.requestScrollTo(i, s.Center)
 				list.ScrollTo(i, s.Center)
 			}
 		}
@@ -1297,7 +1306,7 @@ func (a *App) renderPhoneMail() {
 			})
 			return
 		}
-		ui.ScrollView().Key("ph-mail-scroll-"+msg.ID).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		ui.ScrollView().Key("ph-mail-scroll-"+msg.ID).TrackScroll(a.scrollState("ph-mail-scroll")).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(14, 16, 24, 16), s.Gap(12)).Children(func() {
 				subj := msg.Subject
 				if subj == "" {

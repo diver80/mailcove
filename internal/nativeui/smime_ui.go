@@ -230,7 +230,7 @@ func (a *App) renderDirectSMIMESection() {
 				})
 			}
 			if len(filtered) > 5 {
-				ui.ScrollView().Key("sm-ct-scroll").Style(s.Width(s.Fill), s.MaxHeight(240)).Children(renderContactRows)
+				ui.ScrollView().Key("sm-ct-scroll").TrackScroll(a.scrollState("sm-ct-scroll")).Style(s.Width(s.Fill), s.MaxHeight(240)).Children(renderContactRows)
 			} else {
 				renderContactRows()
 			}

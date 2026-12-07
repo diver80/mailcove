@@ -396,10 +396,14 @@ func (a *App) moveSelection(ctx context.Context, delta int) {
 	if next == cur && a.selectedID == id {
 		return
 	}
-	a.SelectMessage(ctx, id)
-	if a.mailList.scrollTo != nil {
-		a.mailList.scrollTo(next)
-	}
+	a.batchUI(func() {
+		a.SelectMessage(ctx, id)
+		targetIdx := next
+		if a.mailList.selected >= 0 {
+			targetIdx = a.mailList.selected
+		}
+		a.mailList.anchor.requestScrollTo(targetIdx, s.Center)
+	})
 }
 
 func (a *App) scrollReader(dir int) {
@@ -456,8 +460,20 @@ func (a *App) readKey(ctx context.Context) {
 		return
 	}
 	if ids := a.CheckedMessageIDs(); len(ids) > 0 {
-		on := true
-		a.PerformBatchAction(ctx, ids, backend.MessageActionsRequest{Read: &on}, a.tr("Als gelesen markiert", "Marked as read"))
+		anyUnread := false
+		for _, m := range a.CheckedMessages() {
+			if m.Unread {
+				anyUnread = true
+				break
+			}
+		}
+		target := anyUnread
+		msg := a.tr("Als gelesen markiert", "Marked as read")
+		if !target {
+			msg = a.tr("Als ungelesen markiert", "Marked as unread")
+		}
+		a.PerformBatchAction(ctx, ids, backend.MessageActionsRequest{Read: &target}, msg)
+		a.ClearMailSelection()
 		return
 	}
 	h := a.currentHeader()
