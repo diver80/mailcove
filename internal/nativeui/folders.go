@@ -854,7 +854,7 @@ func (a *App) renderFolderSections() {
 
 func (a *App) renderFolderRow(row folderRow) {
 	c := ui.Current()
-	t := c.Theme()
+	t := currentTheme(c)
 	f := row.Folder
 	if a.direct.renameFolderID == f.ID && a.isDirectMode() && !a.readOnly {
 		ui.Row().Key("rf-row-"+f.ID).Style(s.Width(s.Fill), s.Padding(4, 8, 4, 8+float32(row.Depth)*14), s.Gap(4), s.Align(s.Center)).Children(func() {
