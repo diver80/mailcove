@@ -429,7 +429,8 @@ func (e *Engine) applyICSReply(ctx context.Context, detail backend.MessageDetail
 	}
 	replyRecID := ""
 	if rp := evs[0].Props.Get(ical.PropRecurrenceID); rp != nil {
-		if rt, allDay, terr := parseICalPropTime(rp); terr == nil {
+		vtz := extractVTimezones(cal)
+		if rt, allDay, terr := parseICalPropTimeWithTZ(rp, vtz); terr == nil {
 			if allDay {
 				replyRecID = rt.Format("2006-01-02")
 			} else {
