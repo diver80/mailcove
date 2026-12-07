@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.2 (2026-12-07)
+
+### Dependencies & UI Polish
+- **MyGo `v1.0.0-beta.5`:** upgraded `github.com/egoist/mygo` from `v1.0.0-beta.4` to `v1.0.0-beta.5` (restores smooth mouse-wheel gliding over virtual lists, fixes macOS typing/scrolling frame-rate throttling under low-FPS painters, prevents nil-layer panics on overlay close, fixes muted text contrast in `PopoverMenu`, eliminates duplicate element-size watches, restores Linux hidden-titlebar minimize/maximize, and fixes Android 11 child-process crashes).
+- **Reactive theme hygiene:** wrapped view-body theme lookups with `currentTheme(c)` (`ui.Untrack`) to satisfy `mygo@v1.0.0-beta.5 vet` with zero findings.
+
 ## 0.10.1 (2026-12-07)
 
 ### Fixes
