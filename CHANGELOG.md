@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.8 (2026-12-09)
 
 ### Design
 - **Decluttered main window:** a narrow icon rail on the left holds Compose, Mail, Calendar, Contacts and Activity, plus the sidebar toggle and the ☰ menu. The top bar now shows only the MailCove title, the search field (with an embedded `⌘K` badge that opens the Command Palette), the account filter, Refresh and a single **✦ AI** toggle (`⌘J`, filled with the accent color while the panel is open). The version label, the workspace tabs and the separate `⌘K` button are gone; the version is in the ☰ menu and in Help.
