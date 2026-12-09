@@ -32,8 +32,11 @@ func BuildStyledEmailHTML(plainBody string) string {
 	}
 
 	var b strings.Builder
-	b.WriteString(`<!doctype html><html><head><meta charset="utf-8"></head>`)
-	b.WriteString(`<body style="margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.55;color:#1f2328;">`)
+	b.WriteString(`<!doctype html><html><head><meta charset="utf-8">`)
+	// No fixed text color (only mid-tone accents): the recipient's client picks a legible one in
+	// light and dark mode, and color-scheme tells it the mail is fine with either.
+	b.WriteString(`<meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"></head>`)
+	b.WriteString(`<body style="margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.55;">`)
 
 	if strings.TrimSpace(msgPart) != "" {
 		b.WriteString(`<div style="margin:0 0 18px 0;">`)
@@ -136,7 +139,7 @@ func formatRichInlineHTML(line string) string {
 
 // applyInlineMarkup turns `code`, **bold** and *italic* of escaped text into HTML.
 func applyInlineMarkup(s string) string {
-	s = mdCodeRE.ReplaceAllString(s, `<code style="background:#f3f4f6;padding:1px 4px;border-radius:4px;font-family:ui-monospace,Menlo,monospace;font-size:12.5px;">$1</code>`)
+	s = mdCodeRE.ReplaceAllString(s, `<code style="background:rgba(127,127,127,0.15);padding:1px 4px;border-radius:4px;font-family:ui-monospace,Menlo,monospace;font-size:12.5px;">$1</code>`)
 	s = mdBoldRE.ReplaceAllString(s, `<strong>$1</strong>`)
 	s = mdItalicRE.ReplaceAllString(s, `<em>$1</em>`)
 	return s
@@ -176,7 +179,9 @@ func writeStyledSignatureHTML(b *strings.Builder, sig string) {
 		legalLines = append(legalLines, nonDividerLines(sec)...)
 	}
 
-	b.WriteString(`<div data-mdv-sig="1" style="margin-top:20px;padding-left:12px;border-left:3px solid #9d1140;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">`)
+	// class="signature" outlives clients that drop data-* attributes (Outlook), so readers,
+	// MailCove included, still tell the signature apart in quoted replies.
+	b.WriteString(`<div data-mdv-sig="1" style="margin-top:20px;padding-left:12px;border-left:3px solid #9d1140;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;" class="signature">`)
 	// One block with <br> between the lines (not a <div> per line): mail clients render it the
 	// same, and readers that turn HTML into text (MailCove's own reading view) keep it compact
 	// instead of one paragraph per line.
@@ -187,7 +192,7 @@ func writeStyledSignatureHTML(b *strings.Builder, sig string) {
 		}
 		switch {
 		case i == 0:
-			b.WriteString(`<span style="font-size:14px;font-weight:700;color:#1f2328;">`)
+			b.WriteString(`<span style="font-size:14px;font-weight:700;">`)
 			b.WriteString(html.EscapeString(ln))
 			b.WriteString(`</span>`)
 		case i == 1 && !looksLikeContactField(ln) && !strings.Contains(ln, "·"):
@@ -284,7 +289,7 @@ func formatSigFieldHTML(field string) string {
 				return prefix + `<a href="tel:` + html.EscapeString(digits) + `" style="` + sigLinkStyle + `">` + html.EscapeString(val) + `</a>`
 			}
 		case "F", "FAX":
-			return prefix + `<span style="color:#1f2328;">` + html.EscapeString(val) + `</span>`
+			return prefix + html.EscapeString(val)
 		case "E", "EMAIL", "E-MAIL":
 			if em := sigEmailRE.FindString(val); em != "" && em == val {
 				return prefix + `<a href="mailto:` + html.EscapeString(em) + `" style="` + sigLinkStyle + `">` + html.EscapeString(val) + `</a>`
