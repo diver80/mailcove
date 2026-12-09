@@ -12,12 +12,18 @@ import (
 
 // sigSplit is a mail body in Markdown cut around the sender's signature, so the reading view
 // can show the signature smaller and muted instead of as more paragraphs of the message.
-// Sig is empty when no signature was recognized; Before then holds nothing either.
+// Sig is empty when no signature was recognized; Before then holds nothing either, unless the
+// mail has quoted reply history: History holds that (muted and folded in the view), and Before
+// (with Sig and After, if a signature was found) the new text above it.
 type sigSplit struct {
 	Before, Sig, After string
+	History            string
 }
 
 func (s sigSplit) ok() bool { return strings.TrimSpace(s.Sig) != "" }
+
+// parts reports a body the view shows in parts: with a signature or with reply history.
+func (s sigSplit) parts() bool { return s.ok() || strings.TrimSpace(s.History) != "" }
 
 // isSignatureNode reports an HTML element that marks the sender's signature: MailCove's own
 // block, Thunderbird's, Gmail's and Outlook (web)'s.
@@ -94,13 +100,24 @@ func splitPlainSignature(src string) (before, sig, after string, ok bool) {
 	return "", "", "", false
 }
 
-// plainMailSigSplit is plainMailMarkdown of the three parts of a plain-text mail.
+// plainMailSigSplit is plainMailMarkdown of the parts of a plain-text mail: the new text, its
+// signature and the quoted reply history.
 func plainMailSigSplit(src string) sigSplit {
-	before, sig, after, ok := splitPlainSignature(src)
-	if !ok {
-		return sigSplit{}
+	main, history, hasHistory := splitPlainHistory(src)
+	if !hasHistory {
+		main = src
 	}
-	return newSigSplit(plainMailMarkdown(before), plainMailMarkdown(sig), plainMailMarkdown(after))
+	var split sigSplit
+	if before, sig, after, ok := splitPlainSignature(main); ok {
+		split = newSigSplit(plainMailMarkdown(before), plainMailMarkdown(sig), plainMailMarkdown(after))
+	}
+	if hasHistory {
+		if !split.ok() {
+			split = sigSplit{Before: plainMailMarkdown(main)}
+		}
+		split.History = plainMailMarkdown(history)
+	}
+	return split
 }
 
 // sigMarkdownOpts is the reading view's Markdown look, smaller and muted, for signatures.
@@ -120,9 +137,10 @@ func (a *App) sigMarkdownOpts() *markdown.Options {
 }
 
 // renderBodyMarkdown draws a mail body: as one Markdown view, or, with a recognized signature,
-// the text, the signature (smaller, muted, with an accent bar) and what follows it.
+// the text, the signature (smaller, muted, with an accent bar) and what follows it; quoted reply
+// history comes last, folded away (renderReplyHistory).
 func (a *App) renderBodyMarkdown(key, md string, split sigSplit) ui.Element {
-	if !split.ok() {
+	if !split.parts() {
 		v := markdown.View(md, a.bodyMarkdownOpts())
 		v.Key(key).Style(style.Width(style.Fill), style.MaxWidth(900))
 		return v.Element
@@ -133,14 +151,19 @@ func (a *App) renderBodyMarkdown(key, md string, split sigSplit) ui.Element {
 			v := markdown.View(split.Before, a.bodyMarkdownOpts())
 			v.Key(key).Style(style.Width(style.Fill))
 		}
-		ui.Row().Key(key+"-sig").Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Stretch)).Children(func() {
-			ui.Box().Style(style.Width(2), style.Height(style.Fill), style.Background(style.Palette.Accent), style.NoShrink(true))
-			v := markdown.View(split.Sig, a.sigMarkdownOpts())
-			v.Key(key + "-sig-md").Style(style.Grow(1))
-		})
+		if split.ok() {
+			ui.Row().Key(key+"-sig").Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Stretch)).Children(func() {
+				ui.Box().Style(style.Width(2), style.Height(style.Fill), style.Background(style.Palette.Accent), style.NoShrink(true))
+				v := markdown.View(split.Sig, a.sigMarkdownOpts())
+				v.Key(key + "-sig-md").Style(style.Grow(1))
+			})
+		}
 		if split.After != "" {
 			v := markdown.View(split.After, a.bodyMarkdownOpts())
 			v.Key(key + "-after").Style(style.Width(style.Fill))
+		}
+		if strings.TrimSpace(split.History) != "" {
+			a.renderReplyHistory(key, split.History)
 		}
 	})
 }
