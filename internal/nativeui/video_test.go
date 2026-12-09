@@ -47,7 +47,7 @@ func TestRenderVideo(t *testing.T) {
 	app, updates := sampleVideoApp(t)
 	icon := decodeAppIcon(t)
 
-	v := newVideo(t, ffPath, filepath.Join(dir, "postdive-tour.mp4"), updates)
+	v := newVideo(t, ffPath, filepath.Join(dir, "mailcove-tour.mp4"), updates)
 	v.isDark = true
 	win := v.window(app.RenderMain)
 
@@ -109,6 +109,7 @@ func TestRenderVideo(t *testing.T) {
 		app.composeAIMode = "draft"
 		app.composeAIResult = "Hallo Alice,\n\nvielen Dank f\u00fcr die finale Q4-Kalkulation! Die 17.800 EUR sind freigegeben — lass uns um 14:00 Uhr im Zoom-Call kurz abstimmen.\n\nViele Gr\u00fc\u00dfe\nAlex"
 		app.composeAIReview = []string{"Tonfall freundlich & klar · Termin 14:00 best\u00e4tigt."}
+		app.NotifyUI()
 	})
 	v.hold(1.6)
 	v.click("Übernehmen")
@@ -163,10 +164,12 @@ func TestRenderVideo(t *testing.T) {
 				MessageIDs:        []string{"s4"},
 			},
 		}
+		app.NotifyUI()
 	})
 	v.hold(2.4)
 	v.click("Schließen")
 	app.subs.open = false
+	app.NotifyUI()
 	v.active.tt.Frame()
 	v.click("Fokus")
 	v.hold(0.4)
@@ -203,6 +206,7 @@ func TestRenderVideo(t *testing.T) {
 		{ID: "antigravity", Name: "Antigravity", ConfigPath: "/Users/you/.gemini/antigravity/mcp_config.json"},
 	}
 	app.settings.mcpInstalled = map[string]bool{"claude-desktop": true}
+	app.NotifyUI()
 	v.active.tt.Frame()
 	// Smoothly scroll Settings AI tab down so 1-Click MCP client setup buttons sit clearly in the viewport.
 	v.active.tt.MoveTo(pt(float32(winLW)/2, float32(winLH)/2))
@@ -217,12 +221,15 @@ func TestRenderVideo(t *testing.T) {
 	v.hold(1.0)
 	v.clickVisual("Cursor", func() {
 		app.settings.mcpInstalled["cursor"] = true
+		app.NotifyUI()
 	})
 	v.hold(1.5)
 	app.settings.open = false
+	app.NotifyUI()
 	v.active.tt.Frame()
 	v.switchTheme(app, "Diver Light (diver-light)", false)
 	app.calViewMode = 1
+	app.NotifyUI()
 	v.active.tt.Frame()
 	v.pointer(vidW/2, vidH-140)
 	v.hold(2.2)
@@ -230,7 +237,7 @@ func TestRenderVideo(t *testing.T) {
 	// Outro Card
 	v.card(titleCard(
 		icon,
-		"MailCove 0.8.0",
+		"MailCove "+videoReleaseVersion(),
 		"brew install --cask diver80/tap/mailcove",
 		"Open Source (MIT) · github.com/diver80/mailcove",
 	))
@@ -1000,4 +1007,13 @@ func vidEdgeDist(pts [][2]float64, x, y float64) float64 {
 		best = math.Min(best, math.Hypot(x-a[0]-t*dx, y-a[1]-t*dy))
 	}
 	return best
+}
+
+// videoReleaseVersion reads the repo VERSION file for the outro card.
+func videoReleaseVersion() string {
+	b, err := os.ReadFile(filepath.Join("..", "..", "VERSION"))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
 }
