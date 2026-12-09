@@ -342,3 +342,18 @@ func TestSnoozeReadOnlyAndUnsubscribeSSRFGuard(t *testing.T) {
 		}
 	}
 }
+
+func TestCompactLocationTag(t *testing.T) {
+	cases := []struct{ folder, acc, want string }{
+		{"INBOX", "frank.hess", "frank.hess"},
+		{"INBOX/REWE", "frank.hess", "REWE · frank.hess"},
+		{"INBOX.Atlassian", "", "Atlassian"},
+		{"INBOX", "", "INBOX"},
+		{"Projekte/2026/Q4", "privat", "Q4 · privat"},
+	}
+	for _, c := range cases {
+		if got := compactLocationTag(c.folder, c.acc); got != c.want {
+			t.Errorf("compactLocationTag(%q,%q)=%q want %q", c.folder, c.acc, got, c.want)
+		}
+	}
+}

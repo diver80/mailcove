@@ -1225,7 +1225,7 @@ func (a *App) renderMailBody(msg *backend.MessageDetail) {
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if body.BlockedImages > 0 && !plain && !a.readerSource {
 			ui.Icon(iconImageOff).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.TextMuted))
-			ui.Text(a.trf("%d Bilder nicht geladen", "%d images not loaded", body.BlockedImages)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted)).
+			ui.Text(blockedImagesLabel(a, body.BlockedImages)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted)).
 				Tooltip(a.tr("Externe Bilder sind aus Datenschutzgründen blockiert, bis du sie für diese Mail erlaubst.", "Remote images are blocked for privacy until you allow them for this email."))
 			iconLabelBtn("img-show", iconImage, a.tr("Bilder anzeigen", "Show Images"), false, a.tr("Externe Bilder für diese Mail laden", "Load remote images for this email")).OnClick(func() {
 				a.setReaderRemoteImagesAllowed(msg.ID, true)
@@ -1646,4 +1646,11 @@ func (a *App) renderSecurityNote(msg *backend.MessageDetail) {
 			}
 		})
 	})
+}
+
+func blockedImagesLabel(a *App, n int) string {
+	if n == 1 {
+		return a.tr("1 Bild nicht geladen", "1 image not loaded")
+	}
+	return a.trf("%d Bilder nicht geladen", "%d images not loaded", n)
 }

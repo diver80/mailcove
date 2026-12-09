@@ -1,7 +1,6 @@
 package nativeui
 
 import (
-	"context"
 	"fmt"
 	"net/mail"
 	"strings"
@@ -237,23 +236,6 @@ func (a *App) eventAttendeesEditable() bool {
 	return len(ev.Attendees) == 0 || ev.CanNotify
 }
 
-func (a *App) refreshEventAttendeeSuggestions() {
-	dc := a.opts.Direct
-	if dc == nil {
-		return
-	}
-	tok := lastRecipientToken(a.eventAttendees)
-	if tok == a.eventAttLastQuery {
-		return
-	}
-	a.eventAttLastQuery = tok
-	if len(tok) < 2 {
-		a.eventAttSuggest = nil
-		return
-	}
-	a.eventAttSuggest = dc.SuggestRecipients(context.Background(), tok, 5)
-}
-
 // renderEventAttendeeFields is the attendee part of the event form: the addresses with
 // suggestions from the contacts, whether to mail them, from which account, and a Meet link.
 func (a *App) renderEventAttendeeFields() {
@@ -268,24 +250,11 @@ func (a *App) renderEventAttendeeFields() {
 	isEdit := a.eventEditingID != ""
 	attSig := a.strSig(&a.eventAttendees)
 	ui.Column().Key("ev-att").Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
-		in := a.textInput(&a.eventAttendees).Placeholder(a.tr("Teilnehmer einladen (Name oder E-Mail, mit Komma getrennt)…", "Invite attendees (name or email, comma separated)…"))
+		// Async, debounced contact lookup (shared with compose): typing never waits on SQLite.
+		in := a.composeRecipientInput("event", a.tr("Teilnehmer einladen (Name oder E-Mail, mit Komma getrennt)…", "Invite attendees (name or email, comma separated)…"))
 		in.Key("ev-att-in").Style(style.Width(style.Fill))
+		a.renderComposeSuggestionRow("event")
 		ui.DynamicOn(attSig.Get, func(_ string) {
-			a.refreshEventAttendeeSuggestions()
-			if len(a.eventAttSuggest) > 0 {
-				ui.Row().Key("ev-att-sug").Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-					for i, s := range a.eventAttSuggest {
-						sCopy := s
-						lbl := formatEmailAddress(sCopy.DisplayName, sCopy.Email)
-						ui.Button(lbl).Key(fmt.Sprintf("ev-att-sug-%d", i)).Style(style.Padding(3, 8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Accent, 0.45))).OnClick(func() {
-							a.eventAttendees = replaceLastRecipient(a.eventAttendees, formatEmailAddress(sCopy.DisplayName, sCopy.Email))
-							a.eventAttSuggest = nil
-							a.eventAttLastQuery = ""
-							a.notifyUI()
-						})
-					}
-				})
-			}
 			if bad := invalidAttendees(a.eventAttendees); len(bad) > 0 && len(a.eventAttSuggest) == 0 && !strings.HasSuffix(strings.TrimSpace(a.eventAttendees), ",") {
 				ui.Text(a.tr("Keine E-Mail-Adresse: ", "Not an email address: ")+strings.Join(bad, ", ")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 			}

@@ -230,7 +230,9 @@ func (a *App) renderSidebar() {
 				if searching {
 					ui.SidebarItem(searchNavID, iconSearch, a.trf("Suche: %s", "Search: %s", strings.TrimSpace(a.lastSearchQuery)))
 				}
-				ui.SidebarItem("focus", iconFocus, a.tr("Fokus (Ungelesen & ★)", "Focus (Unread & ★)")).Children(func() {
+				// Short label: the full "Fokus (Ungelesen & ★)" truncated in the sidebar; the list
+				// header still spells it out.
+				ui.SidebarItem("focus", iconFocus, a.tr("Fokus", "Focus")).Children(func() {
 					if n := a.focusCount(); n > 0 {
 						ui.Badge(fmt.Sprintf("%d", n))
 					}
@@ -854,10 +856,11 @@ func (a *App) renderMailWorkspace() {
 									miniTag(a.tr("Wartet", "Waiting"), style.Palette.Warning, withAlpha(style.Palette.Warning, 0.16))
 								}
 								if hasFolder {
-									tag := m.Folder
+									acc := ""
 									if crossAccount && m.AccountID != "" {
-										tag += " · " + a.accountShortLabel(m.AccountID)
+										acc = a.accountShortLabel(m.AccountID)
 									}
+									tag := compactLocationTag(m.Folder, acc)
 									miniTag(tag, style.Palette.TextMuted, withAlpha(style.Palette.TextMuted, 0.12))
 								}
 								if triageCol != "" {
@@ -1961,12 +1964,11 @@ func (a *App) renderComposeContent(inWindow bool) {
 			}
 
 			// To field + Contacts picker + fine-grained autocomplete suggestions
-			toSig := a.strSig(&a.composeTo)
 			ui.Row().Key("cmp-to-row").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 				if !a.isPhone() {
 					ui.Text(a.tr("An:", "To:")).Style(style.FontSize(12), style.Width(48), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
 				}
-				a.textInput(&a.composeTo).Placeholder(a.tr("Empfänger (Komma-getrennt)…", "Recipients (comma-separated)…")).Key("cmp-to").Style(style.Grow(1), style.CaretWidth(2))
+				a.composeRecipientInput("to", a.tr("Empfänger (Komma-getrennt)…", "Recipients (comma-separated)…")).Key("cmp-to").Style(style.Grow(1), style.CaretWidth(2))
 				if a.isDirectMode() {
 					ui.Button(a.tr("Kontakte…", "Contacts…")).Key("cmp-pick-contacts").Style(style.Padding(5, 9)).OnClick(func() {
 						a.composeContactPickerOpen = !a.composeContactPickerOpen
@@ -1980,29 +1982,18 @@ func (a *App) renderComposeContent(inWindow bool) {
 			if a.composeContactPickerOpen {
 				a.renderComposeContactPicker()
 			}
-			ui.DynamicOn(toSig.Get, func(v string) {
-				a.refreshComposeSuggestions("to", v)
-				a.renderComposeSuggestions("to", a.composeSuggestTo)
-			})
+			a.renderComposeSuggestionRow("to")
 
 			// CC & BCC row + fine-grained autocomplete suggestions
-			ccSig := a.strSig(&a.composeCC)
-			bccSig := a.strSig(&a.composeBCC)
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 				if !a.isPhone() {
 					ui.Text("CC:").Style(style.FontSize(12), style.Width(48), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
 				}
-				a.textInput(&a.composeCC).Placeholder(a.tr("CC (optional)…", "CC (optional)…")).Key("cmp-cc").Style(style.Grow(1), style.CaretWidth(2))
-				a.textInput(&a.composeBCC).Placeholder(a.tr("BCC (optional)…", "BCC (optional)…")).Key("cmp-bcc").Style(style.Grow(1), style.CaretWidth(2))
+				a.composeRecipientInput("cc", a.tr("CC (optional)…", "CC (optional)…")).Key("cmp-cc").Style(style.Grow(1), style.CaretWidth(2))
+				a.composeRecipientInput("bcc", a.tr("BCC (optional)…", "BCC (optional)…")).Key("cmp-bcc").Style(style.Grow(1), style.CaretWidth(2))
 			})
-			ui.DynamicOn(ccSig.Get, func(v string) {
-				a.refreshComposeSuggestions("cc", v)
-				a.renderComposeSuggestions("cc", a.composeSuggestCC)
-			})
-			ui.DynamicOn(bccSig.Get, func(v string) {
-				a.refreshComposeSuggestions("bcc", v)
-				a.renderComposeSuggestions("bcc", a.composeSuggestBCC)
-			})
+			a.renderComposeSuggestionRow("cc")
+			a.renderComposeSuggestionRow("bcc")
 
 			ui.Row().Key("cmp-sub-row").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 				if !a.isPhone() {
@@ -2109,7 +2100,11 @@ func (a *App) renderComposeContent(inWindow bool) {
 				})
 			})
 			{
-				bodyArea := a.textArea(&a.composeBody).Placeholder(a.tr("Nachrichtentext (⌘↩ zum Senden)…", "Message body (⌘↩ to send)…"))
+				bodyPlaceholder := a.tr("Nachrichtentext (⌘↩ zum Senden)…", "Message body (⌘↩ to send)…")
+				if a.isPhone() {
+					bodyPlaceholder = a.tr("Nachrichtentext…", "Message body…")
+				}
+				bodyArea := a.textArea(&a.composeBody).Placeholder(bodyPlaceholder)
 				bodyArea.Key("cmp-body").Style(style.Width(style.Fill), style.CaretWidth(2))
 				switch {
 				case inWindow:
@@ -2335,11 +2330,7 @@ func (a *App) renderComposeContent(inWindow bool) {
 						a.notifyUI()
 					})
 				}
-				if a.composeAutoSaveBusy {
-					ui.Text(a.tr("Speichere Entwurf…", "Saving draft…")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
-				} else if !a.composeAutoSaveSavedAt.IsZero() {
-					ui.Text(a.trf("Entwurf auto-gespeichert (%s)", "Draft auto-saved (%s)", a.composeAutoSaveSavedAt.Format("15:04"))).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
-				}
+				a.renderComposeAutoSaveStatus()
 				ui.Spacer()
 				if !a.readOnly {
 					ui.Button(a.tr("Entwurf speichern", "Save Draft")).Key("cmp-draft").OnClick(func() {
@@ -2426,7 +2417,11 @@ func (a *App) renderComposeSuggestions(field string, suggestions []mailengine.Re
 		return
 	}
 
-	ui.Row().Key("cmp-sug-"+field).Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+	indent := float32(56) // align chips under the input (48pt label + 8pt gap)
+	if a.isPhone() || field == "event" {
+		indent = 0
+	}
+	ui.Row().Key("cmp-sug-"+field).Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Align(style.Center), style.PaddingLeft(indent)).Children(func() {
 		for i, s := range suggestions {
 			sCopy := s
 			lbl := sCopy.Email
@@ -2434,9 +2429,15 @@ func (a *App) renderComposeSuggestions(field string, suggestions []mailengine.Re
 				lbl = fmt.Sprintf("%s <%s>", sCopy.DisplayName, sCopy.Email)
 			}
 			btn := ui.Button(lbl).Key(fmt.Sprintf("cmp-sug-%s-%d", field, i)).Style(style.Padding(3, 8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Accent, 0.45)))
+			if a.isPhone() {
+				btn.Style(style.MinHeight(44), style.Padding(8, 12)) // touch target
+			}
 			btn.OnClick(func() {
 				a.applyComposeSuggestion(field, sCopy)
 			})
+		}
+		if !a.isPhone() {
+			ui.Text(a.tr("↩ übernimmt den ersten Vorschlag", "↩ accepts the first suggestion")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		}
 	})
 }
@@ -3285,4 +3286,20 @@ func helpSection(ic *ui.SVG, clr style.Color, title string, lines []string) {
 			ui.Text(line).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		}
 	})
+}
+
+// compactLocationTag shortens the folder/account chip in mail rows so the preview line keeps
+// its room: only the leaf folder is shown, and INBOX is dropped when the account is shown.
+func compactLocationTag(folder, account string) string {
+	leaf := strings.TrimSpace(folder)
+	if i := strings.LastIndexAny(leaf, "/."); i >= 0 && i < len(leaf)-1 {
+		leaf = leaf[i+1:]
+	}
+	if account == "" {
+		return leaf
+	}
+	if leaf == "" || strings.EqualFold(leaf, "INBOX") {
+		return account
+	}
+	return leaf + " · " + account
 }

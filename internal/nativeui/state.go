@@ -203,6 +203,7 @@ type composeState struct {
 	composeLastToQuery       string
 	composeLastCCQuery       string
 	composeLastBCCQuery      string
+	composeSuggest           composeSuggestState
 	composeContactPickerOpen bool
 	composeContactFilter     string
 	composeBusy              bool
@@ -473,6 +474,8 @@ type App struct {
 	undo         *undoAction
 	undoBusy     bool
 	pendingSends []*pendingComposeSend
+	// undoSendTick advances once per countdown second; only the Undo-Send label reads it.
+	undoSendTick int
 	attPreview   attachmentPreviewState
 	cmdPalette   command.State
 	liveQRHost   LiveQRScannerHost
@@ -750,6 +753,20 @@ func (a *App) emitUpdate(fn func()) {
 		return
 	}
 	wrapped()
+}
+
+// postUI runs fn on the UI thread like emitUpdate, but without a view revision bump. Use it
+// for background results that only touch non-rendered bookkeeping or fine-grained signals, so
+// typing in an input or the HTML editor is not interrupted by a full Dynamic rebuild.
+func (a *App) postUI(fn func()) {
+	if fn == nil {
+		return
+	}
+	if a.updateUI != nil {
+		a.updateUI(fn)
+		return
+	}
+	fn()
 }
 
 // notifyTray refreshes the menu bar title/tooltip (UI thread).
@@ -3391,12 +3408,7 @@ func (a *App) initComposeCommon(accountID string) {
 	a.composeSourceAttachments = nil
 	a.composeAttachInput = ""
 	a.composeAttachPathOpen = false
-	a.composeSuggestTo = nil
-	a.composeSuggestCC = nil
-	a.composeSuggestBCC = nil
-	a.composeLastToQuery = ""
-	a.composeLastCCQuery = ""
-	a.composeLastBCCQuery = ""
+	a.resetComposeSuggestions()
 	a.composeContactPickerOpen = false
 	a.composeContactFilter = ""
 	a.composeConfirm = false
@@ -4004,65 +4016,6 @@ func lastRecipientToken(raw string) string {
 	return strings.TrimSpace(raw)
 }
 
-func (a *App) refreshComposeSuggestions(field, raw string) {
-	dc := a.opts.Direct
-	if dc == nil {
-		return
-	}
-	tok := lastRecipientToken(raw)
-	switch field {
-	case "to":
-		if tok == a.composeLastToQuery {
-			return
-		}
-		a.composeLastToQuery = tok
-		if len(tok) < 2 {
-			a.composeSuggestTo = nil
-			return
-		}
-		a.composeSuggestTo = dc.SuggestRecipients(context.Background(), tok, 5)
-	case "cc":
-		if tok == a.composeLastCCQuery {
-			return
-		}
-		a.composeLastCCQuery = tok
-		if len(tok) < 2 {
-			a.composeSuggestCC = nil
-			return
-		}
-		a.composeSuggestCC = dc.SuggestRecipients(context.Background(), tok, 5)
-	case "bcc":
-		if tok == a.composeLastBCCQuery {
-			return
-		}
-		a.composeLastBCCQuery = tok
-		if len(tok) < 2 {
-			a.composeSuggestBCC = nil
-			return
-		}
-		a.composeSuggestBCC = dc.SuggestRecipients(context.Background(), tok, 5)
-	}
-}
-
-func (a *App) applyComposeSuggestion(field string, s mailengine.RecipientSuggestion) {
-	formatted := formatEmailAddress(s.DisplayName, s.Email)
-	replaceLast := func(cur string) string { return replaceLastRecipient(cur, formatted) }
-	switch field {
-	case "to":
-		a.composeTo = replaceLast(a.composeTo)
-		a.composeSuggestTo = nil
-		a.composeLastToQuery = ""
-	case "cc":
-		a.composeCC = replaceLast(a.composeCC)
-		a.composeSuggestCC = nil
-		a.composeLastCCQuery = ""
-	case "bcc":
-		a.composeBCC = replaceLast(a.composeBCC)
-		a.composeSuggestBCC = nil
-		a.composeLastBCCQuery = ""
-	}
-}
-
 func (a *App) addComposeAttachment(rawPath string) {
 	p := strings.TrimSpace(rawPath)
 	if p == "" {
@@ -4359,8 +4312,7 @@ func (a *App) resetEventAttendees(atts []backend.EventAttendee) {
 	if a.eventAttendees != "" {
 		a.eventAttendees += ", "
 	}
-	a.eventAttSuggest = nil
-	a.eventAttLastQuery = ""
+	a.resetSuggestField("event")
 	a.eventSendInvites = true
 	a.eventAddMeet = false
 	a.eventInviteAccount = a.defaultComposeAccountID("")

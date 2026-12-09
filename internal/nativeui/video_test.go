@@ -168,7 +168,7 @@ func TestRenderVideo(t *testing.T) {
 	v.click("Schließen")
 	app.subs.open = false
 	v.active.tt.Frame()
-	v.click("Fokus (Ungelesen & ★)")
+	v.click("Fokus")
 	v.hold(0.4)
 
 	// Scene 5: Cron-Style Calendar (Week & 24h Day Grid + Sidebar + Live Meeting)

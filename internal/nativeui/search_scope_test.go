@@ -87,7 +87,7 @@ func TestSearchHasASidebarEntryAndAnyOtherEntryEndsIt(t *testing.T) {
 		t.Fatalf("search entry missing; texts=%v", tt.Texts())
 	}
 	// Focus is where the search started: one click still ends the search and shows Focus.
-	if err := tt.Click("Fokus (Ungelesen & ★)"); err != nil {
+	if err := tt.Click("Fokus"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

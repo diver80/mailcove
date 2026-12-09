@@ -1025,10 +1025,15 @@ func (h *mygoComposeHost) Ensure() error {
 	p.OnPageTitleUpdated(func(e *mygo.TitleEvent) {
 		e.PreventDefault()
 		title := e.Title
+		if strings.HasPrefix(title, "mdv:dirty:") {
+			// Fired on every keystroke: bookkeeping only, no view rebuild.
+			h.app.postUI(h.app.NotifyComposeDirty)
+			return
+		}
 		h.app.emitUpdate(func() {
 			switch {
-			case strings.HasPrefix(title, "mdv:dirty:"):
-				h.app.NotifyComposeDirty()
+			case strings.HasPrefix(title, "mdv:paste-plain"):
+				h.app.NotifyComposePastePlain()
 			case strings.HasPrefix(title, "mdv:send"):
 				h.app.NotifyComposeSend()
 			case strings.HasPrefix(title, "mdv:paste-files"):
