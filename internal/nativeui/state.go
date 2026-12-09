@@ -474,6 +474,8 @@ type App struct {
 	undo         *undoAction
 	undoBusy     bool
 	pendingSends []*pendingComposeSend
+	// readerSelectText backs the phone's read-only, selectable text view of the open mail.
+	readerSelectText string
 	// undoSendTick advances once per countdown second; only the Undo-Send label reads it.
 	undoSendTick int
 	attPreview   attachmentPreviewState

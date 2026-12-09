@@ -153,24 +153,46 @@ func (a *App) phoneRouter() *ui.Router {
 
 // renderPhone builds the phone layout (UI thread).
 func (a *App) renderPhone() {
-	if a.composeOpen && !a.detachedAuxWindows {
-		// Compose fills the screen; back (Escape) closes it, asking first when it was changed.
-		ui.Shortcut(0, ui.KeyEscape, func() {
-			a.composeOpen = false
-			a.notifyUI()
-		})
+	rev := func() uint64 { return a.revSignal().Get() }
+	// Compose fills the screen. Only switching between compose and the mail screens remakes the
+	// Router; ordinary revisions leave it (and a gesture or slide in progress) alone.
+	ui.DynamicOn(func() bool {
+		rev()
 		a.guardComposeClose()
-		if a.composeOpen {
-			ui.ScrollView().Key("ph-compose").TrackScroll(a.scrollState("ph-compose")).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Surface)).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(10)).Children(func() {
-					a.renderComposeContent(false)
-				})
+		return a.composeOpen && !a.detachedAuxWindows
+	}, func(compose bool) {
+		if compose {
+			ui.DynamicOn(rev, func(uint64) {
+				a.syncSignals()
+				a.renderPhoneCompose()
 			})
 			return
 		}
-	}
+		a.renderPhoneStack()
+	})
+}
+
+// renderPhoneCompose is the full-screen compose on phones; back (Escape) closes it, asking
+// first when it was changed.
+func (a *App) renderPhoneCompose() {
+	ui.Shortcut(0, ui.KeyEscape, func() {
+		a.composeOpen = false
+		a.notifyUI()
+	})
+	ui.ScrollView().Key("ph-compose").TrackScroll(a.scrollState("ph-compose")).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Surface)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(10)).Children(func() {
+			a.renderComposeContent(false)
+		})
+	})
+}
+
+// renderPhoneStack is the Router with the mail screens.
+func (a *App) renderPhoneStack() {
 	r := a.phoneRouter()
-	a.phoneSyncDetailRoute()
+	// Keep the route in step with the state (open mail, selection) on every revision.
+	ui.Watch(func() uint64 { return a.revSignal().Get() }, func(uint64, uint64) {
+		a.phoneSyncDetailRoute()
+	})
 	ui.Watch(func() string {
 		return r.Location()
 	}, func(cur, prev string) {
@@ -180,7 +202,9 @@ func (a *App) renderPhone() {
 		}
 	})
 	ui.Column().Key("ph-root").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		a.renderPhoneLiveMeetingBar()
+		ui.DynamicOn(func() uint64 { return a.revSignal().Get() }, func(uint64) {
+			a.renderPhoneLiveMeetingBar()
+		})
 		r.View(func(rt *ui.Route) {
 			switch {
 			case rt.Match(phoneRouteAssistant):
@@ -211,7 +235,9 @@ func (a *App) renderPhone() {
 		}).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
 		// Below every screen: a mail sent from the open mail or archived from it must stay
 		// undoable after the screen changed.
-		a.renderPhoneUndoBars()
+		ui.DynamicOn(func() uint64 { return a.revSignal().Get() }, func(uint64) {
+			a.renderPhoneUndoBars()
+		})
 	})
 }
 
