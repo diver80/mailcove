@@ -482,7 +482,7 @@ func (a *App) renderPhoneMailboxes() {
 				}
 				mobile.Section(a.tr("Arbeitsbereich", "Workspace"), func() {
 					a.phoneBoxRow("focus", iconFocus, a.tr("Fokus (Ungelesen & ★)", "Focus (Unread & ★)"), a.focusCount(), 0)
-					a.phoneBoxRow("recent", iconMail, a.tr("Aktuelle Mails", "Recent Mail"), 0, 0)
+					a.phoneBoxRow("recent", iconMails, a.tr("Aktuelle Mails", "Recent Mail"), 0, 0)
 					a.phoneBoxRow("action", iconBolt, a.tr("Action / Warten", "Action / Waiting"), a.actionWaitingCount(), 0)
 					a.phoneBoxRow("snoozed", iconClock, a.tr("Zurückgestellt", "Snoozed"), a.snoozedCount, 0)
 					a.phoneBoxRow("calendar", iconCal, a.tr("Kalender & Termine", "Calendar & Events"), len(a.todayEvents()), 0)

@@ -52,6 +52,8 @@ func (a *App) renderNavRail() {
 				count int
 			}{
 				{"focus", iconFocus, a.tr("Fokus", "Focus"), a.focusCount()},
+				// Everything recent, unfiltered: where a mail Focus let slip through turns up.
+				{"recent", iconMails, a.tr("Aktuelle Mails", "Recent Mail"), 0},
 				{"action", iconBolt, a.tr("Action / Warten", "Action / Waiting"), a.actionWaitingCount()},
 				{"snoozed", iconClock, a.tr("Zurückgestellt", "Snoozed"), a.snoozedCount},
 			} {

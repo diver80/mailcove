@@ -151,6 +151,15 @@ func TestAIPanelFoldsTheSidebarInNarrowWindows(t *testing.T) {
 	if _, ok := tt.Find("Action / Warten"); !ok {
 		t.Fatalf("smart boxes expected in the rail, texts=%v", tt.Texts())
 	}
+	// Recent Mail (unfiltered) stays reachable, for what Focus let slip through.
+	if err := tt.Click("Aktuelle Mails"); err != nil {
+		t.Fatalf("Recent Mail expected in the rail: %v", err)
+	}
+	loop.drain()
+	tt.Frame()
+	if app.navID != "recent" {
+		t.Fatalf("the rail entry must open Recent Mail, nav=%q", app.navID)
+	}
 	if err := tt.Click("Action / Warten"); err != nil {
 		t.Fatal(err)
 	}

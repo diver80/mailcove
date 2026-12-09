@@ -278,7 +278,7 @@ func (a *App) renderSidebar() {
 						ui.Badge(fmt.Sprintf("%d", n))
 					}
 				})
-				ui.SidebarItem("recent", iconMail, a.tr("Aktuelle Mails", "Recent Mail")).Children(func() {
+				ui.SidebarItem("recent", iconMails, a.tr("Aktuelle Mails", "Recent Mail")).Children(func() {
 					if a.totalMessages > 0 && a.navID == "recent" {
 						ui.Badge(fmt.Sprintf("%d", a.totalMessages))
 					}

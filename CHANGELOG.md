@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.11 (2026-12-10)
+
+### Fixes
+- **Recent Mail is back in the icon rail:** while the AI panel folds the folder sidebar away, the rail now offers Recent Mail (all recent mail, unfiltered – where a mail Focus let slip through turns up) next to Focus, Action / Waiting and Snoozed. It has its own stacked-envelopes icon in the sidebar and on the phone too, so it no longer looks like Focus or Mail.
+
 ## 0.10.10 (2026-12-09)
 
 ### Fixes
