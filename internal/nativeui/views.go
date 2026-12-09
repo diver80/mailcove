@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"runtime"
 	"context"
 	"fmt"
 	"path/filepath"
@@ -23,35 +24,70 @@ func (a *App) RenderMain() {
 	c.Root().Style(style.Background(style.Palette.Background))
 
 	type mainRenderKey struct {
-		rev uint64
-		sz  ui.Size
+		rev   uint64
+		sz    ui.Size
+		phone bool
 	}
 	ui.DynamicOn(func() mainRenderKey {
-		return mainRenderKey{
-			rev: a.revSignal().Get(),
-			sz:  c.Size().Get(),
+		sz := c.Size().Get()
+		if runtime.GOOS == "android" || (sz.Width > 0 && sz.Width < phoneMaxWidth) {
+			// Phone: the shell must outlive revision bumps and keyboard resizes, or the Router's
+			// pages are remade mid back-gesture/slide and get stuck half-way (and inputs lose
+			// focus). Every phone page re-renders on the revision by itself.
+			return mainRenderKey{phone: true}
 		}
+		return mainRenderKey{rev: a.revSignal().Get(), sz: sz}
 	}, func(k mainRenderKey) {
+		if k.phone {
+			a.renderPhoneShell(c)
+			return
+		}
 		a.renderMainBody(c, k.sz)
 	})
 }
 
-func (a *App) renderMainBody(c *ui.Context, sz ui.Size) {
+// renderFrameChrome applies the per-revision window state: signals, theme and queued toasts.
+func (a *App) renderFrameChrome(c *ui.Context) {
 	a.syncSignals()
 	if a.uiTheme != nil && a.uiTheme.theme != nil {
 		c.SetTheme(a.uiTheme.theme)
 	}
-
-	// Flush all queued background toasts onto the window's native toast viewport.
 	if len(a.toasts) > 0 {
 		for _, tst := range a.toasts {
 			c.AddToast(ui.Toast{Title: tst.msg, Type: tst.kind})
 		}
 		a.toasts = nil
 	}
+}
 
+// renderPhoneShell is the stable phone root (see RenderMain): only its parts that depend on the
+// revision re-render, never the Router itself.
+func (a *App) renderPhoneShell(c *ui.Context) {
+	ui.Watch(func() ui.Size { return c.Size().Get() }, func(cur, prev ui.Size) {
+		if cur.Width > 0 {
+			a.winW, a.winH = cur.Width, cur.Height
+		}
+		if prev.Width != 0 && cur.Width != prev.Width {
+			a.notifyUI() // rotation: let the pages lay out again (keyboard changes only the height)
+		}
+	})
+	ui.DynamicOn(func() uint64 { return a.revSignal().Get() }, func(uint64) {
+		if sz := ui.Untrack(c.Size().Get); sz.Width > 0 {
+			a.winW, a.winH = sz.Width, sz.Height
+		}
+		a.renderFrameChrome(c)
+	})
+	a.renderPhone()
+	ui.DynamicOn(func() uint64 { return a.revSignal().Get() }, func(uint64) {
+		a.renderDialogs()
+	})
+}
+
+func (a *App) renderMainBody(c *ui.Context, sz ui.Size) {
+	a.renderFrameChrome(c)
 	a.winW, a.winH = sz.Width, sz.Height
 	if a.isPhone() {
+		// Tests and tools may call renderMainBody directly with a phone size.
 		a.renderPhone()
 		a.renderDialogs()
 		return

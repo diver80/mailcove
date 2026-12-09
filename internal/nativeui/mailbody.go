@@ -1134,11 +1134,9 @@ func (a *App) bodyMarkdownOpts() *markdown.Options {
 			}
 		}
 	}
-	// Workaround for mygo v0.10.0 touch aimTouch/nearestPressable: inline ui.Link wraps a
-	// non-interactive ui.RichText child, so when markdown.View sets root.Selectable() on touch
-	// screens, nearestPressable steers finger taps off the link onto surrounding selectable text.
-	// Setting ShareSelection=true on phones omits root.Selectable() so finger taps hit links cleanly.
-	a.widgets.mdBody.ShareSelection = a.isPhone()
+	// The body stays selectable on phones too: with mygo 1.0 finger taps still reach links, and a
+	// long press offers Copy / Select All (the old mygo 0.10 ShareSelection workaround is gone).
+	a.widgets.mdBody.ShareSelection = false
 	return &a.widgets.mdBody
 }
 
@@ -1307,6 +1305,15 @@ func (a *App) renderMailBody(msg *backend.MessageDetail) {
 			return
 		}
 		ui.Text(a.tr("(Kein Textinhalt)", "(No text content)")).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
+		return
+	}
+	if plain && a.isPhone() {
+		// Touch selection of words with handles works in text fields only: show the text view as
+		// a read-only field so a long press picks a word and drags out the selection.
+		a.readerSelectText = phoneSelectableBodyText(msg, body.Plain)
+		ui.Text(a.tr("Lange drücken, um Text zu markieren", "Long-press to select text")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
+		a.textArea(&a.readerSelectText).ReadOnly(true).Key("mail-body-sel-"+msg.ID).
+			Style(style.Width(style.Fill), style.FontSize(14), style.MinHeight(200), style.Padding(8, 0, 0, 0))
 		return
 	}
 	mv := a.renderBodyMarkdown("mail-body-"+msg.ID, md, split)
@@ -1653,4 +1660,12 @@ func blockedImagesLabel(a *App, n int) string {
 		return a.tr("1 Bild nicht geladen", "1 image not loaded")
 	}
 	return a.trf("%d Bilder nicht geladen", "%d images not loaded", n)
+}
+
+// phoneSelectableBodyText is the mail's plain text for the phone's selectable text view.
+func phoneSelectableBodyText(msg *backend.MessageDetail, plainMarkdown string) string {
+	if t := strings.TrimSpace(msg.BodyText); t != "" {
+		return t
+	}
+	return strings.TrimSpace(plainMarkdown)
 }
