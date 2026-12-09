@@ -23,6 +23,7 @@ type desktopShell struct {
 	mainWin         *mygo.Window
 	flyoutWin       *mygo.Window
 	composeWin      *mygo.Window
+	composeSpare    *mygo.Window // hidden, never shown compose window with a loaded editor (prewarmCompose)
 	eventWin        *mygo.Window
 	composeHost     *mygoComposeHost
 	composeWinSeq   uint64
@@ -186,7 +187,9 @@ func (s *desktopShell) ready(opts Options) {
 		if !s.quitting && !opts.DisableTray && s.tray != nil {
 			e.PreventDefault()
 			s.hideMain()
+			return
 		}
+		s.destroyComposeSpare()
 	})
 	if opts.StartHidden && runtime.GOOS == "darwin" {
 		mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
@@ -273,8 +276,10 @@ func (s *desktopShell) ready(opts Options) {
 		s.app.SetComposeEditorHost(composeHost)
 		mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 			previewHost.Destroy()
+			s.destroyComposeSpare()
 			composeHost.Destroy()
 		})
+		s.schedulePrewarmCompose(composePrewarmAtStart)
 	}
 
 	if !opts.DisableTray && !isMobile {
@@ -353,46 +358,22 @@ func (s *desktopShell) syncComposeWindow() {
 		needFocus := !s.composeWinShown || s.composeWinSeq != s.app.composeWindowSeq
 		s.composeWinSeq = s.app.composeWindowSeq
 		if s.composeWin == nil || s.composeWin.IsDestroyed() {
-			win := mygo.NewWindow(mygo.WindowOptions{
-				Title:           s.app.ComposeWindowTitle(),
-				Width:           920,
-				Height:          660,
-				MinWidth:        600,
-				MinHeight:       460,
-				AutoHideMenuBar: runtime.GOOS == "linux",
-				StateKey:        "mailcove-compose",
-				Content:         ui.View(s.app.RenderComposeWindow),
-			})
+			if spare := s.composeSpare; spare != nil && !spare.IsDestroyed() {
+				// Its editor WebView is created and loaded already: showing it skips the
+				// window, WebView and web-process start-up (~100–300 ms → ~50 ms).
+				s.composeSpare = nil
+				s.composeWin = spare
+				s.composeWinShown = true
+				spare.SetTitle(s.app.ComposeWindowTitle())
+				spare.Show()
+				spare.Focus()
+				spare.Invalidate()
+				return
+			}
+			win := s.newComposeWindow(false)
 			if win == nil {
 				return
 			}
-			if len(s.appIcon) > 0 {
-				_ = win.SetIcon(s.appIcon)
-			}
-			win.OnClose(func(e *mygo.CloseEvent) {
-				if s.quitting {
-					return
-				}
-				if !s.app.TryCloseComposeWindow() {
-					e.PreventDefault()
-					win.Invalidate()
-					return
-				}
-				// Let AppKit/OS close the native window cleanly (avoiding orderOut: artifacts
-				// on macOS fullscreen Spaces and tiling WMs like AeroSpace) and restore focus
-				// and Metal surface repaint to the main window right after.
-				wasFS := !win.IsDestroyed() && win.IsFullScreen()
-				if s.composeHost != nil {
-					s.composeHost.Destroy()
-				}
-				if s.composeWin == win {
-					s.composeWin = nil
-				}
-				s.composeWinShown = false
-				mygo.RunOnMain(func() {
-					s.restoreMainAfterAuxClose(wasFS)
-				})
-			})
 			s.composeWin = win
 			s.composeWinShown = true
 			return
@@ -411,6 +392,117 @@ func (s *desktopShell) syncComposeWindow() {
 	}
 }
 
+// newComposeWindow creates the detached compose window, hidden for a prewarmed spare.
+func (s *desktopShell) newComposeWindow(hidden bool) *mygo.Window {
+	win := mygo.NewWindow(mygo.WindowOptions{
+		Title:           s.app.ComposeWindowTitle(),
+		Width:           920,
+		Height:          660,
+		MinWidth:        600,
+		MinHeight:       460,
+		Hidden:          hidden,
+		AutoHideMenuBar: runtime.GOOS == "linux",
+		StateKey:        "mailcove-compose",
+		Content:         ui.View(s.app.RenderComposeWindow),
+	})
+	if win == nil {
+		return nil
+	}
+	if len(s.appIcon) > 0 {
+		_ = win.SetIcon(s.appIcon)
+	}
+	win.OnClose(func(e *mygo.CloseEvent) {
+		if s.quitting {
+			return
+		}
+		if s.composeSpare == win {
+			s.composeSpare = nil
+			if s.composeHost != nil {
+				s.composeHost.Destroy()
+			}
+			return
+		}
+		if !s.app.TryCloseComposeWindow() {
+			e.PreventDefault()
+			win.Invalidate()
+			return
+		}
+		// Let AppKit/OS close the native window cleanly (avoiding orderOut: artifacts
+		// on macOS fullscreen Spaces and tiling WMs like AeroSpace) and restore focus
+		// and Metal surface repaint to the main window right after.
+		wasFS := !win.IsDestroyed() && win.IsFullScreen()
+		if s.composeHost != nil {
+			s.composeHost.Destroy()
+		}
+		if s.composeWin == win {
+			s.composeWin = nil
+		}
+		s.composeWinShown = false
+		mygo.RunOnMain(func() {
+			s.restoreMainAfterAuxClose(wasFS)
+		})
+		s.schedulePrewarmCompose(composePrewarmAfterClose)
+	})
+	return win
+}
+
+const (
+	// composePrewarmAtStart / composePrewarmAfterClose delay the spare compose window so it
+	// never competes with start-up or with closing (and restoring focus to) the main window.
+	composePrewarmAtStart    = 4 * time.Second
+	composePrewarmAfterClose = 1500 * time.Millisecond
+)
+
+// composePrewarmSupported: macOS and Windows. Linux skips it, as WebKitGTK is only loaded
+// on first use there (see ready).
+func composePrewarmSupported() bool {
+	return !isMobileOS() && (runtime.GOOS == "darwin" || runtime.GOOS == "windows")
+}
+
+func (s *desktopShell) schedulePrewarmCompose(after time.Duration) {
+	if !composePrewarmSupported() {
+		return
+	}
+	time.AfterFunc(after, func() { mygo.RunOnMain(s.prewarmCompose) })
+}
+
+// prewarmCompose keeps a hidden compose window whose editor WebView has loaded the editor
+// page, so opening Reply/Forward/New only shows it and loads the content (main thread).
+// A window that was never shown is used, not a hidden former one: ordering a shown window
+// out leaves artifacts on fullscreen Spaces and with tiling window managers.
+func (s *desktopShell) prewarmCompose() {
+	if s.quitting || s.composeHost == nil || !s.app.detachedAuxWindows || s.app.composeOpen {
+		return
+	}
+	if (s.composeSpare != nil && !s.composeSpare.IsDestroyed()) || (s.composeWin != nil && !s.composeWin.IsDestroyed()) {
+		return
+	}
+	win := s.newComposeWindow(true)
+	if win == nil {
+		return
+	}
+	doc := composeEditorDocumentHTML("", s.app.composeThemePalette(), s.app.uiLang())
+	if err := s.composeHost.Prewarm(win, doc, s.app.composeThemePalette().Bg); err != nil {
+		win.Destroy()
+		return
+	}
+	s.composeSpare = win
+}
+
+// destroyComposeSpare drops the prewarmed window, e.g. so closing the last visible window
+// still ends the app without a tray.
+func (s *desktopShell) destroyComposeSpare() {
+	spare := s.composeSpare
+	s.composeSpare = nil
+	if spare == nil || spare.IsDestroyed() {
+		return
+	}
+	if s.composeHost != nil && s.composeWin == nil {
+		s.composeHost.Destroy()
+	}
+	spare.Destroy()
+}
+
 func (s *desktopShell) closeComposeWindow() {
 	win := s.composeWin
 	s.composeWin = nil
@@ -424,6 +516,9 @@ func (s *desktopShell) closeComposeWindow() {
 		win.Destroy()
 	}
 	s.restoreMainAfterAuxClose(wasFS)
+	if win != nil {
+		s.schedulePrewarmCompose(composePrewarmAfterClose)
+	}
 }
 
 func (s *desktopShell) syncEventWindow() {
@@ -1009,11 +1104,73 @@ func (h *mygoComposeHost) Ensure() error {
 		return fmt.Errorf("webview unavailable")
 	}
 
-	wv, err := targetWin.NewWebView(mygo.WebViewOptions{
+	wv, err := h.newEditorWebView(targetWin)
+	if err != nil {
+		return err
+	}
+
+	h.mu.Lock()
+	h.wv = wv
+	pending := h.pendingHTML
+	h.pendingHTML = ""
+	h.mu.Unlock()
+
+	if pending != "" {
+		wv.Page().LoadHTML(pending, "https://compose.mailcove.local/")
+	}
+	return nil
+}
+
+// Prewarm makes win the host's window with an editor WebView that has loaded doc (a blank
+// editor page), for a hidden spare compose window (desktopShell.prewarmCompose).
+func (h *mygoComposeHost) Prewarm(win *mygo.Window, doc, bg string) error {
+	if win == nil || win.IsDestroyed() {
+		return fmt.Errorf("compose window unavailable")
+	}
+	h.mu.Lock()
+	if h.unavailable {
+		h.mu.Unlock()
+		return fmt.Errorf("webview unavailable")
+	}
+	oldWV := h.wv
+	h.wv = nil
+	h.win = win
+	h.pendingHTML = ""
+	h.mu.Unlock()
+	if oldWV != nil && !oldWV.IsDestroyed() {
+		oldWV.Destroy()
+	}
+	if !mygo.WebViewAvailable() {
+		h.mu.Lock()
+		h.unavailable = true
+		h.mu.Unlock()
+		return fmt.Errorf("webview unavailable")
+	}
+	wv, err := h.newEditorWebView(win)
+	if err != nil {
+		h.mu.Lock()
+		h.win = nil
+		h.mu.Unlock()
+		return err
+	}
+	if bg != "" {
+		_ = wv.SetBackgroundColor(bg)
+	}
+	h.mu.Lock()
+	h.wv = wv
+	h.mu.Unlock()
+	wv.Page().LoadHTML(doc, "https://compose.mailcove.local/")
+	return nil
+}
+
+// newEditorWebView creates the compose editor's WebView in win, with its navigation guard
+// and the title channel the editor page reports through.
+func (h *mygoComposeHost) newEditorWebView(win *mygo.Window) (*mygo.WebView, error) {
+	wv, err := win.NewWebView(mygo.WebViewOptions{
 		Page: mygo.PageOptions{Untrusted: true},
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	p := wv.Page()
 	p.OnWillNavigate(func(e *mygo.NavigateEvent) {
@@ -1041,17 +1198,7 @@ func (h *mygoComposeHost) Ensure() error {
 			}
 		})
 	})
-
-	h.mu.Lock()
-	h.wv = wv
-	pending := h.pendingHTML
-	h.pendingHTML = ""
-	h.mu.Unlock()
-
-	if pending != "" {
-		p.LoadHTML(pending, "https://compose.mailcove.local/")
-	}
-	return nil
+	return wv, nil
 }
 
 func (h *mygoComposeHost) Widget() ui.NativeWebView {
