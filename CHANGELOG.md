@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.4 (2026-12-09)
+
+### Fixes
+- **Phone back swipe:** the phone shell keeps the Router alive across revision bumps and keyboard resizes, so an interrupted predictive-back gesture or slide no longer leaves the mail screen stuck half-way.
+- **Phone text selection:** the mail body is selectable again (link taps keep working with mygo 1.0); a long press offers Copy / Select All. In the "Text" view, phones show the mail as a read-only text field for word selection with handles.
+
+### Dependencies
+- **MyGo `v1.0.0-beta.9`.**
+
 ## 0.10.3 (2026-12-09)
 
 ### Fixes
