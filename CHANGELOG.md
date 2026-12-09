@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.6 (2026-12-09)
+
+### Performance
+- **Faster Reply / Forward / New:** the compose window opens in about 50 ms instead of ~100 ms (and ~310 ms for the first one after start-up). The desktop keeps a hidden, prewarmed compose window with the editor already loaded and only shows and fills it (macOS, Windows; Linux keeps loading WebKitGTK on first use). Shown windows are still closed natively, so fullscreen Spaces and tiling window managers stay artifact-free.
+
 ## 0.10.5 (2026-12-09)
 
 ### Fixes
