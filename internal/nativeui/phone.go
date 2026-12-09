@@ -911,7 +911,7 @@ func (a *App) renderPhoneList() {
 				Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 				phFilterPill := func(key, label string, mode int) {
 					active := a.mailListFilter == mode
-					b := ui.Button(label).Key(key).Style(s.MinHeight(40), s.Padding(8, 12), s.Radius(999))
+					b := ui.Button(label).Key(key).Style(s.MinHeight(44), s.Padding(8, 12), s.Radius(999))
 					if active {
 						b.Style(s.Background(withAlpha(s.Palette.Accent, 0.16)), s.BorderWidth(1), s.BorderColor(withAlpha(s.Palette.Accent, 0.55)), s.TextColor(s.Palette.Accent), s.FontWeight(s.Bold))
 					}

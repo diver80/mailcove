@@ -382,6 +382,11 @@ func (s *Store) migrate() error {
 	if _, err := s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_messages_snoozed ON messages(snoozed_until)`); err != nil {
 		return fmt.Errorf("migrate idx_messages_snoozed: %w", err)
 	}
+	// Subscriptions view: a small partial index over newsletter mails only, so the list no longer
+	// LIKE-scans headers_json of every message. The WHERE term must match ListSubscriptions verbatim.
+	if _, err := s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_messages_unsub ON messages(date_unix DESC) WHERE ` + subscriptionHeaderTerm); err != nil {
+		return fmt.Errorf("migrate idx_messages_unsub: %w", err)
+	}
 	if err := s.rethreadOnce(); err != nil {
 		return fmt.Errorf("rethread messages: %w", err)
 	}
@@ -666,6 +671,10 @@ func (s *Store) DeleteFolderUIDs(ctx context.Context, folderID string, uids []ui
 	}
 	return tx.Commit()
 }
+
+// subscriptionHeaderTerm selects mails carrying a List-Unsubscribe header. It is shared verbatim by
+// the idx_messages_unsub partial index and ListSubscriptions so SQLite can use the index.
+const subscriptionHeaderTerm = `headers_json LIKE '%List-Unsubscribe%'`
 
 func (s *Store) UpdateMessageFlagsByUID(ctx context.Context, folderID string, uid uint32, read, flagged bool) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE messages SET read=?, flagged=? WHERE folder_id=? AND uid=?`, boolInt(read), boolInt(flagged), folderID, uid)
@@ -2220,7 +2229,8 @@ func (s *Store) ListWaitingReplyMessages(ctx context.Context, accountID string, 
 }
 
 // ListSubscriptions groups local non-archived/non-trash emails carrying a List-Unsubscribe header by sender.
-func (s *Store) ListSubscriptions(ctx context.Context, accountID string) ([]SubscriptionSummary, error) {
+// subscriptionsQuery builds the newest-first newsletter scan used by ListSubscriptions.
+func subscriptionsQuery(accountID string) (string, []any) {
 	var where []string
 	var args []any
 	where = append(where, `COALESCE(f.type, '') NOT IN ('trash', 'junk', 'sent', 'drafts', 'archive', 'archives')`)
@@ -2228,17 +2238,22 @@ func (s *Store) ListSubscriptions(ctx context.Context, accountID string) ([]Subs
 	where = append(where, `lower(m.folder_path) NOT LIKE 'archives/%' AND lower(m.folder_path) NOT LIKE 'archive/%' AND lower(m.folder_path) NOT LIKE 'archiv/%'`)
 	where = append(where, `lower(m.folder_path) NOT LIKE 'archives.%' AND lower(m.folder_path) NOT LIKE 'archive.%' AND lower(m.folder_path) NOT LIKE 'archiv.%'`)
 	where = append(where, `lower(m.folder_path) NOT LIKE 'inbox.archive%' AND lower(m.folder_path) NOT LIKE 'inbox.archiv%'`)
-	where = append(where, `m.headers_json LIKE '%List-Unsubscribe%'`)
-	singleAccount := strings.TrimSpace(accountID) != ""
-	if singleAccount {
+	where = append(where, subscriptionHeaderTerm)
+	if strings.TrimSpace(accountID) != "" {
 		where = append(where, `m.account_id = ?`)
 		args = append(args, accountID)
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	return `
 		SELECT m.id, m.account_id, m.from_addr, m.date_iso, m.date_unix, m.read, m.headers_json
-		FROM messages m LEFT JOIN folders f ON f.id = m.folder_id
-		WHERE `+strings.Join(where, " AND ")+`
-		ORDER BY m.date_unix DESC LIMIT 2000`, args...)
+		FROM messages m INDEXED BY idx_messages_unsub LEFT JOIN folders f ON f.id = m.folder_id
+		WHERE ` + strings.Join(where, " AND ") + `
+		ORDER BY m.date_unix DESC LIMIT 2000`, args
+}
+
+func (s *Store) ListSubscriptions(ctx context.Context, accountID string) ([]SubscriptionSummary, error) {
+	singleAccount := strings.TrimSpace(accountID) != ""
+	query, args := subscriptionsQuery(accountID)
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

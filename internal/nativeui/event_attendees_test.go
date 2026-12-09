@@ -89,7 +89,8 @@ func TestEventFormAttendeesEndToEnd(t *testing.T) {
 	app.OpenNewEventModal(nil)
 	app.eventTitle = "Planung"
 	app.eventAttendees = "Eri"
-	app.refreshEventAttendeeSuggestions()
+	app.refreshComposeSuggestions("event", app.eventAttendees)
+	wait(func() bool { return len(app.eventAttSuggest) > 0 })
 	if len(app.eventAttSuggest) != 1 || app.eventAttSuggest[0].Email != "erika@beispiel.de" {
 		t.Fatalf("expected Erika as suggestion, got %+v", app.eventAttSuggest)
 	}
@@ -98,9 +99,7 @@ func TestEventFormAttendeesEndToEnd(t *testing.T) {
 	if _, ok := tt.Find("Erika Mustermann <erika@beispiel.de>"); !ok {
 		t.Fatalf("suggestion not shown; texts=%v", tt.Texts())
 	}
-	app.eventAttendees = replaceLastRecipient(app.eventAttendees, "Erika Mustermann <erika@beispiel.de>")
-	app.eventAttSuggest = nil
-	app.NotifyUI()
+	app.applyComposeSuggestion("event", app.eventAttSuggest[0])
 	tt.Frame()
 	if _, ok := tt.Find("Einladung an die Teilnehmer senden"); !ok {
 		t.Fatalf("invite checkbox not shown; texts=%v", tt.Texts())

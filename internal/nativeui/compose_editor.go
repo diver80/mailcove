@@ -175,7 +175,9 @@ func (a *App) NotifyComposeDirty() {
 		if !ok {
 			return
 		}
-		a.emitUpdate(func() {
+		// The WYSIWYG body is not rendered natively; avoid a full rebuild that would
+		// steal focus/caret from the webview or a header input while the user types.
+		a.postUI(func() {
 			if a.composeSyncSeq != seq {
 				return
 			}
@@ -203,15 +205,59 @@ func (a *App) NotifyComposePasteFiles() {
 	a.pasteClipboardIntoCompose(false)
 }
 
+// NotifyComposePastePlain pastes the clipboard as unformatted text (⌘⇧V / ⌥⇧⌘V or the
+// toolbar button). The clipboard is read off the UI thread.
+func (a *App) NotifyComposePastePlain() {
+	ed := a.composeEditor
+	if ed == nil || ed.Widget() == nil {
+		return
+	}
+	go func() {
+		txt := mygo.Clipboard.ReadText()
+		if strings.TrimSpace(txt) == "" {
+			a.emitUpdate(func() {
+				a.toast(a.tr("Kein Text in der Zwischenablage", "No text in clipboard"), "info")
+			})
+			return
+		}
+		frag := plainTextToPasteHTML(txt)
+		a.postUI(func() {
+			if a.composeEditor != ed {
+				return
+			}
+			ed.InsertHTML(frag)
+			a.NotifyComposeDirty()
+		})
+	}()
+}
+
+// plainTextToPasteHTML escapes clipboard text for insertion without any source formatting,
+// keeping line breaks.
+func plainTextToPasteHTML(txt string) string {
+	txt = strings.ReplaceAll(txt, "\r\n", "\n")
+	txt = strings.ReplaceAll(txt, "\r", "\n")
+	txt = strings.TrimRight(txt, "\n")
+	return strings.ReplaceAll(html.EscapeString(txt), "\n", "<br>")
+}
+
 // pasteClipboardIntoCompose reads files or images from the system clipboard and attaches them (or inserts image inline).
 func (a *App) pasteClipboardIntoCompose(inlineImage bool) {
 	if a.readOnly {
 		return
 	}
+	// Snapshot UI-owned state before going off-thread; results are dropped if the compose
+	// session changed meanwhile (closed or replaced by another draft).
+	sess := a.composeSessionSeq
+	ed := a.composeEditor
+	inlineOK := inlineImage && a.composeUsingWYSIWYG() && ed != nil && ed.Widget() != nil
+	current := func() bool { return a.composeOpen && a.composeSessionSeq == sess }
 	go func() {
 		files, err := mygo.Clipboard.ReadFiles()
 		if err == nil && len(files) > 0 {
 			a.emitUpdate(func() {
+				if !current() {
+					return
+				}
 				added := 0
 				for _, p := range files {
 					before := len(a.composeAttachments)
@@ -233,11 +279,14 @@ func (a *App) pasteClipboardIntoCompose(inlineImage bool) {
 			})
 			return
 		}
-		if inlineImage && a.composeUsingWYSIWYG() && a.composeEditor.Widget() != nil {
+		if inlineOK {
 			b64 := base64.StdEncoding.EncodeToString(imgBytes)
 			frag := `<img src="data:image/png;base64,` + b64 + `" style="max-width:100%;height:auto;border-radius:6px;margin:4px 0;">`
 			a.emitUpdate(func() {
-				a.composeEditor.InsertHTML(frag)
+				if !current() || a.composeEditor != ed {
+					return
+				}
+				ed.InsertHTML(frag)
 				a.NotifyComposeDirty()
 				a.toast(a.tr("Bild aus Zwischenablage eingefügt", "Pasted image from clipboard"), "success")
 			})
@@ -251,6 +300,10 @@ func (a *App) pasteClipboardIntoCompose(inlineImage bool) {
 			return
 		}
 		a.emitUpdate(func() {
+			if !current() {
+				_ = os.Remove(tmpFile)
+				return
+			}
 			a.addComposeAttachment(tmpFile)
 			a.toast(a.tr("Bild aus Zwischenablage angehängt", "Image attached from clipboard"), "success")
 		})
@@ -414,6 +467,7 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
     <input class="clr" type="color" id="fg" value="%s" title="%s">
     <input class="clr" type="color" id="bg" value="%s" title="%s">
     <button class="btn" data-cmd="removeFormat" title="%s">T<sub>x</sub></button>
+    <button class="btn" id="btn-paste-plain" title="%s">📋 T</button>
     <span class="sep"></span>
     <button class="btn" data-cmd="insertUnorderedList" title="%s">• %s</button>
     <button class="btn" data-cmd="insertOrderedList" title="%s">1. %s</button>
@@ -943,11 +997,23 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
           }
         }
       }
+      if (el.tagName === 'FONT') {
+        el.removeAttribute('size');
+      }
       if (el.style) {
+        // Keep structure and emphasis (bold, lists, tables, links), but drop the source's
+        // typography so pasted text matches the rest of the mail.
         el.style.background = '';
         el.style.backgroundColor = '';
         el.style.color = '';
         el.style.fontFamily = '';
+        el.style.fontSize = '';
+        el.style.lineHeight = '';
+        el.style.letterSpacing = '';
+        el.style.wordSpacing = '';
+        el.style.textIndent = '';
+        el.style.margin = '';
+        el.style.whiteSpace = '';
       }
       if (!el.getAttribute('style')) el.removeAttribute('style');
     });
@@ -1046,7 +1112,21 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
     notify('mdv:dirty');
   });
 
+  function pastePlain() {
+    ed.focus();
+    clampSelectionBeforeSig();
+    saveSel();
+    notify('mdv:paste-plain');
+  }
+  document.getElementById('btn-paste-plain').addEventListener('click', pastePlain);
+
   ed.addEventListener('keydown', (e) => {
+    // ⌘⇧V / Ctrl+Shift+V and macOS "Paste and Match Style" (⌥⇧⌘V): paste without formatting.
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.code === 'KeyV' || String(e.key).toLowerCase() === 'v')) {
+      e.preventDefault();
+      pastePlain();
+      return;
+    }
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault();
       notify('mdv:send');
@@ -1424,6 +1504,7 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
 		pal.Accent,
 		lbl("Hervorheben", "Highlight"),
 		lbl("Formatierung entfernen", "Clear formatting"),
+		lbl("Als reinen Text einfügen (⌘⇧V)", "Paste as plain text (⌘⇧V)"),
 		lbl("Aufzählung", "Bullet list"),
 		lbl("Liste", "List"),
 		lbl("Nummerierte Liste", "Numbered list"),

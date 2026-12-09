@@ -455,24 +455,48 @@ func (suggestStubDirect) SuggestRecipients(_ context.Context, q string, _ int) [
 	return nil
 }
 
-func TestComposeRecipientInputKeepsFocusDuringLookupAndNotifyUI(t *testing.T) {
+func drainUIUntil(t *testing.T, tt *ui.Tester, q chan func(), cond func() bool) bool {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return true
+		}
+		select {
+		case fn := <-q:
+			fn()
+		case <-time.After(10 * time.Millisecond):
+		}
+		tt.Frame()
+	}
+	return cond()
+}
+
+func newSuggestComposeTester(t *testing.T) (*App, *ui.Tester, chan func()) {
+	t.Helper()
 	cfg := config.Default()
 	cfg.Language = "de"
 	app := NewApp(Options{
 		ConfigLoader: func() (config.Config, error) { return cfg, nil },
 		Direct:       suggestStubDirect{},
 	})
+	q := make(chan func(), 256)
+	app.SetHooks(func(fn func()) { q <- fn }, nil, nil, nil, nil)
 	app.OpenComposeNew()
 
 	tt := ui.NewTester(app.RenderComposeWindow, 900, 680)
 	tt.Frame()
-
 	toLabel, ok := tt.Find("An:")
 	if !ok {
 		t.Fatalf("expected To label; texts=%v", tt.Texts())
 	}
 	tt.ClickAt(pt(toLabel.X+toLabel.W+60, toLabel.Y+toLabel.H/2))
 	tt.Frame()
+	return app, tt, q
+}
+
+func TestComposeRecipientInputKeepsFocusDuringLookupAndNotifyUI(t *testing.T) {
+	app, tt, q := newSuggestComposeTester(t)
 
 	for i, ch := range "alice@acme.de" {
 		tt.Type(string(ch))
@@ -482,11 +506,106 @@ func TestComposeRecipientInputKeepsFocusDuringLookupAndNotifyUI(t *testing.T) {
 			app.NotifyUI()
 			tt.Frame()
 		}
+		// Let some lookups complete while typing continues.
+		if i%4 == 0 {
+			select {
+			case fn := <-q:
+				fn()
+				tt.Frame()
+			default:
+			}
+		}
 	}
 	if app.composeTo != "alice@acme.de" {
 		t.Fatalf("typing email address lost focus during lookup/rebuild: composeTo=%q", app.composeTo)
 	}
-	if !tt.HasText("Alice Meyer <alice@acme.de>") {
+	if !drainUIUntil(t, tt, q, func() bool { return tt.HasText("Alice Meyer <alice@acme.de>") }) {
 		t.Fatalf("expected live autocomplete suggestion chip rendered; texts=%v", tt.Texts())
+	}
+}
+
+func TestComposeSuggestionEnterAcceptsAndKeepsTyping(t *testing.T) {
+	app, tt, q := newSuggestComposeTester(t)
+	tt.Type("ali")
+	tt.Frame()
+	if !drainUIUntil(t, tt, q, func() bool { return len(app.composeSuggestTo) == 1 }) {
+		t.Fatalf("expected async suggestion; texts=%v", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if app.composeTo != `"Alice Meyer" <alice@acme.de>, ` && app.composeTo != "Alice Meyer <alice@acme.de>, " {
+		t.Fatalf("Enter should accept the first suggestion, got %q", app.composeTo)
+	}
+	// Focus must stay in the To input: further typing appends the next address.
+	tt.Type("b")
+	tt.Frame()
+	if !strings.HasSuffix(app.composeTo, ", b") {
+		t.Fatalf("focus/caret not restored after accepting suggestion: %q", app.composeTo)
+	}
+}
+
+func TestComposeSuggestionClickReturnsFocusToInput(t *testing.T) {
+	app, tt, q := newSuggestComposeTester(t)
+	tt.Type("ali")
+	tt.Frame()
+	if !drainUIUntil(t, tt, q, func() bool { return tt.HasText("Alice Meyer <alice@acme.de>") }) {
+		t.Fatalf("expected suggestion chip; texts=%v", tt.Texts())
+	}
+	if err := tt.Click("Alice Meyer <alice@acme.de>"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Type("x")
+	tt.Frame()
+	if !strings.Contains(app.composeTo, "alice@acme.de") || !strings.HasSuffix(app.composeTo, ", x") {
+		t.Fatalf("clicking a suggestion should keep typing in the To field: %q", app.composeTo)
+	}
+}
+
+func TestPlainTextToPasteHTML(t *testing.T) {
+	got := plainTextToPasteHTML("Hallo <b>Welt</b>\r\nZeile 2\n\n")
+	want := "Hallo &lt;b&gt;Welt&lt;/b&gt;<br>Zeile 2"
+	if got != want {
+		t.Fatalf("plainTextToPasteHTML = %q, want %q", got, want)
+	}
+}
+
+func TestComposeEditorHasPastePlainControls(t *testing.T) {
+	doc := composeEditorDocumentHTML("<p>x</p>", ComposeThemePalette{}, "de")
+	for _, want := range []string{`id="btn-paste-plain"`, "mdv:paste-plain", "Als reinen Text einfügen", "el.style.fontSize = ''"} {
+		if !strings.Contains(doc, want) {
+			t.Fatalf("compose editor document missing %q", want)
+		}
+	}
+	if strings.Contains(doc, "%!") {
+		t.Fatalf("compose editor template has mismatched format args")
+	}
+}
+
+func TestComposeAutoSaveStatusUpdatesWithoutRebuild(t *testing.T) {
+	app, tt, q := newSuggestComposeTester(t)
+	app.cfg.Mailbox.ReadOnly = false
+	app.readOnly = false
+	app.NotifyUI()
+	tt.Frame()
+	rev := app.revSignal().Peek()
+
+	app.postUI(func() { app.setComposeAutoSaveStatus(true, time.Time{}) })
+	if !drainUIUntil(t, tt, q, func() bool { return tt.HasText("Speichere Entwurf…") }) {
+		t.Fatalf("busy auto-save status not shown; texts=%v", tt.Texts())
+	}
+	at := time.Date(2026, 12, 8, 14, 5, 0, 0, time.Local)
+	app.postUI(func() { app.setComposeAutoSaveStatus(false, at) })
+	if !drainUIUntil(t, tt, q, func() bool { return tt.HasText("Entwurf auto-gespeichert (14:05)") }) {
+		t.Fatalf("auto-saved status not shown; texts=%v", tt.Texts())
+	}
+	if got := app.revSignal().Peek(); got != rev {
+		t.Fatalf("auto-save status must not trigger a full rebuild (rev %d -> %d)", rev, got)
+	}
+	// Typing continues in the focused To field across these updates.
+	tt.Type("q")
+	tt.Frame()
+	if app.composeTo != "q" {
+		t.Fatalf("focus lost during auto-save status updates: composeTo=%q", app.composeTo)
 	}
 }

@@ -415,7 +415,9 @@ func (a *App) enqueuePendingSend(req backend.ComposeRequest, nonce string, backu
 			if done.Load() || time.Now().After(deadline.Add(10*time.Second)) {
 				return
 			}
-			a.emitUpdate(func() {
+			// Countdown ticks only redraw the Undo-Send label (signal); the whole view is
+			// rebuilt once, when the mail is actually handed to the outbox.
+			a.postUI(func() {
 				cur := a.findPendingSend(nonce)
 				if cur == nil {
 					done.Store(true)
@@ -424,7 +426,11 @@ func (a *App) enqueuePendingSend(req backend.ComposeRequest, nonce string, backu
 				if !time.Now().Before(deadline) {
 					done.Store(true)
 					a.commitPendingSend(context.Background(), nonce)
+					a.notifyUI()
+					return
 				}
+				a.undoSendTick++
+				a.intSig(&a.undoSendTick).Set(a.undoSendTick)
 			})
 		}
 	}(ps, ps.Nonce, ps.Deadline, stopCh)
@@ -600,7 +606,9 @@ func (a *App) startComposeAutoSaveTicker(sessSeq uint64) {
 			if stop.Load() {
 				return
 			}
-			a.emitUpdate(func() {
+			// Idle tick: bookkeeping only. A full rebuild every few seconds would
+			// interrupt typing (focus/caret) in the compose window.
+			a.postUI(func() {
 				if !a.composeOpen || a.composeSessionSeq != sessSeq {
 					stop.Store(true)
 					return
@@ -652,7 +660,7 @@ func (a *App) autoSaveDraft(ctx context.Context, snapAtStart string) {
 	resumedDraft := a.composeReplyType == "draft"
 	req := a.buildComposeReq(false)
 	req.IdempotencyKey = backend.NewIdempotencyKey()
-	a.composeAutoSaveBusy = true
+	a.setComposeAutoSaveStatus(true, a.composeAutoSaveSavedAt)
 	a.composeAutoSaveLast = time.Now()
 	ed := a.composeEditor
 	usingWYSIWYG := a.composeUsingWYSIWYG() && ed != nil && ed.Widget() != nil
@@ -681,8 +689,9 @@ func (a *App) autoSaveDraft(ctx context.Context, snapAtStart string) {
 			req.BodyHTML = BuildForwardHTML(extractUserTopText(req.Body, fwdSep), fwdTitle, fwdFrom, fwdDate, fwdSubj, fwdHTML, inlineImgs)
 		}
 		raw, err := bc.ComposeDraft(c, req)
-		a.emitUpdate(func() {
-			a.composeAutoSaveBusy = false
+		// Only the status line changes; it is signal-driven, so no full rebuild.
+		a.postUI(func() {
+			a.setComposeAutoSaveStatus(false, a.composeAutoSaveSavedAt)
 			if err != nil {
 				return
 			}
@@ -693,18 +702,49 @@ func (a *App) autoSaveDraft(ctx context.Context, snapAtStart string) {
 				if sessSeq == a.composeDiscardedSeq && !resumedDraft && res.DraftID != "" {
 					a.deleteDiscardedDraft(req.AccountID, res.DraftID)
 				}
+				a.notifyUI()
 				return
 			}
 			if res.DraftID != "" {
 				a.composeDraftID = res.DraftID
 			}
 			a.composeAutoSaveSnap = snapAtStart
-			a.composeAutoSaveSavedAt = time.Now()
+			a.setComposeAutoSaveStatus(false, time.Now())
 			if a.composeSnapshot() == snapAtStart {
 				a.composeBaseline = snapAtStart
 			}
 		})
 	}()
+}
+
+// setComposeAutoSaveStatus updates the auto-save state and its fine-grained signals.
+func (a *App) setComposeAutoSaveStatus(busy bool, savedAt time.Time) {
+	a.composeAutoSaveBusy = busy
+	a.composeAutoSaveSavedAt = savedAt
+	a.boolSig(&a.composeAutoSaveBusy).Set(busy)
+	a.timeSig(&a.composeAutoSaveSavedAt).Set(savedAt)
+}
+
+type composeAutoSaveView struct {
+	busy    bool
+	savedAt time.Time
+}
+
+// renderComposeAutoSaveStatus shows "Saving draft…" / "Draft auto-saved (15:04)" and redraws on
+// its own when auto-save progresses, without rebuilding the compose form.
+func (a *App) renderComposeAutoSaveStatus() {
+	busySig := a.boolSig(&a.composeAutoSaveBusy)
+	atSig := a.timeSig(&a.composeAutoSaveSavedAt)
+	ui.DynamicOn(func() composeAutoSaveView {
+		return composeAutoSaveView{busy: busySig.Get(), savedAt: atSig.Get()}
+	}, func(v composeAutoSaveView) {
+		switch {
+		case v.busy:
+			ui.Text(a.tr("Speichere Entwurf…", "Saving draft…")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+		case !v.savedAt.IsZero():
+			ui.Text(a.trf("Entwurf auto-gespeichert (%s)", "Draft auto-saved (%s)", v.savedAt.Format("15:04"))).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+		}
+	})
 }
 
 // renderUndoSendBar displays timed Undo-Send banners for all queued outgoing emails.
@@ -719,20 +759,25 @@ func (a *App) renderUndoSendBar() {
 			continue
 		}
 		psCopy := ps
-		rem := int(time.Until(psCopy.Deadline).Seconds()) + 1
-		if rem < 0 {
-			rem = 0
-		}
 		subj := strings.TrimSpace(psCopy.Req.Subject)
 		if subj == "" {
 			subj = a.tr("(Kein Betreff)", "(No Subject)")
 		}
-		msg := a.trf("Sende „%s“ in %d s…", "Sending “%s” in %d s…", subj, rem)
+		tickSig := a.intSig(&a.undoSendTick)
 		ui.Row().Key(fmt.Sprintf("undo-send-bar-%d-%s", i, psCopy.Nonce)).Style(style.Width(style.Fill), style.Padding(7, 12), style.Gap(8), style.Align(style.Center), style.Background(withAlpha(style.Palette.
 			Accent, 0.14)), style.BorderColor(withAlpha(style.Palette.
 			Accent, 0.55)), style.NoShrink(true), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 			ui.Icon(iconSend).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.Accent), style.NoShrink(true))
-			ui.Text(msg).Style(style.FontSize(12), style.FontWeight(style.Bold), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+			ui.Row().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+				ui.DynamicOn(tickSig.Get, func(int) {
+					rem := int(time.Until(psCopy.Deadline).Seconds()) + 1
+					if rem < 0 {
+						rem = 0
+					}
+					msg := a.trf("Sende „%s“ in %d s…", "Sending “%s” in %d s…", subj, rem)
+					ui.Text(msg).Style(style.FontSize(12), style.FontWeight(style.Bold), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+				})
+			})
 			ui.Button(a.tr("Jetzt senden", "Send now")).Key("undo-send-now-" + psCopy.Nonce).Style(style.Padding(3, 9)).OnClick(func() {
 				if !psCopy.Busy {
 					a.commitPendingSend(context.Background(), psCopy.Nonce)
