@@ -116,6 +116,10 @@ type mdWriter struct {
 	sigState         int
 	sigStart, sigEnd int
 
+	// histStart is where quoted reply history (isReplyHistoryNode) begins in out, -1 while
+	// none was seen; everything written after it belongs to the history.
+	histStart int
+
 	// Where the last link ended: a link right after it (whitespace aside) gets " · " between
 	// them, so that "Manage Notifications Give feedback" stays two links.
 	linkBuf *strings.Builder
@@ -129,7 +133,7 @@ type mdList struct {
 }
 
 func newMDWriter(collapse bool) *mdWriter {
-	return &mdWriter{bufs: []*strings.Builder{{}}, collapse: collapse}
+	return &mdWriter{bufs: []*strings.Builder{{}}, collapse: collapse, histStart: -1}
 }
 
 func (m *mdWriter) cur() *strings.Builder { return m.bufs[len(m.bufs)-1] }
@@ -208,10 +212,21 @@ func (m *mdWriter) atLineStart() bool {
 // spaceBefore writes the collapsed whitespace before the next character, unless the block or the
 // line has just begun.
 func (m *mdWriter) spaceBefore() {
-	if m.space && m.lineText && !strings.HasSuffix(m.cur().String(), "<br>") {
+	if m.space && m.lineText && !m.afterBreak() {
 		m.cur().WriteByte(' ')
 	}
 	m.space = false
+}
+
+// afterBreak reports that the last thing written to the line, looking through the inline buffers
+// of <b>, links and the like into the block's own, is a line break.
+func (m *mdWriter) afterBreak() bool {
+	for i := len(m.bufs) - 1; i >= 0; i-- {
+		if s := m.bufs[i].String(); s != "" {
+			return strings.HasSuffix(s, "<br>")
+		}
+	}
+	return false
 }
 
 // urlRe finds URLs in text, with the brackets some mails put around them ("[https://…]").
@@ -574,9 +589,22 @@ func htmlMailMarkdownSig(src string, showRemote bool) (string, sigSplit, int, in
 	m.markSig = true
 	m.node(root)
 	md := m.result()
+	main, history := md, ""
+	if m.histStart >= 0 && m.histStart < len(md) {
+		main, history = splitReplyHistory(md[:m.histStart], md[m.histStart:])
+	}
 	var split sigSplit
-	if m.sigState == 2 && m.sigEnd <= len(md) && m.sigStart <= m.sigEnd {
-		split = newSigSplit(md[:m.sigStart], md[m.sigStart:m.sigEnd], md[m.sigEnd:])
+	if m.sigState == 2 && m.sigStart <= m.sigEnd && m.sigEnd <= len(md) && (m.histStart < 0 || m.sigEnd <= m.histStart) {
+		// A signature inside the quoted history is the quoted sender's: it stays in History.
+		end := min(m.sigEnd, len(main))
+		start := min(m.sigStart, end)
+		split = newSigSplit(main[:start], main[start:end], main[end:])
+	}
+	if history != "" {
+		if !split.ok() {
+			split = sigSplit{Before: strings.TrimSpace(main)}
+		}
+		split.History = history
 	}
 	return md, split, m.blocked, m.remoteImgs, m.trackingPixels
 }
@@ -601,6 +629,10 @@ func (m *mdWriter) node(n *xhtml.Node) {
 	}
 	if skipTags[n.DataAtom] || hiddenNode(n) {
 		return
+	}
+	if m.markSig && m.histStart < 0 && m.sigState != 1 && m.quote == 0 && !m.inline() && isReplyHistoryNode(n) {
+		m.flush()
+		m.histStart = m.out.Len()
 	}
 	if m.markSig && m.sigState == 0 && m.quote == 0 && !m.inline() && isSignatureNode(n) {
 		m.flush()

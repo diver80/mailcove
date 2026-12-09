@@ -55,6 +55,7 @@ type uiWidgetsState struct {
 	mdInspector          markdown.Options
 	mdBody               markdown.Options
 	mdSig                markdown.Options // signatures in the reading view: smaller, muted
+	mdHist               markdown.Options // quoted reply history in the reading view: muted
 	mdChat               map[string]*markdown.Options
 }
 
