@@ -534,11 +534,11 @@ func (a *App) renderInlineQuickReplyCard(msg *backend.MessageDetail) {
 				if a.quickReply.aiLoading {
 					aiLbl = a.tr("Läuft…", "Thinking…")
 				}
-				aiBtn := iconLabelBtn("qr-ai-btn", iconSparkles, aiLbl, false, a.tr("3 kurze Antwortvorschläge per KI erzeugen", "Generate 3 quick reply suggestions with AI"))
+				aiBtn := softBtn("qr-ai-btn", iconSparkles, aiLbl, a.tr("3 kurze Antwortvorschläge per KI erzeugen", "Generate 3 quick reply suggestions with AI"))
 				if phone {
 					aiBtn.Style(s.MinHeight(40), s.Padding(8, 12))
 				} else {
-					aiBtn.Style(s.Padding(2, 8))
+					aiBtn.Style(s.Padding(3, 9))
 				}
 				aiBtn.OnClick(func() {
 					if !a.quickReply.aiLoading {
@@ -547,7 +547,7 @@ func (a *App) renderInlineQuickReplyCard(msg *backend.MessageDetail) {
 					}
 				})
 			}
-			popBtn := iconBtn("qr-pop-btn", iconExternal, a.tr("Im großen Antwort-Fenster öffnen", "Open full reply editor"), s.Palette.TextMuted, false)
+			popBtn := ghostIconBtn("qr-pop-btn", iconExternal, a.tr("Im großen Antwort-Fenster öffnen", "Open full reply editor"), ghostNeutral, false, false)
 			if phone {
 				popBtn.Style(s.MinHeight(40), s.Padding(8, 12))
 			}
@@ -567,7 +567,7 @@ func (a *App) renderInlineQuickReplyCard(msg *backend.MessageDetail) {
 				for i, sug := range a.quickReply.suggestions {
 					idx := i
 					sText := sug
-					chip := ui.Button(truncateText(sText, 64)).Key(fmt.Sprintf("qr-chip-%d", idx)).Tooltip(sText)
+					chip := softBtn(fmt.Sprintf("qr-chip-%d", idx), nil, truncateText(sText, 64), sText)
 					if phone {
 						chip.Style(s.MinHeight(40), s.Padding(8, 12))
 					} else {

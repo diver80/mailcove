@@ -42,6 +42,25 @@ func (a *App) renderNavRail() {
 			a.setNav(target)
 			a.LoadMessages(context.Background())
 		})
+		if isMail && a.sidebarHidden() {
+			// With the folder sidebar folded away, the smart boxes stay one click away.
+			ui.Box().Style(s.Width(20), s.Height(1), s.Background(s.Palette.Border), s.Margin(2, 0))
+			for _, box := range []struct {
+				id    string
+				icon  *ui.SVG
+				label string
+				count int
+			}{
+				{"focus", iconFocus, a.tr("Fokus", "Focus"), a.focusCount()},
+				{"action", iconBolt, a.tr("Action / Warten", "Action / Waiting"), a.actionWaitingCount()},
+				{"snoozed", iconClock, a.tr("Zurückgestellt", "Snoozed"), a.snoozedCount},
+			} {
+				a.navRailItem("rail-box-"+box.id, box.icon, box.label, box.count, a.navID == box.id && !a.searchActive(), func() {
+					a.openNavEntry(box.id)
+				})
+			}
+			ui.Box().Style(s.Width(20), s.Height(1), s.Background(s.Palette.Border), s.Margin(2, 0))
+		}
 		a.navRailItem("rail-cal", iconCal, a.tr("Kalender", "Calendar"), len(a.todayEvents()), a.navID == "calendar", func() {
 			a.setNav("calendar")
 		})
@@ -65,8 +84,7 @@ func (a *App) renderNavRail() {
 				ui.Icon(iconPanelLeft).Style(s.Width(18), s.Height(18))
 			})
 			sb.OnClick(func() {
-				a.hideSidebar = !a.hideSidebar
-				a.persistLayoutPrefs()
+				a.toggleSidebar()
 				a.notifyUI()
 			})
 		}
@@ -110,4 +128,39 @@ func (a *App) navRailItem(key string, icon *ui.SVG, label string, badge int, act
 		}
 		a.notifyUI()
 	})
+}
+
+// sidebarAutoCollapseWidth is the window width below which the open AI panel folds the mail
+// sidebar away, so the reading pane keeps room (rail + sidebar + list + mail + panel).
+const sidebarAutoCollapseWidth = 1680
+
+// sidebarAutoCollapses reports whether the AI panel takes the mail sidebar's room right now.
+func (a *App) sidebarAutoCollapses() bool {
+	return a.showCopilot && isMailNav(a.navID) && !a.isPhone() && a.winW > 0 && a.winW < sidebarAutoCollapseWidth
+}
+
+// sidebarHidden reports whether the mail sidebar is folded away: by the user, or by the open
+// AI panel in a narrow window unless the user brought it back this session.
+func (a *App) sidebarHidden() bool {
+	return a.hideSidebar || (a.sidebarAutoCollapses() && !a.sidebarPeek)
+}
+
+// toggleSidebar shows or hides the mail sidebar. While the AI panel folds it away it only
+// overrides that for the session; otherwise it flips (and saves) the user's choice.
+func (a *App) toggleSidebar() {
+	auto := a.sidebarAutoCollapses()
+	if a.sidebarHidden() {
+		if a.hideSidebar {
+			a.hideSidebar = false
+			a.persistLayoutPrefs()
+		}
+		a.sidebarPeek = auto
+		return
+	}
+	if auto {
+		a.sidebarPeek = false
+		return
+	}
+	a.hideSidebar = true
+	a.persistLayoutPrefs()
 }

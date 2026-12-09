@@ -43,13 +43,13 @@ func (a *App) renderCopilotPane() {
 func (a *App) renderCopilotHeaderActions(phone bool) {
 	if a.chatStreaming {
 		ui.Spinner()
-		iconBtn("cp-stop", iconStop, a.tr("Generierung stoppen", "Stop generating"), s.Palette.Danger, false).OnClick(func() {
+		ghostIconBtn("cp-stop", iconStop, a.tr("Generierung stoppen", "Stop generating"), ghostDanger, false, false).OnClick(func() {
 			if a.chatCancel != nil {
 				a.chatCancel()
 			}
 		})
 	} else if len(a.chatEntries) > 0 {
-		iconBtn("cp-clear", iconTrash, a.tr("Chat leeren", "Clear chat"), s.Palette.TextMuted, false).OnClick(func() {
+		ghostIconBtn("cp-clear", iconTrash, a.tr("Chat leeren", "Clear chat"), ghostNeutral, false, false).OnClick(func() {
 			a.ClearChat()
 			a.notifyUI()
 		})
@@ -75,7 +75,14 @@ func (a *App) copilotModelLabel() string {
 // renderCopilotModelPill shows the active backend/model under the panel title; a click
 // unfolds the provider and model settings, which stay out of the way otherwise.
 func (a *App) renderCopilotModelPill(key string) {
-	a.sidePanelPill(key, a.copilotModelLabel(), a.tr("KI-Anbieter und Modell wählen", "Choose AI provider and model"), a.copilotModelOpen, func() {
+	// The header has little room: the pill names the model (the backend while it uses its
+	// default); the tooltip spells out both.
+	label := a.copilotModelLabel()
+	if m := strings.TrimSpace(a.agentModel); m != "" {
+		label = truncateText(m, 28)
+	}
+	tip := a.copilotModelLabel() + " — " + a.tr("KI-Anbieter und Modell wählen", "Choose AI provider and model")
+	a.sidePanelPill(key, label, tip, a.copilotModelOpen, func() {
 		a.copilotModelOpen = !a.copilotModelOpen
 	})
 }
@@ -134,7 +141,7 @@ func (a *App) renderCopilotModelSettings() {
 func (a *App) renderCopilotSuggestions() {
 	busy := a.chatStreaming
 	ui.Column().Key("cp-sugg").Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
-		if a.selectedMsg != nil && !a.copilotDetached {
+		if a.selectedMsg != nil && !a.copilotMailDetached() {
 			a.sidePanelSuggestion("qp-sel", iconMail, a.tr("Diese Mail", "This email"),
 				a.tr("Zusammenfassen und nächsten Schritt vorschlagen", "Summarize and suggest the next step"), busy, func() {
 					a.SendCopilotPrompt(context.Background(), a.tr(
@@ -297,14 +304,15 @@ func (a *App) renderCopilotChat(phone bool) {
 }
 
 // renderCopilotMailChip shows which mail the assistant gets as context, right above its input:
-// the open mail's subject (it follows the selection) with an × that detaches it, switching the
-// chat to the whole mailbox & calendar, and then a pill that attaches the open mail again.
+// the open mail's subject (it follows the selection) with an × that detaches this mail,
+// switching the chat to the whole mailbox & calendar, and then a pill that attaches it again.
+// Opening another mail makes that one the context.
 func (a *App) renderCopilotMailChip() {
 	msg := a.selectedMsg
 	if msg == nil || !isMailNav(a.navID) {
 		return
 	}
-	if a.copilotDetached {
+	if a.copilotMailDetached() {
 		lbl := a.tr("+ Aktuelle Mail anhängen", "+ Attach current email")
 		b := ui.ButtonBase().Key("cp-ctx-attach").Style(s.Padding(3, 9), s.Radius(6), s.Align(s.Center), s.TextColor(s.Palette.TextMuted),
 			s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
@@ -314,7 +322,7 @@ func (a *App) renderCopilotMailChip() {
 			ui.Text(lbl).Style(s.FontSize(11), s.SingleLine(true))
 		})
 		b.OnClick(func() {
-			a.copilotDetached = false
+			a.copilotDetachedID = ""
 			a.notifyUI()
 		})
 		return
@@ -342,7 +350,7 @@ func (a *App) renderCopilotMailChipBody(subj string) {
 			ui.Icon(iconX).Style(s.Width(11), s.Height(11))
 		})
 		x.OnClick(func() {
-			a.copilotDetached = true
+			a.copilotDetachedID = a.selectedID
 			a.notifyUI()
 		})
 	})

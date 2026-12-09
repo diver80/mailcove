@@ -29,6 +29,7 @@ func (a *App) shortcutList() []keyHint {
 	return append(out,
 		h("x / shift+x", "Markieren / Bereich", "Check / range"),
 		h("shift+j / k", "Mail scrollen", "Scroll email"),
+		h("shift+s", "Mit KI zusammenfassen", "Summarize with AI"),
 		h("/", "Suchen", "Search"),
 		h("c", "Neue E-Mail", "New email"),
 		h("⌘K", "Befehlspalette", "Command Palette"),

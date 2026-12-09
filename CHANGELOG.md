@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.9 (2026-12-09)
+
+### Design
+- **More room for the mail:** while the AI panel is open in a window narrower than 1680 pt, the folder sidebar folds away and Focus, Action / Waiting and Snoozed move into the icon rail; the rail's sidebar toggle brings the sidebar back for the session (the saved preference stays).
+- **One button style:** inline actions (attachments, Show images, Always allow sender, quick-reply Suggestions, AI result actions, Empty Trash/Spam) are borderless soft buttons; toolbar and panel icons are ghost buttons; the list filters are borderless tabs. Borders stay for inputs and cards.
+- **AI panel header:** one compact row – ✦ title, the model pill (model name; the tooltip names the backend too), actions and ×. Same in the AI Writing Assistant.
+- **`⇧S` summarizes** the open mail with AI (also in ⋯ → AI actions and the shortcuts dialog).
+- **Mail context chip:** its × now detaches only the open mail; opening another mail makes that one the context again.
+- **Phone:** the open mail has a ✦ button that opens the AI Assistant with the mail as context; the view mode (Formatted / Plain text / Source) moved from above the body into the ⋯ sheet (⋯ replaces ☰), with the same chip back; borderless list filters; no version in the home bar (it is in Settings); room below the last mailbox row for the compose button.
+
 ## 0.10.8 (2026-12-09)
 
 ### Design

@@ -519,8 +519,7 @@ func (a *App) renderComposeAIPanel() {
 			func() { a.renderCopilotModelPill("cmp-ai-model-pill") },
 			func() {
 				if a.composeAIUndoReady && !busy {
-					// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
-					iconBtn("", iconUndo, a.tr("KI-Text rückgängig", "Undo AI text"), s.Palette.TextMuted, false).OnClick(func() {
+					ghostIconBtn("cmp-ai-undo", iconUndo, a.tr("KI-Text rückgängig", "Undo AI text"), ghostNeutral, false, false).OnClick(func() {
 						defer a.notifyUI()
 						a.undoComposeAIApply()
 					})

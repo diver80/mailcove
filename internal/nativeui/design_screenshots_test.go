@@ -163,6 +163,27 @@ func TestCaptureDesignReviewScreenshots(t *testing.T) {
 	ttSugg := ui.NewTester(appSugg.RenderMain, 1440, 860)
 	ttSugg.SetScale(1.5)
 	savePNG("09_copilot_suggestions_light.png", ttSugg)
+
+	// 10–12. Phone: mailboxes, an open mail, the AI Assistant (Dark)
+	phoneShot := func(name string, setup func(app *App)) {
+		app := designReviewApp(t, "diver")
+		app.showCopilot = false
+		setup(app)
+		tt := ui.NewTester(app.RenderMain, 390, 844)
+		tt.SetScale(1.5)
+		savePNG(name, tt)
+	}
+	phoneShot("10_phone_mailboxes_dark.png", func(app *App) {})
+	phoneShot("11_phone_open_mail_dark.png", func(app *App) {
+		app.phoneRouter().Push(phoneRouteList)
+		app.phoneRouter().Push(phoneRouteMail)
+	})
+	phoneShot("12_phone_assistant_dark.png", func(app *App) {
+		app.chatEntries = nil
+		app.phoneRouter().Push(phoneRouteList)
+		app.phoneRouter().Push(phoneRouteMail)
+		app.phoneRouter().Push(phoneRouteAssistant)
+	})
 }
 
 func designReviewApp(t *testing.T, preset string) *App {

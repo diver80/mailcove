@@ -1252,22 +1252,22 @@ func (a *App) renderMailBody(msg *backend.MessageDetail) {
 	}
 	a.renderSecurityNote(msg)
 	imagesRow := !plain && !a.readerSource && (body.BlockedImages > 0 || (body.ShowRemote && body.RemoteImages > 0))
-	// On the desktop the view mode sits in the toolbar's ⋯ menu; a chip leads back from the
-	// text or source view. Phones keep the switch here.
-	if imagesRow || a.isPhone() || a.readerMode() != 0 {
+	// The view mode sits in the ⋯ menu (desktop toolbar, phone sheet); a chip leads back from
+	// the text or source view.
+	if imagesRow || a.readerMode() != 0 {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6), style.Wrap(true)).Children(func() {
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if body.BlockedImages > 0 && !plain && !a.readerSource {
 				ui.Icon(iconImageOff).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.TextMuted))
 				ui.Text(blockedImagesLabel(a, body.BlockedImages)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted)).
 					Tooltip(a.tr("Externe Bilder sind aus Datenschutzgründen blockiert, bis du sie für diese Mail erlaubst.", "Remote images are blocked for privacy until you allow them for this email."))
-				iconLabelBtn("img-show", iconImage, a.tr("Bilder anzeigen", "Show Images"), false, a.tr("Externe Bilder für diese Mail laden", "Load remote images for this email")).OnClick(func() {
+				softBtn("img-show", iconImage, a.tr("Bilder anzeigen", "Show Images"), a.tr("Externe Bilder für diese Mail laden", "Load remote images for this email")).OnClick(func() {
 					a.setReaderRemoteImagesAllowed(msg.ID, true)
 					a.readerBody = buildReaderBodyWithImages(msg, true)
 					a.notifyUI()
 				})
 				if extractSenderEmail(msg.From) != "" {
-					ui.Button(a.tr("Absender immer erlauben", "Always allow sender")).Key("img-allow-sender").Style(style.Padding(2, 7)).OnClick(func() {
+					softBtn("img-allow-sender", nil, a.tr("Absender immer erlauben", "Always allow sender"), "").OnClick(func() {
 						a.SetSenderRemoteImagesAllowed(msg.From, true)
 						a.setReaderRemoteImagesAllowed(msg.ID, true)
 						a.readerBody = buildReaderBodyWithImages(msg, true)
@@ -1283,14 +1283,14 @@ func (a *App) renderMailBody(msg *backend.MessageDetail) {
 				}
 				ui.Text(lbl).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 				if senderAllowed {
-					ui.Button(a.tr("Absender blockieren", "Block sender")).Key("img-revoke-sender").Style(style.Padding(2, 7)).OnClick(func() {
+					softBtn("img-revoke-sender", nil, a.tr("Absender blockieren", "Block sender"), "").OnClick(func() {
 						a.SetSenderRemoteImagesAllowed(msg.From, false)
 						a.setReaderRemoteImagesAllowed(msg.ID, false)
 						a.readerBody = buildReaderBodyWithImages(msg, false)
 						a.notifyUI()
 					})
 				} else {
-					ui.Button(a.tr("Ausblenden", "Hide")).Key("img-hide").Style(style.Padding(2, 7)).OnClick(func() {
+					softBtn("img-hide", nil, a.tr("Ausblenden", "Hide"), "").OnClick(func() {
 						a.setReaderRemoteImagesAllowed(msg.ID, false)
 						a.readerBody = buildReaderBodyWithImages(msg, false)
 						a.notifyUI()
@@ -1298,60 +1298,25 @@ func (a *App) renderMailBody(msg *backend.MessageDetail) {
 				}
 			}
 			ui.Spacer()
-			if !a.isPhone() {
-				if mode := a.readerMode(); mode != 0 && (body.FromHTML || mode == 2) {
-					lbl := a.tr("Textansicht", "Plain text view")
-					if mode == 2 {
-						lbl = a.tr("Quelltext", "Source view")
-					}
-					back := a.tr("Formatiert", "Formatted")
-					if !body.FromHTML {
-						back = a.tr("Text", "Text")
-					}
-					chip := ui.ButtonBase().Key("body-view-chip").Style(style.Padding(3, 9), style.Radius(999), style.Gap(6), style.Align(style.Center),
-						style.Background(withAlpha(style.Palette.Accent, 0.12)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Accent, 0.35)),
-						style.Hover(style.Background(withAlpha(style.Palette.Accent, 0.2)))).
-						Label(lbl).Tooltip(a.tr("Zurück zur Ansicht „", "Back to the ") + back + a.tr("“", " view"))
-					chip.Children(func() {
-						ui.Text(lbl).Style(style.FontSize(11.5), style.TextColor(style.Palette.Accent), style.SingleLine(true))
-						ui.Icon(iconX).Style(style.Width(11), style.Height(11), style.TextColor(style.Palette.Accent))
-					})
-					chip.OnClick(func() {
-						a.setReaderMode(context.Background(), msg, 0)
-						a.notifyUI()
-					})
+			if mode := a.readerMode(); mode != 0 && (body.FromHTML || mode == 2) {
+				lbl := a.tr("Textansicht", "Plain text view")
+				if mode == 2 {
+					lbl = a.tr("Quelltext", "Source view")
 				}
-				return
-			}
-			if body.FromHTML {
-				idx := 0
-				if a.readerSource {
-					idx = 2
-				} else if a.readerPlain {
-					idx = 1
+				back := a.tr("Formatiert", "Formatted")
+				if !body.FromHTML {
+					back = a.tr("Text", "Text")
 				}
-				idxSig := ui.NewSignal(idx)
-				ui.Segmented(idxSig, a.tr("Formatiert", "Formatted"), a.tr("Text", "Text"), a.tr("Quelltext", "Source")).Key("body-view-mode").OnChange(func() {
-					v := idxSig.Peek()
-					a.readerPlain = v == 1
-					a.readerSource = v == 2
-					if a.readerSource {
-						a.ensureMessageSourceLoaded(context.Background(), msg)
-					}
-					a.notifyUI()
+				chip := ui.ButtonBase().Key("body-view-chip").Style(style.Padding(3, 9), style.Radius(999), style.Gap(6), style.Align(style.Center),
+					style.Background(withAlpha(style.Palette.Accent, 0.12)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Accent, 0.35)),
+					style.Hover(style.Background(withAlpha(style.Palette.Accent, 0.2)))).
+					Label(lbl).Tooltip(a.tr("Zurück zur Ansicht „", "Back to the ") + back + a.tr("“", " view"))
+				chip.Children(func() {
+					ui.Text(lbl).Style(style.FontSize(11.5), style.TextColor(style.Palette.Accent), style.SingleLine(true))
+					ui.Icon(iconX).Style(style.Width(11), style.Height(11), style.TextColor(style.Palette.Accent))
 				})
-			} else {
-				idx := 0
-				if a.readerSource {
-					idx = 1
-				}
-				idxSig := ui.NewSignal(idx)
-				ui.Segmented(idxSig, a.tr("Text", "Text"), a.tr("Quelltext", "Source")).Key("body-view-mode-txt").OnChange(func() {
-					v := idxSig.Peek()
-					a.readerSource = v == 1
-					if a.readerSource {
-						a.ensureMessageSourceLoaded(context.Background(), msg)
-					}
+				chip.OnClick(func() {
+					a.setReaderMode(context.Background(), msg, 0)
 					a.notifyUI()
 				})
 			}

@@ -403,6 +403,7 @@ type App struct {
 	showCopilot        bool
 	copilotModelOpen   bool // the AI panel's provider/model settings are unfolded
 	hideSidebar        bool
+	sidebarPeek        bool // the user showed the sidebar although the AI panel collapses it (this session)
 	notifyEnabled      bool
 
 	// How macOS shows MailCove's notifications, for the settings (notify_settings.go).
@@ -528,9 +529,10 @@ type App struct {
 	// Compact keyboard shortcuts dialog (h, "? Shortcuts" in the footer).
 	shortcutsOpen bool
 
-	// AI Assistant: the open mail is the chat's context unless the user detached it (global
-	// mailbox & calendar mode) with the × on its context chip.
-	copilotDetached bool
+	// AI Assistant: the open mail is the chat's context unless the user detached that mail
+	// (global mailbox & calendar mode) with the × on its context chip; opening another mail
+	// attaches it again.
+	copilotDetachedID string
 
 	// Notifications & SSE deduplication (UI thread)
 	seenMails      map[string]bool

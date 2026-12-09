@@ -196,27 +196,25 @@ func (a *App) renderInspectorActionBar(msg *backend.MessageDetail) {
 // inspectorMoreMenu fills the reading pane's ⋯ menu.
 func (a *App) inspectorMoreMenu(m *ui.Menu, msg *backend.MessageDetail) {
 	ctx := context.Background()
-	if !a.isPhone() {
-		// The view mode lives here on the desktop (the phone keeps its switch above the body).
-		fromHTML := a.readerBody.MsgID != msg.ID || a.readerBody.FromHTML
-		mode := a.readerMode()
-		m.Item(a.tr("Ansicht", "View mode")).Disabled(true)
-		if fromHTML {
-			m.Item(a.tr("Formatiert", "Formatted")).Radio(mode == 0).OnClick(func() {
-				a.setReaderMode(ctx, msg, 0)
-				a.notifyUI()
-			})
-		}
-		m.Item(a.tr("Nur Text", "Plain text")).Radio(mode == 1 || (!fromHTML && mode == 0)).OnClick(func() {
-			a.setReaderMode(ctx, msg, 1)
+	// The view mode (the phone's ⋯ sheet offers it too).
+	fromHTML := a.readerBody.MsgID != msg.ID || a.readerBody.FromHTML
+	mode := a.readerMode()
+	m.Item(a.tr("Ansicht", "View mode")).Disabled(true)
+	if fromHTML {
+		m.Item(a.tr("Formatiert", "Formatted")).Radio(mode == 0).OnClick(func() {
+			a.setReaderMode(ctx, msg, 0)
 			a.notifyUI()
 		})
-		m.Item(a.tr("Quelltext", "View source")).Radio(mode == 2).OnClick(func() {
-			a.setReaderMode(ctx, msg, 2)
-			a.notifyUI()
-		})
-		m.Separator()
 	}
+	m.Item(a.tr("Nur Text", "Plain text")).Radio(mode == 1 || (!fromHTML && mode == 0)).OnClick(func() {
+		a.setReaderMode(ctx, msg, 1)
+		a.notifyUI()
+	})
+	m.Item(a.tr("Quelltext", "View source")).Radio(mode == 2).OnClick(func() {
+		a.setReaderMode(ctx, msg, 2)
+		a.notifyUI()
+	})
+	m.Separator()
 	m.Item(a.tr("Mail übersetzen", "Translate email")).OnClick(func() {
 		defer a.notifyUI()
 		a.RunInspectorAI(ctx, "translate")
@@ -226,7 +224,7 @@ func (a *App) inspectorMoreMenu(m *ui.Menu, msg *backend.MessageDetail) {
 		a.PrintSelectedMessage(ctx)
 	})
 	m.Submenu(a.tr("KI-Aktionen", "AI actions"), func(sm *ui.Menu) {
-		sm.Item(a.tr("Zusammenfassen", "Summarize")).OnClick(func() {
+		sm.Item(a.tr("Zusammenfassen", "Summarize")).Shortcut(ui.Shift, ui.KeyS).OnClick(func() {
 			defer a.notifyUI()
 			a.RunInspectorAI(ctx, "summarize")
 		})

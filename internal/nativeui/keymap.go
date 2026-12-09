@@ -217,6 +217,14 @@ func (a *App) handleShortcuts() {
 			a.starKey(ctx)
 			a.notifyUI()
 		})
+		// ⇧S summarizes the open mail with AI (the card above the mail); the AI actions live in
+		// the reading toolbar's ⋯ menu.
+		singleKey(ui.Shift, ui.KeyS, func() {
+			if a.selectedMsg != nil && isMailNav(a.navID) {
+				a.RunInspectorAI(ctx, "summarize")
+				a.notifyUI()
+			}
+		})
 		singleKey(0, ui.KeyU, func() {
 			a.readKey(ctx)
 			a.notifyUI()
