@@ -1818,7 +1818,12 @@ func (a *App) RenderComposeWindow() {
 		if a.uiTheme != nil && a.uiTheme.theme != nil {
 			c.SetTheme(a.uiTheme.theme)
 		}
-		if a.composeOpen && a.composeBaseline == "" {
+		if !a.composeOpen {
+			// The desktop keeps a prewarmed, hidden compose window (prewarmCompose): nothing to
+			// show, and no editor host use that would move its WebView to the main window.
+			return
+		}
+		if a.composeBaseline == "" {
 			a.composeBaseline = a.composeSnapshot()
 		}
 		ui.Shortcut(0, ui.KeyEscape, func() {

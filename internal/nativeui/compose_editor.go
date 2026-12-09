@@ -159,6 +159,9 @@ func buildComposeEditorInitialHTMLWithSig(topPlain, sigBlockHTML string, sigBelo
 
 // NotifyComposeDirty schedules a debounced read of the HTML editor so composeSnapshot & Draft guards stay fresh.
 func (a *App) NotifyComposeDirty() {
+	if !a.composeOpen {
+		return // e.g. the prewarmed editor page of the hidden spare compose window
+	}
 	a.composeEditorDirty = true
 	a.composeDirtyAt = time.Now()
 	a.composeSyncSeq++
