@@ -199,7 +199,7 @@ func TestMailBodyRendersHeadless(t *testing.T) {
 	tt := ui.NewTester(app.RenderMain, 1380, 1400)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"Acme SDK Release Data Center (2.0.0)", "Your weekly content recommendations", "2 Bilder nicht geladen", "Formatiert"} {
+	for _, want := range []string{"Acme SDK Release Data Center (2.0.0)", "Your weekly content recommendations", "2 Bilder nicht geladen", "Weitere Aktionen"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("rendered body lacks %q; texts:\n%s", want, texts)
 		}
@@ -214,18 +214,23 @@ func TestMailBodyRendersHeadless(t *testing.T) {
 		t.Errorf("escaped text should show literally; texts:\n%s", texts)
 	}
 
-	// The text version.
-	if err := tt.Click("Text"); err != nil {
-		t.Fatal(err)
+	// The text version, from the toolbar's ⋯ menu; the chip above the body leads back.
+	for _, step := range []string{"Weitere Aktionen", "Nur Text"} {
+		if err := tt.Click(step); err != nil {
+			t.Fatalf("click %q: %v", step, err)
+		}
+		tt.Frame()
 	}
-	tt.Frame()
 	if !app.readerPlain || !tt.HasText("Plain version") || tt.HasText("Your weekly content recommendations") {
 		t.Fatalf("text version expected, plain=%v texts=%v", app.readerPlain, tt.Texts())
 	}
-	if err := tt.Click("Formatiert"); err != nil {
+	if err := tt.Click("Textansicht"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	if app.readerPlain || app.readerSource {
+		t.Fatalf("the view chip must lead back to the formatted mail, plain=%v source=%v", app.readerPlain, app.readerSource)
+	}
 
 	// A click into the body text keeps j working.
 	r, ok := tt.Find("Your weekly content recommendations")
@@ -257,11 +262,13 @@ func TestMailSourceViewShowsHeadersAndRawPlaintext(t *testing.T) {
 	tt := ui.NewTester(app.RenderMain, 1380, 1400)
 	tt.Frame()
 
-	// Switch to Quelltext (Source) view via the segmented button.
-	if err := tt.Click("Quelltext"); err != nil {
-		t.Fatalf("click Quelltext: %v (texts=%v)", err, tt.Texts())
+	// Switch to Quelltext (Source) view via the toolbar's ⋯ menu.
+	for _, step := range []string{"Weitere Aktionen", "Quelltext"} {
+		if err := tt.Click(step); err != nil {
+			t.Fatalf("click %q: %v (texts=%v)", step, err, tt.Texts())
+		}
+		tt.Frame()
 	}
-	tt.Frame()
 	if !app.readerSource {
 		t.Fatal("expected readerSource=true after clicking Quelltext")
 	}
@@ -283,11 +290,13 @@ func TestMailSourceViewShowsHeadersAndRawPlaintext(t *testing.T) {
 		t.Errorf("headers-only filtered view unexpected; texts:\n%s", texts)
 	}
 
-	// Return to Formatiert cleanly.
-	if err := tt.Click("Formatiert"); err != nil {
-		t.Fatalf("click Formatiert: %v", err)
+	// Return to Formatiert cleanly through the menu.
+	for _, step := range []string{"Weitere Aktionen", "Formatiert"} {
+		if err := tt.Click(step); err != nil {
+			t.Fatalf("click %q: %v", step, err)
+		}
+		tt.Frame()
 	}
-	tt.Frame()
 	if app.readerSource || app.readerPlain {
 		t.Fatalf("expected Formatiert mode restored, source=%v plain=%v", app.readerSource, app.readerPlain)
 	}

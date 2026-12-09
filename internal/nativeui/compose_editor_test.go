@@ -298,8 +298,9 @@ func TestVersionDisplayedInUIAndCSVPreview(t *testing.T) {
 		app.renderToolbar()
 	}, 1280, 120)
 	tt.Frame()
-	if !tt.HasText("MailCove") || !tt.HasText("v0.7.13") {
-		t.Fatalf("expected MailCove + v0.7.13 in toolbar, texts=%v", tt.Texts())
+	// The version moved out of the top bar into the ☰ menu and the help dialog.
+	if !tt.HasText("MailCove") || tt.HasText("v0.7.13") || app.versionTag() != "v0.7.13" {
+		t.Fatalf("expected MailCove without version in toolbar (tag %q), texts=%v", app.versionTag(), tt.Texts())
 	}
 
 	app.applyComposeSuggestion("to", mailengine.RecipientSuggestion{DisplayName: "Bob", Email: "bob@example.com"})

@@ -34,56 +34,17 @@ func hintKeys(h []keyHint) string {
 	return strings.Join(keys, " ")
 }
 
-func TestFooterHintsFollowContext(t *testing.T) {
+// The shortcuts dialog never advertises write keys in read-only mode.
+func TestShortcutListHidesWriteKeysWhenReadOnly(t *testing.T) {
 	app, _, _ := keymapApp(t)
-
-	if got := hintKeys(app.footerHints()); got != "j/k x / c h" {
-		t.Fatalf("list hints = %q", got)
+	if got := hintKeys(app.shortcutList()); !strings.HasPrefix(got, "j / k") || !strings.Contains(got, "d / ⌫") {
+		t.Fatalf("shortcut list = %q", got)
 	}
-	app.selectedID = "m1"
-	if got := hintKeys(app.footerHints()); !strings.Contains(got, "r") || !strings.Contains(got, "d") || !strings.HasSuffix(got, "esc") {
-		t.Fatalf("message hints = %q", got)
-	}
-	app.SetMailChecked(1, true, false)
-	if got := hintKeys(app.footerHints()); !strings.HasPrefix(got, "x shift+x") || !strings.Contains(got, "q") {
-		t.Fatalf("selection hints = %q", got)
-	}
-
-	// Read-only hides every write key.
 	app.readOnly = true
-	for _, h := range app.footerHints() {
-		if h.Keys == "d/⌫" || h.Keys == "s" || h.Keys == "u" {
+	for _, h := range app.shortcutList() {
+		if h.Keys == "d / ⌫" || h.Keys == "e" || h.Keys == "s / u" || h.Keys == "v" {
 			t.Fatalf("read-only must not advertise %q", h.Keys)
 		}
-	}
-	app.readOnly = false
-
-	app.navID = "calendar"
-	if got := hintKeys(app.footerHints()); !strings.HasPrefix(got, "n ") {
-		t.Fatalf("calendar hints = %q", got)
-	}
-	app.helpOpen = true
-	if got := hintKeys(app.footerHints()); got != "esc" {
-		t.Fatalf("modal hints = %q", got)
-	}
-	app.helpOpen = false
-	app.engineReady = false
-	if got := hintKeys(app.footerHints()); !strings.HasPrefix(got, "⌘R") {
-		t.Fatalf("offline hints = %q", got)
-	}
-}
-
-func TestFitHintsDropsFromTheEnd(t *testing.T) {
-	h := []keyHint{{"j/k", "next/prev"}, {"r", "reply"}, {"esc", "back"}}
-	if got := fitHints(h, 10000); len(got) != 3 {
-		t.Fatalf("all hints must fit, got %d", len(got))
-	}
-	first := estimateHintWidth(h[0])
-	if got := fitHints(h, first+1); len(got) != 1 || got[0].Keys != "j/k" {
-		t.Fatalf("only the first hint fits, got %+v", got)
-	}
-	if got := fitHints(h, 1); len(got) != 0 {
-		t.Fatalf("nothing fits, got %+v", got)
 	}
 }
 
@@ -100,8 +61,8 @@ func TestSingleKeysDriveTheListHeadless(t *testing.T) {
 		tt.Frame()
 	}
 
-	if !tt.HasText("Auswählen") || !tt.HasText("Verbunden (IMAP)") {
-		t.Fatalf("footer with status and list hints expected, texts=%v", tt.Texts())
+	if !tt.HasText("Auswählen") || !(tt.HasExactText("Verbunden") || tt.HasText("Stand ")) || !tt.HasText("Kürzel") {
+		t.Fatalf("footer with status and the shortcuts button expected, texts=%v", tt.Texts())
 	}
 
 	press(0, ui.KeyJ)
@@ -361,7 +322,7 @@ func TestAppMenuTogglesSidebarHeadless(t *testing.T) {
 	app, loop, _ := keymapApp(t)
 	tt := ui.NewTester(app.RenderMain, 1380, 860)
 	tt.Frame()
-	if err := tt.Click("Menü"); err != nil {
+	if err := tt.Click("Menü & Einstellungen"); err != nil {
 		t.Fatalf("menu button: %v", err)
 	}
 	loop.drain()
@@ -381,7 +342,7 @@ func TestAppMenuTogglesSidebarHeadless(t *testing.T) {
 	}
 
 	// Language moved from the toolbar into a submenu.
-	for _, step := range []string{"Menü", "Sprache", "English"} {
+	for _, step := range []string{"Menü & Einstellungen", "Sprache", "English"} {
 		if err := tt.Click(step); err != nil {
 			t.Fatalf("click %q: %v (texts=%v)", step, err, tt.Texts())
 		}

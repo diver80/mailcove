@@ -155,6 +155,14 @@ func TestCaptureDesignReviewScreenshots(t *testing.T) {
 	ttPhone := ui.NewTester(appPhone.RenderMain, 390, 844)
 	ttPhone.SetScale(1.5)
 	savePNG("08_phone_mail_dark.png", ttPhone)
+
+	// 9. AI Assistant with an empty chat (suggestions + mail context chip), Light
+	appSugg := designReviewApp(t, "diver-light")
+	appSugg.showCopilot = true
+	appSugg.chatEntries = nil
+	ttSugg := ui.NewTester(appSugg.RenderMain, 1440, 860)
+	ttSugg.SetScale(1.5)
+	savePNG("09_copilot_suggestions_light.png", ttSugg)
 }
 
 func designReviewApp(t *testing.T, preset string) *App {

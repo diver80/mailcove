@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Design
+- **Decluttered main window:** a narrow icon rail on the left holds Compose, Mail, Calendar, Contacts and Activity, plus the sidebar toggle and the ☰ menu. The top bar now shows only the MailCove title, the search field (with an embedded `⌘K` badge that opens the Command Palette), the account filter, Refresh and a single **✦ AI** toggle (`⌘J`, filled with the accent color while the panel is open). The version label, the workspace tabs and the separate `⌘K` button are gone; the version is in the ☰ menu and in Help.
+- **Reading toolbar:** one row of borderless icon groups (Reply · Reply All · Forward | Archive · Snooze · Move · Trash | Star) with a subtle hover (red for Trash, amber for Star); it no longer wraps when the AI panel is open. The ⋯ menu now holds the view mode (Formatted / Plain text / Source), Translate, Print and the AI actions; the Summarize and AI ▾ buttons are gone. A chip above the body leads back from the text or source view. Phones keep their view switch above the body.
+- **AI Assistant panel:** suggestions are a light, borderless list. A context chip above the input shows the open email and follows the selection; its × detaches it (the assistant then works with the whole mailbox & calendar) and "+ Attach current email" brings it back. Provider & model stay folded behind the model pill.
+- **Footer:** a status dot with the last sync time ("Synced 18:01"; the full status is its tooltip and spelled out only when something is wrong), sync errors, read-only and the checked count, and a **? Shortcuts** button that opens a compact shortcuts dialog (also `h`). The key legend is gone.
+
 ## 0.10.7 (2026-12-09)
 
 ### Fixes

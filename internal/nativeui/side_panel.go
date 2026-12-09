@@ -107,12 +107,12 @@ func sidePanelSectionLabel(text string) {
 	ui.Text(strings.ToUpper(text)).Style(s.FontSize(10.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 }
 
-// sidePanelSuggestion is a full-width, left-aligned action row with an icon, a label and an
-// optional muted hint (used for quick prompts / quick actions).
+// sidePanelSuggestion is a full-width, left-aligned, borderless action row with an icon, a
+// label and an optional muted hint (used for quick prompts / quick actions); only hovering
+// gives it a background.
 func (a *App) sidePanelSuggestion(key string, icon *ui.SVG, label, hint string, disabled bool, onClick func()) {
-	b := ui.Button("").Key(key).Style(s.Width(s.Fill), s.Padding(7, 10), s.Gap(10), s.Align(s.Center), s.Justify(s.Start), s.Radius(8), s.Background(s.Palette.
-		Background), s.BorderWidth(1), s.BorderColor(s.Palette.
-		Border)).Label(label)
+	b := ui.ButtonBase().Key(key).Style(s.Width(s.Fill), s.Padding(7, 10), s.Gap(10), s.Align(s.Center), s.Justify(s.Start), s.Radius(8),
+		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Disabled(s.Opacity(0.45))).Label(label)
 	if hint != "" {
 		b.Tooltip(hint)
 	}

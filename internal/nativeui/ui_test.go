@@ -343,7 +343,7 @@ func TestNativeUIRendersMainAndStatusWidgetHeadlessly(t *testing.T) {
 		t.Fatalf("expected language switched to en, got ui=%q cfg=%q", app.uiLang(), cur.Language)
 	}
 	tt.Frame()
-	if !tt.HasText("AI Assistant") || !tt.HasText("Focus (Unread & ★)") || !tt.HasText("AI ▾") || !tt.HasText("More actions") {
+	if !tt.HasText("AI Assistant") || !tt.HasText("Focus (Unread & ★)") || !tt.HasText("More actions") {
 		t.Fatalf("expected English main view labels; texts=%v", tt.Texts())
 	}
 	if !tt.HasText("Complete Missing Fields") || !tt.HasText("Import Contact") {

@@ -167,7 +167,16 @@ func (a *App) startModelLoad(ctx context.Context) {
 // SendCopilotPrompt starts an assistant run (UI thread). A second prompt is ignored while a
 // run is active.
 func (a *App) SendCopilotPrompt(ctx context.Context, prompt string) {
-	a.sendCopilotPrompt(ctx, prompt, a.selectedID)
+	a.sendCopilotPrompt(ctx, prompt, a.copilotContextID())
+}
+
+// copilotContextID is the mail the assistant gets as context: the open one, unless the user
+// detached it from the chat (global mailbox & calendar mode).
+func (a *App) copilotContextID() string {
+	if a.copilotDetached {
+		return ""
+	}
+	return a.selectedID
 }
 
 func (a *App) sendCopilotPrompt(ctx context.Context, prompt, selectedID string) {

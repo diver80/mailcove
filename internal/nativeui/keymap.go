@@ -14,7 +14,6 @@ import (
 	"context"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -55,7 +54,7 @@ func (a *App) modalOpen() bool {
 	}
 	return a.evDetailOpen || a.quickRuleOpen || a.calDelOpen || a.helpOpen || a.moveOpen ||
 		a.arch.open || a.settings.open || a.direct.open || a.subs.open || a.outboxOpen ||
-		a.attPreview.open || a.sendLater.open || a.cmdPaletteOpen()
+		a.attPreview.open || a.sendLater.open || a.shortcutsOpen || a.cmdPaletteOpen()
 }
 
 func (a *App) currentKeyContext() keyContext {
@@ -76,65 +75,6 @@ func (a *App) currentKeyContext() keyContext {
 		return keyCtxMessage
 	}
 	return keyCtxList
-}
-
-// footerHints returns the shortcut legend for the active context, most important first; the
-// footer drops entries from the end when the window is too narrow. Write actions are left out
-// in read-only mode, where their keys only report that the change is blocked.
-func (a *App) footerHints() []keyHint {
-	h := func(keys, de, en string) keyHint { return keyHint{Keys: formatShortcuts(keys), Label: a.tr(de, en)} }
-	ro := a.readOnly
-	var out []keyHint
-	switch a.currentKeyContext() {
-	case keyCtxModal:
-		if a.moveOpen {
-			out = append(out, h("↑/↓", "Ordner wählen", "choose folder"), h("↩", "Verschieben", "move"))
-		}
-		out = append(out, h("esc", "Schließen", "close"))
-	case keyCtxOffline:
-		out = append(out, h("⌘R", "Neu verbinden", "reconnect"), h("h", "Hilfe", "help"))
-	case keyCtxCalendar:
-		if !ro {
-			out = append(out, h("n", "Neuer Termin", "new event"))
-		}
-		out = append(out, h("c", "Verfassen", "compose"), h("⌘R", "Aktualisieren", "refresh"), h("⌘K", "Befehle", "commands"), h("h", "Hilfe", "help"))
-	case keyCtxContacts:
-		out = append(out, h("n", "Neuer Kontakt", "new contact"), h("c", "Verfassen", "compose"), h("⌘R", "Aktualisieren", "refresh"), h("⌘K", "Befehle", "commands"), h("h", "Hilfe", "help"))
-	case keyCtxActivity:
-		out = append(out, h("c", "Verfassen", "compose"), h("⌘R", "Aktualisieren", "refresh"), h("⌘K", "Befehle", "commands"), h("h", "Hilfe", "help"))
-	case keyCtxSelection:
-		out = append(out, h("x", "Markieren", "check"), h("shift+x", "Bereich", "range"), h("⌘A", "Alle", "all"))
-		if !ro {
-			out = append(out, h("e", "Archivieren", "archive"), h("d/⌫", "Papierkorb", "trash"), h("v", "Verschieben", "move"), h("u", "Gelesen", "mark read"), h("s", "Stern", "star"))
-		}
-		out = append(out, h("q", "Quick-Regel", "quick rule"), h("esc", "Auswahl aufheben", "clear"))
-	case keyCtxMessage:
-		out = append(out, h("j/k", "Nächste/Vorige", "next/prev"), h("r/a/f", "Antw./Alle/Weiterl.", "reply/all/fwd"))
-		if !ro {
-			out = append(out, h("e", "Archivieren", "archive"), h("d/⌫", "Papierkorb", "trash"), h("v", "Verschieben", "move"), h("s", "Stern", "star"), h("u", "Gelesen/Ungelesen", "read/unread"))
-		}
-		out = append(out, h("shift+j/k", "Scrollen", "scroll"), h("x", "Markieren", "check"), h("⌘K", "Befehle", "commands"), h("esc", "Zurück", "back"))
-	default:
-		out = append(out, h("j/k", "Auswählen", "select"), h("x", "Markieren", "check"), h("/", "Suchen", "search"), h("c", "Verfassen", "compose"), h("h", "Hilfe", "help"))
-	}
-	return out
-}
-
-// estimateHintWidth approximates the rendered width of one hint (keycap + label + gap) in DIPs.
-func estimateHintWidth(h keyHint) float32 {
-	return float32(utf8.RuneCountInString(h.Keys))*6.8 + 12 + float32(utf8.RuneCountInString(h.Label))*6.2 + 16
-}
-
-// fitHints keeps the leading hints that fit into avail DIPs.
-func fitHints(hints []keyHint, avail float32) []keyHint {
-	used := float32(0)
-	for i, h := range hints {
-		used += estimateHintWidth(h)
-		if used > avail {
-			return hints[:i]
-		}
-	}
-	return hints
 }
 
 // handleShortcuts registers the window's keyboard shortcuts for the active key context.
@@ -219,7 +159,7 @@ func (a *App) handleShortcuts() {
 			a.notifyUI()
 		})
 		singleKey(0, ui.KeyH, func() {
-			a.toggleHelp("shortcuts")
+			a.toggleShortcuts()
 			a.notifyUI()
 		})
 

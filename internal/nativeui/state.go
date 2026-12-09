@@ -525,6 +525,13 @@ type App struct {
 	helpOpen  bool
 	helpTopic string // "all", "overview", "local", "ai", "rules", "contacts", "shortcuts"
 
+	// Compact keyboard shortcuts dialog (h, "? Shortcuts" in the footer).
+	shortcutsOpen bool
+
+	// AI Assistant: the open mail is the chat's context unless the user detached it (global
+	// mailbox & calendar mode) with the × on its context chip.
+	copilotDetached bool
+
 	// Notifications & SSE deduplication (UI thread)
 	seenMails      map[string]bool
 	notifiedEvents map[string]bool
