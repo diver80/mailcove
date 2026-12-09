@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.10 (2026-12-09)
+
+### Fixes
+- **Android back gesture:** swiping back from an open mail (or any screen past the first) no longer stops a few pixels in with the list peeking out underneath; the system back button works again too. The window's Escape hook claimed Android's back before it reached the screen stack (fixed in `mygo v1.0.0-beta.10`, which MailCove now uses).
+
 ## 0.10.9 (2026-12-09)
 
 ### Design
