@@ -84,8 +84,8 @@ func TestRenderVideo(t *testing.T) {
 	)
 	v.click("KI")
 	v.hold(0.7)
-	v.hover("Zusammenfassen", 0.9)
-	v.clickVisual("Zusammenfassen", func() {
+	v.hover("Weitere Aktionen", 0.9)
+	v.clickVisual("Weitere Aktionen", func() {
 		app.inspectorSeq++
 		app.inspectorLoading = false
 		app.inspectorMode = "summarize"

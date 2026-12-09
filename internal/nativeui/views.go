@@ -95,7 +95,25 @@ func (a *App) renderMainBody(c *ui.Context, sz ui.Size) {
 
 	a.handleShortcuts()
 
-	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		a.renderNavRail()
+		ui.Divider()
+		a.renderMainColumn(sz)
+	})
+
+	if !a.detachedAuxWindows {
+		a.guardComposeClose()
+		a.renderComposeModal()
+		a.guardComposeClose()
+	}
+	a.renderDialogs()
+	a.maybePersistLayoutSplits()
+}
+
+// renderMainColumn is everything right of the icon rail: the top bar, the sidebar, the
+// workspace with the AI panel, and the status bar.
+func (a *App) renderMainColumn(sz ui.Size) {
+	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill)).Children(func() {
 		a.renderToolbar()
 		ui.Divider()
 
@@ -109,11 +127,11 @@ func (a *App) renderMainBody(c *ui.Context, sz ui.Size) {
 			}
 
 			if a.showCopilot {
-				w := sz.Width
+				w := sz.Width - navRailWidth
 				avail := w - a.sidebarWidth()
 				if a.copilotSplit <= 0 {
 					if w > 660 {
-						a.copilotSplit = max(420, avail-380)
+						a.copilotSplit = max(420, avail-350)
 					} else {
 						a.copilotSplit = 540
 					}
@@ -139,14 +157,6 @@ func (a *App) renderMainBody(c *ui.Context, sz ui.Size) {
 		ui.Divider()
 		a.renderFooter()
 	})
-
-	if !a.detachedAuxWindows {
-		a.guardComposeClose()
-		a.renderComposeModal()
-		a.guardComposeClose()
-	}
-	a.renderDialogs()
-	a.maybePersistLayoutSplits()
 }
 
 func (a *App) renderComposeContactPicker() {
@@ -234,6 +244,7 @@ func (a *App) renderDialogs() {
 	a.renderSettingsModal()
 	a.renderDirectModal()
 	a.renderHelpModal()
+	a.renderShortcutsModal()
 	a.renderCommandPalette()
 }
 
@@ -247,12 +258,6 @@ func (a *App) themeLabelList() []string {
 
 func (a *App) renderSidebar() {
 	ui.Column().Style(style.Width(a.sidebarWidth()), style.Height(style.Fill), style.Background(style.Palette.Surface), style.NoShrink(true)).Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Padding(10, 10, 4, 10)).Children(func() {
-			iconLabelBtn("sb-compose", iconCompose, a.tr("Neue E-Mail", "New Email"), true, a.tr("Neue E-Mail verfassen (c / ⌘N)", "Compose new email (c / ⌘N)")).Style(style.Width(style.Fill)).OnClick(func() {
-				a.OpenComposeNew()
-				a.notifyUI()
-			})
-		})
 		// While a search shows its results, it has its own entry on top and is the selected one:
 		// any other entry ends the search and opens, even the one the search started from.
 		searching := a.searchActive()
@@ -1074,244 +1079,7 @@ func (a *App) renderMessageInspector() {
 
 		renderMailPane := func() {
 			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-				// Sticky clean action bar above scroll area
-				ui.Row().Key("insp-action-bar").Style(style.Width(style.Fill), style.Padding(7, 16), style.Gap(5), style.Wrap(true), style.Align(style.Center), style.Background(style.Palette.
-					Surface), style.BorderColor(style.Palette.
-					Border), style.NoShrink(true), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-					if a.isDraftsMessage(msg) {
-						// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
-						iconLabelBtn("", iconPen, a.tr("Entwurf weiterbearbeiten", "Edit Draft"), true, a.tr("Gespeicherten Entwurf im Editor öffnen", "Open saved draft in compose editor")).OnClick(func() {
-							a.OpenComposeFromDraft(msg)
-						})
-						ui.Box().Style(style.Width(1), style.Height(18), style.Background(style.Palette.Border), style.Margin(0, 2))
-					}
-					// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
-					iconBtn("", iconReply, a.tr("Antworten (r)", "Reply (r)"), style.Color{}, false).OnClick(func() {
-						a.OpenComposeReply(msg, a.inspectorDraft)
-					})
-					// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
-					iconBtn("", iconReplyAll, a.tr("Allen antworten (a)", "Reply All (a)"), style.Color{}, false).OnClick(func() {
-						a.OpenComposeReplyAll(msg, a.inspectorDraft)
-					})
-					// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
-					iconBtn("", iconForward, a.tr("Weiterleiten (f)", "Forward (f)"), style.Color{}, false).OnClick(func() {
-						a.OpenComposeForward(msg)
-					})
-					ui.Box().Style(style.Width(1), style.Height(18), style.Background(style.Palette.Border), style.Margin(0, 2))
-					roTip := a.tr("Im Read-Only-Modus deaktiviert (Einstellungen → Konten)", "Disabled in read-only mode (Settings → Accounts)")
-					archTip := a.tr("Archivieren (e)", "Archive (e)")
-					if a.readOnly {
-						archTip = roTip
-					}
-					archBtn := iconBtn("insp-arch", iconArchive, archTip, style.Color{}, false)
-					if a.readOnly {
-						archBtn.Disabled(true)
-					} else {
-						archBtn.OnClick(func() {
-							defer a.notifyUI()
-							a.performMessageAction(context.Background(), msg.ID, backend.MessageActionsRequest{Archive: true}, a.tr("Archiviert", "Archived"), a.neighborAfterRemoval(msg.ID))
-						})
-					}
-					if !a.readOnly {
-						snoozeClr := style.Color{}
-						snoozeActive := msg.SnoozedUntil > time.Now().Unix()
-						if snoozeActive {
-							snoozeClr = style.Palette.Accent
-						}
-						snzBtn := iconBtn("insp-snz", iconClock, a.tr("Zurückstellen", "Snooze"), snoozeClr, snoozeActive)
-						snzSig := a.watchedBoolSig(&a.actSnoozeOpen, true)
-						snzBtn.OnClick(func() {
-							next := !snzSig.Peek()
-							a.actSnoozeOpen = next
-							snzSig.Set(next)
-						})
-						ui.Popover(snzBtn, snzSig, func(panel ui.Element) {
-							a.renderSnoozeMenuContent(msg.ID, msg.SnoozedUntil, func() {
-								a.actSnoozeOpen = false
-								snzSig.Set(false)
-							})
-						})
-					}
-					moveTip := a.tr("Verschieben nach… (v)", "Move to… (v)")
-					if a.readOnly {
-						moveTip = roTip
-					}
-					moveBtn := iconBtn("insp-move", iconFolderInput, moveTip, style.Color{}, false)
-					if a.readOnly {
-						moveBtn.Disabled(true)
-					} else {
-						moveBtn.OnClick(func() {
-							a.OpenMovePicker()
-							a.notifyUI()
-						})
-					}
-					trashTip := a.tr("In Papierkorb verschieben (d)", "Move to Trash (d)")
-					if a.isTrashFolder(msg.FolderID) {
-						trashTip = a.tr("Endgültig löschen (d)", "Delete permanently (d)")
-					}
-					if a.readOnly {
-						trashTip = roTip
-					}
-					trashBtn := iconBtn("insp-trash", iconTrash, trashTip, style.Palette.Danger, false)
-					if a.readOnly {
-						trashBtn.Disabled(true)
-					} else {
-						trashBtn.OnClick(func() {
-							a.trashMails(context.Background(), nil, msg.ID)
-							a.notifyUI()
-						})
-					}
-					starIcon := iconStar
-					starTip := a.tr("Mit Stern markieren", "Add star") + " (s)"
-					starClr := style.Color{}
-					targetFlag := true
-					if msg.Flagged {
-						starIcon = iconStarFilled
-						starTip = a.tr("Markierung entfernen", "Remove star") + " (s)"
-						starClr = style.Palette.Warning
-						targetFlag = false
-					}
-					if a.readOnly {
-						starTip = roTip
-					}
-					starBtn := iconBtn("insp-star", starIcon, starTip, starClr, msg.Flagged)
-					if a.readOnly {
-						starBtn.Disabled(true)
-					} else {
-						starBtn.OnClick(func() {
-							defer a.notifyUI()
-							a.PerformMessageAction(context.Background(), msg.ID, backend.MessageActionsRequest{Flagged: &targetFlag}, a.tr("Markierung aktualisiert", "Star updated"))
-						})
-					}
-					if a.isDirectMode() && !a.readOnly && a.isJunkMessage(msg) {
-						iconLabelBtn("insp-not-spam", iconCheck, a.tr("Kein Spam", "Not Spam"), false, a.tr("Aus Spam-Ordner zurück in den Posteingang verschieben", "Move out of Spam back to Inbox")).OnClick(func() {
-							defer a.notifyUI()
-							a.MarkMailNotSpam(context.Background(), msg.ID)
-						})
-					}
-
-					ui.Spacer()
-
-					ui.Row().Style(style.Gap(4), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-						if a.preview.open {
-							togglePillBtn("insp-preview", iconLink, a.tr("Web-Vorschau", "Web Preview"), true, a.tr("Eingebettete Browser-Vorschau schließen", "Close embedded browser preview")).OnClick(func() {
-								a.ToggleWebPreview()
-								a.notifyUI()
-							})
-						}
-
-						iconLabelBtn("insp-sum", iconSparkles, a.tr("Zusammenfassen", "Summarize"), false, a.tr("Thread per KI zusammenfassen", "Summarize thread with AI")).Style(style.Padding(4, 9)).OnClick(func() {
-							defer a.notifyUI()
-							a.RunInspectorAI(context.Background(), "summarize")
-						})
-						iconBtn("insp-tr", iconGlobe, a.tr("Übersetzen", "Translate"), style.Color{}, false).OnClick(func() {
-							defer a.notifyUI()
-							a.RunInspectorAI(context.Background(), "translate")
-						})
-
-						iconLabelBtn("insp-ai-menu", iconSparkles, a.tr("KI ▾", "AI ▾"), false, a.tr("KI-Aktionen für diese Mail (Zusammenfassen, Übersetzen, Antwort-Entwurf, Termin, Kontakte)", "AI actions for this email (Summarize, Translate, Draft reply, Event, Contacts)")).PopoverMenuButton(func(m *ui.Menu) {
-							m.Item(a.tr("Zusammenfassen", "Summarize")).OnClick(func() {
-								defer a.notifyUI()
-								a.RunInspectorAI(context.Background(), "summarize")
-							})
-							m.Item(a.tr("Übersetzen", "Translate")).OnClick(func() {
-								defer a.notifyUI()
-								a.RunInspectorAI(context.Background(), "translate")
-							})
-							m.Item(a.tr("Antwort-Entwurf erstellen", "Draft reply")).OnClick(func() {
-								defer a.notifyUI()
-								a.RunInspectorAI(context.Background(), "draft_reply")
-							})
-							m.Item(a.tr("Termin erkennen", "Extract event")).OnClick(func() {
-								defer a.notifyUI()
-								a.RunInspectorAI(context.Background(), "extract_events")
-							})
-							m.Item(a.tr("Kontakte erkennen", "Extract contacts")).OnClick(func() {
-								defer a.notifyUI()
-								a.RunInspectorAI(context.Background(), "extract_contacts")
-							})
-							m.Separator()
-							m.Item(a.tr("Im KI-Assistent fragen…", "Ask AI Assistant…")).Shortcut(ui.Cmd, ui.KeyJ).OnClick(func() {
-								a.showCopilot = true
-								a.persistLayoutPrefs()
-								a.SendCopilotPrompt(context.Background(), a.tr(
-									"Fasse die aktuell ausgewählte Mail zusammen und schlage die nächste sinnvolle Aktion oder einen Antwort-Entwurf vor.",
-									"Summarize the currently selected email and suggest the next best action or reply draft.",
-								))
-								a.notifyUI()
-							})
-						})
-
-						iconBtn("insp-more", iconDots, a.tr("Weitere Aktionen", "More actions"), style.Color{}, false).PopoverMenuButton(func(m *ui.Menu) {
-							readLbl := a.tr("Als gelesen markieren", "Mark as read")
-							targetRead := true
-							if !msg.Unread {
-								readLbl = a.tr("Als ungelesen markieren", "Mark as unread")
-								targetRead = false
-							}
-							m.Item(readLbl).OnClick(func() {
-								defer a.notifyUI()
-								a.PerformMessageAction(context.Background(), msg.ID, backend.MessageActionsRequest{Read: &targetRead}, a.tr("Lesestatus aktualisiert", "Read status updated"))
-							})
-							if !a.readOnly && a.isDirectMode() && !a.isJunkMessage(msg) {
-								m.Item(a.tr("Als Spam markieren", "Mark as Spam")).OnClick(func() {
-									defer a.notifyUI()
-									a.MarkMailSpam(context.Background(), msg.ID)
-								})
-							}
-							if unsubHTTPS, unsubMailto, _ := parseUnsubscribeTargets(msg); unsubHTTPS != "" || unsubMailto != "" {
-								m.Item(a.tr("Vom Newsletter abmelden", "Unsubscribe from newsletter")).OnClick(func() {
-									a.PerformUnsubscribe(context.Background(), msg)
-								})
-							}
-							m.Separator()
-							prevLbl := a.tr("Web-Vorschau ein/aus", "Toggle Web Preview")
-							if len(a.preview.links) > 0 && !a.preview.open {
-								prevLbl = fmt.Sprintf("%s (%d)", a.tr("Web-Vorschau öffnen", "Open Web Preview"), len(a.preview.links))
-							}
-							m.Item(prevLbl).Checked(a.preview.open).OnClick(func() {
-								a.ToggleWebPreview()
-								a.notifyUI()
-							})
-							m.Item(a.tr("Filterregel erstellen…", "Create filter rule…")).OnClick(func() {
-								a.OpenQuickRuleWizard()
-								a.notifyUI()
-							})
-							m.Separator()
-							m.Item(a.tr("Mail inkl. Bildern kopieren", "Copy email with images")).OnClick(func() {
-								defer a.notifyUI()
-								a.CopyMessageWithImages(context.Background(), msg)
-							})
-							m.Item(a.tr("Drucken", "Print")).Shortcut(ui.Cmd, ui.KeyP).OnClick(func() {
-								defer a.notifyUI()
-								a.PrintSelectedMessage(context.Background())
-							})
-							if a.isDirectMode() {
-								m.Item(a.tr("Als .eml speichern", "Save as .eml")).OnClick(func() {
-									a.SaveSelectedMessageEML(context.Background())
-								})
-							}
-							m.Submenu(a.tr("Unterhaltung öffnen in", "Open conversation in"), func(sm *ui.Menu) {
-								sm.Item(a.tr("Claude Code (Terminal)", "Claude Code (terminal)")).OnClick(func() {
-									a.OpenConversationIn(context.Background(), msg, handoffClaudeCode)
-								})
-								sm.Item(a.tr("Antigravity (App)", "Antigravity (app)")).OnClick(func() {
-									a.OpenConversationIn(context.Background(), msg, handoffAntigravity)
-								})
-								sm.Item(a.tr("Antigravity-Agent (Terminal)", "Antigravity agent (terminal)")).OnClick(func() {
-									a.OpenConversationIn(context.Background(), msg, handoffAgy)
-								})
-								sm.Item(a.tr("Claude (App, über Zwischenablage)", "Claude (app, via clipboard)")).OnClick(func() {
-									a.OpenConversationIn(context.Background(), msg, handoffClaudeApp)
-								})
-								sm.Separator()
-								sm.Item(a.tr("Als Markdown kopieren", "Copy as Markdown")).OnClick(func() {
-									a.OpenConversationIn(context.Background(), msg, handoffCopy)
-								})
-							})
-						})
-					})
-				})
+				a.renderInspectorActionBar(msg)
 
 				ui.ScrollView().Key("insp-scroll").TrackScroll(ensureScroll(&a.widgets.inspectorScroll)).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 					ui.Column().Style(style.Width(style.Fill), style.Padding(20, 24), style.Gap(14)).Children(func() {
@@ -3286,7 +3054,7 @@ func (a *App) renderHelpModal() {
 						helpSection(iconSparkles, style.Palette.Accent,
 							a.tr("2. Wann KI & Tokens verwendet werden (Explizite Aktionen)", "2. When AI & Tokens Are Used (User-Triggered Actions)"),
 							[]string{
-								a.tr("• Einheitliches KI-Dock rechts: „Zusammenfassen“, „Übersetzen“, „Antwort-Entwurf“, „Termin“ & „Kontakte“ öffnen rechts im KI-Dock; in „Neue E-Mail“ / „Antworten“ sitzt ✨ KI-Hilfe ebenfalls rechts neben dem Editor. Schnellantwort-„Vorschläge“ starten nur nach Klick.", "• Consistent right-side AI dock: “Summarize”, “Translate”, “Draft reply”, “Event”, and “Contacts” appear in the right AI dock; in Compose/Reply, ✨ AI Assist docks beside the editor. Quick-Reply “Suggestions” run on click only."),
+								a.tr("• Ein KI-Schalter: ✦ KI oben rechts (⌘J) öffnet den KI-Assistenten rechts. Er bekommt die geöffnete Mail als Kontext (Chip über dem Eingabefeld; × = ganzes Postfach & Kalender). „Übersetzen“ und die KI-Aktionen (Zusammenfassen, Antwort-Entwurf, Termin, Kontakte) stehen im ⋯-Menü der Mail; in „Neue E-Mail“ / „Antworten“ sitzt ✨ KI-Hilfe rechts neben dem Editor. Schnellantwort-„Vorschläge“ starten nur nach Klick.", "• One AI trigger: ✦ AI at the top right (⌘J) opens the AI Assistant on the right. It gets the open email as context (chip above its input; × = whole mailbox & calendar). “Translate” and the AI actions (Summarize, Draft reply, Event, Contacts) are in the email's ⋯ menu; in Compose/Reply, ✨ AI Assist docks beside the editor. Quick-Reply “Suggestions” run on click only."),
 								a.tr("• Datenschutz-Grenze: Verschlüsselte (S/MIME / OpenPGP) und im Klartext entschlüsselte Mails werden niemals an ein KI-Modell oder MCP gesendet.", "• Privacy boundary: Encrypted (S/MIME / OpenPGP) and locally decrypted emails are never sent to any AI model or MCP."),
 								a.tr("• Quick-Regel optional: Nur ein Klick auf „Mit KI verfeinern“ im Assistenten nutzt das Modell für komplexe Betreff-Muster.", "• Quick Rule optional: only clicking “Refine with AI” inside the wizard uses the model for complex patterns."),
 								a.tr("• KI-Assistent & Schreib-Vorschläge: „Briefing“ und Chat nutzen das gewählte Modell; schreibende Aktionen (Entwurf speichern, Termin anlegen, Gelesen, Stern, Verschieben/Archiv) zeigen vorab einen Vorschlag und laufen erst nach Klick. Mails sendet die KI nie.", "• AI Assistant & write proposals: “Briefing” and chat use your selected model; write actions (save draft, create event, read, star, move/archive) always preview first and require your click. AI never sends emails."),

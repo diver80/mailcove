@@ -134,7 +134,7 @@ func (a *App) renderCopilotModelSettings() {
 func (a *App) renderCopilotSuggestions() {
 	busy := a.chatStreaming
 	ui.Column().Key("cp-sugg").Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
-		if a.selectedMsg != nil {
+		if a.selectedMsg != nil && !a.copilotDetached {
 			a.sidePanelSuggestion("qp-sel", iconMail, a.tr("Diese Mail", "This email"),
 				a.tr("Zusammenfassen und nächsten Schritt vorschlagen", "Summarize and suggest the next step"), busy, func() {
 					a.SendCopilotPrompt(context.Background(), a.tr(
@@ -274,6 +274,7 @@ func (a *App) renderCopilotChat(phone bool) {
 		SendTip:     a.tr("Nachricht senden (⌘Enter)", "Send message (⌘Enter)"),
 		Hint:        hint,
 		Above: func() {
+			a.renderCopilotMailChip()
 			checkedCount := len(a.CheckedMessageIDs())
 			if checkedCount == 0 {
 				return
@@ -292,6 +293,58 @@ func (a *App) renderCopilotChat(phone bool) {
 		OnSubmit: func(bool) {
 			a.SendCopilotPrompt(context.Background(), a.chatInput)
 		},
+	})
+}
+
+// renderCopilotMailChip shows which mail the assistant gets as context, right above its input:
+// the open mail's subject (it follows the selection) with an × that detaches it, switching the
+// chat to the whole mailbox & calendar, and then a pill that attaches the open mail again.
+func (a *App) renderCopilotMailChip() {
+	msg := a.selectedMsg
+	if msg == nil || !isMailNav(a.navID) {
+		return
+	}
+	if a.copilotDetached {
+		lbl := a.tr("+ Aktuelle Mail anhängen", "+ Attach current email")
+		b := ui.ButtonBase().Key("cp-ctx-attach").Style(s.Padding(3, 9), s.Radius(6), s.Align(s.Center), s.TextColor(s.Palette.TextMuted),
+			s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+			s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text))).
+			Label(lbl).Tooltip(a.tr("Die geöffnete Mail wieder als Kontext mitgeben", "Give the open email to the assistant as context again"))
+		b.Children(func() {
+			ui.Text(lbl).Style(s.FontSize(11), s.SingleLine(true))
+		})
+		b.OnClick(func() {
+			a.copilotDetached = false
+			a.notifyUI()
+		})
+		return
+	}
+	subj := strings.TrimSpace(msg.Subject)
+	if subj == "" {
+		subj = a.tr("(Kein Betreff)", "(No Subject)")
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+		a.renderCopilotMailChipBody(subj)
+	})
+}
+
+func (a *App) renderCopilotMailChipBody(subj string) {
+	ui.Row().Key("cp-ctx-mail").Style(s.Shrink(1), s.MinWidth(0), s.Align(s.Center), s.Gap(6), s.Padding(3, 4, 3, 8), s.Radius(6),
+		s.Background(withAlpha(s.Palette.Accent, 0.12)), s.BorderWidth(1), s.BorderColor(withAlpha(s.Palette.Accent, 0.35))).
+		Label(a.tr("Mail-Kontext: ", "Email context: ") + subj).Children(func() {
+		ui.Icon(iconMail).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.Accent), s.NoShrink(true))
+		ui.Text(subj).Style(s.FontSize(11), s.TextColor(s.Palette.Accent), s.SingleLine(true), s.Shrink(1), s.MinWidth(0)).Tooltip(subj)
+		x := ui.ButtonBase().Key("cp-ctx-detach").Style(s.Width(18), s.Height(18), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+			s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(withAlpha(s.Palette.Accent, 0.2)), s.TextColor(s.Palette.Text))).
+			Label(a.tr("Mail-Kontext entfernen", "Detach email context")).
+			Tooltip(a.tr("Mail-Kontext entfernen – der Assistent arbeitet dann mit dem ganzen Postfach & Kalender", "Detach the email – the assistant then works with the whole mailbox & calendar"))
+		x.Children(func() {
+			ui.Icon(iconX).Style(s.Width(11), s.Height(11))
+		})
+		x.OnClick(func() {
+			a.copilotDetached = true
+			a.notifyUI()
+		})
 	})
 }
 

@@ -117,8 +117,9 @@ func TestDirectModeUIEndToEnd(t *testing.T) {
 	if _, ok := tt.Find("IMAP/SMTP-Konto verbinden"); !ok {
 		t.Fatalf("expected MailCove onboarding button")
 	}
-	if _, ok := tt.Find("Verbunden (IMAP)"); !ok {
-		t.Fatalf("expected Verbunden (IMAP) footer status")
+	// The footer shows "Verbunden" until the first sync, then "Stand HH:MM".
+	if !tt.HasExactText("Verbunden") && !tt.HasText("Stand ") {
+		t.Fatalf("expected a healthy footer status, texts=%v", tt.Texts())
 	}
 
 	// 2. Calendar workspace: Day default + persistence + Month/Week/Day/Agenda + Event Edit/Recurrence modal
