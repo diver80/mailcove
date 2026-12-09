@@ -89,14 +89,14 @@ func composeSignatureBlockHTML(sigPlain string) string {
 	}
 	styled := mailengine.BuildStyledEmailHTML("\n\n-- \n" + sigPlain)
 	if styled == "" {
-		return `<div data-mdv-sig="1" style="margin-top:20px;padding-left:12px;border-left:3px solid #9d1140;font-size:12.5px;color:#57606a;">` +
+		return `<div data-mdv-sig="1" style="margin-top:20px;padding-left:12px;border-left:3px solid #9d1140;font-size:12.5px;color:#57606a;" class="signature">` +
 			strings.ReplaceAll(html.EscapeString(sigPlain), "\n", "<br>") + `</div>`
 	}
 	// Extract inner signature div produced by BuildStyledEmailHTML so the editor owns one clean block.
 	if idx := strings.Index(styled, `<div data-mdv-sig="1" style="margin-top:20px;`); idx >= 0 {
 		return strings.TrimSuffix(styled[idx:], `</body></html>`)
 	}
-	return `<div data-mdv-sig="1" style="margin-top:20px;padding-left:12px;border-left:3px solid #9d1140;font-size:12.5px;color:#57606a;">` +
+	return `<div data-mdv-sig="1" style="margin-top:20px;padding-left:12px;border-left:3px solid #9d1140;font-size:12.5px;color:#57606a;" class="signature">` +
 		strings.ReplaceAll(html.EscapeString(sigPlain), "\n", "<br>") + `</div>`
 }
 
@@ -413,6 +413,11 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
   #editor, #editor * { caret-color: var(--accent) !important; }
   #editor [data-mdv-user="1"] { min-height: 1.6em; }
   #editor p { margin: 0 0 0.75em 0; }
+  /* The size menu writes <font size>: show the sizes the sent mail gets (see fontPx below). */
+  #editor font[size="1"] { font-size: 11px; } #editor font[size="2"] { font-size: 12px; }
+  #editor font[size="3"] { font-size: 14px; } #editor font[size="4"] { font-size: 17px; }
+  #editor font[size="5"] { font-size: 20px; } #editor font[size="6"] { font-size: 24px; }
+  #editor font[size="7"] { font-size: 30px; }
   #editor p:last-child, #editor [data-mdv-user="1"] > p:last-child { margin-bottom: 0; }
   #editor div:not([data-mdv-user]):not([data-mdv-sig]):not([data-mdv-fwd]) { margin: 0; }
   #editor:focus { box-shadow: inset 0 0 0 1px var(--accent); }
@@ -1435,17 +1440,36 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
         el.removeAttribute('color');
       }
     });
+    // Font sizes in px: <font size> and CSS size keywords come out differently per client
+    // (Outlook turns size 4 into 13.5pt next to 10.5pt body text). Normal (3) is the body size.
+    const fontPx = { '1': '11px', '2': '12px', '3': '', '4': '17px', '5': '20px', '6': '24px', '7': '30px' };
+    const kwPx = { 'x-small': '11px', 'small': '12px', 'medium': '', 'large': '17px', 'x-large': '20px', 'xx-large': '24px', 'xxx-large': '30px' };
+    clone.querySelectorAll('font[size]').forEach((f) => {
+      const px = fontPx[String(f.getAttribute('size')).trim()];
+      f.removeAttribute('size');
+      if (px) f.style.fontSize = px;
+    });
+    clone.querySelectorAll('[style]').forEach((el) => {
+      const fs = String(el.style.fontSize || '').trim().toLowerCase();
+      if (Object.prototype.hasOwnProperty.call(kwPx, fs)) {
+        el.style.fontSize = kwPx[fs];
+        if (!el.getAttribute('style')) el.removeAttribute('style');
+      }
+    });
+    clone.querySelectorAll('font').forEach((f) => {
+      if (!f.attributes.length) f.replaceWith(...Array.from(f.childNodes));
+    });
     clone.querySelectorAll('table').forEach((t) => {
       if (t.closest('[data-mdv-sig="1"]') || t.closest('[data-mdv-fwd="1"]') || t.getAttribute('style')) return;
       t.setAttribute('style', 'border-collapse:collapse;border:1px solid #d0d7de;margin:8px 0;font-size:13.5px;');
       t.querySelectorAll('th').forEach((th) => {
         if (!th.getAttribute('style')) {
-          th.setAttribute('style', 'border:1px solid #d0d7de;padding:6px 10px;background:#f6f8fa;text-align:left;font-weight:600;color:#1f2328;');
+          th.setAttribute('style', 'border:1px solid #d0d7de;padding:6px 10px;background:rgba(127,127,127,0.12);text-align:left;font-weight:600;');
         }
       });
       t.querySelectorAll('td').forEach((td) => {
         if (!td.getAttribute('style')) {
-          td.setAttribute('style', 'border:1px solid #d0d7de;padding:6px 10px;vertical-align:top;color:#1f2328;');
+          td.setAttribute('style', 'border:1px solid #d0d7de;padding:6px 10px;vertical-align:top;');
         }
       });
     });
@@ -1469,11 +1493,14 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
     );
     userParas.forEach((p, idx) => {
       if (!p.getAttribute('style')) {
-        p.setAttribute('style', idx === userParas.length - 1 ? 'margin:0;' : 'margin:0 0 10px 0;');
+        // Size on every paragraph too: Outlook's Word engine does not reliably inherit the body's.
+        p.setAttribute('style', (idx === userParas.length - 1 ? 'margin:0;' : 'margin:0 0 10px 0;') + 'font-size:14px;line-height:1.55;');
       }
     });
-    const fullHTML = '<!doctype html><html><head><meta charset="utf-8"></head>' +
-      '<body style="margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.55;color:#1f2328;">' +
+    // No fixed text color: the recipient's client picks a legible one for light and dark mode.
+    const fullHTML = '<!doctype html><html><head><meta charset="utf-8">' +
+      '<meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"></head>' +
+      '<body style="margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.55;">' +
       clone.innerHTML + '</body></html>';
     return { html: fullHTML, text: (ed.innerText || '').trim() };
   };

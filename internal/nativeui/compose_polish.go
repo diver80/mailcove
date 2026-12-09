@@ -119,7 +119,7 @@ func composeSignatureBlockHTMLFromParts(plain, customHTML string) string {
 			if strings.Contains(safe, `data-mdv-sig="1"`) {
 				return safe
 			}
-			return `<div data-mdv-sig="1" style="margin-top:20px;font-size:12.5px;color:#57606a;">` + safe + `</div>`
+			return `<div data-mdv-sig="1" style="margin-top:20px;font-size:12.5px;color:#57606a;" class="signature">` + safe + `</div>`
 		}
 	}
 	return composeSignatureBlockHTML(stripSignatureDelim(plain))
