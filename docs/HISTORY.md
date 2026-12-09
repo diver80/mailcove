@@ -41,3 +41,4 @@ version range under “Polish & fixes”. Every detail is in the [CHANGELOG](../
 | 0.10.1 | Dec 7 | *Fixes & deps*: full CLDR Windows→IANA timezone table (~140 zones) + RFC 5545 `VTIMEZONE` fallback for Exchange/Teams invitations, and `mygo v1.0.0-beta.4` upgrade |
 | 0.10.2 | Dec 7 | *Deps & polish*: upgraded to `mygo v1.0.0-beta.5` (smooth virtual-list wheel scrolling, macOS frame-rate & nil-layer fixes, `PopoverMenu` contrast, Linux/Android stability) and zero-finding `mygo vet` theme hygiene |
 | 0.10.3 | Dec 9 | *Focus & paste*: no full UI rebuilds while typing (editor, autosave, undo-send), async recipient/attendee autocomplete with Enter-to-accept, paste as plain text (`⌘⇧V`), subscriptions partial index, compact list chips, `mygo v1.0.0-beta.8` |
+| 0.10.4 | Dec 9 | *Phone*: stable navigation during back swipes (no Router remake on rebuilds/keyboard), selectable mail text with Copy / Select All and word selection in the Text view, `mygo v1.0.0-beta.9` |
