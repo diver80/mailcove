@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.10.3 (2026-12-09)
+
+### Fixes
+- **Focus while typing:** keystrokes in the HTML editor, editor content sync, draft auto-save ticks and the undo-send countdown no longer rebuild the whole UI, so focus and caret stay where they are while composing (new `App.postUI` + fine-grained signals).
+- **Recipient & attendee autocomplete:** contact lookups run debounced off the UI thread; `↩` accepts the first suggestion and clicking a chip returns focus to the input with the caret at the end. Chips are aligned under the input (44pt on phone).
+- **Clipboard paste:** pasted files/images snapshot the compose session and are dropped if the draft was closed or replaced meanwhile.
+
+### Features
+- **Paste as plain text:** `⌘⇧V` / `⌥⇧⌘V` / `Ctrl+Shift+V` and a new toolbar button; regular paste now drops foreign font size, line height and margins while keeping bold, lists, tables and links.
+
+### Performance & Polish
+- **Subscriptions view:** partial index `idx_messages_unsub` replaces a `LIKE` scan over every message's headers.
+- **Mail list:** compact folder/account chip (leaf folder, no redundant `INBOX`) leaves room for the preview; sidebar label shortened to "Focus"; singular "1 image not loaded".
+- **Phone:** 44pt filter pills, no `⌘↩` hint in the body placeholder.
+- **MyGo `v1.0.0-beta.8`:** `Dynamic`/`DynamicOn` keep keyboard focus when remaking children; no "bound twice" panic in `FocusBind`.
+
 ## 0.10.2 (2026-12-07)
 
 ### Dependencies & UI Polish
