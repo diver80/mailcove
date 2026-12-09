@@ -286,6 +286,7 @@ func (a *App) renderSnoozeMenuForIDs(ids []string, anySnoozed bool, closeFn func
 		for _, p := range nextSnoozePresets(time.Now(), a.uiLang()) {
 			pr := p
 			ui.Button(pr.Label).Key("snz-p-"+pr.ID).Style(s.Width(s.Fill), s.Padding(4, 8)).OnClick(func() {
+				defer a.notifyUI()
 				if closeFn != nil {
 					closeFn()
 				}
@@ -295,6 +296,7 @@ func (a *App) renderSnoozeMenuForIDs(ids []string, anySnoozed bool, closeFn func
 		if anySnoozed {
 			ui.Divider()
 			ui.Button(a.tr("Zurückstellung aufheben", "Unsnooze")).Key("snz-clear").Style(s.Width(s.Fill), s.Padding(4, 8), s.TextColor(s.Palette.Accent)).OnClick(func() {
+				defer a.notifyUI()
 				if closeFn != nil {
 					closeFn()
 				}
@@ -309,12 +311,14 @@ func (a *App) appendSnoozeMenuItems(menu *ui.Menu, ids []string, anySnoozed bool
 	for _, p := range nextSnoozePresets(time.Now(), a.uiLang()) {
 		pr := p
 		menu.Item(pr.Label).ID("snooze-" + pr.ID).OnClick(func() {
+			defer a.notifyUI()
 			a.snoozeMailsBatch(ctx, ids, pr.Until)
 		})
 	}
 	if anySnoozed {
 		menu.Separator()
 		menu.Item(a.tr("Zurückstellung aufheben", "Unsnooze")).ID("snooze-clear").OnClick(func() {
+			defer a.notifyUI()
 			a.snoozeMailsBatch(ctx, ids, time.Time{})
 		})
 	}

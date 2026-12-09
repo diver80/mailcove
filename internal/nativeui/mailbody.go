@@ -1528,6 +1528,7 @@ func (a *App) renderMailSource(msg *backend.MessageDetail) {
 				Placeholder(a.tr("Header / Text filtern (z. B. X-, List-Id, Received)…", "Filter headers / text (e.g. X-, List-Id, Received)…")).Key("src-filter").
 				Style(style.Grow(1))
 			ui.Button(a.tr("Kopieren", "Copy")).Key("src-copy").Style(style.Padding(3, 9)).OnClick(func() {
+				defer a.notifyUI()
 				if displayText != "" {
 					mygo.Clipboard.WriteText(displayText)
 					a.toast(a.tr("Quelltext / Header in Zwischenablage kopiert", "Source / headers copied to clipboard"), "success")
@@ -1572,7 +1573,7 @@ func (a *App) renderMailSource(msg *backend.MessageDetail) {
 			ui.Text(a.tr("Keine passenden Header oder Zeilen gefunden.", "No matching headers or lines found.")).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
 			return
 		}
-		markdown.View(fencedCodeMarkdown(displayText), a.bodyMarkdownOpts()).Key("mail-src-view-" + msg.ID).Style(style.Width(style.Fill), style.MaxWidth(980))
+		markdown.View(fencedCodeMarkdown(displayText), a.bodyMarkdownOpts()).Key("mail-src-view-"+msg.ID).Style(style.Width(style.Fill), style.MaxWidth(980))
 	})
 }
 

@@ -375,6 +375,7 @@ func (a *App) renderContactsWorkspace() {
 			ui.Row().Key("ct-vcf-bar").Style(s.Width(s.Fill), s.Padding(8, 14), s.Gap(8), s.Wrap(true), s.Align(s.Center), s.Background(s.Palette.Surface), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 				ui.Text("vCard (.vcf):").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 				ui.Button(a.tr("Öffnen…", "Browse…")).Key("ct-vcf-browse").OnClick(func() {
+					defer a.notifyUI()
 					if ct.syncBusy {
 						return
 					}
@@ -403,6 +404,7 @@ func (a *App) renderContactsWorkspace() {
 					}
 				})
 				expBtn.OnClick(func() {
+					defer a.notifyUI()
 					if ct.syncBusy {
 						return
 					}
@@ -450,6 +452,7 @@ func (a *App) renderContactsWorkspace() {
 						}
 					}).Placeholder(a.tr("Kontakte suchen…", "Search contacts…"))
 					sf.OnSubmit(func() {
+						defer a.notifyUI()
 						a.LoadContacts(context.Background())
 					})
 					sf.Key("ct-search").Style(s.Grow(1))

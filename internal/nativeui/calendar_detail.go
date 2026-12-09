@@ -326,6 +326,7 @@ func (a *App) renderEventDetailModal() {
 				// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
 				iconBtn("", iconX, a.tr("Schließen", "Close"), style.Palette.TextMuted, false).OnClick(func() {
 					a.evDetailOpen = false
+					a.notifyUI()
 				})
 			})
 
@@ -358,6 +359,7 @@ func (a *App) renderEventDetailModal() {
 				ui.Spacer()
 				ui.PrimaryButton(a.tr("Schließen", "Close")).Key("evd-close").OnClick(func() {
 					a.evDetailOpen = false
+					a.notifyUI()
 				})
 			})
 		})

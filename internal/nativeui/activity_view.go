@@ -457,6 +457,7 @@ func (a *App) renderActivityRow(i int, row []mailengine.ActivityEntry) {
 				b.Disabled(true)
 			}
 			b.OnClick(func() {
+				defer a.notifyUI()
 				if ac.busyID == 0 && !undone {
 					a.undoActivity(context.Background(), e)
 				}

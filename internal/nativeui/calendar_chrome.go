@@ -179,10 +179,12 @@ func (a *App) renderCalendarSidebar() {
 					if total > 1 {
 						if vis < total {
 							ui.Button(a.tr("Alle", "All")).Key("cal-sb-all").Style(s.Padding(1, 6), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.Accent)).OnClick(func() {
+								defer a.notifyUI()
 								a.setAllCalendarsVisible(true)
 							})
 						} else {
 							ui.Button(a.tr("Keine", "None")).Key("cal-sb-none").Style(s.Padding(1, 6), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted)).OnClick(func() {
+								defer a.notifyUI()
 								a.setAllCalendarsVisible(false)
 							})
 						}
@@ -270,6 +272,7 @@ func (a *App) renderCalendarSidebar() {
 			ui.Row().Style(s.Width(s.Fill), s.Padding(8, 12)).Children(func() {
 				// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
 				iconLabelBtn("", iconCalPlus, a.tr("Kalender verwalten", "Manage Calendars"), false, a.tr("Google Kalender, CalDAV & iCal-Abos verwalten", "Manage Google Calendar, CalDAV & iCal feeds")).Style(s.Width(s.Fill)).OnClick(func() {
+					defer a.notifyUI()
 					a.OpenDirectModal(1)
 				})
 			})

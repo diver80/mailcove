@@ -99,6 +99,7 @@ func (a *App) renderDirectSMIMESection() {
 
 		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			ui.Button(a.tr(".p12/.pfx wählen…", "Choose .p12/.pfx…")).Key("sm-p12-pick").OnClick(func() {
+				defer a.notifyUI()
 				a.pickFile(FilePickRequest{
 					Mode:  "open",
 					Title: a.tr("S/MIME-Zertifikat (.p12/.pfx) auswählen", "Select S/MIME Certificate (.p12/.pfx)"),
@@ -242,6 +243,7 @@ func (a *App) renderDirectSMIMESection() {
 				pickFilesBtn.Disabled(true)
 			}
 			pickFilesBtn.OnClick(func() {
+				defer a.notifyUI()
 				if d.smimeBusy {
 					return
 				}
@@ -262,6 +264,7 @@ func (a *App) renderDirectSMIMESection() {
 				pickDirBtn.Disabled(true)
 			}
 			pickDirBtn.OnClick(func() {
+				defer a.notifyUI()
 				if d.smimeBusy {
 					return
 				}
@@ -322,6 +325,7 @@ func (a *App) renderDirectPGPTab() {
 						ui.Textf("%s · KeyID %s · %s", idCopy.Algorithm, idCopy.KeyID, truncateText(idCopy.Fingerprint, 20)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 					})
 					ui.Button(a.tr("Public Key kopieren", "Copy Public Key")).Key(fmt.Sprintf("pgp-id-pub-%d", i)).Style(s.Padding(3, 8)).OnClick(func() {
+						defer a.notifyUI()
 						if arm, err := a.opts.Direct.ExportPGPPublicKey(idCopy.Email); err == nil {
 							mygo.Clipboard.WriteText(arm)
 							a.toast(a.tr("OpenPGP Public Key in Zwischenablage kopiert", "OpenPGP Public Key copied to clipboard"), "success")
@@ -381,6 +385,7 @@ func (a *App) renderDirectPGPTab() {
 		ui.Text(a.tr("Schlüssel importieren (.asc / .gpg — Privat oder Öffentlich)", "Import Keys (.asc / .gpg — Secret or Public)")).Style(s.FontSize(13), s.FontWeight(s.Bold))
 		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			ui.Button(a.tr("Datei wählen…", "Choose file…")).Key("pgp-imp-pick").OnClick(func() {
+				defer a.notifyUI()
 				a.pickFile(FilePickRequest{
 					Mode:  "open",
 					Title: a.tr("OpenPGP-Schlüssel (.asc / .gpg) auswählen", "Select OpenPGP Key (.asc / .gpg)"),
@@ -504,6 +509,7 @@ func (a *App) renderDirectPGPTab() {
 					})
 					// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
 					iconBtn("", iconTrash, a.tr("Schlüssel entfernen", "Remove key"), s.Palette.Danger, false).OnClick(func() {
+						defer a.notifyUI()
 						_ = a.opts.Direct.DeletePGPContact(ctCopy.Email)
 						a.reloadPGPKeys()
 					})

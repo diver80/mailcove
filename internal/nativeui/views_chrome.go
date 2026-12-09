@@ -454,6 +454,7 @@ func (a *App) renderFooter() {
 				ui.Text(a.tr("Sync-Fehler: ", "Sync error: ")+a.accountDisplayName(acc)).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.Danger), s.SingleLine(true))
 			})
 			b.OnClick(func() {
+				defer a.notifyUI()
 				a.OpenDirectModal(0)
 			})
 		}

@@ -658,6 +658,7 @@ func (a *App) renderWebPreviewPane() {
 				layoutLbl = a.tr("Rechts", "Side")
 			}
 			ui.Button(layoutLbl).Key("wp-layout").Style(style.Padding(3, 8)).OnClick(func() {
+				defer a.notifyUI()
 				a.TogglePreviewLayout()
 			})
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
@@ -668,6 +669,7 @@ func (a *App) renderWebPreviewPane() {
 			}
 			// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
 			iconBtn("", iconSettings, a.tr("Auto-Link-Regeln konfigurieren", "Configure Auto-Link rules"), style.Color{}, false).OnClick(func() {
+				defer a.notifyUI()
 				a.OpenSettings()
 			})
 			// TODO(mygo 1.0): this handler changes p.open, p.autoOpened, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
@@ -694,6 +696,7 @@ func (a *App) renderWebPreviewPane() {
 						bd = style.Palette.Accent
 					}
 					ui.Button(lk.Label).Key(fmt.Sprintf("wp-lk-%d", i)).Style(style.Padding(2, 7), style.Radius(5), style.Background(bg), style.BorderWidth(1), style.BorderColor(bd)).OnClick(func() {
+						defer a.notifyUI()
 						a.LoadPreviewURL(lk.URL, "")
 					})
 				}

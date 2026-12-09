@@ -415,6 +415,7 @@ func (a *App) renderComposeAIAssist() {
 			// TODO(mygo 1.0): this handler changes a.composeAIOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			ui.Button("✕").Key("cmp-ai-close").Style(s.Padding(2, 6)).OnClick(func() {
 				a.composeAIOpen = false
+				a.notifyUI()
 			})
 		})
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
@@ -425,6 +426,7 @@ func (a *App) renderComposeAIAssist() {
 				}
 				if a.composeAIUndoReady && !a.composeAILoading {
 					ui.Button(a.tr("↶ KI-Text rückgängig", "↶ Undo AI text")).Key("cmp-ai-undo").Style(s.Padding(2, 7)).OnClick(func() {
+						defer a.notifyUI()
 						a.undoComposeAIApply()
 					})
 				}
@@ -519,6 +521,7 @@ func (a *App) renderComposeAIPanel() {
 				if a.composeAIUndoReady && !busy {
 					// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
 					iconBtn("", iconUndo, a.tr("KI-Text rückgängig", "Undo AI text"), s.Palette.TextMuted, false).OnClick(func() {
+						defer a.notifyUI()
 						a.undoComposeAIApply()
 					})
 				}
@@ -621,9 +624,11 @@ func (a *App) renderComposeAIOutput() {
 			})
 			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ui.PrimaryButton(a.tr("Übernehmen", "Use Draft")).Key("cmp-ai-apply").Tooltip(a.tr("Ersetzt deinen Entwurfstext (Signatur & Zitat bleiben erhalten)", "Replaces your draft text (keeps signature & reply quote)")).OnClick(func() {
+					defer a.notifyUI()
 					a.applyComposeAIResult(true)
 				})
 				ui.Button(a.tr("Einfügen", "Insert")).Key("cmp-ai-insert").Tooltip(a.tr("Fügt den Text zusätzlich an der Cursorposition ein", "Inserts text without replacing existing draft")).OnClick(func() {
+					defer a.notifyUI()
 					a.applyComposeAIResult(false)
 				})
 				ui.Spacer()
@@ -632,6 +637,7 @@ func (a *App) renderComposeAIOutput() {
 					a.composeAIResult = ""
 					a.composeAISubject = ""
 					a.composeAIReview = nil
+					a.notifyUI()
 				})
 			})
 		})
