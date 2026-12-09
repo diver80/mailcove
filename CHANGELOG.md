@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.7 (2026-12-09)
+
+### Fixes
+- **Buttons that reacted late:** the event dialog's Close and ✕ buttons closed it only after a long delay (Esc worked). The same stale screen hit about 110 other buttons since the mygo 1.0 update – e.g. delete-event confirmation, Compose AI close/dismiss, attachment and image actions, outbox, snooze, settings and phone actions: they changed state but nothing redrew the view until an unrelated update did. All of them now redraw right away, and a test guards every new handler.
+
 ## 0.10.6 (2026-12-09)
 
 ### Performance

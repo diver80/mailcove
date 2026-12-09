@@ -44,3 +44,4 @@ version range under “Polish & fixes”. Every detail is in the [CHANGELOG](../
 | 0.10.4 | Dec 9 | *Phone*: stable navigation during back swipes (no Router remake on rebuilds/keyboard), selectable mail text with Copy / Select All and word selection in the Text view, `mygo v1.0.0-beta.9` |
 | 0.10.5 | Dec 9 | *Reader*: quoted reply history (Outlook, Gmail, Thunderbird, Apple Mail, plain text) shown muted and folded, no stray line-start spaces; *Compose*: dark-mode friendly outgoing HTML (no fixed text color, `color-scheme`), px font sizes per paragraph, `class="signature"` |
 | 0.10.6 | Dec 9 | *Performance*: Reply/Forward/New open in a prewarmed, hidden compose window with the editor already loaded (~50 ms instead of ~100–310 ms) |
+| 0.10.7 | Dec 9 | *Fix*: buttons that changed state without redrawing (event dialog Close, delete confirmation, Compose AI and ~110 more) redraw right away; call-graph test guards new handlers |
