@@ -56,7 +56,7 @@
 
 [![MailCove 0.8.0 Feature Tour](docs/video/poster.png)](https://diver80.github.io/mailcove/#tour)
 
-▶ **[Watch inline on website (EN)](https://diver80.github.io/mailcove/?lang=en#tour)** · **[Im Browser ansehen (DE)](https://diver80.github.io/mailcove/?lang=de#tour)** · **[Download MP4 (2.7 MB)](https://github.com/diver80/mailcove/releases/download/v0.8.0/postdive-tour.mp4)**
+▶ **[Watch inline on website (EN)](https://diver80.github.io/mailcove/?lang=en#tour)** · **[Im Browser ansehen (DE)](https://diver80.github.io/mailcove/?lang=de#tour)** · **[Download MP4 (2.7 MB)](https://github.com/diver80/mailcove/releases/download/v0.10.4/mailcove-tour.mp4)**
 
 ---
 
