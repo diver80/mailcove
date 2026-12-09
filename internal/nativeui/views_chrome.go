@@ -210,9 +210,8 @@ func (a *App) renderAppMenuButton() {
 			})
 			m.Separator()
 		}
-		m.Item(a.tr("Seitenleiste", "Sidebar")).Checked(!a.hideSidebar).OnClick(func() {
-			a.hideSidebar = !a.hideSidebar
-			a.persistLayoutPrefs()
+		m.Item(a.tr("Seitenleiste", "Sidebar")).Checked(!a.sidebarHidden()).OnClick(func() {
+			a.toggleSidebar()
 			a.notifyUI()
 		})
 		m.Item(a.tr("KI-Assistent", "AI Assistant")).Checked(a.showCopilot).Shortcut(ui.Cmd, ui.KeyJ).OnClick(func() {
@@ -414,7 +413,10 @@ func (a *App) renderFooter() {
 
 // sidebarWidth is the width the left sidebar takes (0 while hidden or in Contacts/Activity).
 func (a *App) sidebarWidth() float32 {
-	if a.hideSidebar || (!isMailNav(a.navID) && a.navID != "calendar") {
+	if !isMailNav(a.navID) && a.navID != "calendar" {
+		return 0
+	}
+	if (isMailNav(a.navID) && a.sidebarHidden()) || (a.navID == "calendar" && a.hideSidebar) {
 		return 0
 	}
 	return 230

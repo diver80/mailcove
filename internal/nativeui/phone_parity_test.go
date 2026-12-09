@@ -655,3 +655,42 @@ func TestPhoneMailLinkTap(t *testing.T) {
 		return len(opened) == 1 && opened[0] == "https://example.org/ticket/42"
 	})
 }
+
+// Phone parity with the decluttered desktop: the open mail has a ✦ button that opens the AI
+// Assistant with the mail as its context chip, the view mode sits in the ⋯ sheet instead of a
+// switch above the body, and the home bar shows no version.
+func TestPhoneMailAIButtonAndViewModeSheet(t *testing.T) {
+	app := newParityApp(t, nil, nil)
+	app.appVersion = "0.7.13"
+	tt := app.phoneTester()
+	tt.Frame()
+	if tt.HasText("v0.7.13") {
+		t.Fatal("the phone's home bar must not show the version")
+	}
+
+	app.selectedMsg = &backend.MessageDetail{MessageHeader: backend.MessageHeader{ID: "m1", Subject: "Hallo", From: "Max <max@example.org>"}, BodyText: "Text", BodyHtml: "<p>Text</p>"}
+	app.selectedID = "m1"
+	app.phoneRouter().Push(phoneRouteMail)
+	swipeSettle(tt, 300*time.Millisecond)
+	if tt.HasExactText("Formatiert") || tt.HasExactText("Quelltext") {
+		t.Fatalf("no view switch above the body: %v", tt.Texts())
+	}
+	app.phone.more = true
+	app.notifyUI()
+	tt.Frame()
+	if !tt.HasText("Ansicht: Quelltext") || !tt.HasText("Ansicht: Nur Text (Wörter markieren)") {
+		t.Fatalf("view mode expected in the sheet: %v", tt.Texts())
+	}
+	app.phone.more = false
+	app.notifyUI()
+	tt.Frame()
+
+	mustClick(t, tt, "KI-Assistent zu dieser Mail")
+	swipeSettle(tt, 300*time.Millisecond)
+	if app.phoneRouter().Path() != phoneRouteAssistant || app.copilotContextID() != "m1" {
+		t.Fatalf("assistant with the mail as context expected: path %q ctx %q", app.phoneRouter().Path(), app.copilotContextID())
+	}
+	if _, ok := tt.Find("Mail-Kontext: Hallo"); !ok {
+		t.Fatalf("context chip expected: %v", tt.Texts())
+	}
+}

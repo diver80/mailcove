@@ -118,7 +118,7 @@ func (a *App) renderMainColumn(sz ui.Size) {
 		ui.Divider()
 
 		ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
-			if !a.hideSidebar && isMailNav(a.navID) {
+			if !a.sidebarHidden() && isMailNav(a.navID) {
 				a.renderSidebar()
 				ui.Divider()
 			} else if !a.hideSidebar && a.navID == "calendar" {
@@ -301,23 +301,7 @@ func (a *App) renderSidebar() {
 			if next == "" || next == searchNavID {
 				return
 			}
-			if a.searchActive() {
-				a.clearSearch()
-			}
-			a.selectedID = ""
-			a.selectedMsg = nil
-			a.syncPreviewForMessage(nil)
-			a.setNav(next)
-			switch a.navID {
-			case "calendar":
-				// Calendar events are loaded via RefreshAll.
-			case "contacts":
-				a.LoadContacts(context.Background())
-			case "activity":
-				a.LoadActivity(context.Background(), false)
-			default:
-				a.LoadMessages(context.Background())
-			}
+			a.openNavEntry(next)
 			a.notifyUI()
 		})
 
@@ -383,6 +367,28 @@ func (a *App) renderSidebar() {
 			})
 		}
 	})
+}
+
+// openNavEntry opens a sidebar (or rail) entry: it ends a running search, closes the open mail
+// and loads the entry's content.
+func (a *App) openNavEntry(next string) {
+	if a.searchActive() {
+		a.clearSearch()
+	}
+	a.selectedID = ""
+	a.selectedMsg = nil
+	a.syncPreviewForMessage(nil)
+	a.setNav(next)
+	switch a.navID {
+	case "calendar":
+		// Calendar events are loaded via RefreshAll.
+	case "contacts":
+		a.LoadContacts(context.Background())
+	case "activity":
+		a.LoadActivity(context.Background(), false)
+	default:
+		a.LoadMessages(context.Background())
+	}
 }
 
 func (a *App) renderWorkspace() {
@@ -498,7 +504,7 @@ func (a *App) renderMailWorkspace() {
 						}
 					}
 					if hasUnread {
-						iconBtn("list-mark-all-read", iconMailOpen, a.tr("Alle in dieser Ansicht als gelesen markieren", "Mark all in this view as read"), style.Palette.Accent, false).OnClick(func() {
+						ghostIconBtn("list-mark-all-read", iconMailOpen, a.tr("Alle in dieser Ansicht als gelesen markieren", "Mark all in this view as read"), ghostNeutral, false, false).OnClick(func() {
 							defer a.notifyUI()
 							a.MarkCurrentViewAllRead(context.Background())
 						})
@@ -510,9 +516,9 @@ func (a *App) renderMailWorkspace() {
 					if armed {
 						lbl = a.tr("Wirklich leeren?", "Confirm Empty?")
 					}
-					btn := ui.Button(lbl).Key("trash-empty").Style(style.Padding(3, 8))
+					btn := softBtn("trash-empty", nil, lbl, "").Style(style.Padding(3, 8))
 					if armed {
-						btn.Style(style.Background(withAlpha(style.Palette.Danger, 0.18)), style.BorderWidth(1), style.BorderColor(style.Palette.Danger))
+						btn.Style(style.Background(withAlpha(style.Palette.Danger, 0.18)), style.TextColor(style.Palette.Danger))
 					}
 					btn.OnClick(func() {
 						if armed {
@@ -530,9 +536,9 @@ func (a *App) renderMailWorkspace() {
 					if armed {
 						lbl = a.tr("Wirklich leeren?", "Confirm Empty?")
 					}
-					btn := ui.Button(lbl).Key("spam-empty").Style(style.Padding(3, 8))
+					btn := softBtn("spam-empty", nil, lbl, "").Style(style.Padding(3, 8))
 					if armed {
-						btn.Style(style.Background(withAlpha(style.Palette.Danger, 0.18)), style.BorderWidth(1), style.BorderColor(style.Palette.Danger))
+						btn.Style(style.Background(withAlpha(style.Palette.Danger, 0.18)), style.TextColor(style.Palette.Danger))
 					}
 					btn.OnClick(func() {
 						if armed {
@@ -556,10 +562,20 @@ func (a *App) renderMailWorkspace() {
 					Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 					filterPill := func(key, label string, mode int) {
 						active := a.mailListFilter == mode
-						b := ui.Button(label).Key(key).Style(style.Padding(2, 8), style.Radius(999))
+						attrs := []style.Attr{style.Padding(3, 9), style.Radius(6), style.TextColor(style.Palette.TextMuted),
+							style.Hover(style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.Text))}
 						if active {
-							b.Style(style.Background(withAlpha(style.Palette.Accent, 0.16)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Accent, 0.55)), style.TextColor(style.Palette.Accent), style.FontWeight(style.Bold))
+							attrs = append(attrs, style.Background(withAlpha(style.Palette.Accent, 0.16)), style.TextColor(style.Palette.Accent),
+								style.Hover(style.Background(withAlpha(style.Palette.Accent, 0.22)), style.TextColor(style.Palette.Accent)))
 						}
+						b := ui.ButtonBase().Key(key).Style(attrs...).Label(label)
+						b.Children(func() {
+							txt := []style.Attr{style.FontSize(12.5), style.SingleLine(true)}
+							if active {
+								txt = append(txt, style.FontWeight(style.Bold))
+							}
+							ui.Text(label).Style(txt...)
+						})
 						b.OnClick(func() {
 							a.setMailListFilter(mode)
 							a.notifyUI()
@@ -1454,7 +1470,7 @@ func (a *App) renderInspectorAIResult(msg *backend.MessageDetail) {
 					ui.Spinner()
 				}
 				// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
-				iconBtn("", iconX, a.tr("Schließen", "Close"), style.Palette.TextMuted, false).Style(style.Padding(3, 5)).OnClick(func() {
+				ghostIconBtn("insp-ai-close", iconX, a.tr("Schließen", "Close"), ghostNeutral, false, false).OnClick(func() {
 					defer a.notifyUI()
 					a.clearInspectorAI()
 				})
@@ -1476,7 +1492,7 @@ func (a *App) renderInspectorAIResult(msg *backend.MessageDetail) {
 						a.notifyUI()
 					})
 					if !a.readOnly {
-						iconLabelBtn("insp-ai-draft", iconCheck, a.tr("Als Entwurf speichern", "Save Draft"), false, a.tr("Im Entwürfe-Ordner speichern", "Save to Drafts folder")).OnClick(func() {
+						softBtn("insp-ai-draft", iconCheck, a.tr("Als Entwurf speichern", "Save Draft"), a.tr("Im Entwürfe-Ordner speichern", "Save to Drafts folder")).OnClick(func() {
 							defer a.notifyUI()
 							a.SaveDraft(context.Background(), backend.ComposeRequest{
 								AccountID:        msg.AccountID,
@@ -1494,8 +1510,7 @@ func (a *App) renderInspectorAIResult(msg *backend.MessageDetail) {
 					name = cleanFolderPath(f.Path)
 				}
 				ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
-					// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
-					iconLabelBtn("", iconFolderInput, a.tr("Verschieben nach ", "Move to ")+name, false, a.tr("Von der KI vorgeschlagen", "Suggested by AI")).OnClick(func() {
+					softBtn("insp-ai-move", iconFolderInput, a.tr("Verschieben nach ", "Move to ")+name, a.tr("Von der KI vorgeschlagen", "Suggested by AI")).OnClick(func() {
 						defer a.notifyUI()
 						a.ApplyInspectorMove(context.Background())
 					})
@@ -1540,7 +1555,7 @@ func (a *App) renderAttachmentChips(msg *backend.MessageDetail) {
 				if isPreviewableAttachmentName(attCopy.Name) {
 					isImgAtt := isImageAttachmentName(attCopy.Name)
 					ui.Row().Key(fmt.Sprintf("att-pair-%d", i)).Style(style.Gap(2), style.Align(style.Center)).Children(func() {
-						pvBtn := iconLabelBtn(fmt.Sprintf("att-pv-%d", i), iconBookOpen, lbl, false, a.tr("Anhang direkt in der App ansehen", "Preview attachment in app"))
+						pvBtn := softBtn(fmt.Sprintf("att-pv-%d", i), iconBookOpen, lbl, a.tr("Anhang direkt in der App ansehen", "Preview attachment in app"))
 						if isImgAtt {
 							pvBtn.ContextMenu(func(m *ui.Menu) {
 								m.Item(a.tr("Bild kopieren", "Copy Image")).OnClick(func() {
@@ -1562,19 +1577,19 @@ func (a *App) renderAttachmentChips(msg *backend.MessageDetail) {
 						})
 						if a.onSaveCopy != nil {
 							// Phones: the private cache is no place to keep it; the user picks one.
-							iconBtn(fmt.Sprintf("att-save-%d", i), iconDownload, a.tr("Speichern unter…", "Save to…"), style.Color{}, false).OnClick(func() {
+							softIconBtn(fmt.Sprintf("att-save-%d", i), iconDownload, a.tr("Speichern unter…", "Save to…")).OnClick(func() {
 								defer a.notifyUI()
 								a.SaveAttachmentCopy(context.Background(), msg.ID, attCopy.PartName, attCopy.Name)
 							})
 						} else {
-							iconBtn(fmt.Sprintf("att-dl-%d", i), iconDownload, a.tr("In ~/Downloads speichern & öffnen", "Save to ~/Downloads & open"), style.Color{}, false).OnClick(func() {
+							softIconBtn(fmt.Sprintf("att-dl-%d", i), iconDownload, a.tr("In ~/Downloads speichern & öffnen", "Save to ~/Downloads & open")).OnClick(func() {
 								defer a.notifyUI()
 								a.DownloadAndOpenAttachment(context.Background(), msg.ID, attCopy.PartName, attCopy.Name)
 							})
 						}
 					})
 				} else {
-					iconLabelBtn(fmt.Sprintf("att-dl-%d", i), iconDownload, lbl, false, a.tr("In ~/Downloads speichern & öffnen", "Save to ~/Downloads & open")).OnClick(func() {
+					softBtn(fmt.Sprintf("att-dl-%d", i), iconDownload, lbl, a.tr("In ~/Downloads speichern & öffnen", "Save to ~/Downloads & open")).OnClick(func() {
 						defer a.notifyUI()
 						a.DownloadAndOpenAttachment(context.Background(), msg.ID, attCopy.PartName, attCopy.Name)
 					})

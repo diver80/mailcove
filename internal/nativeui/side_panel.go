@@ -12,16 +12,15 @@ import (
 // sections with small uppercase labels; and, where the panel takes input, a prominent composer
 // pinned to the bottom, so the input field is not overlooked below the content.
 
-// sidePanelHeader draws a side panel's header. sub renders under the title (may be nil),
-// actions sit before the close button (may be nil); onClose nil hides the close button.
+// sidePanelHeader draws a side panel's header as one compact 48-pt row: the accent icon, the
+// title, sub (the model pill, may be nil) right after it, actions (may be nil) and a borderless
+// close button on the right; onClose nil hides the close button.
 func (a *App) sidePanelHeader(key string, icon *ui.SVG, title string, sub, actions func(), closeTip string, onClose func()) {
-	ui.Row().Key(key).Style(s.Width(s.Fill), s.Padding(10, 12), s.Gap(10), s.Align(s.Center), s.BorderColor(s.Palette.
+	ui.Row().Key(key).Style(s.Width(s.Fill), s.Height(48), s.NoShrink(true), s.Padding(0, 10, 0, 14), s.Gap(8), s.Align(s.Center), s.BorderColor(s.Palette.
 		Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-		ui.Column().Style(s.Width(28), s.Height(28), s.Radius(8), s.Background(withAlpha(s.Palette.Accent, 0.16)), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
-			ui.Icon(icon).Style(s.Width(15), s.Height(15), s.TextColor(s.Palette.Accent))
-		})
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3), s.Align(s.Start)).Children(func() {
-			ui.Text(title).Style(s.FontSize(13.5), s.FontWeight(s.Bold), s.SingleLine(true))
+		ui.Icon(icon).Style(s.Width(15), s.Height(15), s.TextColor(s.Palette.Accent), s.NoShrink(true))
+		ui.Text(title).Style(s.FontSize(13), s.FontWeight(s.Bold), s.SingleLine(true), s.NoShrink(true))
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center)).Children(func() {
 			if sub != nil {
 				sub()
 			}
@@ -33,7 +32,7 @@ func (a *App) sidePanelHeader(key string, icon *ui.SVG, title string, sub, actio
 			if closeTip == "" {
 				closeTip = a.tr("Schließen", "Close")
 			}
-			iconBtn(key+"-close", iconX, closeTip, s.Palette.TextMuted, false).OnClick(func() {
+			ghostIconBtn(key+"-close", iconX, closeTip, ghostNeutral, false, false).OnClick(func() {
 				onClose()
 				a.notifyUI()
 			})
@@ -72,22 +71,21 @@ func (a *App) modalHeader(closeKey string, icon *ui.SVG, title, subtitle string,
 	})
 }
 
-// sidePanelPill is a small clickable chip under a panel title (e.g. the active AI model); it
+// sidePanelPill is a small borderless clickable chip next to a panel title (e.g. the active AI model); it
 // shows a chevron and calls onClick when clicked.
 func (a *App) sidePanelPill(key, label, tooltip string, open bool, onClick func()) {
 	bg := withAlpha(s.Palette.Accent, 0.10)
-	bdr := withAlpha(s.Palette.Accent, 0.30)
 	if open {
-		bg = withAlpha(s.Palette.Accent, 0.20)
-		bdr = withAlpha(s.Palette.Accent, 0.60)
+		bg = withAlpha(s.Palette.Accent, 0.22)
 	}
-	b := ui.Button("").Key(key).Style(s.Padding(2, 8), s.Gap(4), s.Align(s.Center), s.Radius(999), s.Background(bg), s.BorderWidth(1), s.BorderColor(bdr)).Label(label)
+	b := ui.ButtonBase().Key(key).Style(s.Padding(3, 8), s.Gap(4), s.Align(s.Center), s.Radius(999), s.Shrink(1), s.MinWidth(0), s.Background(bg),
+		s.Hover(s.Background(withAlpha(s.Palette.Accent, 0.18)))).Label(label)
 	if tooltip != "" {
 		b.Tooltip(tooltip)
 	}
 	b.Children(func() {
 		ui.Icon(iconCpu).Style(s.Width(11), s.Height(11), s.TextColor(s.Palette.Accent))
-		ui.Text(label).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+		ui.Text(label).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
 		chev := iconChevronDn
 		if open {
 			chev = iconChevronUp

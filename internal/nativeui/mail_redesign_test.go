@@ -158,6 +158,7 @@ func TestConsistentRightAIDockPrivacyAndPhoneParity(t *testing.T) {
 	app.inspectorMode = "translate"
 	app.inspectorResult = "Hallo, können wir uns morgen treffen?"
 
+	app.sidebarPeek = true // keep the sidebar next to the open AI panel in this narrow window
 	tt := ui.NewTester(app.RenderMain, 1280, 820)
 	tt.Frame()
 

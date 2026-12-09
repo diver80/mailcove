@@ -106,7 +106,7 @@ func TestCopilotMailContextChip(t *testing.T) {
 	}
 	loop.drain()
 	tt.Frame()
-	if !app.copilotDetached || app.copilotContextID() != "" || !tt.HasText("+ Aktuelle Mail anhängen") {
+	if !app.copilotMailDetached() || app.copilotContextID() != "" || !tt.HasText("+ Aktuelle Mail anhängen") {
 		t.Fatalf("detached global mode expected, ctx=%q texts=%v", app.copilotContextID(), tt.Texts())
 	}
 	if tt.HasText("Zusammenfassen und nächsten Schritt vorschlagen") {
@@ -118,7 +118,72 @@ func TestCopilotMailContextChip(t *testing.T) {
 	}
 	loop.drain()
 	tt.Frame()
-	if app.copilotDetached || app.copilotContextID() != "m2" || !chipHas("Zwei") {
+	if app.copilotMailDetached() || app.copilotContextID() != "m2" || !chipHas("Zwei") {
 		t.Fatalf("re-attached mail expected, ctx=%q", app.copilotContextID())
+	}
+
+	// Detaching holds for that mail only: the next mail opened is the context again.
+	if err := tt.Click("Mail-Kontext entfernen"); err != nil {
+		t.Fatal(err)
+	}
+	loop.drain()
+	app.selectedID = "m3"
+	app.selectedMsg = &backend.MessageDetail{MessageHeader: app.messages[2], BodyText: "Drei"}
+	app.notifyUI()
+	loop.drain()
+	tt.Frame()
+	if app.copilotContextID() != "m3" || !chipHas("Drei") {
+		t.Fatalf("another mail must be attached again, ctx=%q", app.copilotContextID())
+	}
+}
+
+// In a narrow window the open AI panel folds the folder sidebar away; the smart boxes move into
+// the icon rail, and the sidebar toggle brings the sidebar back for the session without
+// changing the saved preference.
+func TestAIPanelFoldsTheSidebarInNarrowWindows(t *testing.T) {
+	app, loop, _ := keymapApp(t)
+	app.showCopilot = true
+	tt := ui.NewTester(app.RenderMain, 1380, 860)
+	tt.Frame()
+	if !app.sidebarHidden() || tt.HasText("Abos aufräumen") {
+		t.Fatal("the AI panel must fold the sidebar away below the threshold")
+	}
+	if _, ok := tt.Find("Action / Warten"); !ok {
+		t.Fatalf("smart boxes expected in the rail, texts=%v", tt.Texts())
+	}
+	if err := tt.Click("Action / Warten"); err != nil {
+		t.Fatal(err)
+	}
+	loop.drain()
+	tt.Frame()
+	if app.navID != "action" {
+		t.Fatalf("the rail entry must open the box, nav=%q", app.navID)
+	}
+
+	if err := tt.Click("Seitenleiste ein/aus"); err != nil {
+		t.Fatal(err)
+	}
+	loop.drain()
+	tt.Frame()
+	if app.sidebarHidden() || app.hideSidebar || !tt.HasText("Abos aufräumen") {
+		t.Fatalf("the toggle must bring the sidebar back, hidden=%v pref=%v", app.sidebarHidden(), app.hideSidebar)
+	}
+
+	// Closing the AI panel or a wide window keeps the sidebar.
+	app.sidebarPeek = false
+	app.showCopilot = false
+	app.notifyUI()
+	loop.drain()
+	tt.Frame()
+	if app.sidebarHidden() {
+		t.Fatal("without the AI panel the sidebar stays")
+	}
+	app.showCopilot = true
+	tt.Resize(1800, 900)
+	app.notifyUI()
+	loop.drain()
+	tt.Frame()
+	if app.sidebarHidden() {
+		t.Fatal("a wide window keeps the sidebar next to the AI panel")
 	}
 }

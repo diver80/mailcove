@@ -173,10 +173,16 @@ func (a *App) SendCopilotPrompt(ctx context.Context, prompt string) {
 // copilotContextID is the mail the assistant gets as context: the open one, unless the user
 // detached it from the chat (global mailbox & calendar mode).
 func (a *App) copilotContextID() string {
-	if a.copilotDetached {
+	if a.copilotMailDetached() {
 		return ""
 	}
 	return a.selectedID
+}
+
+// copilotMailDetached reports whether the open mail was detached from the AI chat. It holds
+// for that mail only: the next mail opened is the context again.
+func (a *App) copilotMailDetached() bool {
+	return a.selectedID != "" && a.copilotDetachedID == a.selectedID
 }
 
 func (a *App) sendCopilotPrompt(ctx context.Context, prompt, selectedID string) {

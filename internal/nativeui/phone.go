@@ -402,18 +402,13 @@ func (a *App) renderPhoneMailboxes() {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
 		barH := float32(44)
 		titleSz := float32(17)
-		verTop := float32(3)
 		if mobile.Current() == mobile.Material {
 			barH = 56
 			titleSz = 20
-			verTop = 5
 		}
 		ui.Row().Key("ph-home-bar").Style(s.Width(s.Fill), s.Height(barH), s.Background(s.Palette.Surface), s.Padding(0, 6, 0, 16), s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Role(ui.RoleGroup).Children(func() {
+			// The version is in Settings, as on the desktop (☰ menu, Help).
 			ui.Text("MailCove").Style(s.FontSize(titleSz), s.FontWeight(600), s.SingleLine(true)).Role(ui.RoleHeading).Level(1)
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if v := a.versionTag(); v != "" {
-				ui.Text(v).Style(s.FontSize(10.5), s.TextColor(withAlpha(s.Palette.TextMuted, 0.70)), s.Margin(verTop, 0, 0, 0), s.SingleLine(true))
-			}
 			ui.Spacer()
 			// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
 			phoneIconButton(iconSettings, a.tr("Einstellungen", "Settings"), s.Color{}).OnClick(func() {
@@ -657,6 +652,8 @@ func (a *App) renderPhoneMailboxes() {
 						}
 					})
 				})
+				// Room to scroll the last row out from under the compose button.
+				ui.Box().Key("ph-home-fab-room").Style(s.Height(88), s.NoShrink(true))
 			})
 		})
 		a.phoneComposeButton()
@@ -947,10 +944,19 @@ func (a *App) renderPhoneList() {
 				Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 				phFilterPill := func(key, label string, mode int) {
 					active := a.mailListFilter == mode
-					b := ui.Button(label).Key(key).Style(s.MinHeight(44), s.Padding(8, 12), s.Radius(999))
+					attrs := []s.Attr{s.MinHeight(44), s.Padding(8, 14), s.Radius(10), s.Align(s.Center), s.Justify(s.Center), s.TextColor(s.Palette.TextMuted),
+						s.Pressed(s.Background(s.Palette.SurfaceHover))}
 					if active {
-						b.Style(s.Background(withAlpha(s.Palette.Accent, 0.16)), s.BorderWidth(1), s.BorderColor(withAlpha(s.Palette.Accent, 0.55)), s.TextColor(s.Palette.Accent), s.FontWeight(s.Bold))
+						attrs = append(attrs, s.Background(withAlpha(s.Palette.Accent, 0.16)), s.TextColor(s.Palette.Accent))
 					}
+					b := ui.ButtonBase().Key(key).Style(attrs...).Label(label)
+					b.Children(func() {
+						txt := []s.Attr{s.FontSize(14), s.SingleLine(true)}
+						if active {
+							txt = append(txt, s.FontWeight(s.Bold))
+						}
+						ui.Text(label).Style(txt...)
+					})
 					b.OnClick(func() {
 						a.setMailListFilter(mode)
 						a.notifyUI()
@@ -1323,7 +1329,14 @@ func (a *App) renderPhoneMail() {
 				defer a.notifyUI()
 				a.PerformMessageAction(context.Background(), msg.ID, backend.MessageActionsRequest{Flagged: &flag}, "")
 			})
-			phoneIconButton(iconMenu, a.tr("Weitere Aktionen", "More actions"), s.Color{}).OnClick(func() {
+			// ✦ asks the AI Assistant about this mail (its context chip shows it), as the
+			// desktop's ✦ AI toggle.
+			phoneIconButton(iconSparkles, a.tr("KI-Assistent zu dieser Mail", "AI Assistant about this email"), s.Palette.Accent).OnClick(func() {
+				a.copilotDetachedID = ""
+				a.phoneRouter().Push(phoneRouteAssistant)
+				a.notifyUI()
+			})
+			phoneIconButton(iconDots, a.tr("Weitere Aktionen", "More actions"), s.Color{}).OnClick(func() {
 				a.phone.more = true
 				a.notifyUI()
 			})
@@ -1535,6 +1548,28 @@ func (a *App) renderPhoneMoreSheet(msg *backend.MessageDetail) {
 		read, readLbl = false, a.tr("Als ungelesen markieren", "Mark as unread")
 	}
 	id := msg.ID
+	// The view mode, as in the desktop's ⋯ menu; a chip above the body leads back.
+	fromHTML := a.readerBody.MsgID != msg.ID || a.readerBody.FromHTML
+	var views []mobile.Action
+	if mode := a.readerMode(); mode != 0 {
+		back := a.tr("Ansicht: Formatiert", "View: Formatted")
+		if !fromHTML {
+			back = a.tr("Ansicht: Text", "View: Text")
+		}
+		views = append(views, mobile.Action{Label: back, OnTap: func() { a.setReaderMode(context.Background(), msg, 0); a.notifyUI() }})
+	}
+	if fromHTML && a.readerMode() != 1 {
+		views = append(views, mobile.Action{Label: a.tr("Ansicht: Nur Text (Wörter markieren)", "View: Plain text (select words)"), OnTap: func() {
+			a.setReaderMode(context.Background(), msg, 1)
+			a.notifyUI()
+		}})
+	}
+	if a.readerMode() != 2 {
+		views = append(views, mobile.Action{Label: a.tr("Ansicht: Quelltext", "View: Source"), OnTap: func() {
+			a.setReaderMode(context.Background(), msg, 2)
+			a.notifyUI()
+		}})
+	}
 	actions := []mobile.Action{
 		{Label: readLbl, OnTap: func() {
 			a.PerformMessageAction(context.Background(), id, backend.MessageActionsRequest{Read: &read}, "")
@@ -1604,5 +1639,6 @@ func (a *App) renderPhoneMoreSheet(msg *backend.MessageDetail) {
 		mobile.Action{Label: a.tr("KI: Termin erkennen", "AI: Find event"), OnTap: func() { a.RunInspectorAI(context.Background(), "extract_events") }},
 		mobile.Action{Label: a.tr("KI: Kontakte extrahieren", "AI: Extract contacts"), OnTap: func() { a.RunInspectorAI(context.Background(), "extract_contacts") }},
 	)
+	actions = append(actions, views...)
 	mobile.ActionSheet(a.watchedBoolSig(&a.phone.more, true), mobile.ActionSheetOptions{Title: msg.Subject, Cancel: a.tr("Abbrechen", "Cancel")}, actions...)
 }
