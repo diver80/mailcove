@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.5 (2026-12-09)
+
+### Fixes
+- **Quoted reply history:** the reading view recognizes quoted history from Outlook (header block under a rule, OWA), Gmail, Thunderbird, Apple Mail, Yahoo and Proton, plus plain-text separators, attributions and trailing `>` quotes, and shows it muted and folded behind "Show history" with a one-line summary. Inline or bottom-posted answers and bare forwards stay as they are.
+- **Line starts:** no stray space at the start of a line after a line break followed by bold or styled text (e.g. Outlook's "Gesendet:" header lines, signature labels).
+- **Outgoing HTML in dark mode:** sent mails no longer force a dark text color or light code/table backgrounds and declare `color-scheme: light dark`, so recipients' clients keep them legible in dark mode.
+- **Outgoing font sizes:** sizes from the editor's size menu are sent in px (Normal = 14px) and set per paragraph, so Outlook no longer shows mixed 13.5pt / 10.5pt text.
+- **Signature marker:** the signature also carries `class="signature"`, which survives clients that drop `data-*` attributes.
+
 ## 0.10.4 (2026-12-09)
 
 ### Fixes
