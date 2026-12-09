@@ -258,6 +258,7 @@ func (a *App) renderMailMarkdownBlock(d *parser.Document, i int) bool {
 			destCopy, altCopy := dest, alt
 			img.ContextMenu(func(m *ui.Menu) {
 				m.Item(a.tr("Bild kopieren", "Copy Image")).OnClick(func() {
+					defer a.notifyUI()
 					a.CopyReaderImage(context.Background(), destCopy)
 				})
 				m.Item(a.tr("Groß anzeigen", "View Larger")).OnClick(func() {
@@ -265,10 +266,12 @@ func (a *App) renderMailMarkdownBlock(d *parser.Document, i int) bool {
 					a.notifyUI()
 				})
 				m.Item(a.tr("Bild speichern…", "Save Image…")).OnClick(func() {
+					defer a.notifyUI()
 					a.SaveReaderImage(context.Background(), destCopy, altCopy)
 				})
 				m.Separator()
 				m.Item(a.tr("Mail inkl. Bildern kopieren", "Copy email with images")).OnClick(func() {
+					defer a.notifyUI()
 					a.CopySelectedMessageWithImages(context.Background())
 				})
 			})

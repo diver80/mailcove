@@ -193,12 +193,13 @@ func (a *App) renderAttendees(key string, atts []backend.EventAttendee, ownStatu
 		}
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(shown) < len(atts) {
-			// TODO(mygo 1.0): this handler changes a.attExpanded[key], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			ui.Button(a.trf("+%d weitere", "+%d more", len(atts)-len(shown))).Key(key + "-more").Style(style.Padding(2, 8)).OnClick(func() {
+				defer a.notifyUI()
 				a.attExpanded[key] = true
 			})
 		} else if a.attExpanded[key] && len(atts) > attendeesCollapsed+1 {
 			ui.Button(a.tr("Weniger", "Less")).Key(key + "-less").Style(style.Padding(2, 8)).OnClick(func() {
+				defer a.notifyUI()
 				a.attExpanded[key] = false
 			})
 		}

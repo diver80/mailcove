@@ -444,6 +444,7 @@ func (a *App) renderCalendarWorkspace() {
 
 			if a.isDirectMode() {
 				iconBtn("cal-sync", iconRefresh, a.tr("Kalender synchronisieren", "Sync calendars"), style.Color{}, false).OnClick(func() {
+					defer a.notifyUI()
 					a.syncDirectCalendarsNow(context.Background())
 				})
 				iconLabelBtn("cal-direct", iconCal, a.tr("Google / .ics", "Google / .ics"), false, a.tr("Google Kalender & iCal-Abos verwalten", "Manage Google Calendar & iCal feeds")).OnClick(func() {
@@ -509,6 +510,7 @@ func (a *App) renderCalendarWorkspace() {
 				}
 				if totalCal > 0 && visCal < totalCal {
 					ui.Button(a.tr("Alle Kalender", "All Calendars")).Key("cal-clr-cals").Style(style.Padding(2, 8)).OnClick(func() {
+						defer a.notifyUI()
 						a.setAllCalendarsVisible(true)
 					})
 				}
@@ -1676,6 +1678,7 @@ func (a *App) renderEventFormContent(inWindow bool) {
 			saveLbl = a.tr("Speichere…", "Saving…")
 		}
 		ui.PrimaryButton(saveLbl).Key("ev-save").OnClick(func() {
+			defer a.notifyUI()
 			if !a.eventBusy {
 				a.SaveCalendarEvent(context.Background())
 			}
@@ -1745,7 +1748,7 @@ func (a *App) renderEventTimeFields() {
 				onChange(sig.Peek())
 			})
 			if !a.eventAllDay {
-				ui.TimeInput(sig).Key(key+"-time").Label(label).Style(style.NoShrink(true)).OnChange(func() {
+				ui.TimeInput(sig).Key(key + "-time").Label(label).Style(style.NoShrink(true)).OnChange(func() {
 					onChange(sig.Peek())
 				})
 			}

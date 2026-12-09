@@ -184,6 +184,7 @@ func (a *App) renderConversationMail(m backend.ConversationMessage) {
 			})
 		})
 		head.OnClick(func() {
+			defer a.notifyUI()
 			a.toggleConversationMail(context.Background(), m)
 		})
 		if it == nil {

@@ -1201,6 +1201,7 @@ func (a *App) renderDirectOnboarding() {
 				)).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
 				// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
 				iconLabelBtn("", iconCamera, a.tr("Vom Computer übernehmen (QR-Code)", "Transfer from computer (QR code)"), true, "").Disabled(a.settings.lanBusy).Style(style.Width(style.Fill)).OnClick(func() {
+					defer a.notifyUI()
 					a.ScanPairingQR(context.Background())
 				})
 				if a.settings.lanBusy {
@@ -1321,6 +1322,7 @@ func (a *App) renderDirectModal() {
 				ui.Text(a.tr("Passwörter & OAuth-Tokens werden sicher im System-Schlüsselbund gespeichert.", "Passwords & OAuth tokens are stored securely in your system keychain.")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Grow(1))
 				ui.Button(a.tr("Diagnose-Log kopieren", "Copy Diag Log")).Key("dir-diag-copy").
 					Tooltip(a.tr("Kopiert das Verbindungs- & Sync-Log (ohne Passwörter/Tokens) in die Zwischenablage", "Copy account connection & sync log (without passwords/tokens) to clipboard")).OnClick(func() {
+					defer a.notifyUI()
 					a.copyAccountDiagLog()
 				})
 				// TODO(mygo 1.0): this handler changes d.open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
@@ -1419,6 +1421,7 @@ func (a *App) renderDirectMailTab() {
 						ui.Spacer()
 					}
 					iconBtn("dir-sync-"+accCopy.AccountID, iconRefresh, a.tr("Jetzt synchronisieren", "Sync now"), style.Color{}, false).OnClick(func() {
+						defer a.notifyUI()
 						a.syncDirectAccountNow(context.Background(), accCopy.AccountID)
 					})
 					ui.Button(a.tr("Bearbeiten", "Edit")).Key("dir-edit-" + accCopy.AccountID).OnClick(func() {
@@ -1754,6 +1757,7 @@ func (a *App) renderDirectMailTab() {
 			testBtn.Disabled(true)
 		}
 		testBtn.OnClick(func() {
+			defer a.notifyUI()
 			if !d.accTesting && !d.accBusy {
 				a.testDirectAccountForm(context.Background())
 			}
@@ -1768,6 +1772,7 @@ func (a *App) renderDirectMailTab() {
 			saveBtn.Disabled(true)
 		}
 		saveBtn.OnClick(func() {
+			defer a.notifyUI()
 			if !d.accBusy && !d.accTesting {
 				a.saveDirectAccountForm(context.Background())
 			}
@@ -1851,11 +1856,13 @@ func (a *App) renderDirectCalendarTab() {
 			ui.Spacer()
 			if d.gcalStatus.Connected {
 				ui.Button(a.tr("Trennen", "Disconnect")).Key("dir-gc-disc").OnClick(func() {
+					defer a.notifyUI()
 					if !d.gcalBusy {
 						a.disconnectGoogleCalendar(context.Background())
 					}
 				})
 				ui.Button(a.tr("Jetzt synchronisieren", "Sync Now")).Key("dir-gc-sync").OnClick(func() {
+					defer a.notifyUI()
 					if !d.icsBusy {
 						a.syncDirectCalendarsNow(context.Background())
 					}
@@ -1870,6 +1877,7 @@ func (a *App) renderDirectCalendarTab() {
 				btn.Disabled(true)
 			}
 			btn.OnClick(func() {
+				defer a.notifyUI()
 				if !d.gcalBusy {
 					a.startGoogleCalendarConnect(context.Background())
 				}
@@ -1882,6 +1890,7 @@ func (a *App) renderDirectCalendarTab() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
 			ui.Text(a.tr("iCal (.ics) Import & Kalender-Abos", "iCal (.ics) Import & Subscriptions")).Style(style.FontSize(13), style.FontWeight(style.Bold), style.Grow(1))
 			ui.Button(a.tr("Alle aktualisieren", "Refresh All")).Key("dir-ics-sync").OnClick(func() {
+				defer a.notifyUI()
 				if !d.icsBusy {
 					a.syncDirectCalendarsNow(context.Background())
 				}
@@ -1891,6 +1900,7 @@ func (a *App) renderDirectCalendarTab() {
 		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
 			ui.Text(a.tr(".ics-Datei", ".ics File")).Style(style.FontSize(12), style.Width(135), style.TextColor(style.Palette.TextMuted))
 			ui.Button(a.tr("Öffnen…", "Browse…")).Key("dir-ics-browse").OnClick(func() {
+				defer a.notifyUI()
 				if d.icsBusy {
 					return
 				}
@@ -1912,6 +1922,7 @@ func (a *App) renderDirectCalendarTab() {
 				impBtn.Disabled(true)
 			}
 			impBtn.OnClick(func() {
+				defer a.notifyUI()
 				if !d.icsBusy {
 					a.importICSFileFromForm(context.Background())
 				}
@@ -1928,6 +1939,7 @@ func (a *App) renderDirectCalendarTab() {
 				addBtn.Disabled(true)
 			}
 			addBtn.OnClick(func() {
+				defer a.notifyUI()
 				if !d.icsBusy {
 					a.addICSFeedFromForm(context.Background())
 				}
@@ -2095,6 +2107,7 @@ func (a *App) renderDirectRulesTab() {
 				runAllBtn.Disabled(true)
 			}
 			runAllBtn.OnClick(func() {
+				defer a.notifyUI()
 				if !d.rulesBusy {
 					a.runAllDirectRulesNow(context.Background())
 				}
@@ -2194,6 +2207,7 @@ func (a *App) renderDirectRulesTab() {
 						runBtn.Disabled(true)
 					}
 					runBtn.OnClick(func() {
+						defer a.notifyUI()
 						if !d.rulesBusy {
 							a.runDirectRuleNow(context.Background(), fCopy.AccountID, fCopy.Name)
 						}
@@ -2246,6 +2260,7 @@ func (a *App) renderDirectRulesTab() {
 				btn.Disabled(true)
 			}
 			btn.OnClick(func() {
+				defer a.notifyUI()
 				if !d.rulesBusy && accID != "" {
 					a.installFilterPreset(context.Background(), pCopy)
 				}
@@ -2914,6 +2929,7 @@ func (a *App) renderDirectTBImportTab() {
 		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 			ui.Text(a.tr("Profilordner", "Profile Folder")).Style(style.FontSize(12), style.Width(135), style.TextColor(style.Palette.TextMuted))
 			ui.Button(a.tr("Ordner wählen…", "Browse…")).Key("tb-browse").OnClick(func() {
+				defer a.notifyUI()
 				a.pickFile(FilePickRequest{
 					Mode:       "dir",
 					Title:      a.tr("Thunderbird-Profilordner auswählen", "Select Thunderbird Profile Folder"),

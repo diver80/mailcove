@@ -205,6 +205,7 @@ func (a *App) renderSettingsLANQRSection() {
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if s.lanSession == nil || s.lanSession.Completed() {
 				ui.PrimaryButton(a.tr("QR-Code zum Übertragen erzeugen", "Generate Transfer QR Code")).Key("lan-qr-start").OnClick(func() {
+					defer a.notifyUI()
 					a.startLANQRSession()
 				})
 			} else {
@@ -214,6 +215,7 @@ func (a *App) renderSettingsLANQRSection() {
 				}
 				ui.Textf("%s (%ds)", a.tr("Transfer aktiv", "Transfer active"), rem).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(style.Palette.Success), style.Grow(1))
 				ui.Button(a.tr("Beenden", "Stop")).Key("lan-qr-stop").OnClick(func() {
+					defer a.notifyUI()
 					a.stopLANQRSession()
 				})
 			}
@@ -237,6 +239,7 @@ func (a *App) renderSettingsLANQRSection() {
 			uriIn := a.textInput(&s.lanImportURI).Placeholder("mailcove-pair://v1?…")
 			uriIn.Key("lan-imp-uri").Style(style.Grow(1))
 			ui.Button(a.tr("Empfangen", "Import")).Key("lan-imp-btn").Disabled(s.lanBusy).OnClick(func() {
+				defer a.notifyUI()
 				if !s.lanBusy && strings.TrimSpace(s.lanImportURI) != "" {
 					a.importLANPairingURI(context.Background())
 				}

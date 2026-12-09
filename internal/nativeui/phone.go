@@ -248,6 +248,7 @@ func (a *App) renderPhoneUndoBars() {
 		ui.Row().Key("ph-undo").Style(s.Width(s.Fill), s.Padding(6, 14), s.Gap(8), s.Align(s.Center), s.Background(withAlpha(s.Palette.Accent, 0.10)), s.NoShrink(true)).Children(func() {
 			ui.Text(a.undo.Label).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 			ui.Button(a.tr("Rückgängig", "Undo")).Key("ph-undo-do").OnClick(func() {
+				defer a.notifyUI()
 				if !a.undoBusy {
 					a.PerformUndo(context.Background())
 				}
@@ -416,6 +417,7 @@ func (a *App) renderPhoneMailboxes() {
 			ui.Spacer()
 			// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
 			phoneIconButton(iconSettings, a.tr("Einstellungen", "Settings"), s.Color{}).OnClick(func() {
+				defer a.notifyUI()
 				a.OpenSettings()
 			})
 		})
@@ -478,6 +480,7 @@ func (a *App) renderPhoneMailboxes() {
 					})
 					// TODO(mygo 1.0): this handler changes a.outboxOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 					obRow.OnClick(func() {
+						defer a.notifyUI()
 						a.outboxOpen = true
 						a.LoadOutbox(context.Background())
 					})
@@ -549,6 +552,7 @@ func (a *App) renderPhoneMailboxes() {
 							})
 							// TODO(mygo 1.0): this handler changes *accOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 							hdr.OnClick(func() {
+								defer a.notifyUI()
 								*accOpen = !*accOpen
 								a.persistCollapsedAccounts()
 							})
@@ -615,6 +619,7 @@ func (a *App) renderPhoneMailboxes() {
 							})
 						})
 						bScan.OnClick(func() {
+							defer a.notifyUI()
 							if a.engineReady && !a.scanRunning {
 								a.StartTriageScan(context.Background())
 							}
@@ -779,6 +784,7 @@ func (a *App) phoneFolderRow(row folderRow) {
 			}
 			// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
 			phoneIconButton(icon, tip, s.Palette.TextMuted).OnClick(func() {
+				defer a.notifyUI()
 				a.toggleFolderCollapsed(row.Key)
 			})
 		}
@@ -845,6 +851,7 @@ func (a *App) renderPhoneList() {
 					if !a.readOnly && !a.searchActive() && a.engineReady && (a.navID == "focus" || strings.HasPrefix(a.navID, "folder:")) {
 						// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
 						phoneIconButton(iconMailOpen, a.tr("Alle gelesen", "Mark all read"), s.Color{}).OnClick(func() {
+							defer a.notifyUI()
 							a.MarkCurrentViewAllRead(context.Background())
 						})
 					}
@@ -852,6 +859,7 @@ func (a *App) renderPhoneList() {
 						// TODO(mygo 1.0): this handler changes a.direct.emptyTrashArmID, a.direct.emptyTrashArmAt, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 						// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
 						phoneIconButton(iconTrash, a.tr("Papierkorb leeren", "Empty Trash"), s.Palette.Danger).OnClick(func() {
+							defer a.notifyUI()
 							if a.direct.emptyTrashArmID == trashAcc && time.Since(a.direct.emptyTrashArmAt) < 5*time.Second {
 								a.EmptyAccountTrash(context.Background(), trashAcc)
 							} else {
@@ -865,6 +873,7 @@ func (a *App) renderPhoneList() {
 						// TODO(mygo 1.0): this handler changes a.direct.emptySpamArmID, a.direct.emptySpamArmAt, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 						// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
 						phoneIconButton(iconTrash, a.tr("Spam leeren", "Empty Spam"), s.Palette.Danger).OnClick(func() {
+							defer a.notifyUI()
 							if a.direct.emptySpamArmID == spamAcc && time.Since(a.direct.emptySpamArmAt) < 5*time.Second {
 								a.EmptyAccountSpam(context.Background(), spamAcc)
 							} else {
@@ -925,6 +934,7 @@ func (a *App) renderPhoneList() {
 						} else {
 							ui.Text(a.tr("Nur geladene Mails durchsucht.", "Downloaded mail only.")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.SingleLine(true))
 							ui.Button(a.tr("Auch auf Server", "Search server too")).Key("ph-srv-search-go").Style(s.Padding(4, 10)).OnClick(func() {
+								defer a.notifyUI()
 								a.SearchMessagesOnServer(context.Background())
 							})
 						}
@@ -1310,6 +1320,7 @@ func (a *App) renderPhoneMail() {
 				starIcon, starClr, flag = iconStarFilled, s.Palette.Warning, false
 			}
 			phoneIconButton(starIcon, a.tr("Stern", "Star"), starClr).OnClick(func() {
+				defer a.notifyUI()
 				a.PerformMessageAction(context.Background(), msg.ID, backend.MessageActionsRequest{Flagged: &flag}, "")
 			})
 			phoneIconButton(iconMenu, a.tr("Weitere Aktionen", "More actions"), s.Color{}).OnClick(func() {
@@ -1503,10 +1514,12 @@ func (a *App) renderPhoneMailActions(msg *backend.MessageDetail) {
 		// when there is none.
 		// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
 		phoneIconButton(iconArchive, a.tr("Archivieren", "Archive"), s.Color{}).OnClick(func() {
+			defer a.notifyUI()
 			a.performMessageAction(context.Background(), msg.ID, backend.MessageActionsRequest{Archive: true}, a.tr("Archiviert", "Archived"), a.neighborAfterRemoval(msg.ID))
 		})
 		// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
 		phoneIconButton(iconTrash, a.tr("Löschen", "Delete"), s.Palette.Danger).OnClick(func() {
+			defer a.notifyUI()
 			a.trashMails(context.Background(), nil, msg.ID) // in the trash: asks for a second tap
 		})
 	})

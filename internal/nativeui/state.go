@@ -3100,6 +3100,7 @@ func (a *App) RequestDeleteCalendarEvent(ev backend.CalendarEvent) {
 	a.calDelError = ""
 	a.calDelNotify = ev.CanNotify || ev.CanDecline
 	a.calDelOpen = true
+	a.notifyUI()
 }
 
 // ConfirmDeleteCalendarEvent deletes the event pending confirmation (UI thread). scope is
@@ -3112,6 +3113,7 @@ func (a *App) ConfirmDeleteCalendarEvent(ctx context.Context, scope string) {
 	bc, err := a.client()
 	if err != nil || a.readOnly {
 		a.calDelError = a.tr("Read-Only oder Offline: Termin nicht gelöscht", "Read-only or offline: event not deleted")
+		a.notifyUI()
 		return
 	}
 	recurrenceID := ""
@@ -3125,6 +3127,7 @@ func (a *App) ConfirmDeleteCalendarEvent(ctx context.Context, scope string) {
 	notify := a.calDelNotify && (ev.CanNotify || ev.CanDecline)
 	a.calDelBusy = true
 	a.calDelError = ""
+	a.notifyUI()
 	go func() {
 		c, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()

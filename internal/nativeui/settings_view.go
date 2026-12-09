@@ -653,6 +653,7 @@ func (a *App) renderSettingsModal() {
 					ui.Text(a.tr("Passwörter & OAuth-Tokens werden sicher im System-Schlüsselbund gespeichert.", "Passwords & OAuth tokens are stored securely in your system keychain.")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Grow(1))
 					ui.Button(a.tr("Diagnose-Log kopieren", "Copy Diag Log")).Key("set-diag-copy").
 						Tooltip(a.tr("Kopiert das Verbindungs- & Sync-Log (ohne Passwörter/Tokens) in die Zwischenablage", "Copy account connection & sync log (without passwords/tokens) to clipboard")).OnClick(func() {
+						defer a.notifyUI()
 						a.copyAccountDiagLog()
 					})
 					ui.Button(a.tr("Schließen", "Close")).Key("set-close").OnClick(func() {
@@ -1294,6 +1295,7 @@ func (a *App) renderSettingsMCPSection() {
 		})
 		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
 			ui.Button(a.tr("MCP-Config kopieren", "Copy MCP Config")).Key("set-mcp-copy").Style(style.Padding(3, 10)).OnClick(func() {
+				defer a.notifyUI()
 				mygo.Clipboard.WriteText(snippet)
 				a.toast(a.tr("MCP-Konfiguration in Zwischenablage kopiert", "MCP config copied to clipboard"), "success")
 			})
@@ -1304,6 +1306,7 @@ func (a *App) renderSettingsMCPSection() {
 				cliCmd += " --allow-writes"
 			}
 			ui.Button(a.tr("Claude-CLI-Befehl kopieren", "Copy Claude CLI command")).Key("set-mcp-copy-cli").Style(style.Padding(3, 10)).OnClick(func() {
+				defer a.notifyUI()
 				mygo.Clipboard.WriteText(cliCmd)
 				a.toast(a.tr("Claude-CLI-Befehl kopiert", "Claude CLI command copied"), "success")
 			})

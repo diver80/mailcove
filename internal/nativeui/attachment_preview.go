@@ -368,8 +368,8 @@ func (a *App) renderAttachmentPreviewModal() {
 						"Klicke auf „Speichern & Öffnen“, um das PDF im System-Viewer (z. B. macOS Vorschau) anzuzeigen.",
 						"Click “Save & Open” to view this PDF in your system viewer (e.g. Preview).",
 					)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-					// TODO(mygo 1.0): this handler changes p.open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 					ui.PrimaryButton(a.tr("In System-Viewer öffnen", "Open in System Viewer")).Key("attpv-pdf-open").OnClick(func() {
+						defer a.notifyUI()
 						a.DownloadAndOpenAttachment(context.Background(), p.msgID, p.partName, p.filename)
 						p.open = false
 					})

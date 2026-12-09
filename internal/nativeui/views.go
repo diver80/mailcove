@@ -1,10 +1,10 @@
 package nativeui
 
 import (
-	"runtime"
 	"context"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -494,6 +494,7 @@ func (a *App) renderMailWorkspace() {
 					}
 					if hasUnread {
 						iconBtn("list-mark-all-read", iconMailOpen, a.tr("Alle in dieser Ansicht als gelesen markieren", "Mark all in this view as read"), style.Palette.Accent, false).OnClick(func() {
+							defer a.notifyUI()
 							a.MarkCurrentViewAllRead(context.Background())
 						})
 					}
@@ -579,11 +580,13 @@ func (a *App) renderMailWorkspace() {
 						ui.Icon(iconSearch).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.Success))
 						ui.Text(a.trf("Server-Suche: %d Treffer", "Server search: %d matches", a.serverSearchCount)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.SingleLine(true))
 						ui.Button(a.tr("Erneut", "Retry")).Key("srv-search-again").Style(style.Padding(2, 7)).OnClick(func() {
+							defer a.notifyUI()
 							a.SearchMessagesOnServer(context.Background())
 						})
 					} else {
 						ui.Text(a.tr("Nur bereits geladene Mails durchsucht.", "Searched downloaded mail only.")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.SingleLine(true))
 						iconLabelBtn("srv-search-go", iconSearch, a.tr("Auch auf dem Server suchen", "Search the server too"), false, a.serverSearchTooltip()).OnClick(func() {
+							defer a.notifyUI()
 							a.SearchMessagesOnServer(context.Background())
 						})
 					}
@@ -602,6 +605,7 @@ func (a *App) renderMailWorkspace() {
 						undoBtn.Disabled(true)
 					}
 					undoBtn.OnClick(func() {
+						defer a.notifyUI()
 						if !a.undoBusy {
 							a.PerformUndo(context.Background())
 						}
@@ -636,6 +640,7 @@ func (a *App) renderMailWorkspace() {
 							a.notifyUI()
 						})
 						iconBtn("bulk-ai", iconSparkles, a.tr("KI: Auswahl zusammenfassen", "AI: Summarize selection"), style.Palette.Accent, a.selSum.loading).OnClick(func() {
+							defer a.notifyUI()
 							a.RunSelectionSummary(context.Background())
 						})
 						if !a.readOnly {
@@ -709,6 +714,7 @@ func (a *App) renderMailWorkspace() {
 							})
 							if a.isDirectMode() {
 								iconBtn("bulk-spam", iconSpam, a.tr("Markierte als Spam markieren", "Mark selected as spam"), style.Color{}, false).OnClick(func() {
+									defer a.notifyUI()
 									a.MarkMailsSpam(context.Background(), checked)
 								})
 							}
@@ -848,8 +854,11 @@ func (a *App) renderMailWorkspace() {
 								if !a.readOnly {
 									sTip := a.tr("Markierung entfernen (s)", "Remove star (s)")
 									sb := ui.ButtonBase().Key("row-star-"+m.ID).Style(style.Padding(2), style.Radius(4), style.NoShrink(true)).Label(sTip).Tooltip(sTip)
-									sb.Children(func() { ui.Icon(iconStarFilled).Style(style.Width(12), style.Height(12), style.TextColor(style.Palette.Warning)) })
+									sb.Children(func() {
+										ui.Icon(iconStarFilled).Style(style.Width(12), style.Height(12), style.TextColor(style.Palette.Warning))
+									})
 									sb.OnClick(func() {
+										defer a.notifyUI()
 										flagVal := false
 										a.PerformMessageAction(context.Background(), m.ID, backend.MessageActionsRequest{Flagged: &flagVal}, a.tr("Markierung aktualisiert", "Star updated"))
 									})
@@ -1099,6 +1108,7 @@ func (a *App) renderMessageInspector() {
 						archBtn.Disabled(true)
 					} else {
 						archBtn.OnClick(func() {
+							defer a.notifyUI()
 							a.performMessageAction(context.Background(), msg.ID, backend.MessageActionsRequest{Archive: true}, a.tr("Archiviert", "Archived"), a.neighborAfterRemoval(msg.ID))
 						})
 					}
@@ -1169,11 +1179,13 @@ func (a *App) renderMessageInspector() {
 						starBtn.Disabled(true)
 					} else {
 						starBtn.OnClick(func() {
+							defer a.notifyUI()
 							a.PerformMessageAction(context.Background(), msg.ID, backend.MessageActionsRequest{Flagged: &targetFlag}, a.tr("Markierung aktualisiert", "Star updated"))
 						})
 					}
 					if a.isDirectMode() && !a.readOnly && a.isJunkMessage(msg) {
 						iconLabelBtn("insp-not-spam", iconCheck, a.tr("Kein Spam", "Not Spam"), false, a.tr("Aus Spam-Ordner zurück in den Posteingang verschieben", "Move out of Spam back to Inbox")).OnClick(func() {
+							defer a.notifyUI()
 							a.MarkMailNotSpam(context.Background(), msg.ID)
 						})
 					}
@@ -1189,26 +1201,33 @@ func (a *App) renderMessageInspector() {
 						}
 
 						iconLabelBtn("insp-sum", iconSparkles, a.tr("Zusammenfassen", "Summarize"), false, a.tr("Thread per KI zusammenfassen", "Summarize thread with AI")).Style(style.Padding(4, 9)).OnClick(func() {
+							defer a.notifyUI()
 							a.RunInspectorAI(context.Background(), "summarize")
 						})
 						iconBtn("insp-tr", iconGlobe, a.tr("Übersetzen", "Translate"), style.Color{}, false).OnClick(func() {
+							defer a.notifyUI()
 							a.RunInspectorAI(context.Background(), "translate")
 						})
 
 						iconLabelBtn("insp-ai-menu", iconSparkles, a.tr("KI ▾", "AI ▾"), false, a.tr("KI-Aktionen für diese Mail (Zusammenfassen, Übersetzen, Antwort-Entwurf, Termin, Kontakte)", "AI actions for this email (Summarize, Translate, Draft reply, Event, Contacts)")).PopoverMenuButton(func(m *ui.Menu) {
 							m.Item(a.tr("Zusammenfassen", "Summarize")).OnClick(func() {
+								defer a.notifyUI()
 								a.RunInspectorAI(context.Background(), "summarize")
 							})
 							m.Item(a.tr("Übersetzen", "Translate")).OnClick(func() {
+								defer a.notifyUI()
 								a.RunInspectorAI(context.Background(), "translate")
 							})
 							m.Item(a.tr("Antwort-Entwurf erstellen", "Draft reply")).OnClick(func() {
+								defer a.notifyUI()
 								a.RunInspectorAI(context.Background(), "draft_reply")
 							})
 							m.Item(a.tr("Termin erkennen", "Extract event")).OnClick(func() {
+								defer a.notifyUI()
 								a.RunInspectorAI(context.Background(), "extract_events")
 							})
 							m.Item(a.tr("Kontakte erkennen", "Extract contacts")).OnClick(func() {
+								defer a.notifyUI()
 								a.RunInspectorAI(context.Background(), "extract_contacts")
 							})
 							m.Separator()
@@ -1231,10 +1250,12 @@ func (a *App) renderMessageInspector() {
 								targetRead = false
 							}
 							m.Item(readLbl).OnClick(func() {
+								defer a.notifyUI()
 								a.PerformMessageAction(context.Background(), msg.ID, backend.MessageActionsRequest{Read: &targetRead}, a.tr("Lesestatus aktualisiert", "Read status updated"))
 							})
 							if !a.readOnly && a.isDirectMode() && !a.isJunkMessage(msg) {
 								m.Item(a.tr("Als Spam markieren", "Mark as Spam")).OnClick(func() {
+									defer a.notifyUI()
 									a.MarkMailSpam(context.Background(), msg.ID)
 								})
 							}
@@ -1258,9 +1279,11 @@ func (a *App) renderMessageInspector() {
 							})
 							m.Separator()
 							m.Item(a.tr("Mail inkl. Bildern kopieren", "Copy email with images")).OnClick(func() {
+								defer a.notifyUI()
 								a.CopyMessageWithImages(context.Background(), msg)
 							})
 							m.Item(a.tr("Drucken", "Print")).Shortcut(ui.Cmd, ui.KeyP).OnClick(func() {
+								defer a.notifyUI()
 								a.PrintSelectedMessage(context.Background())
 							})
 							if a.isDirectMode() {
@@ -1664,6 +1687,7 @@ func (a *App) renderInspectorAIResult(msg *backend.MessageDetail) {
 				}
 				// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
 				iconBtn("", iconX, a.tr("Schließen", "Close"), style.Palette.TextMuted, false).Style(style.Padding(3, 5)).OnClick(func() {
+					defer a.notifyUI()
 					a.clearInspectorAI()
 				})
 			})
@@ -1685,6 +1709,7 @@ func (a *App) renderInspectorAIResult(msg *backend.MessageDetail) {
 					})
 					if !a.readOnly {
 						iconLabelBtn("insp-ai-draft", iconCheck, a.tr("Als Entwurf speichern", "Save Draft"), false, a.tr("Im Entwürfe-Ordner speichern", "Save to Drafts folder")).OnClick(func() {
+							defer a.notifyUI()
 							a.SaveDraft(context.Background(), backend.ComposeRequest{
 								AccountID:        msg.AccountID,
 								ReplyToMessageID: msg.ID,
@@ -1703,6 +1728,7 @@ func (a *App) renderInspectorAIResult(msg *backend.MessageDetail) {
 				ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
 					// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
 					iconLabelBtn("", iconFolderInput, a.tr("Verschieben nach ", "Move to ")+name, false, a.tr("Von der KI vorgeschlagen", "Suggested by AI")).OnClick(func() {
+						defer a.notifyUI()
 						a.ApplyInspectorMove(context.Background())
 					})
 				})
@@ -1753,29 +1779,35 @@ func (a *App) renderAttachmentChips(msg *backend.MessageDetail) {
 									a.CopyAttachmentImage(context.Background(), msg.ID, attCopy.PartName, attCopy.Name)
 								})
 								m.Item(a.tr("Vorschau öffnen", "Open Preview")).OnClick(func() {
+									defer a.notifyUI()
 									a.OpenAttachmentPreview(context.Background(), msg.ID, attCopy.PartName, attCopy.Name)
 								})
 								m.Item(a.tr("Speichern & Öffnen", "Save & Open")).OnClick(func() {
+									defer a.notifyUI()
 									a.DownloadAndOpenAttachment(context.Background(), msg.ID, attCopy.PartName, attCopy.Name)
 								})
 							})
 						}
 						pvBtn.OnClick(func() {
+							defer a.notifyUI()
 							a.OpenAttachmentPreview(context.Background(), msg.ID, attCopy.PartName, attCopy.Name)
 						})
 						if a.onSaveCopy != nil {
 							// Phones: the private cache is no place to keep it; the user picks one.
 							iconBtn(fmt.Sprintf("att-save-%d", i), iconDownload, a.tr("Speichern unter…", "Save to…"), style.Color{}, false).OnClick(func() {
+								defer a.notifyUI()
 								a.SaveAttachmentCopy(context.Background(), msg.ID, attCopy.PartName, attCopy.Name)
 							})
 						} else {
 							iconBtn(fmt.Sprintf("att-dl-%d", i), iconDownload, a.tr("In ~/Downloads speichern & öffnen", "Save to ~/Downloads & open"), style.Color{}, false).OnClick(func() {
+								defer a.notifyUI()
 								a.DownloadAndOpenAttachment(context.Background(), msg.ID, attCopy.PartName, attCopy.Name)
 							})
 						}
 					})
 				} else {
 					iconLabelBtn(fmt.Sprintf("att-dl-%d", i), iconDownload, lbl, false, a.tr("In ~/Downloads speichern & öffnen", "Save to ~/Downloads & open")).OnClick(func() {
+						defer a.notifyUI()
 						a.DownloadAndOpenAttachment(context.Background(), msg.ID, attCopy.PartName, attCopy.Name)
 					})
 				}
@@ -1936,6 +1968,7 @@ func (a *App) renderComposeContent(inWindow bool) {
 				ui.Text(a.tr("Nicht gesendet.", "Not sent.")).Style(style.FontSize(12.5), style.FontWeight(style.Bold), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 				if !a.readOnly {
 					ui.PrimaryButton(a.tr("Als Entwurf speichern", "Save as draft")).Key("cmp-ask-save").OnClick(func() {
+						defer a.notifyUI()
 						a.SaveDraft(context.Background(), a.buildComposeReq(false), a.composeDraftSavedMsg())
 					})
 				}
@@ -2194,6 +2227,7 @@ func (a *App) renderComposeContent(inWindow bool) {
 				ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 					browseBtn := iconLabelBtn("cmp-att-browse", iconPaperclip, a.tr("Datei wählen…", "Attach File…"), false, a.tr("Dateien als Anhang auswählen", "Choose files to attach")).Style(style.Padding(4, 9))
 					browseBtn.OnClick(func() {
+						defer a.notifyUI()
 						a.pickFile(FilePickRequest{
 							Mode:  "open-multi",
 							Title: a.tr("Anhänge auswählen", "Select Attachments"),
@@ -2375,6 +2409,7 @@ func (a *App) renderComposeContent(inWindow bool) {
 				ui.Spacer()
 				if !a.readOnly {
 					ui.Button(a.tr("Entwurf speichern", "Save Draft")).Key("cmp-draft").OnClick(func() {
+						defer a.notifyUI()
 						a.SaveDraft(context.Background(), a.buildComposeReq(false), a.composeDraftSavedMsg())
 					})
 					sendLabel := a.tr("Senden", "Send")
@@ -2667,6 +2702,7 @@ func (a *App) renderInspectorContacts() {
 									btn.Disabled(true)
 								}
 								btn.OnClick(func() {
+									defer a.notifyUI()
 									a.ApplyContactProposal(context.Background(), idx)
 								})
 							} else {
@@ -2676,10 +2712,12 @@ func (a *App) renderInspectorContacts() {
 									btn.Disabled(true)
 								}
 								btn.OnClick(func() {
+									defer a.notifyUI()
 									a.ApplyContactProposal(context.Background(), idx)
 								})
 							}
 							ui.Button(a.tr("Ignorieren", "Dismiss")).Key(fmt.Sprintf("ct-skip-%d", idx)).OnClick(func() {
+								defer a.notifyUI()
 								a.DismissContactProposal(idx)
 							})
 						})
@@ -2737,14 +2775,16 @@ func (a *App) renderOutboxModal() {
 									if item.ScheduledAt > 0 {
 										// A "send later" mail: back into the drafts rather than lost.
 										ui.Button(a.tr("Zurück zu Entwürfen", "Back to Drafts")).Key("ob-drafts-" + item.ID).Style(style.Padding(3, 8)).Disabled(a.outboxBusy).OnClick(func() {
+											defer a.notifyUI()
 											a.OutboxToDrafts(context.Background(), item.ID)
 										})
 									} else {
-										ui.Button(a.tr("Verwerfen", "Discard")).Key("ob-del-" + item.ID).Style(style.Padding(3, 8), style.TextColor(style.Palette.Danger)).OnClick(func() {
+										ui.Button(a.tr("Verwerfen", "Discard")).Key("ob-del-"+item.ID).Style(style.Padding(3, 8), style.TextColor(style.Palette.Danger)).OnClick(func() {
 											a.DeleteOutboxItem(context.Background(), item.ID)
 										})
 									}
 									ui.Button(a.tr("Jetzt senden", "Send now")).Key("ob-now-" + item.ID).Style(style.Padding(3, 8)).Disabled(a.outboxBusy).OnClick(func() {
+										defer a.notifyUI()
 										a.OutboxSendNow(context.Background(), item.ID)
 									})
 								})
@@ -2769,6 +2809,7 @@ func (a *App) renderOutboxModal() {
 						lbl = a.tr("Sende…", "Sending…")
 					}
 					ui.PrimaryButton(lbl).Key("ob-flush").Disabled(a.outboxBusy).OnClick(func() {
+						defer a.notifyUI()
 						a.FlushOutbox(context.Background())
 					})
 				}
@@ -2818,6 +2859,7 @@ func (a *App) renderQuickRuleModal() {
 					aiLbl = a.tr("Analysiere…", "Analyzing…")
 				}
 				iconLabelBtn("qr-ai-refine", iconSparkles, aiLbl, false, a.tr("Muster optional per KI verfeinern (verbraucht KI-Tokens)", "Optionally refine patterns with AI (uses AI tokens)")).OnClick(func() {
+					defer a.notifyUI()
 					if !a.quickRuleAILoading {
 						a.RefineQuickRuleWithAI(context.Background())
 					}
@@ -3015,6 +3057,7 @@ func (a *App) renderQuickRuleModal() {
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 				// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
 				iconLabelBtn("", iconFilter, a.tr("Filterregeln verwalten", "Manage Filter Rules"), false, a.tr("Gespeicherte MailCove-Regeln anzeigen und verwalten", "View and manage saved MailCove filter rules")).OnClick(func() {
+					defer a.notifyUI()
 					a.OpenFilterRules(context.Background())
 				})
 				ui.Spacer()
