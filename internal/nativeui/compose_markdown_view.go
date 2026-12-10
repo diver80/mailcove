@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
+	xhtml "golang.org/x/net/html"
 )
 
 // composeCcShown reports whether the CC and BCC fields show: asked for (Cc/Bcc) or filled.
@@ -121,4 +122,90 @@ func (a *App) renderComposePreview(inWindow bool) {
 			}
 		})
 	})
+}
+
+// defaultComposeMDSplit is the Markdown text's share above the kept quote: two thirds, the
+// quote enough lines to read along.
+func defaultComposeMDSplit(v float32) float32 {
+	if v <= 0 {
+		return 66
+	}
+	return min(max(v, 25), 90)
+}
+
+// composeMDTail is what Markdown mode keeps after the text, read from the editor HTML: the quote
+// or forwarded mail as Markdown, and the signature's first line.
+type composeMDTail struct {
+	src     string
+	quote   string
+	sigLine string
+}
+
+// composeMarkdownTail returns the tail of composeBodyHTML, converted once per change.
+func (a *App) composeMarkdownTail() composeMDTail {
+	if c := a.composeMDTailCache; c != nil && c.src == a.composeBodyHTML {
+		return *c
+	}
+	t := composeMDTail{src: a.composeBodyHTML}
+	_, tail := parseComposeEditorHTML(a.composeBodyHTML)
+	var quote []string
+	for _, n := range tail {
+		md := editorHTMLToComposeMarkdown(renderNodes([]*xhtml.Node{n}))
+		if md == "" {
+			continue
+		}
+		if composeSigNode(n) {
+			for _, ln := range strings.Split(strings.ReplaceAll(md, "**", ""), "\n") {
+				if ln = strings.TrimSpace(ln); ln != "" && t.sigLine == "" {
+					t.sigLine = ln
+				}
+			}
+			continue
+		}
+		quote = append(quote, md)
+	}
+	t.quote = strings.Join(quote, "\n\n")
+	a.composeMDTailCache = &t
+	return t
+}
+
+// renderComposeBody draws the text area. In Markdown mode a reply or forward splits the room:
+// the text on top, the kept quote below (read-only, muted), the divider draggable and its
+// place remembered; a signature alone gets one line under the text.
+func (a *App) renderComposeBody(inWindow bool, bodyArea func(inPane bool)) {
+	if !a.composeMD {
+		bodyArea(false)
+		return
+	}
+	tail := a.composeMarkdownTail()
+	sigLine := func() {
+		if tail.sigLine == "" {
+			return
+		}
+		ui.Text(a.tr("Signatur: ", "Signature: ")+tail.sigLine).Key("cmp-md-sig").Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.NoShrink(true))
+	}
+	if strings.TrimSpace(tail.quote) == "" {
+		bodyArea(false)
+		sigLine()
+		return
+	}
+	sp := ui.SplitVerticalPercent(a.splitSig(&a.composeMDSplit), func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(4), style.Padding(0, 0, 6, 0)).Children(func() {
+			bodyArea(true)
+			sigLine()
+		})
+	}, func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(4), style.Padding(6, 0, 0, 0)).Children(func() {
+			ui.Text(a.tr("Wird unverändert mitgesendet", "Sent along unchanged")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.NoShrink(true))
+			ui.ScrollView().Key("cmp-md-quote").TrackScroll(a.scrollState("cmp-md-quote")).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.Background)).Children(func() {
+				markdown.View(composePreviewMarkdown(tail.quote), a.historyMarkdownOpts()).Key("cmp-md-quote-md").Style(style.Width(style.Fill))
+			})
+		})
+	}).Reset(66).Limits(ui.SplitLimits{FirstMin: 110, SecondMin: 70})
+	sp.Key("cmp-md-split")
+	if inWindow {
+		sp.Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(260))
+	} else {
+		sp.Style(style.Width(style.Fill), style.Height(360))
+	}
 }

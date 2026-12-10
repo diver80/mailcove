@@ -103,6 +103,8 @@ type AppConfig struct {
 	SidebarSplit  float32 `json:"sidebarSplit,omitempty"`
 	MailSplit     float32 `json:"mailSplit,omitempty"`
 	CopilotSplit  float32 `json:"copilotSplit,omitempty"`
+	// ComposeMarkdownSplit is the Markdown text's share (percent) above the kept quote.
+	ComposeMarkdownSplit float32 `json:"composeMarkdownSplit,omitempty"`
 }
 
 // EffectiveCompactFolders reports whether less-used folders are grouped into a collapsible
