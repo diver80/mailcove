@@ -17,9 +17,11 @@ import (
 // ErrNoCode says the photo shows no readable QR code.
 var ErrNoCode = errors.New("no QR code found")
 
-// maxSide bounds the photo's longer side for decoding: a phone's 12-megapixel photo decodes
-// slowly and no better, while a QR code filling a fraction of it keeps plenty of pixels.
-const maxSide = 1600
+// sides are the longer sides, in pixels, the photo is decoded at, in turn. A phone's photo of a
+// code on a monitor is soft and carries the screen's pixel grid: at full size the binarizer
+// trips over that noise, while scaled down it averages out and the modules stay clear. Smaller
+// sizes come first as they decode fastest; the full photo is tried last.
+var sides = []int{800, 1200, 600, 1600, 400}
 
 // DecodeFile returns the text of the QR code in the image at path.
 func DecodeFile(path string) (string, error) {
@@ -35,22 +37,33 @@ func DecodeFile(path string) (string, error) {
 	return Decode(img)
 }
 
-// Decode returns the text of the QR code in img, trying a smaller copy first.
+// Decode returns the text of the QR code in img, trying several sizes and both of zxing's
+// binarizers until one reads it.
 func Decode(img image.Image) (string, error) {
 	var tries []image.Image
-	if small := shrink(img, maxSide); small != img {
-		tries = append(tries, small)
+	seen := map[image.Rectangle]bool{}
+	for _, side := range append(sides, 0) {
+		im := img
+		if side > 0 {
+			im = shrink(img, side)
+		}
+		if b := im.Bounds(); !seen[b] {
+			seen[b] = true
+			tries = append(tries, im)
+		}
 	}
-	tries = append(tries, img)
 	hints := map[gozxing.DecodeHintType]any{gozxing.DecodeHintType_TRY_HARDER: true}
 	for _, im := range tries {
-		bmp, err := gozxing.NewBinaryBitmapFromImage(im)
-		if err != nil {
-			continue
-		}
-		res, err := qrcode.NewQRCodeReader().Decode(bmp, hints)
-		if err == nil && res.GetText() != "" {
-			return res.GetText(), nil
+		src := gozxing.NewLuminanceSourceFromImage(im)
+		for _, bin := range []gozxing.Binarizer{gozxing.NewHybridBinarizer(src), gozxing.NewGlobalHistgramBinarizer(src)} {
+			bmp, err := gozxing.NewBinaryBitmap(bin)
+			if err != nil {
+				continue
+			}
+			res, err := qrcode.NewQRCodeReader().Decode(bmp, hints)
+			if err == nil && res.GetText() != "" {
+				return res.GetText(), nil
+			}
 		}
 	}
 	return "", ErrNoCode

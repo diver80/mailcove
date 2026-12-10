@@ -3,7 +3,7 @@ package nativeui
 import (
 	"context"
 	"errors"
-
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -186,6 +186,81 @@ func (a *App) ScanPairingQR(ctx context.Context) {
 			}
 		})
 	}()
+}
+
+// isPairingLink reports whether raw is a MailCove transfer link (mailcove-pair://…).
+func isPairingLink(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	return err == nil && strings.EqualFold(u.Scheme, "mailcove-pair")
+}
+
+// pairingLinkHost returns the address of the computer a transfer link fetches from, "" when
+// the link names none.
+func pairingLinkHost(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return ""
+	}
+	fu, err := url.Parse(u.Query().Get("url"))
+	if err != nil {
+		return ""
+	}
+	return fu.Hostname()
+}
+
+// OfferPairingLink asks whether to import what the transfer link opened from outside the app
+// offers (UI thread). A link can come from anywhere, so nothing is fetched before the user
+// confirms.
+func (a *App) OfferPairingLink(raw string) {
+	if !isPairingLink(raw) {
+		return
+	}
+	a.pairLinkURI = strings.TrimSpace(raw)
+	a.pairLinkOpen = true
+	a.notifyUI()
+}
+
+// ConfirmPairingLink imports from the link OfferPairingLink showed (UI thread).
+func (a *App) ConfirmPairingLink(ctx context.Context) {
+	uri := a.pairLinkURI
+	a.pairLinkOpen, a.pairLinkURI = false, ""
+	if uri == "" || a.settings.lanBusy {
+		a.notifyUI()
+		return
+	}
+	a.settings.lanImportURI = uri
+	a.importLANPairingURI(ctx)
+	a.notifyUI()
+}
+
+// renderPairLinkModal asks before a tapped transfer link imports accounts.
+func (a *App) renderPairLinkModal() {
+	a.modal(&a.pairLinkOpen, func() {
+		host := pairingLinkHost(a.pairLinkURI)
+		ui.Column().Style(style.Width(a.modalW(420)), style.Padding(18), style.Radius(12), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(10)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+				ui.Icon(iconMail).Style(style.Width(16), style.Height(16), style.TextColor(style.Palette.Accent))
+				ui.Text(a.tr("Konten vom Computer übernehmen?", "Transfer accounts from computer?")).Style(style.FontSize(15), style.FontWeight(style.Bold), style.Grow(1))
+			})
+			ui.Text(a.tr(
+				"Dieser Link holt Konten, Passwörter und Einstellungen verschlüsselt von einem Computer im selben WLAN. Bestätige nur, wenn du die Übertragung gerade selbst gestartet hast.",
+				"This link fetches accounts, passwords and settings, encrypted, from a computer on the same Wi-Fi. Only confirm if you just started the transfer yourself.",
+			)).Style(style.FontSize(12.5))
+			if host != "" {
+				ui.Text(a.tr("Computer: ", "Computer: ")+host).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			}
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Spacer()
+				ui.Button(a.tr("Abbrechen", "Cancel")).Key("pair-link-cancel").OnClick(func() {
+					a.pairLinkOpen, a.pairLinkURI = false, ""
+					a.notifyUI()
+				})
+				ui.PrimaryButton(a.tr("Übernehmen", "Transfer")).Key("pair-link-ok").OnClick(func() {
+					a.ConfirmPairingLink(context.Background())
+				})
+			})
+		})
+	}, func() { a.pairLinkURI = "" })
 }
 
 func (a *App) renderSettingsLANQRSection() {

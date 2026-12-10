@@ -492,6 +492,11 @@ type App struct {
 	triageState   triage.State
 	barSummary    triage.BarSummary
 
+	// A mailcove-pair:// link opened from outside the app, waiting for the user to confirm
+	// the transfer (pairLinkOpen shows the dialog).
+	pairLinkURI  string
+	pairLinkOpen bool
+
 	// Widget states
 	sigs        uiSignalsState
 	mailList    listStateHolder
