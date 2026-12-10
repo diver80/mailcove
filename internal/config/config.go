@@ -92,6 +92,10 @@ type AppConfig struct {
 	// DraftAutoSaveSeconds sets the compose auto-save interval (nil defaults to 25s; 0 disables auto-save).
 	DraftAutoSaveSeconds *int              `json:"draftAutoSaveSeconds,omitempty"`
 	ComposeTemplates     []ComposeTemplate `json:"composeTemplates,omitempty"`
+	// ComposeMarkdown starts new mails in Markdown instead of the HTML editor (desktop; nil: HTML).
+	ComposeMarkdown *bool `json:"composeMarkdown,omitempty"`
+	// ComposeFormatBar shows the compose format bar without clicking Aa (nil: hidden).
+	ComposeFormatBar *bool `json:"composeFormatBar,omitempty"`
 	// Persisted desktop panel/window layout preferences.
 	HideSidebar   *bool   `json:"hideSidebar,omitempty"`
 	ShowCopilot   *bool   `json:"showCopilot,omitempty"`

@@ -1260,7 +1260,7 @@ func (h *mygoComposeHost) UpdateTheme(pal ComposeThemePalette) {
 	} else {
 		editorBg = "#ffffff"
 	}
-	payload, _ := json.Marshal(map[string]string{
+	payload, _ := json.Marshal(map[string]any{
 		"bg":      pal.Bg,
 		"surface": pal.Surface,
 		"text":    pal.Text,
@@ -1269,6 +1269,7 @@ func (h *mygoComposeHost) UpdateTheme(pal ComposeThemePalette) {
 		"accent":  pal.Accent,
 		"edBg":    editorBg,
 		"edFg":    editorFg,
+		"toolbar": pal.ToolbarOpen,
 	})
 	h.evalAsync("window.__mdvSetTheme && window.__mdvSetTheme(" + string(payload) + ")")
 }

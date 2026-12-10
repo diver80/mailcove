@@ -1800,6 +1800,12 @@ func (a *App) renderComposeContent(inWindow bool) {
 						} else {
 							newPlain = ch.Signature
 						}
+						if a.composeMD {
+							// Markdown mode: the signature lives in the editor HTML's tail.
+							sigHTML := composeSignatureBlockHTMLFromParts(newPlain, newHTML)
+							a.composeBodyHTML = replaceComposeTailSignature(a.composeBodyHTML, sigHTML, newBelow)
+							return
+						}
 						if oldSig != "" && strings.Contains(a.composeBody, "-- \n"+oldSig) {
 							if newSig != "" {
 								a.composeBody = strings.Replace(a.composeBody, "-- \n"+oldSig, "-- \n"+newSig, 1)
@@ -1836,22 +1842,30 @@ func (a *App) renderComposeContent(inWindow bool) {
 						a.notifyUI()
 					})
 				}
+				if !a.composeCcShown() {
+					ui.Button("Cc/Bcc").Key("cmp-cc-tog").Style(style.Padding(5, 9)).Tooltip(a.tr("CC- und BCC-Felder einblenden", "Show the CC and BCC fields")).OnClick(func() {
+						a.composeCcOpen = true
+						a.notifyUI()
+					})
+				}
 			})
 			if a.composeContactPickerOpen {
 				a.renderComposeContactPicker()
 			}
 			a.renderComposeSuggestionRow("to")
 
-			// CC & BCC row + fine-grained autocomplete suggestions
-			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-				if !a.isPhone() {
-					ui.Text("CC:").Style(style.FontSize(12), style.Width(48), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
-				}
-				a.composeRecipientInput("cc", a.tr("CC (optional)…", "CC (optional)…")).Key("cmp-cc").Style(style.Grow(1), style.CaretWidth(2))
-				a.composeRecipientInput("bcc", a.tr("BCC (optional)…", "BCC (optional)…")).Key("cmp-bcc").Style(style.Grow(1), style.CaretWidth(2))
-			})
-			a.renderComposeSuggestionRow("cc")
-			a.renderComposeSuggestionRow("bcc")
+			// CC & BCC row (on demand: Cc/Bcc in the To row) + fine-grained autocomplete suggestions
+			if a.composeCcShown() {
+				ui.Row().Key("cmp-cc-row").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+					if !a.isPhone() {
+						ui.Text("CC:").Style(style.FontSize(12), style.Width(48), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+					}
+					a.composeRecipientInput("cc", a.tr("CC (optional)…", "CC (optional)…")).Key("cmp-cc").Style(style.Grow(1), style.CaretWidth(2))
+					a.composeRecipientInput("bcc", a.tr("BCC (optional)…", "BCC (optional)…")).Key("cmp-bcc").Style(style.Grow(1), style.CaretWidth(2))
+				})
+				a.renderComposeSuggestionRow("cc")
+				a.renderComposeSuggestionRow("bcc")
+			}
 
 			ui.Row().Key("cmp-sub-row").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 				if !a.isPhone() {
@@ -1932,31 +1946,13 @@ func (a *App) renderComposeContent(inWindow bool) {
 					goto afterComposeEditor
 				}
 			}
-			ui.Row().Key("cmp-fmt-bar").Style(style.Width(style.Fill), style.Padding(4, 8), style.Radius(7), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(4), style.Wrap(true), style.Align(style.Center)).Children(func() {
-				ui.Text(a.tr("Format:", "Format:")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Padding(0, 4, 0, 2))
-				ui.Button("B").Key("cmp-fmt-b").Style(style.Padding(1, 7)).Tooltip(a.tr("Fett (**Text**)", "Bold (**text**)")).OnClick(func() {
-					a.insertComposeText(a.tr("**fett**", "**bold**"))
-					a.notifyUI()
-				})
-				ui.Button("I").Key("cmp-fmt-i").Style(style.Padding(1, 7)).Tooltip(a.tr("Kursiv (*Text*)", "Italic (*text*)")).OnClick(func() {
-					a.insertComposeText(a.tr("*kursiv*", "*italic*"))
-					a.notifyUI()
-				})
-				ui.Button("</>").Key("cmp-fmt-code").Style(style.Padding(1, 7)).Tooltip(a.tr("Code (`code`)", "Code (`code`)")).OnClick(func() {
-					a.insertComposeText("`code`")
-					a.notifyUI()
-				})
-				ui.Button(a.tr("• Liste", "• List")).Key("cmp-fmt-ul").Style(style.Padding(1, 7)).Tooltip(a.tr("Aufzählung (- Punkt)", "Bullet list (- item)")).OnClick(func() {
-					a.insertComposeText(a.tr("\n- Punkt 1\n- Punkt 2", "\n- Item 1\n- Item 2"))
-					a.notifyUI()
-				})
-				ui.Button(a.tr("▦ Tabelle", "▦ Table")).Key("cmp-fmt-table").Style(style.Padding(1, 7)).Tooltip(a.tr(
-					"Tabelle einfügen: übernimmt eine kopierte Tabelle (Confluence, Excel, Webseite) mit Links, sonst eine leere Vorlage. Wird als echte Tabelle gesendet.",
-					"Insert table: takes a copied table (Confluence, Excel, web page) with its links, or an empty template. Sent as a real table.")).OnClick(func() {
-					a.insertComposeTable()
-					a.notifyUI()
-				})
-			})
+			if a.composeFmtBar && !a.composeMDPreview {
+				a.renderComposeMarkdownFormatBar()
+			}
+			if a.composeMDPreview {
+				a.renderComposePreview(inWindow)
+				goto afterComposeEditor
+			}
 			{
 				bodyPlaceholder := a.tr("Nachrichtentext (⌘↩ zum Senden)…", "Message body (⌘↩ to send)…")
 				if a.isPhone() {
@@ -2002,7 +1998,7 @@ func (a *App) renderComposeContent(inWindow bool) {
 				})
 			}
 		afterComposeEditor:
-			if a.composeForwardHTML != "" && (!a.composeUsingWYSIWYG() || a.composeEditor.Widget() == nil) {
+			if a.composeForwardHTML != "" && !a.composeMD && (!a.composeUsingWYSIWYG() || a.composeEditor.Widget() == nil) {
 				a.checkbox(&a.composeKeepHTML, a.tr("Original-Formatierung (HTML) beim Weiterleiten beibehalten", "Keep original HTML formatting when forwarding")).Key("cmp-keep-html")
 			}
 
@@ -2033,6 +2029,8 @@ func (a *App) renderComposeContent(inWindow bool) {
 						})
 						ui.Text(a.tr("oder Dateien hierher ziehen", "or drop files here")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 					}
+					ui.Spacer()
+					a.renderComposeModeControls()
 				})
 				if !a.isPhone() && (a.composeAttachPathOpen || strings.TrimSpace(a.composeAttachInput) != "") {
 					ui.Row().Key("cmp-att-path-row").Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -2307,7 +2305,8 @@ func (a *App) buildComposeReq(openWindow bool) backend.ComposeRequest {
 	if accID == "" {
 		accID = a.selectedAccount
 	}
-	return backend.ComposeRequest{
+	a.syncComposeMarkdownSession()
+	req := backend.ComposeRequest{
 		AccountID:         accID,
 		IdentityID:        a.composeIdentityID,
 		FromEmail:         a.composeFromEmail,
@@ -2329,6 +2328,11 @@ func (a *App) buildComposeReq(openWindow bool) backend.ComposeRequest {
 		Encrypt:           a.composeEncrypt,
 		CryptoTech:        [...]string{"", "smime", "pgp"}[min(max(a.composeCryptoTech, 0), 2)],
 	}
+	if a.composeMD {
+		req.BodyHTML, req.Body = composeMarkdownOutgoing(a.composeBody, a.composeBodyHTML)
+		req.IsHTML = true
+	}
+	return req
 }
 
 func (a *App) currentViewTitle() string {

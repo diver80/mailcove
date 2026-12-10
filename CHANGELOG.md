@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.15 (2026-12-10)
+
+### Writing
+- **HTML or Markdown:** the compose window's bottom row switches between the formatted HTML editor and Markdown (desktop). In Markdown you write `**bold**`, `*italic*`, `# headings`, `- lists`, `1. lists`, `> quotes`, `| tables |`, links and code; a single line break stays a line break, as in a mail. The signature, the reply quote and a forwarded mail are kept as they are and sent after your text. Switching converts the text both ways, and new mails start in the mode used last.
+- **Preview:** wherever you write in a text area (Markdown, Linux, phone), **Preview** shows the mail as the recipient sees it, with signature and quote.
+- **Calmer compose window:** CC and BCC show on demand (**Cc/Bcc** next to To, or as soon as they hold an address); the format bar hides behind **Aa** (remembered), and in the HTML editor selecting text brings up a small bar with bold, italic, code and link.
+- Outgoing Markdown from Linux and the phone now also renders headings, numbered lists, quotes, rules, code blocks and ~~strikethrough~~.
+
 ## 0.10.14 (2026-12-10)
 
 ### Faster Focus triage

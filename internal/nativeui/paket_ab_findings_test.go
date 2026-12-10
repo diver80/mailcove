@@ -135,6 +135,7 @@ func TestPlainTextComposeEnterRequiresTwoPresses(t *testing.T) {
 	app.composeSubject = "Plain Ctrl+Enter"
 	app.composeBody = "Hi Alice"
 	app.composeEditor = nil // plain-text TextArea fallback
+	app.composeFmtBar = true
 
 	tt := ui.NewTester(app.RenderComposeWindow, 900, 680)
 	tt.Frame()

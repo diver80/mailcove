@@ -56,6 +56,7 @@ type uiWidgetsState struct {
 	mdBody               markdown.Options
 	mdSig                markdown.Options // signatures in the reading view: smaller, muted
 	mdHist               markdown.Options // quoted reply history in the reading view: muted
+	mdCompose            markdown.Options // the compose preview (compose_markdown_view.go)
 	mdChat               map[string]*markdown.Options
 }
 

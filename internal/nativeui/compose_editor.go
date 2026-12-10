@@ -18,15 +18,17 @@ import (
 	"github.com/diver80/mailcove/internal/mailengine"
 )
 
-// ComposeThemePalette passes the active app colors into the desktop WYSIWYG HTML compose surface.
+// ComposeThemePalette passes the active app colors into the desktop WYSIWYG HTML compose surface,
+// and whether its format bar shows (Aa).
 type ComposeThemePalette struct {
-	Bg      string
-	Surface string
-	Text    string
-	Muted   string
-	Border  string
-	Accent  string
-	Dark    bool
+	Bg          string
+	Surface     string
+	Text        string
+	Muted       string
+	Border      string
+	Accent      string
+	Dark        bool
+	ToolbarOpen bool
 }
 
 // ComposeEditorHost abstracts the embedded HTML WYSIWYG editor (mygo.WebView on desktop).
@@ -48,8 +50,9 @@ func (a *App) SetComposeEditorHost(h ComposeEditorHost) {
 	a.composeEditor = h
 }
 
+// composeUsingWYSIWYG reports whether the HTML editor holds the compose text (not Markdown mode).
 func (a *App) composeUsingWYSIWYG() bool {
-	return !a.isPhone() && a.composeEditor != nil
+	return a.composeWYSIWYGAvailable() && !a.composeMD
 }
 
 func hexOfColor(c s.Color) string {
@@ -78,6 +81,7 @@ func (a *App) composeThemePalette() ComposeThemePalette {
 		lum := int(th.Background.R)*299 + int(th.Background.G)*587 + int(th.Background.B)*114
 		pal.Dark = lum < 128000
 	}
+	pal.ToolbarOpen = a.composeFmtBar
 	return pal
 }
 
@@ -331,6 +335,10 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
 	} else {
 		editorBg = "#ffffff"
 	}
+	bodyClass := "tb-hidden"
+	if pal.ToolbarOpen {
+		bodyClass = ""
+	}
 
 	return fmt.Sprintf(`<!doctype html>
 <html>
@@ -446,9 +454,26 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
     cursor: nwse-resize; z-index: 20; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
   }
   #img-handle.open { display: block; }
+  /* Aa hides the format bar; selecting text shows the floating bar instead. */
+  body.tb-hidden #toolbar { display: none; }
+  #editor code {
+    background: rgba(127, 127, 127, 0.15); padding: 1px 4px; border-radius: 4px;
+    font-family: ui-monospace, Menlo, monospace; font-size: 12.5px;
+  }
+  #float-tb {
+    display: none; position: fixed; z-index: 30; gap: 2px; padding: 3px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28); user-select: none;
+  }
+  #float-tb.open { display: flex; }
+  #float-tb button {
+    min-width: 28px; height: 26px; padding: 0 7px; border: none; border-radius: 5px;
+    background: transparent; color: var(--text); font-size: 12.5px; cursor: pointer;
+  }
+  #float-tb button:hover { background: rgba(127, 127, 127, 0.2); color: var(--accent); }
 </style>
 </head>
-<body>
+<body class="%s">
   <div class="tb" id="toolbar">
     <button class="btn" id="btn-undo" data-cmd="undo" title="%s">↶</button>
     <button class="btn" id="btn-redo" data-cmd="redo" title="%s">↷</button>
@@ -521,6 +546,13 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
     <button class="btn btn-danger" id="img-del">🗑 %s</button>
   </div>
 
+  <div id="float-tb" role="toolbar">
+    <button data-fcmd="bold" title="%s"><b>B</b></button>
+    <button data-fcmd="italic" title="%s"><i>I</i></button>
+    <button data-fcmd="code" title="%s">&lt;/&gt;</button>
+    <button data-fcmd="link" title="%s">🔗</button>
+  </div>
+
   <div id="ed-wrap">
     <div id="editor" contenteditable="true" spellcheck="true"></div>
     <div id="img-handle" aria-hidden="true"></div>
@@ -537,6 +569,7 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
   const imgDim = document.getElementById('img-dim');
   const imgHandle = document.getElementById('img-handle');
   const imgPick = document.getElementById('img-pick');
+  const floatTb = document.getElementById('float-tb');
   const statefulCmds = new Set([
     'bold', 'italic', 'underline', 'strikeThrough',
     'insertUnorderedList', 'insertOrderedList',
@@ -819,6 +852,56 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
     notify('mdv:dirty');
   }
 
+  function hideFloatTb() {
+    floatTb.classList.remove('open');
+  }
+  // The floating bar over selected text: bold, italic, code and link without the format bar.
+  function updateFloatTb() {
+    const sel = window.getSelection();
+    if (selImg || !sel || sel.rangeCount === 0 || sel.isCollapsed || !hasValidEditableSel() || document.activeElement !== ed) {
+      hideFloatTb();
+      return;
+    }
+    const r = sel.getRangeAt(0).getBoundingClientRect();
+    if (!r || (r.width === 0 && r.height === 0)) {
+      hideFloatTb();
+      return;
+    }
+    floatTb.classList.add('open');
+    const w = floatTb.offsetWidth, h = floatTb.offsetHeight;
+    const left = Math.max(6, Math.min(window.innerWidth - w - 6, r.left + r.width / 2 - w / 2));
+    let top = r.top - h - 8;
+    if (top < 4) top = r.bottom + 8;
+    floatTb.style.left = Math.round(left) + 'px';
+    floatTb.style.top = Math.round(top) + 'px';
+  }
+  function wrapSelectionCode() {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+    const esc = sel.toString().replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    document.execCommand('insertHTML', false, '<code style="background:rgba(127,127,127,0.15);padding:1px 4px;border-radius:4px;font-family:ui-monospace,Menlo,monospace;font-size:12.5px;">' + esc + '</code>');
+  }
+  floatTb.addEventListener('mousedown', (e) => e.preventDefault());
+  floatTb.querySelectorAll('[data-fcmd]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const cmd = btn.dataset.fcmd;
+      if (cmd === 'link') {
+        hideFloatTb();
+        document.getElementById('btn-link').click();
+        return;
+      }
+      ed.focus();
+      if (cmd === 'code') {
+        wrapSelectionCode();
+      } else {
+        document.execCommand(cmd, false, null);
+      }
+      updateFormatStates();
+      notify('mdv:dirty');
+      updateFloatTb();
+    });
+  });
+
   document.getElementById('toolbar').addEventListener('mousedown', (e) => {
     if (e.target.tagName !== 'SELECT' && e.target.tagName !== 'INPUT') {
       e.preventDefault();
@@ -929,8 +1012,8 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
   ed.addEventListener('keyup', saveSel);
   ed.addEventListener('mouseup', saveSel);
   ed.addEventListener('blur', saveSel);
-  ed.addEventListener('scroll', positionImgHandle);
-  window.addEventListener('resize', positionImgHandle);
+  ed.addEventListener('scroll', () => { positionImgHandle(); updateFloatTb(); });
+  window.addEventListener('resize', () => { positionImgHandle(); updateFloatTb(); });
 
   imgBar.querySelectorAll('[data-img-pct]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1071,6 +1154,9 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
       }
       updateTblBar();
       updateFormatStates();
+      updateFloatTb();
+    } else {
+      hideFloatTb();
     }
   });
   document.getElementById('tbl-r-add').addEventListener('click', () => {
@@ -1344,6 +1430,7 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
     if (fgEl && pal.edFg) fgEl.value = pal.edFg;
     const bgEl = document.getElementById('bg');
     if (bgEl && pal.accent) bgEl.value = pal.accent;
+    if (typeof pal.toolbar === 'boolean') document.body.classList.toggle('tb-hidden', !pal.toolbar);
   };
 
   window.__mdvFocusEditor = function(toEnd) {
@@ -1512,6 +1599,7 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
 </body>
 </html>`,
 		pal.Bg, pal.Surface, pal.Text, pal.Muted, pal.Border, pal.Accent, editorBg, editorFg,
+		bodyClass,
 		lbl("Rückgängig (⌘Z)", "Undo (⌘Z)"),
 		lbl("Wiederholen (⌘⇧Z)", "Redo (⌘⇧Z)"),
 		lbl("Absatzformat", "Block format"),
@@ -1562,6 +1650,10 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
 		lbl("Bild verkleinern (-50 px)", "Smaller image (-50 px)"),
 		lbl("Bild vergrößern (+50 px)", "Larger image (+50 px)"),
 		lbl("Bild löschen", "Delete image"),
+		lbl("Fett (⌘B)", "Bold (⌘B)"),
+		lbl("Kursiv (⌘I)", "Italic (⌘I)"),
+		lbl("Code", "Code"),
+		lbl("Link einfügen", "Insert link"),
 		string(initJSON),
 		lbl("Spalte", "Column"),
 		lbl("Spalte", "Column"),

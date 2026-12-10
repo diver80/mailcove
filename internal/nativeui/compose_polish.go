@@ -74,6 +74,7 @@ type composeDraftBackup struct {
 	CryptoTech        int
 	ReplyEncrypted    bool
 	HasDecrypted      bool
+	Markdown          bool // Body is the Markdown of the user's text, BodyHTML the editor's
 }
 
 // composeSignatureParts returns the effective plain signature, optional custom HTML signature,
@@ -196,6 +197,7 @@ func (a *App) captureComposeBackup() composeDraftBackup {
 		CryptoTech:        a.composeCryptoTech,
 		ReplyEncrypted:    a.composeReplyEncrypted,
 		HasDecrypted:      a.composeHasDecrypted,
+		Markdown:          a.composeMD,
 	}
 }
 
@@ -251,6 +253,8 @@ func (a *App) restoreComposeFromBackup(b composeDraftBackup) {
 	a.composeCryptoTech = b.CryptoTech
 	a.composeReplyEncrypted = b.ReplyEncrypted
 	a.composeHasDecrypted = b.HasDecrypted
+	a.composeMD = b.Markdown && a.composeWYSIWYGAvailable()
+	a.composeMDSession = a.composeSessionSeq
 	a.composeEditorDirty = true
 	a.composeDirtyAt = time.Now()
 	// Mark baseline distinct from current snapshot so closing asks before discarding unsent mail.
@@ -370,9 +374,11 @@ func (a *App) finalizeComposeSend(ctx context.Context, sessSeq uint64, req backe
 		a.composeNonce = backend.NewIdempotencyKey()
 	}
 	backup := a.captureComposeBackup()
-	backup.Body = req.Body
-	if req.BodyHTML != "" {
-		backup.BodyHTML = req.BodyHTML
+	if !backup.Markdown { // Markdown mode keeps its own text, not the rendered mail
+		backup.Body = req.Body
+		if req.BodyHTML != "" {
+			backup.BodyHTML = req.BodyHTML
+		}
 	}
 	a.composeConfirm = false
 	a.composeMissingAttWarn = ""
