@@ -52,7 +52,7 @@ func (a *App) modalOpen() bool {
 	if !a.detachedAuxWindows && (a.composeOpen || a.eventOpen) {
 		return true
 	}
-	return a.evDetailOpen || a.quickRuleOpen || a.calDelOpen || a.helpOpen || a.moveOpen ||
+	return a.evDetailOpen || a.quickRuleOpen || a.calDelOpen || a.pairLinkOpen || a.helpOpen || a.moveOpen ||
 		a.arch.open || a.settings.open || a.direct.open || a.subs.open || a.outboxOpen ||
 		a.attPreview.open || a.sendLater.open || a.shortcutsOpen || a.cmdPaletteOpen()
 }

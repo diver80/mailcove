@@ -113,6 +113,18 @@ func Run(ctx context.Context, opts Options) error {
 		})
 	})
 	mygo.App.OnOpenURL(func(rawURL string) {
+		if isPairingLink(rawURL) {
+			// A transfer link tapped on the phone: ask before importing anything.
+			if s.mainWin == nil {
+				app.pairLinkURI = rawURL
+				return
+			}
+			app.emitUpdate(func() {
+				s.showMain()
+				app.OfferPairingLink(rawURL)
+			})
+			return
+		}
 		if len(rawURL) >= 7 && strings.EqualFold(rawURL[:7], "mailto:") {
 			if s.mainWin == nil {
 				app.pendingMailto = rawURL
@@ -340,6 +352,9 @@ func (s *desktopShell) ready(opts Options) {
 		u := s.app.pendingMailto
 		s.app.pendingMailto = ""
 		s.app.OpenComposeFromMailto(u)
+	}
+	if s.app.pairLinkURI != "" {
+		s.app.OfferPairingLink(s.app.pairLinkURI)
 	}
 }
 

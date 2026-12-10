@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.13 (2026-12-10)
+
+### Android
+- **QR transfer with the camera works again:** "Transfer from computer (QR code)" now asks for the camera permission before it opens the camera app; Android blocks the camera app for an app that declares the permission without having it, which is what a fresh install looked like, so MailCove fell back to the photo picker.
+- **QR codes on a monitor are read reliably:** a photo of the desktop's code is decoded at several sizes and with both of zxing's binarizers. At full size the screen's pixel grid and the photo's softness hid the code; scaled down it reads.
+- **Transfer links open MailCove:** tapping a `mailcove-pair://` link (the copyable pairing code) opens the app, which asks "Transfer accounts from computer?" and names the computer's address before it fetches anything.
+
 ## 0.10.12 (2026-12-10)
 
 ### Android

@@ -2,10 +2,11 @@
   "name": "MailCove",
   "slug": "mailcove",
   "identifier": "dev.mailcove.app",
-  "version": "0.10.12",
+  "version": "0.10.13",
   "icon": "resources/icon.png",
   "main": "./cmd/mailcove",
   "out": "dist",
+  "urlSchemes": ["mailcove-pair"],
   "macos": {
     "minimumSystemVersion": "12.0",
     "infoPlist": {

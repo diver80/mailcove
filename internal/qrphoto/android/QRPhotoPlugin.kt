@@ -1,5 +1,6 @@
 package dev.mygo
 
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -12,6 +13,10 @@ import java.io.File
 // it does not ask resolveActivity first: since Android 11 that answers null for every camera
 // app unless the manifest lists the intent under <queries>, which plugins cannot add. Starting
 // the intent and catching ActivityNotFoundException tells the truth.
+//
+// The app's manifest declares CAMERA (mygo's live camera plugin needs it), and Android then
+// refuses ACTION_IMAGE_CAPTURE with a SecurityException until the user grants it, so the
+// permission is asked for first.
 class QRPhotoPlugin : MyGoPlugin {
     override fun call(method: String, args: JSONObject, reply: PluginReply) {
         when (method) {
@@ -21,6 +26,16 @@ class QRPhotoPlugin : MyGoPlugin {
     }
 
     private fun capture(reply: PluginReply) {
+        PluginHost.requestPermissions(arrayOf(Manifest.permission.CAMERA)) { granted ->
+            if (granted) {
+                startCapture(reply)
+            } else {
+                reply.failure(PluginFailure("NoCamera", "camera permission denied"))
+            }
+        }
+    }
+
+    private fun startCapture(reply: PluginReply) {
         val ctx = PluginHost.context
         val dir = File(ctx.cacheDir, "camera").apply { mkdirs() }
         val f = File(dir, "${System.nanoTime()}.jpg")

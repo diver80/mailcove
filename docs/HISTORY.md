@@ -50,3 +50,4 @@ version range under “Polish & fixes”. Every detail is in the [CHANGELOG](../
 | 0.10.10 | Dec 9 | *Fix*: Android back swipe (and back button) no longer stops part-way with the list peeking out; `mygo v1.0.0-beta.10` |
 | 0.10.11 | Dec 10 | *Fix*: Recent Mail back in the icon rail while the AI panel folds the sidebar, with its own stacked-envelopes icon |
 | 0.10.12 | Dec 10 | *Android*: APKs signed with MailCove's own release key (one-time reinstall), so updates via Obtainium keep working |
+| 0.10.13 | Dec 10 | *Android*: QR transfer asks for the camera permission, decodes photos of a monitor reliably, and `mailcove-pair://` links open the app (after a confirmation) |
