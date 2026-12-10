@@ -22,3 +22,6 @@ Thumbs.db
 
 # mygo build cache (Android Gradle project)
 /.mygo/
+
+# Android release signing key (symlink to a keystore outside the repo; never commit)
+/.signing/

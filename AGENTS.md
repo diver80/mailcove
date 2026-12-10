@@ -69,6 +69,8 @@ Only commit, push, or release when explicitly requested by the user. When the us
    - Verify `/Applications/MailCove.app/Contents/MacOS/MailCove --version` prints `mailcove <VERSION>`, then relaunch (`open /Applications/MailCove.app`) and confirm the process is running.
 5. Report the release URL, commits, local installed version, and the Homebrew tap `url`/`sha256`.
 
+**Android signing:** release APKs/AABs are signed with the MailCove release key (since 0.10.12; earlier builds used the debug key). `mygo.json` points at `.signing/android-release.jks` (gitignored; on the release Mac a symlink to `~/.mailcove-signing/android-release.jks`, alias `mailcove`). `build.sh` reads the password from `MYGO_ANDROID_KEYSTORE_PASSWORD` or the macOS Keychain item `mailcove-android-keystore`, and refuses to build Android without both. Never commit, print or regenerate the key: a different key means users must uninstall (losing local data) before they can update.
+
 ## 7. Session Handoff Protocol (`HANDOFF.md`)
 `HANDOFF.md` (gitignored, local workspace root) provides explicit handoff state across threads, models, and restarts—stronger than `/compact` alone.
 - **When starting a continuation thread:** If `HANDOFF.md` exists and the user asks to resume/continue, read it first before exploring.

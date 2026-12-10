@@ -136,6 +136,24 @@ if [[ "$BUILD_ANDROID" == "true" ]]; then
     echo "or via: sdkmanager 'ndk;27.2.12479018' and export ANDROID_NDK_HOME." >&2
     exit 1
   fi
+  # Release signing: every APK must carry the same key, or Android refuses it as an update.
+  # mygo.json points at .signing/android-release.jks (gitignored, usually a symlink to a keystore
+  # kept outside the repo); its password comes from MYGO_ANDROID_KEYSTORE_PASSWORD or, on macOS,
+  # the Keychain item "mailcove-android-keystore".
+  KEYSTORE="$ROOT_DIR/.signing/android-release.jks"
+  if [[ ! -f "$KEYSTORE" ]]; then
+    echo "ERROR: Android release keystore missing: $KEYSTORE" >&2
+    echo "Link or copy the MailCove release keystore there (see AGENTS.md, "Android signing")." >&2
+    exit 1
+  fi
+  if [[ -z "${MYGO_ANDROID_KEYSTORE_PASSWORD:-}" ]] && command -v security >/dev/null 2>&1; then
+    MYGO_ANDROID_KEYSTORE_PASSWORD="$(security find-generic-password -s mailcove-android-keystore -w 2>/dev/null || true)"
+  fi
+  if [[ -z "${MYGO_ANDROID_KEYSTORE_PASSWORD:-}" ]]; then
+    echo "ERROR: set MYGO_ANDROID_KEYSTORE_PASSWORD (or the Keychain item mailcove-android-keystore)." >&2
+    exit 1
+  fi
+  export MYGO_ANDROID_KEYSTORE_PASSWORD
   echo "==> Building Android (${ANDROID_PLATFORMS:-android/arm64}) via mygo@${MYGO_VERSION}..."
   (cd "$ROOT_DIR" && ANDROID_NDK_HOME="$NDK_DIR" MYGO_LDFLAGS="-X main.version=${VERSION}" \
     go run "github.com/egoist/mygo/cmd/mygo@${MYGO_VERSION}" build \
