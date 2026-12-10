@@ -90,6 +90,36 @@ func TestPhoneSwipeRow(t *testing.T) {
 	}
 }
 
+// Pulled all the way left, a row runs its full action (delete) without a tap; pulled less, it
+// only opens on its buttons.
+func TestPhoneSwipeRowFullSwipeDeletes(t *testing.T) {
+	a := &App{}
+	var deleted []string
+	ids := []string{"m0", "m1"}
+	tt := ui.NewTester(func() {
+		ui.List(ids, func(id string) string { return id }, func(id string, _ ui.ListRow) {
+			a.phoneSwipeRow(id, &phoneSwipeAction{label: "Stern", star: true, run: func() {}},
+				[]phoneSwipeAction{{label: "Löschen", destructive: true, full: true, run: func() { deleted = append(deleted, id) }}, {label: "Archiv", run: func() {}}},
+				func() {
+					ui.Column().Style(style.Width(style.Fill), style.Height(60)).Children(func() { ui.Text("Mail " + id) })
+				})
+		}).Style(style.Width(style.Fill), style.Height(style.Fill))
+	}, 360, 400)
+	tt.Frame()
+
+	swipe(tt, 30, 340, 120) // past the buttons, short of the full swipe
+	if len(deleted) != 0 || a.phone.swipes.open != "m0" {
+		t.Fatalf("a partial swipe must only open the row: deleted=%v open=%q", deleted, a.phone.swipes.open)
+	}
+	swipe(tt, 90, 350, 0)
+	if fmt.Sprint(deleted) != "[m1]" {
+		t.Fatalf("a full swipe must delete the row, deleted=%v", deleted)
+	}
+	if p := a.phone.swipes.offset("m1").Peek(); p.X != 0 || a.phone.swipes.open == "m1" {
+		t.Fatalf("the row must slide back after the full swipe: %+v open=%q", p, a.phone.swipes.open)
+	}
+}
+
 type phoneTestRPC struct {
 	mu      sync.Mutex
 	actions []map[string]any

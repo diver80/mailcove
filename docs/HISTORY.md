@@ -51,3 +51,4 @@ version range under “Polish & fixes”. Every detail is in the [CHANGELOG](../
 | 0.10.11 | Dec 10 | *Fix*: Recent Mail back in the icon rail while the AI panel folds the sidebar, with its own stacked-envelopes icon |
 | 0.10.12 | Dec 10 | *Android*: APKs signed with MailCove's own release key (one-time reinstall), so updates via Obtainium keep working |
 | 0.10.13 | Dec 10 | *Android*: QR transfer asks for the camera permission, decodes photos of a monitor reliably, and `mailcove-pair://` links open the app (after a confirmation) |
+| 0.10.14 | Dec 10 | *Focus triage*: phone swipe right stars, full swipe left deletes, ★ in the mail bar opens the next mail; desktop `⇧S` stars and opens the next mail (AI summary now `⇧A`); Obtainium install guide in README and site |
