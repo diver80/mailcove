@@ -492,6 +492,15 @@ type App struct {
 	triageState   triage.State
 	barSummary    triage.BarSummary
 
+	// Markdown compose mode (compose_markdown.go) and the compose window's toggles.
+	composeMD          bool   // this session writes Markdown instead of the HTML editor
+	composeMDPref      bool   // new sessions start in Markdown (cfg.App.ComposeMarkdown)
+	composeMDSession   uint64 // the composeSessionSeq whose body is already Markdown
+	composeMDSwitching bool   // reading the HTML editor before switching to Markdown
+	composeMDPreview   bool   // the text area shows its rendered preview
+	composeFmtBar      bool   // the format bar shows (Aa; cfg.App.ComposeFormatBar)
+	composeCcOpen      bool   // CC and BCC show although empty
+
 	// A mailcove-pair:// link opened from outside the app, waiting for the user to confirm
 	// the transfer (pairLinkOpen shows the dialog).
 	pairLinkURI  string
@@ -614,6 +623,8 @@ func NewApp(opts Options) *App {
 	}
 	a.checkedIDs = make(map[string]bool)
 	a.lastCheckedIndex = -1
+	a.composeMDPref = cfg.App.ComposeMarkdown != nil && *cfg.App.ComposeMarkdown
+	a.composeFmtBar = cfg.App.ComposeFormatBar != nil && *cfg.App.ComposeFormatBar
 	a.quickRuleAction = "trash"
 	a.agentBackend = cfg.AI.Agent.Backend
 	a.agentModel = cfg.AI.Agent.Model
@@ -3414,6 +3425,8 @@ func (a *App) matchedRecipientAlias(accountID string, lists ...[]string) string 
 
 func (a *App) initComposeCommon(accountID string) {
 	a.selectComposeIdentity(accountID, "")
+	a.composeMD = a.composeMDPref && a.composeWYSIWYGAvailable()
+	a.composeMDPreview, a.composeMDSwitching, a.composeCcOpen = false, false, false
 	a.composeDraftID = ""
 	a.composeInReplyTo = ""
 	a.composeReferences = ""
@@ -3466,6 +3479,7 @@ func (a *App) initComposeCommon(accountID string) {
 
 // composeSnapshot is the compose content that would be lost on closing.
 func (a *App) composeSnapshot() string {
+	a.syncComposeMarkdownSession()
 	srcNames := make([]string, len(a.composeSourceAttachments))
 	for i, sa := range a.composeSourceAttachments {
 		srcNames[i] = sa.MessageID + ":" + sa.PartName + ":" + sa.Name

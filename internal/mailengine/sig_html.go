@@ -17,7 +17,7 @@ var (
 )
 
 // BuildStyledEmailHTML turns a plain-text outgoing email that includes a standard
-// "-- \n" signature block OR rich markdown formatting (**bold**, *italic*, `code`, bullet lists)
+// "-- \n" signature block OR Markdown (**bold**, *italic*, `code`, lists, headings, tables; see md_blocks.go)
 // into a clean, dark-mode-friendly HTML alternative (Option D styling: crimson accent bar,
 // clickable tel:/mailto:/https: links, subtle legal footer).
 func BuildStyledEmailHTML(plainBody string) string {
@@ -25,8 +25,7 @@ func BuildStyledEmailHTML(plainBody string) string {
 	norm = strings.ReplaceAll(norm, "\r", "\n")
 
 	msgPart, sigPart, quotePart, hasSig := splitPlainMailParts(norm)
-	hasMarkup := mdBoldRE.MatchString(msgPart) || mdCodeRE.MatchString(msgPart) || strings.Contains(msgPart, "\n- ") ||
-		mdLinkRE.MatchString(msgPart) || hasMarkdownTable(msgPart)
+	hasMarkup := hasMarkdownMarkup(msgPart)
 	if (!hasSig || strings.TrimSpace(sigPart) == "") && !hasMarkup {
 		return ""
 	}
@@ -40,7 +39,7 @@ func BuildStyledEmailHTML(plainBody string) string {
 
 	if strings.TrimSpace(msgPart) != "" {
 		b.WriteString(`<div style="margin:0 0 18px 0;">`)
-		writeHTMLParagraphs(&b, msgPart)
+		writeMarkdownHTML(&b, msgPart)
 		b.WriteString(`</div>`)
 	}
 
@@ -142,6 +141,7 @@ func applyInlineMarkup(s string) string {
 	s = mdCodeRE.ReplaceAllString(s, `<code style="background:rgba(127,127,127,0.15);padding:1px 4px;border-radius:4px;font-family:ui-monospace,Menlo,monospace;font-size:12.5px;">$1</code>`)
 	s = mdBoldRE.ReplaceAllString(s, `<strong>$1</strong>`)
 	s = mdItalicRE.ReplaceAllString(s, `<em>$1</em>`)
+	s = mdStrikeRE.ReplaceAllString(s, `<s>$1</s>`)
 	return s
 }
 
