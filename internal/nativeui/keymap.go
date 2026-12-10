@@ -217,9 +217,15 @@ func (a *App) handleShortcuts() {
 			a.starKey(ctx)
 			a.notifyUI()
 		})
-		// ⇧S summarizes the open mail with AI (the card above the mail); the AI actions live in
-		// the reading toolbar's ⋯ menu.
+		// ⇧S stars the open mail and opens the next one: with j (read) and d (trash) one key per
+		// decision while going through Focus.
 		singleKey(ui.Shift, ui.KeyS, func() {
+			a.starNextKey(ctx)
+			a.notifyUI()
+		})
+		// ⇧A summarizes the open mail with AI (the card above the mail); the AI actions live in
+		// the reading toolbar's ⋯ menu.
+		singleKey(ui.Shift, ui.KeyA, func() {
 			if a.selectedMsg != nil && isMailNav(a.navID) {
 				a.RunInspectorAI(ctx, "summarize")
 				a.notifyUI()
@@ -407,6 +413,27 @@ func (a *App) starKey(ctx context.Context) {
 	}
 	target := !h.Flagged
 	a.PerformMessageAction(ctx, h.ID, backend.MessageActionsRequest{Flagged: &target}, a.tr("Markierung aktualisiert", "Star updated"))
+}
+
+// starNextKey stars the open mail (a starred one stays starred) and opens the next one. With
+// checked mails it stars them, as "s" does.
+func (a *App) starNextKey(ctx context.Context) {
+	if a.blockedReadOnly() {
+		return
+	}
+	if len(a.CheckedMessageIDs()) > 0 {
+		a.starKey(ctx)
+		return
+	}
+	h := a.currentHeader()
+	if h == nil {
+		return
+	}
+	if !h.Flagged {
+		star := true
+		a.PerformMessageAction(ctx, h.ID, backend.MessageActionsRequest{Flagged: &star}, a.tr("Stern gesetzt", "Starred"))
+	}
+	a.moveSelection(ctx, 1)
 }
 
 // readKey marks all checked mails read, or toggles read/unread on the open mail.
@@ -605,6 +632,7 @@ func (a *App) shortcutHelpRows() []keyHint {
 		h("x / shift+x", "Mail markieren / Bereich markieren", "Check email / check range"),
 		h("⌘A", "Alle sichtbaren Mails auswählen / abwählen", "Select / deselect all visible emails"),
 		h("s", "Stern setzen/entfernen (markierte: Stern setzen)", "Toggle star (checked: add star)"),
+		h("shift+s", "Stern setzen, öffnet die nächste Mail", "Star and open the next email"),
 		h("u", "Gelesen/ungelesen (markierte: gelesen)", "Read/unread (checked: mark read)"),
 		h("d  ·  ⌫  ·  entf", "In den Papierkorb, öffnet die nächste Mail · mehrere markierte: zweimal drücken", "Move to Trash and open the next email · several checked: press twice"),
 		h("e", "Archivieren, öffnet die nächste Mail", "Archive and open the next email"),
@@ -613,6 +641,7 @@ func (a *App) shortcutHelpRows() []keyHint {
 		h("a  ·  shift+r", "Allen antworten", "Reply All"),
 		h("f", "Weiterleiten", "Forward"),
 		h("q", "Quick-Regel aus Auswahl", "Quick rule from selection"),
+		h("shift+a", "Geöffnete Mail mit KI zusammenfassen", "Summarize the open email with AI"),
 		h("esc", "Auswahl aufheben / Mail schließen", "Clear selection / close email"),
 		h("⌘K", "Befehlspalette", "Command Palette"),
 		h("/  ·  ⌘F", "Suche", "Search"),

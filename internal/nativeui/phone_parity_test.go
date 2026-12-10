@@ -26,9 +26,17 @@ import (
 // parityRPC is an engine with three mails in pages of two: messages.get answers any id,
 // archive/trash hide the mail.
 type parityRPC struct {
-	mu     sync.Mutex
-	hidden map[string]bool
-	calls  []string
+	mu      sync.Mutex
+	hidden  map[string]bool
+	flagged map[string]bool // the last star each mail was given
+	calls   []string
+}
+
+func (s *parityRPC) flag(id string) (bool, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.flagged[id]
+	return v, ok
 }
 
 func (*parityRPC) Connected() bool { return true }
@@ -79,6 +87,12 @@ func (s *parityRPC) Call(_ context.Context, method string, params any) (json.Raw
 		}
 		if tr, _ := p["trash"].(bool); tr {
 			s.hidden[id] = true
+		}
+		if f, ok := p["flagged"].(bool); ok {
+			if s.flagged == nil {
+				s.flagged = map[string]bool{}
+			}
+			s.flagged[id] = f
 		}
 		return json.RawMessage(`{"ok":true}`), nil
 	}
@@ -205,6 +219,32 @@ func TestPhoneMailStepsAndOpensNextAfterArchive(t *testing.T) {
 	app.waitFor(t, "the list after archiving the only mail", func() bool {
 		tt.Frame()
 		return r.Path() == phoneRouteList
+	})
+}
+
+// The open mail's ★ at the bottom stars it and opens the next one, so Focus goes by one thumb
+// tap per decision; the bar at the top no longer has a star of its own.
+func TestPhoneStarOpensNextMail(t *testing.T) {
+	app := newParityApp(t, nil, nil)
+	ctx := context.Background()
+	app.engineReady = true
+	app.setNav("recent")
+	app.LoadMessages(ctx)
+	app.waitFor(t, "first page", func() bool { return len(app.messages) == 2 })
+	r := app.phoneRouter()
+	r.Push(phoneRouteList)
+	app.SelectMessage(ctx, "m1")
+	r.Push(phoneRouteMail)
+	tt := app.phoneTester()
+	app.waitFor(t, "m1 open", func() bool { tt.Frame(); return app.selectedMsg != nil && app.selectedMsg.ID == "m1" })
+	if _, ok := tt.Find("Stern"); ok {
+		t.Fatal("the top bar's star toggle should be gone")
+	}
+	mustClick(t, tt, "Stern setzen, nächste Mail")
+	app.waitFor(t, "m1 starred and m2 open", func() bool {
+		tt.Frame()
+		f, ok := app.rpc.flag("m1")
+		return ok && f && app.selectedMsg != nil && app.selectedMsg.ID == "m2" && r.Path() == phoneRouteMail
 	})
 }
 

@@ -224,7 +224,7 @@ func (a *App) inspectorMoreMenu(m *ui.Menu, msg *backend.MessageDetail) {
 		a.PrintSelectedMessage(ctx)
 	})
 	m.Submenu(a.tr("KI-Aktionen", "AI actions"), func(sm *ui.Menu) {
-		sm.Item(a.tr("Zusammenfassen", "Summarize")).Shortcut(ui.Shift, ui.KeyS).OnClick(func() {
+		sm.Item(a.tr("Zusammenfassen", "Summarize")).Shortcut(ui.Shift, ui.KeyA).OnClick(func() {
 			defer a.notifyUI()
 			a.RunInspectorAI(ctx, "summarize")
 		})

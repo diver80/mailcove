@@ -1170,15 +1170,17 @@ func (a *App) renderPhoneMailRow(idx int, m backend.MessageHeader, crossFolder, 
 	var trailing []phoneSwipeAction
 	if !a.readOnly && !selecting {
 		id := m.ID
-		readLbl, target := a.tr("Gelesen", "Read"), true
-		if !m.Unread {
-			readLbl, target = a.tr("Ungelesen", "Unread"), false
+		// Right: star (reading marks read already). Left: delete and archive; pulled all the way,
+		// delete at once (⌘Z / the undo button bring it back).
+		starLbl, star := a.tr("Stern", "Star"), true
+		if m.Flagged {
+			starLbl, star = a.tr("Stern aus", "Unstar"), false
 		}
-		leading = &phoneSwipeAction{label: readLbl, run: func() {
-			a.PerformMessageAction(context.Background(), id, backend.MessageActionsRequest{Read: &target}, "")
+		leading = &phoneSwipeAction{label: starLbl, star: true, run: func() {
+			a.PerformMessageAction(context.Background(), id, backend.MessageActionsRequest{Flagged: &star}, "")
 		}}
 		trailing = []phoneSwipeAction{
-			{label: a.tr("Löschen", "Delete"), destructive: true, run: func() { a.trashMails(context.Background(), nil, id) }},
+			{label: a.tr("Löschen", "Delete"), destructive: true, full: true, run: func() { a.trashMails(context.Background(), nil, id) }},
 			{label: a.tr("Archiv", "Archive"), run: func() {
 				a.performMessageAction(context.Background(), id, backend.MessageActionsRequest{Archive: true}, a.tr("Archiviert", "Archived"), "")
 			}},
@@ -1321,14 +1323,6 @@ func (a *App) renderPhoneMail() {
 					a.phoneStepMail(1)
 				})
 			}
-			starIcon, starClr, flag := iconStar, s.Color{}, true
-			if msg.Flagged {
-				starIcon, starClr, flag = iconStarFilled, s.Palette.Warning, false
-			}
-			phoneIconButton(starIcon, a.tr("Stern", "Star"), starClr).OnClick(func() {
-				defer a.notifyUI()
-				a.PerformMessageAction(context.Background(), msg.ID, backend.MessageActionsRequest{Flagged: &flag}, "")
-			})
 			// ✦ asks the AI Assistant about this mail (its context chip shows it), as the
 			// desktop's ✦ AI toggle.
 			phoneIconButton(iconSparkles, a.tr("KI-Assistent zu dieser Mail", "AI Assistant about this email"), s.Palette.Accent).OnClick(func() {
@@ -1530,12 +1524,35 @@ func (a *App) renderPhoneMailActions(msg *backend.MessageDetail) {
 			defer a.notifyUI()
 			a.performMessageAction(context.Background(), msg.ID, backend.MessageActionsRequest{Archive: true}, a.tr("Archiviert", "Archived"), a.neighborAfterRemoval(msg.ID))
 		})
+		// ★ stars the mail and opens the next one, as delete does: one thumb tap per decision
+		// while going through Focus. A starred mail's ★ takes the star off and stays.
+		starIcon, starClr, starLbl := iconStar, s.Color{}, a.tr("Stern setzen, nächste Mail", "Star and open next email")
+		if msg.Flagged {
+			starIcon, starClr, starLbl = iconStarFilled, s.Palette.Warning, a.tr("Stern entfernen", "Remove star")
+		}
+		phoneIconButton(starIcon, starLbl, starClr).OnClick(func() {
+			defer a.notifyUI()
+			a.phoneStarAndNext(msg)
+		})
 		// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
 		phoneIconButton(iconTrash, a.tr("Löschen", "Delete"), s.Palette.Danger).OnClick(func() {
 			defer a.notifyUI()
 			a.trashMails(context.Background(), nil, msg.ID) // in the trash: asks for a second tap
 		})
 	})
+}
+
+// phoneStarAndNext stars the open mail and opens the next one; on a starred mail it takes the
+// star off and stays (UI thread).
+func (a *App) phoneStarAndNext(msg *backend.MessageDetail) {
+	if msg == nil || a.blockedReadOnly() {
+		return
+	}
+	star := !msg.Flagged
+	a.PerformMessageAction(context.Background(), msg.ID, backend.MessageActionsRequest{Flagged: &star}, "")
+	if star {
+		a.phoneStepMail(1)
+	}
 }
 
 // renderPhoneMoreSheet lists the open mail's other actions in a sheet from the bottom.

@@ -24,9 +24,9 @@
 
 ![MailCove Desktop Workspace](docs/screenshots/app-main.png)
 
-> **Status (EN):** Actively in development and **used daily on macOS**. Prebuilt binaries for macOS, Linux, and Windows are attached to every release; Android builds are supported via `mygo`. **Testers, feedback, and Pull Requests are very welcome!** Licensed under **MIT**.
+> **Status (EN):** Actively in development and **used daily on macOS**. Prebuilt binaries for macOS, Linux, and Windows and a signed Android APK (install and update it with [Obtainium](#android-obtainium)) are attached to every release. **Testers, feedback, and Pull Requests are very welcome!** Licensed under **MIT**.
 >
-> **Status (DE):** Aktiv in Entwicklung und **täglich auf macOS im produktiven Einsatz**. Fertige Binaries für macOS, Linux und Windows hängen an jedem Release; Android-Builds laufen über `mygo`. **Tester, Feedback und Pull-Requests sind herzlich willkommen!** Lizenz: **MIT**.
+> **Status (DE):** Aktiv in Entwicklung und **täglich auf macOS im produktiven Einsatz**. Fertige Binaries für macOS, Linux und Windows sowie eine signierte Android-APK (Installation und Updates per [Obtainium](#android-obtainium)) hängen an jedem Release. **Tester, Feedback und Pull-Requests sind herzlich willkommen!** Lizenz: **MIT**.
 
 ---
 
@@ -96,9 +96,23 @@ git clone --depth=1 https://github.com/diver80/mailcove.git /tmp/mailcove-aur \
 
 ### Android (Obtainium)
 
-Install [Obtainium](https://github.com/ImranR98/Obtainium), tap **Add App** and enter `https://github.com/diver80/mailcove`: it installs the APK from the latest release and offers every update. *(DE: [Obtainium](https://github.com/ImranR98/Obtainium) installieren, **App hinzufügen** mit `https://github.com/diver80/mailcove` – es installiert die APK aus dem neuesten Release und bietet jedes Update an.)*
+Every release ships a signed APK. [Obtainium](https://github.com/ImranR98/Obtainium) installs it straight from GitHub and keeps it up to date – no Play Store needed:
 
-> Since 0.10.12 the APK carries MailCove's own signing key. Coming from an older APK, uninstall it once first. *(DE: Seit 0.10.12 ist die APK mit MailCoves eigenem Schlüssel signiert – eine ältere APK einmal vorher deinstallieren.)*
+1. Install Obtainium from its [releases page](https://github.com/ImranR98/Obtainium/releases) (allow installing apps from this source when Android asks).
+2. In Obtainium tap **Add App**, enter `https://github.com/diver80/mailcove` and tap **Add**, then **Install**.
+3. Set up your accounts: on the desktop open ☰ → Settings → AI & Sync → **Device Transfer** and create a QR code; on the phone tap **Transfer from computer (QR code)** and photograph it (same Wi-Fi). Tapping the copied `mailcove-pair://` link works too.
+4. Updates: Obtainium checks GitHub in the background and offers each new release; pull down in its app list to check right away.
+
+> Since 0.10.12 the APK carries MailCove's own signing key. Coming from an older APK, uninstall it once first (Android refuses updates whose key changed).
+
+**DE:** Jedes Release enthält eine signierte APK. [Obtainium](https://github.com/ImranR98/Obtainium) installiert sie direkt von GitHub und hält sie aktuell – ganz ohne Play Store:
+
+1. Obtainium von der [Release-Seite](https://github.com/ImranR98/Obtainium/releases) installieren (Installation aus dieser Quelle erlauben, wenn Android fragt).
+2. In Obtainium **App hinzufügen**, `https://github.com/diver80/mailcove` eintragen, **Hinzufügen** und dann **Installieren** tippen.
+3. Konten einrichten: am Desktop unter ☰ → Einstellungen → KI & Sync → **Geräte-Übertragung** einen QR-Code erzeugen, am Handy **Vom Computer übernehmen (QR-Code)** tippen und den Code abfotografieren (gleiches WLAN). Ein Tipp auf den kopierten `mailcove-pair://`-Link geht auch.
+4. Updates: Obtainium prüft GitHub im Hintergrund und bietet jedes neue Release an; in der App-Liste nach unten ziehen prüft sofort.
+
+> Seit 0.10.12 ist die APK mit MailCoves eigenem Schlüssel signiert. Eine ältere APK vorher einmal deinstallieren (Android lehnt Updates mit geändertem Schlüssel ab).
 
 ### Local MCP Server (Claude Code, Claude Desktop, Cursor, Antigravity)
 

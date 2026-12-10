@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.14 (2026-12-10)
+
+### Faster Focus triage
+- **Phone, mail list:** swiping a row right now stars it (reading already marks it read); pulling it all the way left deletes it at once (the undo button brings it back), a shorter swipe still opens Delete / Archive.
+- **Phone, open mail:** ★ sits in the bottom bar next to 🗑 and, like delete, opens the next mail once it starred this one; on a starred mail it takes the star off and stays. The top bar no longer has its own star.
+- **Desktop:** `⇧S` stars the open mail and opens the next one, so read (`j`), star (`⇧S`) and delete (`d`) are one key each. **AI summary moved from `⇧S` to `⇧A`.**
+
+### Docs
+- README and website: step-by-step Android install and updates with Obtainium.
+
 ## 0.10.13 (2026-12-10)
 
 ### Android

@@ -198,6 +198,47 @@ func TestReadAndStarKeysToggleOpenMail(t *testing.T) {
 	}
 }
 
+// ⇧S stars the open mail and opens the next one; a starred mail keeps its star.
+func TestStarNextKey(t *testing.T) {
+	app, loop, st := keymapApp(t)
+	tt := ui.NewTester(app.RenderMain, 1380, 860)
+	tt.Frame()
+	press := func(mods ui.Modifiers, k ui.Key) {
+		t.Helper()
+		tt.Key(mods, k)
+		loop.drain()
+		tt.Frame()
+	}
+	press(0, ui.KeyJ)
+	if app.selectedID != "m1" {
+		t.Fatalf("j opens the first mail, got %q", app.selectedID)
+	}
+	press(ui.Shift, ui.KeyS)
+	if app.selectedID != "m2" {
+		t.Fatalf("⇧S must open the next mail, open=%q", app.selectedID)
+	}
+	if !loop.waitUntil(t, 3*time.Second, func() bool { w, _ := st.rpc.snapshot(); return len(w) >= 1 }) {
+		t.Fatal("⇧S must star the mail")
+	}
+	_, params := st.rpc.snapshot()
+	if params[0]["id"] != "m1" || params[0]["flagged"] != true {
+		t.Fatalf("⇧S must star m1: %+v", params[0])
+	}
+
+	app.selectedID = "m3" // already starred: no write, stays on the last mail
+	before, _ := st.rpc.snapshot()
+	app.starNextKey(context.Background())
+	loop.drain()
+	if after, _ := st.rpc.snapshot(); len(after) != len(before) || app.selectedID != "m3" {
+		t.Fatalf("⇧S on a starred last mail must neither write nor move: writes=%v open=%q", after, app.selectedID)
+	}
+
+	hints := hintKeys(app.shortcutList())
+	if !strings.Contains(hints, formatShortcuts("shift+s")) || !strings.Contains(hints, formatShortcuts("shift+a")) {
+		t.Fatalf("the shortcuts dialog must list ⇧S and ⇧A: %q", hints)
+	}
+}
+
 func moveFixture(app *App) {
 	app.folders = []backend.Folder{
 		{ID: "f1", AccountID: "acc1", Name: "INBOX", Path: "INBOX", Type: "inbox"},

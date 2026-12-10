@@ -6,17 +6,34 @@ import (
 )
 
 // A mail row on the phone slides aside under a finger, as in the phone's own mail app:
-// to the right it runs its one leading action (read/unread) as soon as the finger lets go there;
-// to the left it opens on its trailing actions (archive, delete) for a tap. One row is open at a
-// time: opening another closes the last.
+// to the right it runs its one leading action (star) as soon as the finger lets go there;
+// to the left it opens on its trailing actions (delete, archive) for a tap, and pulled on past
+// them it runs the trailing action marked full (delete) at once. One row is open at a time:
+// opening another closes the last.
 
 const phoneSwipeActionWidth = 80
+
+// phoneSwipeFullExtra is how far past the open trailing buttons a row is pulled to run its full
+// action; letting go more than half of it past them runs it, less opens the buttons.
+const phoneSwipeFullExtra = 140
 
 // phoneSwipeAction is a button behind a mail row.
 type phoneSwipeAction struct {
 	label       string
-	destructive bool
+	destructive bool // red
+	star        bool // the star's yellow
+	full        bool // a trailing action a full swipe runs
 	run         func()
+}
+
+func (act phoneSwipeAction) color() style.Color {
+	switch {
+	case act.destructive:
+		return style.Palette.Danger
+	case act.star:
+		return style.Palette.Warning
+	}
+	return style.Palette.Accent
 }
 
 // phoneSwipes keeps where each row rests, by mail ID, and which one is open.
@@ -68,6 +85,17 @@ func (a *App) phoneSwipeRow(id string, leading *phoneSwipeAction, trailing []pho
 			lead = phoneSwipeActionWidth
 		}
 		trail := float32(len(trailing)) * phoneSwipeActionWidth
+		var full *phoneSwipeAction
+		for i := range trailing {
+			if trailing[i].full {
+				full = &trailing[i]
+				break
+			}
+		}
+		extra := float32(0)
+		if full != nil {
+			extra = phoneSwipeFullExtra
+		}
 		button := func(key int, act phoneSwipeAction, bg style.Color) {
 			b := ui.Row().Key(key).Style(style.Width(phoneSwipeActionWidth), style.Align(style.Center), style.Justify(style.Center), style.Background(bg)).Role(ui.RoleButton).Label(act.label).Children(func() {
 				ui.Text(act.label).Style(style.TextColor(style.RGB(255, 255, 255)), style.FontSize(14), style.TextAlign(style.Center))
@@ -79,26 +107,29 @@ func (a *App) phoneSwipeRow(id string, leading *phoneSwipeAction, trailing []pho
 				a.notifyUI()
 			})
 		}
-		// Behind the content: the leading action fills the side it shows on, so the whole strip a
-		// finger uncovers says what letting go does.
-		if leading != nil {
-			ui.Row().Style(style.ColumnStart(1), style.RowStart(1), style.AlignSelf(style.Stretch), style.Align(style.Stretch), style.JustifySelf(style.Start)).
-				Children(func() { button(-1, *leading, style.Palette.Accent) })
-		}
+		// Behind the content: the trailing buttons, on a strip of the full action's color that a
+		// row pulled past them uncovers; above it, on the other side, the leading action.
 		if len(trailing) > 0 {
-			ui.Row().Style(style.ColumnStart(1), style.RowStart(1), style.AlignSelf(style.Stretch), style.Align(style.Stretch), style.JustifySelf(style.End)).Children(func() {
+			strip := ui.Row().Style(style.ColumnStart(1), style.RowStart(1), style.AlignSelf(style.Stretch), style.Align(style.Stretch), style.JustifySelf(style.End))
+			if full != nil {
+				strip.Style(style.Width(style.Fill), style.Justify(style.End), style.Background(full.color()))
+			}
+			strip.Children(func() {
 				for i, act := range trailing {
-					bg := style.Palette.Accent
-					if act.destructive {
-						bg = style.Palette.Danger
-					}
-					button(i, act, bg)
+					button(i, act, act.color())
 				}
 			})
+		}
+		if leading != nil {
+			ui.Row().Style(style.ColumnStart(1), style.RowStart(1), style.AlignSelf(style.Stretch), style.Align(style.Stretch), style.JustifySelf(style.Start)).
+				Children(func() { button(-1, *leading, leading.color()) })
 		}
 		points := []ui.Point{{}}
 		if trail > 0 {
 			points = append(points, ui.Point{X: -trail})
+		}
+		if extra > 0 {
+			points = append(points, ui.Point{X: -trail - extra})
 		}
 		if lead > 0 {
 			points = append(points, ui.Point{X: lead})
@@ -106,7 +137,7 @@ func (a *App) phoneSwipeRow(id string, leading *phoneSwipeAction, trailing []pho
 		dragging := ui.NewSignal(false)
 		face := ui.Box().Style(style.ColumnStart(1), style.RowStart(1), style.Background(style.Palette.Background)).Draggable(off, ui.DraggableOptions{
 			Axis:     style.Horizontal,
-			Bounds:   &ui.Rect{X: -trail, W: trail + lead},
+			Bounds:   &ui.Rect{X: -trail - extra, W: trail + extra + lead},
 			Snap:     ui.Nearest(points...),
 			Dragging: dragging,
 		})
@@ -129,6 +160,14 @@ func (a *App) phoneSwipeRow(id string, leading *phoneSwipeAction, trailing []pho
 					sw.open = ""
 				}
 				leading.run()
+				a.notifyUI()
+			case full != nil && st.pt.X <= -trail-extra:
+				// Pulled all the way: run the full action without a tap.
+				off.Set(ui.Point{})
+				if sw.open == id {
+					sw.open = ""
+				}
+				full.run()
 				a.notifyUI()
 			case st.pt.X != 0:
 				if sw.open != id {

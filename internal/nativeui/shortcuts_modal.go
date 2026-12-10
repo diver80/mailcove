@@ -24,12 +24,13 @@ func (a *App) shortcutList() []keyHint {
 			h("d / ⌫", "Papierkorb", "Trash"),
 			h("v", "Verschieben", "Move to folder"),
 			h("s / u", "Stern / Gelesen", "Star / Unread"),
+			h("shift+s", "Stern + nächste Mail", "Star + next email"),
 		)
 	}
 	return append(out,
 		h("x / shift+x", "Markieren / Bereich", "Check / range"),
 		h("shift+j / k", "Mail scrollen", "Scroll email"),
-		h("shift+s", "Mit KI zusammenfassen", "Summarize with AI"),
+		h("shift+a", "Mit KI zusammenfassen", "Summarize with AI"),
 		h("/", "Suchen", "Search"),
 		h("c", "Neue E-Mail", "New email"),
 		h("⌘K", "Befehlspalette", "Command Palette"),
