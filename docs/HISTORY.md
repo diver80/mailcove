@@ -53,3 +53,4 @@ version range under “Polish & fixes”. Every detail is in the [CHANGELOG](../
 | 0.10.13 | Dec 10 | *Android*: QR transfer asks for the camera permission, decodes photos of a monitor reliably, and `mailcove-pair://` links open the app (after a confirmation) |
 | 0.10.14 | Dec 10 | *Focus triage*: phone swipe right stars, full swipe left deletes, ★ in the mail bar opens the next mail; desktop `⇧S` stars and opens the next mail (AI summary now `⇧A`); Obtainium install guide in README and site |
 | 0.10.15 | Dec 10 | *Writing*: HTML/Markdown switch in the compose window (signature and quote kept), Markdown preview, CC/BCC on demand, format bar behind Aa, floating bar on selected text |
+| 0.10.16 | Dec 10 | *Writing*: Markdown mode splits replies and forwards – text on top, the kept quote below (draggable, remembered) |

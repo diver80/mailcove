@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.16 (2026-12-10)
+
+### Writing
+- **Markdown with the quote in view:** in Markdown mode a reply or forward splits the text area – your text on top (two thirds), the quote or forwarded mail below, read-only and muted, as it will be sent. Drag the divider to change the split (double-click resets it); the place is remembered. A new mail with just a signature shows it in one line under the text instead.
+
 ## 0.10.15 (2026-12-10)
 
 ### Writing

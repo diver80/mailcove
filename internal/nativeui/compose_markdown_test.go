@@ -192,3 +192,44 @@ func TestComposeToggles(t *testing.T) {
 		t.Fatal("preview shows Markdown source")
 	}
 }
+
+// Markdown mode splits a reply: the text on top, the kept quote below; the split's place is
+// remembered with the layout. A new mail with just a signature shows it in one line.
+func TestComposeMarkdownSplitShowsQuote(t *testing.T) {
+	app, _, _, box := markdownTestApp(t, true)
+	app.OpenComposeReply(&backend.MessageDetail{ID: "m1", AccountID: "acc1", From: "Bob <bob@acme.de>", Subject: "Termin", BodyText: "Passt Freitag?"}, "")
+	tt := ui.NewTester(app.RenderComposeWindow, 900, 760)
+	tt.Frame()
+	if all := strings.Join(tt.Texts(), "\n"); !strings.Contains(all, "Sent along unchanged") || !strings.Contains(all, "Passt Freitag?") {
+		t.Fatalf("quote pane missing; texts=%v", tt.Texts())
+	}
+	if app.composeMDSplit != 66 {
+		t.Fatalf("default split = %v", app.composeMDSplit)
+	}
+	app.composeMDSplit = 55
+	app.persistLayoutPrefs()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if c, _ := box.load(); c.App.ComposeMarkdownSplit == 55 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if c, _ := box.load(); c.App.ComposeMarkdownSplit != 55 {
+		t.Fatalf("split not saved: %v", c.App.ComposeMarkdownSplit)
+	}
+
+	app.composeOpen = false
+	app.closeCompose()
+	app.OpenComposeNew()
+	app.composeBodyHTML = buildComposeEditorInitialHTML("", "Frank Hess\nACME GmbH", "", "", nil, "")
+	app.composeEditorGen++
+	app.notifyUI()
+	tt.Frame()
+	if _, ok := tt.Find("Signature: Frank Hess"); !ok {
+		t.Fatalf("signature line missing; texts=%v", tt.Texts())
+	}
+	if _, ok := tt.Find("Sent along unchanged"); ok {
+		t.Fatal("no split without a quote")
+	}
+}

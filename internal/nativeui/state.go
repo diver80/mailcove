@@ -493,13 +493,15 @@ type App struct {
 	barSummary    triage.BarSummary
 
 	// Markdown compose mode (compose_markdown.go) and the compose window's toggles.
-	composeMD          bool   // this session writes Markdown instead of the HTML editor
-	composeMDPref      bool   // new sessions start in Markdown (cfg.App.ComposeMarkdown)
-	composeMDSession   uint64 // the composeSessionSeq whose body is already Markdown
-	composeMDSwitching bool   // reading the HTML editor before switching to Markdown
-	composeMDPreview   bool   // the text area shows its rendered preview
-	composeFmtBar      bool   // the format bar shows (Aa; cfg.App.ComposeFormatBar)
-	composeCcOpen      bool   // CC and BCC show although empty
+	composeMD          bool    // this session writes Markdown instead of the HTML editor
+	composeMDPref      bool    // new sessions start in Markdown (cfg.App.ComposeMarkdown)
+	composeMDSession   uint64  // the composeSessionSeq whose body is already Markdown
+	composeMDSwitching bool    // reading the HTML editor before switching to Markdown
+	composeMDPreview   bool    // the text area shows its rendered preview
+	composeFmtBar      bool    // the format bar shows (Aa; cfg.App.ComposeFormatBar)
+	composeCcOpen      bool    // CC and BCC show although empty
+	composeMDSplit     float32 // Markdown mode: the text's share (%) above the kept quote
+	composeMDTailCache *composeMDTail
 
 	// A mailcove-pair:// link opened from outside the app, waiting for the user to confirm
 	// the transfer (pairLinkOpen shows the dialog).
@@ -613,6 +615,7 @@ func NewApp(opts Options) *App {
 		sidebarSplit:     max(float32(180), cfg.App.SidebarSplit),
 		mailSplit:        defaultMailSplit(cfg.App.MailSplit),
 		copilotSplit:     cfg.App.CopilotSplit,
+		composeMDSplit:   defaultComposeMDSplit(cfg.App.ComposeMarkdownSplit),
 		helpTopic:        "all",
 		seenMails:        make(map[string]bool),
 		syncErrors:       make(map[string]string),
@@ -1001,7 +1004,7 @@ func (a *App) applyPalette(pal theme.Palette, src string) bool {
 }
 
 func (a *App) layoutStateKey() string {
-	return fmt.Sprintf("%v|%v|%v|%.0f|%.0f|%.0f", a.hideSidebar, a.showCopilot, a.notifyEnabled, a.sidebarSplit, a.mailSplit, a.copilotSplit)
+	return fmt.Sprintf("%v|%v|%v|%.0f|%.0f|%.0f|%.0f", a.hideSidebar, a.showCopilot, a.notifyEnabled, a.sidebarSplit, a.mailSplit, a.copilotSplit, a.composeMDSplit)
 }
 
 func (a *App) persistLayoutPrefs() {
@@ -1016,6 +1019,7 @@ func (a *App) persistLayoutPrefs() {
 	ss := a.sidebarSplit
 	ms := a.mailSplit
 	cs := a.copilotSplit
+	mds := a.composeMDSplit
 
 	a.cfg.App.HideSidebar = &hs
 	a.cfg.App.ShowCopilot = &sc
@@ -1028,6 +1032,9 @@ func (a *App) persistLayoutPrefs() {
 	}
 	if cs > 0 {
 		a.cfg.App.CopilotSplit = cs
+	}
+	if mds > 0 {
+		a.cfg.App.ComposeMarkdownSplit = mds
 	}
 	fallbackCfg := a.cfg
 	loadFn := a.opts.ConfigLoader
@@ -1049,6 +1056,9 @@ func (a *App) persistLayoutPrefs() {
 		}
 		if cs > 0 {
 			cfg.App.CopilotSplit = cs
+		}
+		if mds > 0 {
+			cfg.App.ComposeMarkdownSplit = mds
 		}
 		_ = saveFn(cfg)
 	}()

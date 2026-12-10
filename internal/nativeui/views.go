@@ -1954,48 +1954,54 @@ func (a *App) renderComposeContent(inWindow bool) {
 				goto afterComposeEditor
 			}
 			{
-				bodyPlaceholder := a.tr("Nachrichtentext (⌘↩ zum Senden)…", "Message body (⌘↩ to send)…")
-				if a.isPhone() {
-					bodyPlaceholder = a.tr("Nachrichtentext…", "Message body…")
-				}
-				bodyArea := a.textArea(&a.composeBody).Placeholder(bodyPlaceholder)
-				bodyArea.Key("cmp-body").Style(style.Width(style.Fill), style.CaretWidth(2))
-				switch {
-				case inWindow:
-					bodyArea.Style(style.Grow(1), style.MinHeight(180))
-				case a.isPhone():
-					bodyArea.Style(style.MinHeight(max(240, a.winH-380)))
-				default:
-					bodyArea.Style(style.Height(190))
-				}
-				// The format buttons, templates and AI "Einfügen" insert at the caret left here.
-				if a.composeCaretApply {
-					bodyArea.SetTextSelection(a.composeCaret, a.composeCaret)
-					a.composeCaretApply = false
-				}
-				bodyArea.OnChange(func() {
-					_, a.composeCaret = bodyArea.TextSelection()
-					a.composeCaretBody, a.composeCaretOK = a.composeBody, true
-				})
-				a.bindTextFocus(bodyArea.Element, &a.composeBody, bodyArea.TextSelection, func(start, end int) { bodyArea.SetTextSelection(start, end) }, func(focused bool) {
-					if !focused {
+				// inPane: the text area fills the top pane of the Markdown split.
+				renderBodyArea := func(inPane bool) {
+					bodyPlaceholder := a.tr("Nachrichtentext (⌘↩ zum Senden)…", "Message body (⌘↩ to send)…")
+					if a.isPhone() {
+						bodyPlaceholder = a.tr("Nachrichtentext…", "Message body…")
+					}
+					bodyArea := a.textArea(&a.composeBody).Placeholder(bodyPlaceholder)
+					bodyArea.Key("cmp-body").Style(style.Width(style.Fill), style.CaretWidth(2))
+					switch {
+					case inPane:
+						bodyArea.Style(style.Grow(1), style.MinHeight(0))
+					case inWindow:
+						bodyArea.Style(style.Grow(1), style.MinHeight(180))
+					case a.isPhone():
+						bodyArea.Style(style.MinHeight(max(240, a.winH-380)))
+					default:
+						bodyArea.Style(style.Height(190))
+					}
+					// The format buttons, templates and AI "Einfügen" insert at the caret left here.
+					if a.composeCaretApply {
+						bodyArea.SetTextSelection(a.composeCaret, a.composeCaret)
+						a.composeCaretApply = false
+					}
+					bodyArea.OnChange(func() {
 						_, a.composeCaret = bodyArea.TextSelection()
 						a.composeCaretBody, a.composeCaretOK = a.composeBody, true
-					}
-				})
-				bodyArea.OnShortcut(ui.Cmd, ui.KeyEnter, func() {
-					if a.readOnly || a.composeBusy {
-						return
-					}
-					a.composeAIHandledEnter = true
-					if !a.composeConfirm {
-						a.composeConfirm = true
-						a.toast(a.tr("Nochmal ⌘↩ drücken zum Senden", "Press ⌘↩ again to send"), "info")
-					} else {
-						a.requestComposeSend(context.Background(), a.buildComposeReq(false))
-					}
-					a.notifyUI()
-				})
+					})
+					a.bindTextFocus(bodyArea.Element, &a.composeBody, bodyArea.TextSelection, func(start, end int) { bodyArea.SetTextSelection(start, end) }, func(focused bool) {
+						if !focused {
+							_, a.composeCaret = bodyArea.TextSelection()
+							a.composeCaretBody, a.composeCaretOK = a.composeBody, true
+						}
+					})
+					bodyArea.OnShortcut(ui.Cmd, ui.KeyEnter, func() {
+						if a.readOnly || a.composeBusy {
+							return
+						}
+						a.composeAIHandledEnter = true
+						if !a.composeConfirm {
+							a.composeConfirm = true
+							a.toast(a.tr("Nochmal ⌘↩ drücken zum Senden", "Press ⌘↩ again to send"), "info")
+						} else {
+							a.requestComposeSend(context.Background(), a.buildComposeReq(false))
+						}
+						a.notifyUI()
+					})
+				}
+				a.renderComposeBody(inWindow, renderBodyArea)
 			}
 		afterComposeEditor:
 			if a.composeForwardHTML != "" && !a.composeMD && (!a.composeUsingWYSIWYG() || a.composeEditor.Widget() == nil) {
