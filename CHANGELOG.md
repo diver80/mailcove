@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.12 (2026-12-10)
+
+### Android
+- **Release signing key:** the APK and AAB are now signed with MailCove's own release key instead of the build machine's debug key, so updates keep installing over each other for good, e.g. through [Obtainium](https://github.com/ImranR98/Obtainium) pointed at this repository. **One-time step:** Android refuses an update whose key changed – uninstall MailCove on the phone once, install 0.10.12, then transfer the accounts again by QR code from the desktop.
+
 ## 0.10.11 (2026-12-10)
 
 ### Fixes

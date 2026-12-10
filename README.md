@@ -94,6 +94,12 @@ git clone --depth=1 https://github.com/diver80/mailcove.git /tmp/mailcove-aur \
 
 *(The Arch `PKGBUILD` and `.SRCINFO` live in [`packaging/aur/mailcove-bin/`](packaging/aur/mailcove-bin). MailCove follows Omarchy themes live via `~/.local/state/omarchy/current/theme/colors.toml`.)*
 
+### Android (Obtainium)
+
+Install [Obtainium](https://github.com/ImranR98/Obtainium), tap **Add App** and enter `https://github.com/diver80/mailcove`: it installs the APK from the latest release and offers every update. *(DE: [Obtainium](https://github.com/ImranR98/Obtainium) installieren, **App hinzufügen** mit `https://github.com/diver80/mailcove` – es installiert die APK aus dem neuesten Release und bietet jedes Update an.)*
+
+> Since 0.10.12 the APK carries MailCove's own signing key. Coming from an older APK, uninstall it once first. *(DE: Seit 0.10.12 ist die APK mit MailCoves eigenem Schlüssel signiert – eine ältere APK einmal vorher deinstallieren.)*
+
 ### Local MCP Server (Claude Code, Claude Desktop, Cursor, Antigravity)
 
 ```bash

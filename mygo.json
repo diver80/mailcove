@@ -2,7 +2,7 @@
   "name": "MailCove",
   "slug": "mailcove",
   "identifier": "dev.mailcove.app",
-  "version": "0.10.11",
+  "version": "0.10.12",
   "icon": "resources/icon.png",
   "main": "./cmd/mailcove",
   "out": "dist",
@@ -33,6 +33,8 @@
   },
   "android": {
     "minSdk": 26,
+    "keystore": ".signing/android-release.jks",
+    "keyAlias": "mailcove",
     "permissions": [
       "android.permission.INTERNET",
       "android.permission.POST_NOTIFICATIONS"
