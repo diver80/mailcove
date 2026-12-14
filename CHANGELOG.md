@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.17 (2026-12-14)
+
+### Fixes
+- **Compose window no longer stays empty:** Reply, Forward and New show the prewarmed compose window only once its text, quote and signature are filled in, and draw it again shortly after, so tiling window managers (AeroSpace) and fullscreen Spaces never keep a blank (black) frame.
+- **Markdown replies:** the text area holds only your own text again; the quote appeared there as well when the window was drawn while the reply was being prepared. Markdown typed while a forward's images load is kept.
+
 ## 0.10.16 (2026-12-10)
 
 ### Writing

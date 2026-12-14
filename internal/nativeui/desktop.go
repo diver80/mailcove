@@ -238,7 +238,10 @@ func (s *desktopShell) ready(opts Options) {
 	}
 	if !isMobile {
 		s.app.SetAuxWindowHook(func() {
-			mygo.RunOnMain(func() { s.syncAuxWindows() })
+			// Not synchronously: openers (Reply, Forward, …) call this before they fill the body,
+			// and showing the prewarmed window draws it right away, with that half-made state.
+			// RunOnMain from another goroutine runs it once the current UI work returned.
+			go mygo.RunOnMain(func() { s.syncAuxWindows() })
 		})
 	}
 	s.app.SetLanguageHook(func() {
@@ -383,6 +386,7 @@ func (s *desktopShell) syncComposeWindow() {
 				spare.Show()
 				spare.Focus()
 				spare.Invalidate()
+				s.repaintComposeSoon(spare)
 				return
 			}
 			win := s.newComposeWindow(false)
@@ -599,6 +603,21 @@ func (s *desktopShell) closeEventWindow() {
 		win.Destroy()
 	}
 	s.restoreMainAfterAuxClose(wasFS)
+}
+
+// repaintComposeSoon draws a just-shown compose window again shortly after, once tiling window
+// managers (AeroSpace) and fullscreen Spaces have placed it, so it never stays on an empty frame.
+func (s *desktopShell) repaintComposeSoon(win *mygo.Window) {
+	for _, d := range auxCloseRepaintDelays(true) {
+		time.AfterFunc(d, func() {
+			mygo.RunOnMain(func() {
+				if s.quitting || win.IsDestroyed() || s.composeWin != win || !win.IsVisible() {
+					return
+				}
+				win.Invalidate()
+			})
+		})
+	}
 }
 
 // auxCloseRepaintDelays returns post-close repaint intervals so macOS AppKit / Metal surfaces

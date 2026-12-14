@@ -208,13 +208,22 @@ func replaceComposeTailSignature(editorHTML, sigHTML string, below bool) string 
 // openers fill composeBody with the whole mail as text and composeBodyHTML for the editor.
 // It runs before anything reads the compose content (composeSnapshot, buildComposeReq).
 func (a *App) syncComposeMarkdownSession() {
-	if !a.composeMD || a.composeMDSession == a.composeSessionSeq {
+	if !a.composeMD || (a.composeMDSession == a.composeSessionSeq && a.composeMDGen == a.composeEditorGen) {
 		return
 	}
-	a.composeMDSession = a.composeSessionSeq
+	// A new editor generation in Markdown mode only comes from an opener (Reply, Forward, draft)
+	// filling the body: a frame drawn between initComposeCommon and that fill must not keep the
+	// text of the empty (or previous) body.
+	a.markComposeMarkdownSynced()
 	user, _ := splitComposeEditorHTML(a.composeBodyHTML)
 	a.composeBody = editorHTMLToComposeMarkdown(user)
 	a.composeCaretOK, a.composeCaretApply = false, false
+}
+
+// markComposeMarkdownSynced records that composeBody already holds the Markdown of the
+// current session and editor generation.
+func (a *App) markComposeMarkdownSynced() {
+	a.composeMDSession, a.composeMDGen = a.composeSessionSeq, a.composeEditorGen
 }
 
 // setComposeMarkdown switches the compose window between the HTML editor and Markdown,
@@ -240,7 +249,7 @@ func (a *App) setComposeMarkdown(on bool) {
 		user, _ := splitComposeEditorHTML(a.composeBodyHTML)
 		a.composeBody = editorHTMLToComposeMarkdown(user)
 		a.composeMD = true
-		a.composeMDSession = a.composeSessionSeq
+		a.markComposeMarkdownSynced()
 		a.composeCaretOK, a.composeCaretApply = false, false
 	}
 	ed := a.composeEditor

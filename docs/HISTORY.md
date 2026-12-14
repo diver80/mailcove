@@ -54,3 +54,4 @@ version range under “Polish & fixes”. Every detail is in the [CHANGELOG](../
 | 0.10.14 | Dec 10 | *Focus triage*: phone swipe right stars, full swipe left deletes, ★ in the mail bar opens the next mail; desktop `⇧S` stars and opens the next mail (AI summary now `⇧A`); Obtainium install guide in README and site |
 | 0.10.15 | Dec 10 | *Writing*: HTML/Markdown switch in the compose window (signature and quote kept), Markdown preview, CC/BCC on demand, format bar behind Aa, floating bar on selected text |
 | 0.10.16 | Dec 10 | *Writing*: Markdown mode splits replies and forwards – text on top, the kept quote below (draggable, remembered) |
+| 0.10.17 | Dec 14 | *Fixes*: compose window no longer stays black on Reply/Forward/New; Markdown replies keep the quote out of the text area |

@@ -496,6 +496,7 @@ type App struct {
 	composeMD          bool    // this session writes Markdown instead of the HTML editor
 	composeMDPref      bool    // new sessions start in Markdown (cfg.App.ComposeMarkdown)
 	composeMDSession   uint64  // the composeSessionSeq whose body is already Markdown
+	composeMDGen       int     // the composeEditorGen whose body is already Markdown
 	composeMDSwitching bool    // reading the HTML editor before switching to Markdown
 	composeMDPreview   bool    // the text area shows its rendered preview
 	composeFmtBar      bool    // the format bar shows (Aa; cfg.App.ComposeFormatBar)
@@ -4033,8 +4034,13 @@ func (a *App) loadInlineImagesForCompose(msgID, rawHTML, fwdMeta, sigBlock strin
 			if !a.composeOpen || a.composeEditorGen != gen || a.composeEditorDirty {
 				return
 			}
+			a.syncComposeMarkdownSession() // the opener's text first, then keep it
 			a.composeBodyHTML = updatedHTML
 			a.composeEditorGen++
+			if a.composeMD {
+				// Only the forwarded tail gained its images: keep the Markdown typed meanwhile.
+				a.markComposeMarkdownSynced()
+			}
 		})
 	}()
 }

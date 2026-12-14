@@ -254,12 +254,12 @@ func (a *App) restoreComposeFromBackup(b composeDraftBackup) {
 	a.composeReplyEncrypted = b.ReplyEncrypted
 	a.composeHasDecrypted = b.HasDecrypted
 	a.composeMD = b.Markdown && a.composeWYSIWYGAvailable()
-	a.composeMDSession = a.composeSessionSeq
 	a.composeEditorDirty = true
 	a.composeDirtyAt = time.Now()
 	// Mark baseline distinct from current snapshot so closing asks before discarding unsent mail.
 	a.composeBaseline = "__restored__"
 	a.composeEditorGen++
+	a.markComposeMarkdownSynced() // the backup's body is already Markdown
 }
 
 // checkComposeMissingAttachment arms the "attachment missing?" warning when the text mentions
