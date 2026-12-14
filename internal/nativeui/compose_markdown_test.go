@@ -233,3 +233,25 @@ func TestComposeMarkdownSplitShowsQuote(t *testing.T) {
 		t.Fatal("no split without a quote")
 	}
 }
+
+// The desktop shows the prewarmed compose window as soon as an opener starts, and a frame may be
+// drawn before Reply has filled the body: the Markdown text area must still get only the user's
+// text, not the whole plain reply with the quote.
+func TestComposeMarkdownReplyFrameBeforeFill(t *testing.T) {
+	app, _, _, _ := markdownTestApp(t, true)
+	tt := ui.NewTester(app.RenderComposeWindow, 920, 660)
+	tt.Frame()
+	app.OpenComposeNew()
+	app.composeBody = "alter Text"
+	app.closeCompose()
+	app.SetAuxWindowHook(func() { tt.Frame() }) // the window draws while the opener runs
+	app.OpenComposeReply(&backend.MessageDetail{ID: "m1", AccountID: "acc1", From: "Bob <bob@acme.de>", Subject: "Termin", BodyText: "Passt Freitag?"}, "")
+	app.notifyUI()
+	tt.Frame()
+	if strings.TrimSpace(app.composeBody) != "" {
+		t.Fatalf("text area should be empty, got %q", app.composeBody)
+	}
+	if all := strings.Join(tt.Texts(), "\n"); !strings.Contains(all, "Sent along unchanged") || !strings.Contains(all, "Passt Freitag?") {
+		t.Fatalf("quote pane missing; texts=%v", tt.Texts())
+	}
+}
