@@ -22,7 +22,7 @@ import (
 	"github.com/diver80/mailcove/internal/triage"
 )
 
-var version = "0.10.17-dev"
+var version = "0.10.18-dev"
 
 // endCrashLog removes this run's crash log after a normal return. It must not be deferred: a
 // panic runs deferred calls before the runtime writes the crash, which would delete the log.
