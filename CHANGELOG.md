@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.18 (2026-12-15)
+
+### Fixes
+- **New mail and replies show the editor again:** since 0.10.17 the HTML editor of a new mail, reply or forward could stay black (or fill in only after a long while): the prewarmed compose window drew once before it became the compose window, and its editor moved to the main window, which cannot show it. The prewarmed window now becomes the compose window at once and only shows once it is filled; its editor never leaves it.
+- **No more tall empty blocks around images in mails:** an inline image narrowed to the reading pane (e.g. a pasted screenshot) kept its full natural height, leaving a long empty (black) area beside it. Its height now follows its width, on desktop and phone.
+
 ## 0.10.17 (2026-12-14)
 
 ### Fixes

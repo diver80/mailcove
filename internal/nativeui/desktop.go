@@ -238,9 +238,10 @@ func (s *desktopShell) ready(opts Options) {
 	}
 	if !isMobile {
 		s.app.SetAuxWindowHook(func() {
-			// Not synchronously: openers (Reply, Forward, …) call this before they fill the body,
-			// and showing the prewarmed window draws it right away, with that half-made state.
-			// RunOnMain from another goroutine runs it once the current UI work returned.
+			// The prewarmed window becomes the compose window at once, but shows only once the
+			// current UI work returned: openers (Reply, Forward, …) call this before they fill
+			// the body, and showing it draws it right away, with that half-made state.
+			s.claimComposeSpare()
 			go mygo.RunOnMain(func() { s.syncAuxWindows() })
 		})
 	}
@@ -282,8 +283,15 @@ func (s *desktopShell) ready(opts Options) {
 		previewHost := newMygoPreviewHost(s.mainWin, s.app)
 		s.app.SetWebPreviewHost(previewHost)
 		composeHost := newMygoComposeHost(func() *mygo.Window {
-			if s.app.detachedAuxWindows && s.composeWin != nil && !s.composeWin.IsDestroyed() {
-				return s.composeWin
+			if s.app.detachedAuxWindows {
+				if s.composeWin != nil && !s.composeWin.IsDestroyed() {
+					return s.composeWin
+				}
+				// The spare draws before syncComposeWindow claims it: its editor must stay
+				// in it, never move to the main window (whose content cannot show it).
+				if s.composeSpare != nil && !s.composeSpare.IsDestroyed() {
+					return s.composeSpare
+				}
 			}
 			return s.mainWin
 		}, s.app)
@@ -371,24 +379,32 @@ func (s *desktopShell) syncAuxWindows() {
 	s.syncEventWindow()
 }
 
+// claimComposeSpare makes the prewarmed window the compose window, still hidden, as soon as
+// Compose opens: its editor WebView is created and loaded already, so showing it skips the
+// window, WebView and web-process start-up (~100–300 ms → ~50 ms). syncComposeWindow shows it.
+func (s *desktopShell) claimComposeSpare() {
+	if isMobileOS() || s.quitting || !s.app.composeOpen {
+		return
+	}
+	if s.composeWin != nil && !s.composeWin.IsDestroyed() {
+		return
+	}
+	spare := s.composeSpare
+	if spare == nil || spare.IsDestroyed() {
+		return
+	}
+	s.composeSpare = nil
+	s.composeWin = spare
+	s.composeWinShown = false
+	spare.SetTitle(s.app.ComposeWindowTitle())
+}
+
 func (s *desktopShell) syncComposeWindow() {
+	s.claimComposeSpare()
 	if s.app.composeOpen {
 		needFocus := !s.composeWinShown || s.composeWinSeq != s.app.composeWindowSeq
 		s.composeWinSeq = s.app.composeWindowSeq
 		if s.composeWin == nil || s.composeWin.IsDestroyed() {
-			if spare := s.composeSpare; spare != nil && !spare.IsDestroyed() {
-				// Its editor WebView is created and loaded already: showing it skips the
-				// window, WebView and web-process start-up (~100–300 ms → ~50 ms).
-				s.composeSpare = nil
-				s.composeWin = spare
-				s.composeWinShown = true
-				spare.SetTitle(s.app.ComposeWindowTitle())
-				spare.Show()
-				spare.Focus()
-				spare.Invalidate()
-				s.repaintComposeSoon(spare)
-				return
-			}
 			win := s.newComposeWindow(false)
 			if win == nil {
 				return
@@ -402,6 +418,7 @@ func (s *desktopShell) syncComposeWindow() {
 			s.composeWinShown = true
 			s.composeWin.Show()
 			s.composeWin.Focus()
+			s.repaintComposeSoon(s.composeWin)
 		}
 		s.composeWin.Invalidate()
 		return

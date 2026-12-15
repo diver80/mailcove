@@ -246,7 +246,9 @@ func (a *App) renderMailMarkdownBlock(d *parser.Document, i int) bool {
 				w, h = s.Size()
 			}
 			if w > 0 && h > 0 {
-				imgAttrs = append(imgAttrs, style.AspectRatio(w/h))
+				// Narrowed to the pane, its height follows its width (CSS height: auto); without
+				// Height(Auto) the box keeps the picture's natural height as an empty block.
+				imgAttrs = append(imgAttrs, style.Height(style.Auto), style.AspectRatio(w/h))
 			}
 			img := ui.Image(func() ui.ImageSource { return imgSrc })
 			img.Key(imgKey).Style(imgAttrs...).Label(alt)
