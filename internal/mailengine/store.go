@@ -1000,12 +1000,17 @@ func scanStoredMessage(row interface{ Scan(dest ...any) error }) (StoredMessage,
 	return m, nil
 }
 
+// maxMessageQueryLimit caps a single ListMessages page while allowing paged reloads past 1000 rows.
+const maxMessageQueryLimit = 5000
+
 // ListMessages queries local SQLite (+ FTS5 when Query is set) in milliseconds.
 type MessageQuery struct {
 	AccountID       string
 	FolderID        string
 	Query           string
 	Unread          *bool
+	Flagged         *bool
+	HasAttachments  bool
 	UnreadOrFlagged bool
 	SnoozedOnly     bool
 	ExcludeSnoozed  bool
@@ -1026,8 +1031,8 @@ func (s *Store) ListMessages(ctx context.Context, q MessageQuery) ([]StoredMessa
 	limit := q.Limit
 	if limit <= 0 {
 		limit = 80
-	} else if limit > 1000 {
-		limit = 1000
+	} else if limit > maxMessageQueryLimit {
+		limit = maxMessageQueryLimit
 	}
 	nowUnix := q.NowUnix
 	if nowUnix <= 0 {
@@ -1065,20 +1070,28 @@ func (s *Store) ListMessages(ctx context.Context, q MessageQuery) ([]StoredMessa
 			} else {
 				where = append(where, "(m.read = 0 OR m.flagged = 1)")
 			}
-		} else {
-			if q.Unread != nil {
-				if *q.Unread {
-					where = append(where, "m.read = 0")
-				} else {
-					where = append(where, "m.read = 1")
-				}
-			}
-			if q.Days > 0 {
-				cutoff := time.Now().AddDate(0, 0, -q.Days).Unix()
-				where = append(where, "m.date_unix >= ?")
-				args = append(args, cutoff)
-			}
+		} else if q.Days > 0 {
+			cutoff := time.Now().AddDate(0, 0, -q.Days).Unix()
+			where = append(where, "m.date_unix >= ?")
+			args = append(args, cutoff)
 		}
+	}
+	if q.Unread != nil {
+		if *q.Unread {
+			where = append(where, "m.read = 0")
+		} else {
+			where = append(where, "m.read = 1")
+		}
+	}
+	if q.Flagged != nil {
+		if *q.Flagged {
+			where = append(where, "m.flagged = 1")
+		} else {
+			where = append(where, "m.flagged = 0")
+		}
+	}
+	if q.HasAttachments {
+		where = append(where, "(m.attachments_json IS NOT NULL AND m.attachments_json != '' AND m.attachments_json != '[]')")
 	}
 	if q.OnlyRead {
 		where = append(where, "m.read = 1")
@@ -1093,12 +1106,21 @@ func (s *Store) ListMessages(ctx context.Context, q MessageQuery) ([]StoredMessa
 
 	fromClause := "FROM messages m LEFT JOIN folders f ON f.id = m.folder_id"
 	if trimmed := strings.TrimSpace(q.Query); trimmed != "" {
-		ftsQuery := buildFTSQuery(trimmed)
-		if ftsQuery != "" {
+		parsed := parseSearchQuery(trimmed)
+		if parsed.ftsPositive != "" {
 			fromClause += " JOIN messages_fts fts ON fts.id = m.id"
 			where = append(where, "messages_fts MATCH ?")
-			args = append(args, ftsQuery)
-		} else {
+			args = append(args, parsed.ftsPositive)
+		}
+		for _, neg := range parsed.ftsNegatives {
+			where = append(where, "m.id NOT IN (SELECT id FROM messages_fts WHERE messages_fts MATCH ?)")
+			args = append(args, neg)
+		}
+		if len(parsed.whereSQL) > 0 {
+			where = append(where, parsed.whereSQL...)
+			args = append(args, parsed.whereArgs...)
+		}
+		if parsed.ftsPositive == "" && len(parsed.ftsNegatives) == 0 && len(parsed.whereSQL) == 0 && !parsed.hasStructured {
 			like := "%" + trimmed + "%"
 			where = append(where, "(m.subject LIKE ? OR m.from_addr LIKE ? OR m.body_text LIKE ?)")
 			args = append(args, like, like, like)
@@ -1147,37 +1169,235 @@ func (s *Store) ListMessages(ctx context.Context, q MessageQuery) ([]StoredMessa
 	return out, total, rows.Err()
 }
 
-func buildFTSQuery(raw string) string {
-	fields := strings.Fields(raw)
-	var parts []string
-	for _, tok := range fields {
-		colPrefix := ""
-		lower := strings.ToLower(tok)
-		switch {
-		case strings.HasPrefix(lower, "from:"):
-			colPrefix = "from_addr:"
-			tok = tok[len("from:"):]
-		case strings.HasPrefix(lower, "to:"):
-			colPrefix = "to_text:"
-			tok = tok[len("to:"):]
-		case strings.HasPrefix(lower, "subject:"):
-			colPrefix = "subject:"
-			tok = tok[len("subject:"):]
+type parsedSearchQuery struct {
+	ftsPositive   string
+	ftsNegatives  []string
+	whereSQL      []string
+	whereArgs     []any
+	hasStructured bool
+}
+
+type searchToken struct {
+	negated bool
+	field   string // lowercase prefix before ":", e.g. "from", "to", "subject", "is", "has", "before", "after"
+	value   string
+	quoted  bool
+}
+
+func tokenizeSearchQuery(raw string) []searchToken {
+	var out []searchToken
+	s := strings.TrimSpace(raw)
+	n := len(s)
+	i := 0
+	for i < n {
+		for i < n && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
+			i++
 		}
-		// Replace stripped ASCII punctuation with spaces so slash/bracket tokens like "123/456" split
-		// into separate searchable terms instead of gluing into "123456".
-		cleaned := strings.Map(func(r rune) rune {
-			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '@' || r == '.' || r == '_' || r == '-' || r > 127 {
-				return r
+		if i >= n {
+			break
+		}
+		var tok searchToken
+		if s[i] == '-' && i+1 < n && s[i+1] != ' ' && s[i+1] != '\t' {
+			tok.negated = true
+			i++
+		}
+		if s[i] == '"' {
+			tok.quoted = true
+			i++
+			start := i
+			for i < n && s[i] != '"' {
+				i++
 			}
-			return ' '
-		}, tok)
-		for _, sub := range strings.Fields(cleaned) {
-			// Quote token with prefix wildcard so partial email/domain/word queries match smoothly.
-			parts = append(parts, colPrefix+`"`+strings.ReplaceAll(sub, `"`, `""`)+`"*`)
+			tok.value = s[start:i]
+			if i < n && s[i] == '"' {
+				i++
+			}
+			if strings.TrimSpace(tok.value) != "" {
+				out = append(out, tok)
+			}
+			continue
+		}
+		// Read until whitespace, checking for field:value or field:"quoted value".
+		start := i
+		colon := -1
+		for i < n && s[i] != ' ' && s[i] != '\t' && s[i] != '\n' && s[i] != '\r' {
+			if s[i] == ':' && colon < 0 {
+				colon = i
+				// Check if immediately followed by a quote: field:"..."
+				if i+1 < n && s[i+1] == '"' {
+					tok.field = strings.ToLower(s[start:colon])
+					tok.quoted = true
+					i += 2
+					qStart := i
+					for i < n && s[i] != '"' {
+						i++
+					}
+					tok.value = s[qStart:i]
+					if i < n && s[i] == '"' {
+						i++
+					}
+					goto emit
+				}
+			}
+			i++
+		}
+		if colon > start {
+			cand := strings.ToLower(s[start:colon])
+			switch cand {
+			case "from", "to", "subject", "is", "has", "before", "after":
+				tok.field = cand
+				tok.value = s[colon+1 : i]
+			default:
+				tok.value = s[start:i]
+			}
+		} else {
+			tok.value = s[start:i]
+		}
+	emit:
+		if strings.TrimSpace(tok.value) != "" {
+			out = append(out, tok)
 		}
 	}
-	return strings.Join(parts, " ")
+	return out
+}
+
+func parseLocalSearchDate(val string) (time.Time, bool) {
+	val = strings.TrimSpace(val)
+	for _, layout := range []string{"2006-01-02", "2006/01/02"} {
+		if t, err := time.ParseInLocation(layout, val, time.Local); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
+func ftsTermsForToken(colPrefix, val string, quoted bool) []string {
+	if quoted {
+		phrase := strings.TrimSpace(strings.Map(func(r rune) rune {
+			if r < 32 {
+				return ' '
+			}
+			return r
+		}, val))
+		if phrase == "" {
+			return nil
+		}
+		return []string{colPrefix + `"` + strings.ReplaceAll(phrase, `"`, `""`) + `"`}
+	}
+	// Replace stripped ASCII punctuation with spaces so slash/bracket tokens like "123/456" split
+	// into separate searchable terms instead of gluing into "123456".
+	cleaned := strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '@' || r == '.' || r == '_' || r == '-' || r > 127 {
+			return r
+		}
+		return ' '
+	}, val)
+	var parts []string
+	for _, sub := range strings.Fields(cleaned) {
+		// Quote token with prefix wildcard so partial email/domain/word queries match smoothly.
+		parts = append(parts, colPrefix+`"`+strings.ReplaceAll(sub, `"`, `""`)+`"*`)
+	}
+	return parts
+}
+
+func parseSearchQuery(raw string) parsedSearchQuery {
+	tokens := tokenizeSearchQuery(raw)
+	var res parsedSearchQuery
+	var posParts []string
+	for _, tok := range tokens {
+		valLower := strings.ToLower(strings.TrimSpace(tok.value))
+		switch tok.field {
+		case "is":
+			switch valLower {
+			case "unread":
+				res.hasStructured = true
+				if tok.negated {
+					res.whereSQL = append(res.whereSQL, "m.read = 1")
+				} else {
+					res.whereSQL = append(res.whereSQL, "m.read = 0")
+				}
+				continue
+			case "read":
+				res.hasStructured = true
+				if tok.negated {
+					res.whereSQL = append(res.whereSQL, "m.read = 0")
+				} else {
+					res.whereSQL = append(res.whereSQL, "m.read = 1")
+				}
+				continue
+			case "starred", "flagged":
+				res.hasStructured = true
+				if tok.negated {
+					res.whereSQL = append(res.whereSQL, "m.flagged = 0")
+				} else {
+					res.whereSQL = append(res.whereSQL, "m.flagged = 1")
+				}
+				continue
+			}
+		case "has":
+			switch valLower {
+			case "attachment", "attachments":
+				res.hasStructured = true
+				if tok.negated {
+					res.whereSQL = append(res.whereSQL, "(m.attachments_json IS NULL OR m.attachments_json = '' OR m.attachments_json = '[]')")
+				} else {
+					res.whereSQL = append(res.whereSQL, "(m.attachments_json IS NOT NULL AND m.attachments_json != '' AND m.attachments_json != '[]')")
+				}
+				continue
+			}
+		case "before":
+			if t, ok := parseLocalSearchDate(tok.value); ok {
+				res.hasStructured = true
+				if tok.negated {
+					res.whereSQL = append(res.whereSQL, "m.date_unix >= ?")
+				} else {
+					res.whereSQL = append(res.whereSQL, "(m.date_unix > 0 AND m.date_unix < ?)")
+				}
+				res.whereArgs = append(res.whereArgs, t.Unix())
+				continue
+			}
+		case "after":
+			if t, ok := parseLocalSearchDate(tok.value); ok {
+				res.hasStructured = true
+				if tok.negated {
+					res.whereSQL = append(res.whereSQL, "(m.date_unix > 0 AND m.date_unix < ?)")
+				} else {
+					res.whereSQL = append(res.whereSQL, "m.date_unix >= ?")
+				}
+				res.whereArgs = append(res.whereArgs, t.Unix())
+				continue
+			}
+		}
+
+		colPrefix := ""
+		switch tok.field {
+		case "from":
+			colPrefix = "from_addr:"
+		case "to":
+			colPrefix = "to_text:"
+		case "subject":
+			colPrefix = "subject:"
+		}
+		terms := ftsTermsForToken(colPrefix, tok.value, tok.quoted)
+		if len(terms) == 0 {
+			continue
+		}
+		if tok.negated {
+			res.hasStructured = true
+			res.ftsNegatives = append(res.ftsNegatives, strings.Join(terms, " "))
+		} else {
+			if tok.quoted {
+				res.hasStructured = true
+			}
+			posParts = append(posParts, terms...)
+		}
+	}
+	res.ftsPositive = strings.Join(posParts, " ")
+	return res
+}
+
+func buildFTSQuery(raw string) string {
+	return parseSearchQuery(raw).ftsPositive
 }
 
 // ThreadSizes returns how many distinct mails each of the given conversations holds (a mail in
