@@ -313,7 +313,13 @@ func TestDirectModeUIEndToEnd(t *testing.T) {
 	if len(req.BCC) != 1 || req.BCC[0] != "hidden@beispiel.de" {
 		t.Fatalf("expected BCC in compose request, got %+v", req.BCC)
 	}
+	// The Reply All above has unsaved edits (BCC): opening the draft asks first instead of
+	// wiping it, and opens the draft once the reply is discarded.
 	app.OpenComposeFromDraft(app.selectedMsg)
+	if app.composeReplyType != "replyAll" || !app.composeCloseAsk || app.composeBCC != "hidden@beispiel.de" {
+		t.Fatalf("OpenComposeFromDraft must not replace an edited compose: type=%q ask=%v bcc=%q", app.composeReplyType, app.composeCloseAsk, app.composeBCC)
+	}
+	app.discardCompose()
 	if app.composeReplyType != "draft" || app.composeSubject != "Projekt Kickoff" {
 		t.Fatalf("OpenComposeFromDraft did not populate draft fields: type=%q sub=%q", app.composeReplyType, app.composeSubject)
 	}

@@ -1529,6 +1529,7 @@ func (a *App) renderCalendarAgendaList(byDay map[string][]backend.CalendarEvent)
 // RenderEventWindow renders the detached native Calendar Event create/edit window on desktop.
 func (a *App) RenderEventWindow() {
 	c := ui.Current()
+	a.trackWindowContext(c)
 	c.Root().Style(style.Background(style.Palette.Surface))
 
 	type evRenderKey struct {
@@ -1573,6 +1574,9 @@ func (a *App) renderEventFormContent(inWindow bool) {
 			a.CloseEventDialog()
 			a.notifyUI()
 		})
+	}
+	if a.eventCloseAsk {
+		a.renderEventCloseAsk()
 	}
 	if len(a.eventCalLabels) > 0 && !isEdit {
 		a.selectBox(&a.eventCalendar, a.eventCalLabels).Key("ev-cal").Style(style.Width(style.Fill))
@@ -1681,6 +1685,32 @@ func (a *App) renderEventFormContent(inWindow bool) {
 			if !a.eventBusy {
 				a.SaveCalendarEvent(context.Background())
 			}
+		})
+	})
+}
+
+// renderEventCloseAsk is the banner shown when another event should open while this one holds
+// unsaved edits: save it, discard it (then the other one opens) or keep editing.
+func (a *App) renderEventCloseAsk() {
+	ui.Row().Key("ev-close-ask").Style(style.Width(style.Fill), style.Padding(8, 10), style.Gap(8), style.Align(style.Center), style.Wrap(true), style.Radius(8),
+		style.Background(withAlpha(style.Palette.Warning, 0.16)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Warning, 0.5))).Children(func() {
+		ui.Text(a.tr("Termin nicht gespeichert.", "Event not saved.")).Style(style.FontSize(12.5), style.FontWeight(style.Bold), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+		if !a.readOnly {
+			ui.PrimaryButton(a.tr("Speichern", "Save")).Key("ev-ask-save").OnClick(func() {
+				defer a.notifyUI()
+				if !a.eventBusy {
+					a.SaveCalendarEvent(context.Background())
+				}
+			})
+		}
+		ui.Button(a.tr("Verwerfen", "Discard")).Key("ev-ask-discard").OnClick(func() {
+			a.discardEventDialog()
+			a.notifyUI()
+		})
+		ui.Button(a.tr("Weiter bearbeiten", "Keep editing")).Key("ev-ask-keep").OnClick(func() {
+			a.eventCloseAsk = false
+			a.eventPendingOpen = nil
+			a.notifyUI()
 		})
 	})
 }

@@ -545,7 +545,15 @@ func TestDeleteAndBulkReadUpdateListImmediatelyAndKeepTopRowVisible(t *testing.T
 	if !loop.waitUntil(t, 3*time.Second, func() bool { return len(writesFor(st, "read")) == 1 }) {
 		t.Fatalf("expected bulk read RPC, writes=%v", writesFor(st, "read"))
 	}
-	loop.drain()
+	// The list reloads once the burst of actions settled (refreshAfterAction).
+	loop.waitUntil(t, 3*time.Second, func() bool {
+		for _, m := range app.messages {
+			if m.Subject == "Angebot Q4" {
+				return true
+			}
+		}
+		return false
+	})
 	tt.Frame()
 	if len(app.CheckedMessageIDs()) != 0 {
 		t.Fatalf("bulk-read must clear checked selection, got %v", app.CheckedMessageIDs())
