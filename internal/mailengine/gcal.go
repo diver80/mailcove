@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
 	"runtime"
 	"slices"
@@ -540,12 +541,18 @@ func (e *Engine) syncSingleGoogleCalendar(ctx context.Context, hc *http.Client, 
 		for _, it := range page.Items {
 			se := gcalPayloadToStored(calID, calName, readOnly, it)
 			if fullSync {
-				if se.Status != "cancelled" {
+				// Keep cancelled recurring exception instances as tombstones so master RRULE
+				// expansion excludes their originalStartTime.
+				if se.Status != "cancelled" || (se.RecurringEventID != "" && se.RecurrenceID != "") {
 					collected = append(collected, se)
 				}
 			} else {
 				if se.Status == "cancelled" {
-					_ = e.store.DeleteEvent(ctx, calID, se.ID)
+					if se.RecurringEventID != "" && se.RecurrenceID != "" {
+						_ = e.store.UpsertEvent(ctx, se)
+					} else {
+						_ = e.store.DeleteEventAndChildren(ctx, calID, se.ID, se.ExternalID)
+					}
 				} else {
 					_ = e.store.UpsertEvent(ctx, se)
 				}
@@ -571,21 +578,51 @@ func (e *Engine) syncSingleGoogleCalendar(ctx context.Context, hc *http.Client, 
 
 func gcalPayloadToStored(calID, calName string, readOnly bool, it gcalEventPayload) StoredEvent {
 	allDay := it.Start.Date != "" && it.Start.DateTime == ""
+	if !allDay && it.Start.Date == "" && it.Start.DateTime == "" && it.OriginalStartTime != nil && it.OriginalStartTime.Date != "" && it.OriginalStartTime.DateTime == "" {
+		allDay = true
+	}
 	startISO := it.Start.DateTime
 	endISO := it.End.DateTime
 	if allDay {
 		startISO = it.Start.Date
 		endISO = it.End.Date
 	}
-	st := parseFlexibleEventTime(startISO, 0)
-	en := parseFlexibleEventTime(endISO, st.Add(time.Hour).Unix())
+	recID := ""
+	if it.OriginalStartTime != nil {
+		if it.OriginalStartTime.Date != "" {
+			recID = strings.TrimSpace(it.OriginalStartTime.Date)
+		} else if it.OriginalStartTime.DateTime != "" {
+			if rt, ok := parseStrictEventTime(it.OriginalStartTime.DateTime); ok {
+				recID = rt.UTC().Format(time.RFC3339)
+			}
+		}
+	}
+	var st, en time.Time
+	if startISO != "" {
+		st = parseFlexibleEventTime(startISO, 0)
+		en = parseFlexibleEventTime(endISO, st.Add(time.Hour).Unix())
+	} else if recID != "" {
+		if rt, ok := parseStrictEventTime(recID); ok {
+			st = rt
+			en = rt
+		}
+	}
 
 	rruleStr := ""
+	var exdates []string
 	for _, r := range it.Recurrence {
-		if strings.HasPrefix(strings.ToUpper(r), "RRULE:") {
+		up := strings.ToUpper(strings.TrimSpace(r))
+		if strings.HasPrefix(up, "RRULE:") && rruleStr == "" {
 			rruleStr = strings.TrimSpace(r[len("RRULE:"):])
-			break
+		} else if strings.HasPrefix(up, "EXDATE") {
+			exdates = append(exdates, parseICalExDateLine(r, allDay)...)
 		}
+	}
+
+	startTZ := strings.TrimSpace(it.Start.TimeZone)
+	endTZ := strings.TrimSpace(it.End.TimeZone)
+	if endTZ == "" {
+		endTZ = startTZ
 	}
 
 	desc := it.Description
@@ -614,40 +651,43 @@ func gcalPayloadToStored(calID, calName string, readOnly bool, it gcalEventPaylo
 		}
 	}
 	org, atts := gcalParticipants(it)
-	recID := ""
-	if it.OriginalStartTime != nil {
-		if it.OriginalStartTime.Date != "" {
-			recID = strings.TrimSpace(it.OriginalStartTime.Date)
-		} else if it.OriginalStartTime.DateTime != "" {
-			if rt, ok := parseStrictEventTime(it.OriginalStartTime.DateTime); ok {
-				recID = rt.UTC().Format(time.RFC3339)
-			}
-		}
+
+	var startUnix, endUnix int64
+	if !st.IsZero() {
+		startUnix = st.Unix()
+	}
+	if !en.IsZero() {
+		endUnix = en.Unix()
 	}
 
 	return StoredEvent{
-		ID:           calID + "::" + it.ID,
-		CalendarID:   calID,
-		CalendarName: calName,
-		ExternalID:   it.ID,
-		UID:          it.ICalUID,
-		Title:        it.Summary,
-		StartISO:     startISO,
-		EndISO:       endISO,
-		StartUnix:    st.Unix(),
-		EndUnix:      en.Unix(),
-		AllDay:       allDay,
-		Location:     it.Location,
-		Description:  desc,
-		RRule:        rruleStr,
-		RecurrenceID: recID,
-		IsRecurring:  rruleStr != "" || it.RecurringEventID != "",
-		ReadOnly:     readOnly,
-		ETag:         it.ETag,
-		Status:       it.Status,
-		SelfResponse: selfResp,
-		Organizer:    org,
-		Attendees:    atts,
+		ID:               calID + "::" + it.ID,
+		CalendarID:       calID,
+		CalendarName:     calName,
+		ExternalID:       it.ID,
+		UID:              it.ICalUID,
+		Title:            it.Summary,
+		StartISO:         startISO,
+		EndISO:           endISO,
+		StartUnix:        startUnix,
+		EndUnix:          endUnix,
+		AllDay:           allDay,
+		Location:         it.Location,
+		Description:      desc,
+		RRule:            rruleStr,
+		ExDates:          exdates,
+		RecurrenceID:     recID,
+		RecurringEventID: it.RecurringEventID,
+		StartTZ:          startTZ,
+		EndTZ:            endTZ,
+		Recurrence:       slices.Clone(it.Recurrence),
+		IsRecurring:      rruleStr != "" || it.RecurringEventID != "",
+		ReadOnly:         readOnly,
+		ETag:             it.ETag,
+		Status:           it.Status,
+		SelfResponse:     selfResp,
+		Organizer:        org,
+		Attendees:        atts,
 	}
 }
 
@@ -656,7 +696,11 @@ func (e *Engine) createGoogleEvent(ctx context.Context, cal StoredCalendar, req 
 	if err != nil {
 		return StoredEvent{}, err
 	}
-	payload := buildGCalWritePayload(req.Title, req.Start, req.End, req.AllDay, req.Location, req.Description, req.RecurrenceRule)
+	tz := ""
+	if !req.AllDay && strings.TrimSpace(req.RecurrenceRule) != "" {
+		tz = localIANATimezone()
+	}
+	payload := buildGCalWritePayloadWithMeta(req.Title, req.Start, req.End, req.AllDay, req.Location, req.Description, req.RecurrenceRule, nil, tz, tz)
 	q := url.Values{}
 	if len(req.Attendees) > 0 {
 		payload["attendees"] = gcalAttendeesPayload(req.Attendees)
@@ -696,7 +740,7 @@ func (e *Engine) importGoogleEvent(ctx context.Context, cal StoredCalendar, ev S
 	if err != nil {
 		return StoredEvent{}, err
 	}
-	payload := buildGCalWritePayload(ev.Title, ev.StartISO, ev.EndISO, ev.AllDay, ev.Location, ev.Description, ev.RRule)
+	payload := buildGCalWritePayloadWithMeta(ev.Title, ev.StartISO, ev.EndISO, ev.AllDay, ev.Location, ev.Description, ev.RRule, ev.Recurrence, ev.StartTZ, ev.EndTZ)
 	var created gcalEventPayload
 	uid := strings.TrimSpace(ev.UID)
 	insertEndpoint := fmt.Sprintf("%s/calendars/%s/events?sendUpdates=none", e.gcalBaseURL(), url.PathEscape(cal.ExternalID))
@@ -727,13 +771,14 @@ func (e *Engine) importGoogleEvent(ctx context.Context, cal StoredCalendar, ev S
 }
 
 // updateGoogleEvent writes existing back. attendees replaces the attendee list when not nil;
-// notify has Google mail them the change.
+// notify has Google mail them the change. Preserves existing recurrence entries (EXDATE/RDATE)
+// and start/end timeZone on PATCH.
 func (e *Engine) updateGoogleEvent(ctx context.Context, cal StoredCalendar, existing StoredEvent, attendees *[]backend.EventAttendee, notify bool) (StoredEvent, error) {
 	hc, err := e.loadGCalHTTPClient(ctx)
 	if err != nil {
 		return StoredEvent{}, err
 	}
-	payload := buildGCalWritePayload(existing.Title, existing.StartISO, existing.EndISO, existing.AllDay, existing.Location, existing.Description, existing.RRule)
+	payload := buildGCalWritePayloadWithMeta(existing.Title, existing.StartISO, existing.EndISO, existing.AllDay, existing.Location, existing.Description, existing.RRule, existing.Recurrence, existing.StartTZ, existing.EndTZ)
 	if attendees != nil {
 		payload["attendees"] = gcalAttendeesPayload(*attendees)
 	}
@@ -882,7 +927,57 @@ func absDuration(d time.Duration) time.Duration {
 	return d
 }
 
+func localIANATimezone() string {
+	if name := strings.TrimSpace(time.Local.String()); name != "" && name != "Local" {
+		if _, err := time.LoadLocation(name); err == nil {
+			return name
+		}
+	}
+	if tz := strings.TrimSpace(os.Getenv("TZ")); tz != "" {
+		if _, err := time.LoadLocation(tz); err == nil {
+			return tz
+		}
+	}
+	if target, err := os.Readlink("/etc/localtime"); err == nil {
+		if idx := strings.Index(target, "zoneinfo/"); idx >= 0 {
+			cand := strings.TrimSpace(target[idx+len("zoneinfo/"):])
+			if _, err := time.LoadLocation(cand); err == nil {
+				return cand
+			}
+		}
+	}
+	return "UTC"
+}
+
+func mergeGCalRecurrence(existingRecurrence []string, rruleStr string) []string {
+	rr := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(rruleStr), "RRULE:"))
+	var out []string
+	replacedRR := false
+	for _, entry := range existingRecurrence {
+		trimmed := strings.TrimSpace(entry)
+		if trimmed == "" {
+			continue
+		}
+		if strings.HasPrefix(strings.ToUpper(trimmed), "RRULE:") {
+			if rr != "" && !replacedRR {
+				out = append(out, "RRULE:"+rr)
+				replacedRR = true
+			}
+			continue
+		}
+		out = append(out, trimmed)
+	}
+	if rr != "" && !replacedRR {
+		out = append([]string{"RRULE:" + rr}, out...)
+	}
+	return out
+}
+
 func buildGCalWritePayload(title, startISO, endISO string, allDay bool, location, desc, rruleStr string) map[string]any {
+	return buildGCalWritePayloadWithMeta(title, startISO, endISO, allDay, location, desc, rruleStr, nil, "", "")
+}
+
+func buildGCalWritePayloadWithMeta(title, startISO, endISO string, allDay bool, location, desc, rruleStr string, existingRecurrence []string, startTZ, endTZ string) map[string]any {
 	st := parseFlexibleEventTime(startISO, time.Now().Unix())
 	en := parseFlexibleEventTime(endISO, st.Add(time.Hour).Unix())
 	if !en.After(st) {
@@ -892,6 +987,7 @@ func buildGCalWritePayload(title, startISO, endISO string, allDay bool, location
 			en = st.Add(time.Hour)
 		}
 	}
+	rec := mergeGCalRecurrence(existingRecurrence, rruleStr)
 	p := map[string]any{
 		"summary":     title,
 		"location":    location,
@@ -901,11 +997,27 @@ func buildGCalWritePayload(title, startISO, endISO string, allDay bool, location
 		p["start"] = map[string]string{"date": st.Format("2006-01-02")}
 		p["end"] = map[string]string{"date": en.Format("2006-01-02")}
 	} else {
-		p["start"] = map[string]string{"dateTime": st.Format(time.RFC3339)}
-		p["end"] = map[string]string{"dateTime": en.Format(time.RFC3339)}
+		startObj := map[string]string{"dateTime": st.Format(time.RFC3339)}
+		endObj := map[string]string{"dateTime": en.Format(time.RFC3339)}
+		sTZ := strings.TrimSpace(startTZ)
+		eTZ := strings.TrimSpace(endTZ)
+		if sTZ == "" && len(rec) > 0 {
+			sTZ = localIANATimezone()
+		}
+		if eTZ == "" {
+			eTZ = sTZ
+		}
+		if sTZ != "" {
+			startObj["timeZone"] = sTZ
+		}
+		if eTZ != "" {
+			endObj["timeZone"] = eTZ
+		}
+		p["start"] = startObj
+		p["end"] = endObj
 	}
-	if rr := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(rruleStr), "RRULE:")); rr != "" {
-		p["recurrence"] = []string{"RRULE:" + rr}
+	if len(rec) > 0 {
+		p["recurrence"] = rec
 	}
 	return p
 }

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -311,7 +312,177 @@ func davResourceURL(collectionURL, itemID, ext string) string {
 	return base + "/" + safeID
 }
 
+func formatIfMatchETag(etag string) string {
+	et := strings.TrimSpace(etag)
+	if et == "" {
+		return ""
+	}
+	if et == "*" {
+		return "*"
+	}
+	if strings.HasPrefix(et, `W/"`) && strings.HasSuffix(et, `"`) {
+		return et
+	}
+	if strings.HasPrefix(et, `"`) && strings.HasSuffix(et, `"`) && len(et) >= 2 {
+		return et
+	}
+	return `"` + strings.Trim(et, `"`) + `"`
+}
+
+func resolveDAVCollectionHref(collectionURL, href string) string {
+	href = strings.TrimSpace(href)
+	if href == "" {
+		return ""
+	}
+	if strings.HasPrefix(href, "http://") || strings.HasPrefix(href, "https://") {
+		return href
+	}
+	base := strings.TrimSpace(collectionURL)
+	if !strings.HasPrefix(href, "/") && !strings.HasSuffix(base, "/") {
+		base += "/"
+	}
+	return resolveDAVHref(base, href)
+}
+
+func davHrefPath(targetURL string) string {
+	if u, err := url.Parse(targetURL); err == nil && u.EscapedPath() != "" {
+		return u.EscapedPath()
+	}
+	return targetURL
+}
+
+func fetchDAVResourceETag(ctx context.Context, hc *http.Client, targetURL, username, password string) string {
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, targetURL, nil)
+	if err != nil {
+		return ""
+	}
+	if username != "" || password != "" {
+		req.SetBasicAuth(username, password)
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return strings.TrimSpace(resp.Header.Get("ETag"))
+	}
+	return ""
+}
+
+func (e *Engine) refetchCalDAVResource(ctx context.Context, hc *http.Client, cal StoredCalendar, cd config.DAVAccountConfig, pass, targetURL, href, uid string) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+	if err != nil {
+		return
+	}
+	if cd.Username != "" || pass != "" {
+		req.SetBasicAuth(cd.Username, pass)
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		_ = e.store.DeleteCalendarResourceEvents(ctx, cal.ID, href, uid, "")
+		e.emitCalendarChanged()
+		return
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 16*1024*1024))
+	if err != nil {
+		return
+	}
+	ics := strings.TrimSpace(string(raw))
+	if ics == "" {
+		return
+	}
+	evs, err := ParseICS(cal.ID, cal.Name, false, strings.NewReader(ics))
+	if err != nil {
+		return
+	}
+	newETag := strings.TrimSpace(resp.Header.Get("ETag"))
+	resHref := href
+	if resHref == "" {
+		resHref = davHrefPath(targetURL)
+	}
+	for i := range evs {
+		evs[i].ETag = newETag
+		evs[i].Href = resHref
+		evs[i].RawICS = ics
+		if evs[i].ExternalID == "" {
+			evs[i].ExternalID = resHref
+		}
+	}
+	_ = e.store.ReplaceCalendarResourceEvents(ctx, cal.ID, resHref, uid, evs)
+	e.emitCalendarChanged()
+}
+
+func (e *Engine) refetchCardDAVContact(ctx context.Context, hc *http.Client, bookID, contactID string, cd config.DAVAccountConfig, pass, targetURL, href string) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+	if err != nil {
+		return
+	}
+	if cd.Username != "" || pass != "" {
+		req.SetBasicAuth(cd.Username, pass)
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		_ = e.store.DeleteContact(ctx, contactID)
+		return
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
+	if err != nil {
+		return
+	}
+	addrData := strings.TrimSpace(string(raw))
+	if addrData == "" {
+		return
+	}
+	parsed, err := ParseVCFWithMeta(strings.NewReader(addrData))
+	if err != nil || len(parsed) == 0 {
+		return
+	}
+	resHref := href
+	if resHref == "" {
+		resHref = davHrefPath(targetURL)
+	}
+	remote := CardDAVContact{
+		Contact:  parsed[0].Contact,
+		UID:      parsed[0].UID,
+		Href:     resHref,
+		ETag:     strings.TrimSpace(resp.Header.Get("ETag")),
+		RawVCard: addrData,
+	}
+	_, _ = e.store.UpdateContactFromRemote(ctx, contactID, bookID, remote)
+}
+
+func calDAVTargetURL(cleanCol string, ev StoredEvent) string {
+	if ev.Href != "" {
+		if resolved := resolveDAVCollectionHref(cleanCol, ev.Href); resolved != "" {
+			return resolved
+		}
+	}
+	if ev.ExternalID != "" && (strings.HasPrefix(ev.ExternalID, "http://") || strings.HasPrefix(ev.ExternalID, "https://") || strings.Contains(ev.ExternalID, "/")) {
+		if resolved := resolveDAVCollectionHref(cleanCol, ev.ExternalID); resolved != "" {
+			return resolved
+		}
+	}
+	return davResourceURL(cleanCol, ev.UID, ".ics")
+}
+
 // pushCalDAVEvent writes or updates ev via HTTP PUT to the CalDAV server and persists it locally.
+// For existing resources it patches only the edited VEVENT inside RawICS, sends If-Match when an
+// ETag is known, and refetches on 412 Precondition Failed instead of overwriting remote edits.
 func (e *Engine) pushCalDAVEvent(ctx context.Context, cal StoredCalendar, ev StoredEvent) (StoredEvent, error) {
 	cd, pass, ok := e.findCalDAVForCalendar(cal)
 	if !ok {
@@ -321,17 +492,17 @@ func (e *Engine) pushCalDAVEvent(ctx context.Context, cal StoredCalendar, ev Sto
 	if err != nil {
 		return StoredEvent{}, err
 	}
-	targetURL := davResourceURL(cleanCol, ev.UID, ".ics")
-	if ev.ExternalID != "" && (strings.HasPrefix(ev.ExternalID, "http") || strings.Contains(ev.ExternalID, "/")) {
-		targetURL = davResourceURL(cleanCol, ev.ExternalID, ".ics")
-	}
-	payload := ExportEventsICS(cal.Name, []StoredEvent{ev})
+	targetURL := calDAVTargetURL(cleanCol, ev)
+	payload := patchEventInICS(ev.RawICS, cal.Name, ev)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, targetURL, strings.NewReader(payload))
 	if err != nil {
 		return StoredEvent{}, err
 	}
 	req.Header.Set("Content-Type", "text/calendar; charset=utf-8")
-	if cd.Username != "" {
+	if ifMatch := formatIfMatchETag(ev.ETag); ifMatch != "" {
+		req.Header.Set("If-Match", ifMatch)
+	}
+	if cd.Username != "" || pass != "" {
 		req.SetBasicAuth(cd.Username, pass)
 	}
 	hc := &http.Client{Timeout: 20 * time.Second}
@@ -340,24 +511,40 @@ func (e *Engine) pushCalDAVEvent(ctx context.Context, cal StoredCalendar, ev Sto
 		return StoredEvent{}, fmt.Errorf("CalDAV PUT fehlgeschlagen: %w", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusPreconditionFailed {
+		e.refetchCalDAVResource(ctx, hc, cal, cd, pass, targetURL, ev.Href, ev.UID)
+		return StoredEvent{}, fmt.Errorf("conflict: event %q was modified on the server; reloaded latest version", ev.Title)
+	}
 	if resp.StatusCode >= 300 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return StoredEvent{}, fmt.Errorf("CalDAV HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
 	}
 	if et := strings.TrimSpace(resp.Header.Get("ETag")); et != "" {
 		ev.ETag = et
+	} else if headET := fetchDAVResourceETag(ctx, hc, targetURL, cd.Username, pass); headET != "" {
+		ev.ETag = headET
 	}
 	ev.RawICS = payload
+	if ev.Href == "" {
+		ev.Href = davHrefPath(targetURL)
+	}
 	if ev.ExternalID == "" {
-		ev.ExternalID = targetURL
+		if ev.UID != "" {
+			ev.ExternalID = ev.UID
+		} else {
+			ev.ExternalID = ev.Href
+		}
 	}
 	if err := e.store.UpsertEvent(ctx, ev); err != nil {
 		return StoredEvent{}, err
 	}
+	_ = e.store.UpdateCalendarResourceMeta(ctx, cal.ID, ev.Href, ev.UID, ev.ETag, ev.RawICS)
 	return ev, nil
 }
 
 // deleteCalDAVEvent removes ev via HTTP DELETE from the CalDAV server and from SQLite.
+// When ev is a RECURRENCE-ID override inside a multi-VEVENT series resource, it removes only that
+// override and adds an EXDATE to the master via PUT + If-Match instead of deleting the whole series.
 func (e *Engine) deleteCalDAVEvent(ctx context.Context, cal StoredCalendar, ev StoredEvent) error {
 	cd, pass, ok := e.findCalDAVForCalendar(cal)
 	if !ok {
@@ -367,30 +554,88 @@ func (e *Engine) deleteCalDAVEvent(ctx context.Context, cal StoredCalendar, ev S
 	if err != nil {
 		return err
 	}
-	targetURL := davResourceURL(cleanCol, ev.UID, ".ics")
-	if ev.ExternalID != "" && (strings.HasPrefix(ev.ExternalID, "http") || strings.Contains(ev.ExternalID, "/")) {
-		targetURL = davResourceURL(cleanCol, ev.ExternalID, ".ics")
+	targetURL := calDAVTargetURL(cleanCol, ev)
+	hc := &http.Client{Timeout: 20 * time.Second}
+
+	// Deleting a single RECURRENCE-ID override inside a recurring series resource must remove only
+	// that override and add an EXDATE to the master VEVENT, never DELETE the entire .ics resource.
+	if ev.RecurrenceID != "" && strings.TrimSpace(ev.RawICS) != "" {
+		if patched, remaining, ok := removeOverrideInICS(ev.RawICS, ev.RecurrenceID, ev.AllDay); ok && remaining > 0 {
+			req, err := http.NewRequestWithContext(ctx, http.MethodPut, targetURL, strings.NewReader(patched))
+			if err != nil {
+				return err
+			}
+			req.Header.Set("Content-Type", "text/calendar; charset=utf-8")
+			if ifMatch := formatIfMatchETag(ev.ETag); ifMatch != "" {
+				req.Header.Set("If-Match", ifMatch)
+			}
+			if cd.Username != "" || pass != "" {
+				req.SetBasicAuth(cd.Username, pass)
+			}
+			resp, err := hc.Do(req)
+			if err != nil {
+				return fmt.Errorf("CalDAV PUT fehlgeschlagen: %w", err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode == http.StatusPreconditionFailed {
+				e.refetchCalDAVResource(ctx, hc, cal, cd, pass, targetURL, ev.Href, ev.UID)
+				return fmt.Errorf("conflict: event %q was modified on the server; reloaded latest version", ev.Title)
+			}
+			if resp.StatusCode >= 300 {
+				msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+				return fmt.Errorf("CalDAV HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+			}
+			newETag := strings.TrimSpace(resp.Header.Get("ETag"))
+			if newETag == "" {
+				if headET := fetchDAVResourceETag(ctx, hc, targetURL, cd.Username, pass); headET != "" {
+					newETag = headET
+				} else {
+					newETag = ev.ETag
+				}
+			}
+			if err := e.store.DeleteEvent(ctx, cal.ID, ev.ID); err != nil {
+				return err
+			}
+			if master, merr := e.store.FindCalendarMasterEvent(ctx, cal.ID, ev.Href, ev.UID); merr == nil {
+				if !slices.ContainsFunc(master.ExDates, func(ex string) bool { return recurrenceIDMatches(ex, ev.RecurrenceID) }) {
+					master.ExDates = append(master.ExDates, ev.RecurrenceID)
+				}
+				master.ETag = newETag
+				master.RawICS = patched
+				_ = e.store.UpsertEvent(ctx, master)
+			}
+			_ = e.store.UpdateCalendarResourceMeta(ctx, cal.ID, ev.Href, ev.UID, newETag, patched)
+			return nil
+		}
 	}
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, targetURL, nil)
 	if err != nil {
 		return err
 	}
-	if cd.Username != "" {
+	if ifMatch := formatIfMatchETag(ev.ETag); ifMatch != "" {
+		req.Header.Set("If-Match", ifMatch)
+	}
+	if cd.Username != "" || pass != "" {
 		req.SetBasicAuth(cd.Username, pass)
 	}
-	hc := &http.Client{Timeout: 20 * time.Second}
 	resp, err := hc.Do(req)
 	if err != nil {
 		return fmt.Errorf("CalDAV DELETE fehlgeschlagen: %w", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusPreconditionFailed {
+		e.refetchCalDAVResource(ctx, hc, cal, cd, pass, targetURL, ev.Href, ev.UID)
+		return fmt.Errorf("conflict: event %q was modified on the server; reloaded latest version", ev.Title)
+	}
 	if resp.StatusCode >= 300 && resp.StatusCode != http.StatusNotFound {
 		return fmt.Errorf("CalDAV DELETE HTTP %d", resp.StatusCode)
 	}
-	return e.store.DeleteEvent(ctx, cal.ID, ev.ID)
+	return e.store.DeleteCalendarResourceEvents(ctx, cal.ID, ev.Href, ev.UID, ev.ID)
 }
 
 // pushCardDAVContact uploads a contact vCard via HTTP PUT when its AddressBookID is a CardDAV book.
+// Uses stored href, UID, and If-Match ETag when present, and refetches on 412 Precondition Failed.
 func (e *Engine) pushCardDAVContact(ctx context.Context, c backend.ContactRecord) error {
 	if !strings.HasPrefix(c.AddressBookID, "carddav:") {
 		return nil
@@ -403,34 +648,75 @@ func (e *Engine) pushCardDAVContact(ctx context.Context, c backend.ContactRecord
 	if err != nil {
 		return err
 	}
-	uid := strings.TrimPrefix(c.ID, cd.ID+"::")
+	meta, _ := e.store.GetContactDAVMeta(ctx, c.ID)
+	uid := strings.TrimSpace(meta.UID)
+	if uid == "" {
+		uid = strings.TrimPrefix(c.ID, cd.ID+"::")
+	}
 	if uid == "" {
 		uid = c.Email
 	}
+	if uid == "" {
+		uid = "ct-" + randomHex(8)
+	}
 	targetURL := davResourceURL(cleanCol, uid, ".vcf")
-	vcf := FormatSingleVCardWithUID(c, uid)
+	if meta.Href != "" {
+		if resolved := resolveDAVCollectionHref(cleanCol, meta.Href); resolved != "" {
+			targetURL = resolved
+		}
+	}
+	vcf := PatchVCard(meta.RawVCard, c, uid)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, targetURL, strings.NewReader(vcf))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "text/vcard; charset=utf-8")
-	if cd.Username != "" {
+	if ifMatch := formatIfMatchETag(meta.ETag); ifMatch != "" {
+		req.Header.Set("If-Match", ifMatch)
+	}
+	if cd.Username != "" || pass != "" {
 		req.SetBasicAuth(cd.Username, pass)
 	}
 	hc := &http.Client{Timeout: 20 * time.Second}
 	resp, err := hc.Do(req)
 	if err != nil {
+		_ = e.store.SetContactLocalDirty(ctx, c.ID, true)
 		return fmt.Errorf("CardDAV PUT fehlgeschlagen: %w", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusPreconditionFailed {
+		e.refetchCardDAVContact(ctx, hc, c.AddressBookID, c.ID, cd, pass, targetURL, meta.Href)
+		return fmt.Errorf("conflict: contact %q was modified on the server; reloaded latest version", c.DisplayName)
+	}
 	if resp.StatusCode >= 300 {
+		_ = e.store.SetContactLocalDirty(ctx, c.ID, true)
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return fmt.Errorf("CardDAV HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
 	}
+	newETag := strings.TrimSpace(resp.Header.Get("ETag"))
+	if newETag == "" {
+		if headET := fetchDAVResourceETag(ctx, hc, targetURL, cd.Username, pass); headET != "" {
+			newETag = headET
+		} else {
+			newETag = meta.ETag
+		}
+	}
+	href := meta.Href
+	if href == "" {
+		href = davHrefPath(targetURL)
+	}
+	_ = e.store.SetContactDAVMeta(ctx, c.ID, ContactDAVMeta{
+		UID:        uid,
+		Href:       href,
+		ETag:       newETag,
+		RawVCard:   vcf,
+		LocalDirty: false,
+	})
 	return nil
 }
 
-// deleteCardDAVContact deletes a contact vCard via HTTP DELETE on the CardDAV server.
+// deleteCardDAVContact deletes a contact vCard via HTTP DELETE on the CardDAV server using its
+// stored href and If-Match ETag, refetching on 412 Precondition Failed instead of deleting locally.
 func (e *Engine) deleteCardDAVContact(ctx context.Context, c backend.ContactRecord) error {
 	if !strings.HasPrefix(c.AddressBookID, "carddav:") {
 		return nil
@@ -443,13 +729,25 @@ func (e *Engine) deleteCardDAVContact(ctx context.Context, c backend.ContactReco
 	if err != nil {
 		return err
 	}
-	uid := strings.TrimPrefix(c.ID, cd.ID+"::")
+	meta, _ := e.store.GetContactDAVMeta(ctx, c.ID)
+	uid := strings.TrimSpace(meta.UID)
+	if uid == "" {
+		uid = strings.TrimPrefix(c.ID, cd.ID+"::")
+	}
 	targetURL := davResourceURL(cleanCol, uid, ".vcf")
+	if meta.Href != "" {
+		if resolved := resolveDAVCollectionHref(cleanCol, meta.Href); resolved != "" {
+			targetURL = resolved
+		}
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, targetURL, nil)
 	if err != nil {
 		return err
 	}
-	if cd.Username != "" {
+	if ifMatch := formatIfMatchETag(meta.ETag); ifMatch != "" {
+		req.Header.Set("If-Match", ifMatch)
+	}
+	if cd.Username != "" || pass != "" {
 		req.SetBasicAuth(cd.Username, pass)
 	}
 	hc := &http.Client{Timeout: 20 * time.Second}
@@ -458,6 +756,10 @@ func (e *Engine) deleteCardDAVContact(ctx context.Context, c backend.ContactReco
 		return fmt.Errorf("CardDAV DELETE fehlgeschlagen: %w", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusPreconditionFailed {
+		e.refetchCardDAVContact(ctx, hc, c.AddressBookID, c.ID, cd, pass, targetURL, meta.Href)
+		return fmt.Errorf("conflict: contact %q was modified on the server; reloaded latest version", c.DisplayName)
+	}
 	if resp.StatusCode >= 300 && resp.StatusCode != http.StatusNotFound {
 		return fmt.Errorf("CardDAV DELETE HTTP %d", resp.StatusCode)
 	}

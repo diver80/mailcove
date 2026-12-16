@@ -5,12 +5,14 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/mail"
 	"net/netip"
 	"net/url"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -22,6 +24,105 @@ import (
 	"github.com/diver80/mailcove/internal/backend"
 	"github.com/diver80/mailcove/internal/config"
 )
+
+const (
+	minSaneEventYear = 1900
+	maxSaneEventYear = 2200
+)
+
+func isSaneEventYear(t time.Time) bool {
+	y := t.Year()
+	return y >= minSaneEventYear && y <= maxSaneEventYear
+}
+
+// validateRRule checks an RFC 5545 RRULE string and DTSTART before passing it to rrule-go.
+// Rejects out-of-range years (e.g. year 0000), COUNT<=0, invalid INTERVAL, high-frequency
+// SECONDLY/MINUTELY rules, and any rule that fails or panics in rrule-go.
+func validateRRule(raw string, dtStart time.Time) (ok bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("mailengine: rejected panicking RRULE %q: %v", raw, r)
+			ok = false
+		}
+	}()
+	if !isSaneEventYear(dtStart) {
+		return false
+	}
+	ruleStr := strings.TrimSpace(raw)
+	if len(ruleStr) >= 6 && strings.EqualFold(ruleStr[:6], "RRULE:") {
+		ruleStr = strings.TrimSpace(ruleStr[6:])
+	}
+	if ruleStr == "" {
+		return false
+	}
+	hasFreq := false
+	for _, part := range strings.Split(ruleStr, ";") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		kv := strings.SplitN(part, "=", 2)
+		if len(kv) != 2 {
+			return false
+		}
+		k := strings.ToUpper(strings.TrimSpace(kv[0]))
+		v := strings.ToUpper(strings.TrimSpace(kv[1]))
+		switch k {
+		case "FREQ":
+			switch v {
+			case "YEARLY", "MONTHLY", "WEEKLY", "DAILY", "HOURLY":
+				hasFreq = true
+			default:
+				// Reject SECONDLY, MINUTELY, or unknown frequencies.
+				return false
+			}
+		case "COUNT":
+			n, err := strconv.Atoi(v)
+			if err != nil || n <= 0 {
+				return false
+			}
+		case "INTERVAL":
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 || n > 1000 {
+				return false
+			}
+		case "UNTIL":
+			if len(v) < 8 {
+				return false
+			}
+			y, err := strconv.Atoi(v[:4])
+			if err != nil || y < minSaneEventYear || y > maxSaneEventYear {
+				return false
+			}
+		}
+	}
+	if !hasFreq {
+		return false
+	}
+	opt, err := rrule.StrToROptionInLocation(ruleStr, dtStart.Location())
+	if err != nil {
+		return false
+	}
+	if opt.Freq == rrule.SECONDLY || opt.Freq == rrule.MINUTELY {
+		return false
+	}
+	opt.Dtstart = dtStart
+	if _, err := rrule.NewRRule(*opt); err != nil {
+		return false
+	}
+	return true
+}
+
+func safeICalEventToStored(calendarID, calendarName string, readOnly bool, ev ical.Event, vtz vtimezoneMap) (se StoredEvent, ok bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("mailengine: skipping malformed VEVENT in calendar %q: panic: %v", calendarID, r)
+			se = StoredEvent{}
+			ok = false
+		}
+	}()
+	return icalEventToStored(calendarID, calendarName, readOnly, ev, vtz)
+}
 
 // ParseICS parses RFC 5545 iCalendar VEVENT entries from r into StoredEvents.
 func ParseICS(calendarID, calendarName string, readOnly bool, r io.Reader) ([]StoredEvent, error) {
@@ -37,7 +138,7 @@ func ParseICS(calendarID, calendarName string, readOnly bool, r io.Reader) ([]St
 		}
 		vtz := extractVTimezones(cal)
 		for _, ev := range cal.Events() {
-			se, ok := icalEventToStored(calendarID, calendarName, readOnly, ev, vtz)
+			se, ok := safeICalEventToStored(calendarID, calendarName, readOnly, ev, vtz)
 			if ok {
 				out = append(out, se)
 			}
@@ -60,15 +161,30 @@ func icalEventToStored(calendarID, calendarName string, readOnly bool, ev ical.E
 		return StoredEvent{}, false
 	}
 	startTime, allDay, err := parseICalPropTimeWithTZ(startProp, vtz)
-	if err != nil {
+	if err != nil || !isSaneEventYear(startTime) {
 		return StoredEvent{}, false
+	}
+	startTZ := ""
+	if !allDay {
+		if rawTZ := strings.TrimSpace(startProp.Params.Get(ical.ParamTimezoneID)); rawTZ != "" {
+			startTZ = normalizeTZID(rawTZ)
+		}
 	}
 
 	var endTime time.Time
+	endTZ := ""
 	if endProp := ev.Props.Get(ical.PropDateTimeEnd); endProp != nil {
-		if et, _, eerr := parseICalPropTimeWithTZ(endProp, vtz); eerr == nil {
+		if et, _, eerr := parseICalPropTimeWithTZ(endProp, vtz); eerr == nil && isSaneEventYear(et) {
 			endTime = et
+			if !allDay {
+				if rawTZ := strings.TrimSpace(endProp.Params.Get(ical.ParamTimezoneID)); rawTZ != "" {
+					endTZ = normalizeTZID(rawTZ)
+				}
+			}
 		}
+	}
+	if endTZ == "" {
+		endTZ = startTZ
 	}
 	if endTime.IsZero() {
 		if durProp := ev.Props.Get(ical.PropDuration); durProp != nil {
@@ -105,7 +221,12 @@ func icalEventToStored(calendarID, calendarName string, readOnly bool, ev ical.E
 
 	rruleVal := ""
 	if rruleProp != nil {
-		rruleVal = strings.TrimSpace(rruleProp.Value)
+		cand := strings.TrimSpace(rruleProp.Value)
+		if cand != "" && validateRRule(cand, startTime) {
+			rruleVal = cand
+		} else if cand != "" {
+			log.Printf("mailengine: dropping invalid RRULE %q on event %q", cand, uid)
+		}
 	}
 	recID := ""
 	if recIDProp != nil {
@@ -170,6 +291,8 @@ func icalEventToStored(calendarID, calendarName string, readOnly bool, ev ical.E
 		Organizer:    org,
 		Attendees:    atts,
 		Sequence:     seq,
+		StartTZ:      startTZ,
+		EndTZ:        endTZ,
 	}, true
 }
 
@@ -368,25 +491,139 @@ func parseICalDuration(s string) (time.Duration, error) {
 	return total, nil
 }
 
-// ExpandEventsInWindow expands stored events (including RRULE + EXDATE series) inside [start, end].
-func ExpandEventsInWindow(events []StoredEvent, start, end time.Time, limit int) []backend.CalendarEvent {
-	// Collect RECURRENCE-ID overrides per (CalendarID, ExternalID/UID) so master RRULE expansion
-	// never duplicates rescheduled or cancelled occurrences.
-	overrideExDates := map[string][]time.Time{}
-	for _, ev := range events {
-		if ev.RecurrenceID != "" && ev.ExternalID != "" {
-			if t := parseFlexibleEventTime(ev.RecurrenceID, 0); !t.IsZero() {
-				k := ev.CalendarID + "\x00" + ev.ExternalID
-				overrideExDates[k] = append(overrideExDates[k], t)
-			}
+type expandedTimedEvent struct {
+	ev backend.CalendarEvent
+	ts time.Time
+}
+
+// expandSingleEventRecurrence expands one recurring StoredEvent inside [start, end] with panic recovery
+// so a single malformed rule can never crash calendar loading or background reminder checks.
+func expandSingleEventRecurrence(ev StoredEvent, dtStart, dtEnd, start, end time.Time, overrides []time.Time, maxOccurrences int) (collected []expandedTimedEvent, ok bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("mailengine: skipping malformed recurrence for event %q (rrule=%q): panic: %v", ev.ID, ev.RRule, r)
+			collected = nil
+			ok = false
+		}
+	}()
+	if !validateRRule(ev.RRule, dtStart) {
+		return nil, false
+	}
+	dur := dtEnd.Sub(dtStart)
+	if dur <= 0 {
+		if ev.AllDay {
+			dur = 24 * time.Hour
+		} else {
+			dur = time.Hour
+		}
+	}
+	allDaySpan := 1
+	if ev.AllDay {
+		days := int(dtEnd.Sub(dtStart).Hours()+12) / 24
+		if days >= 1 {
+			allDaySpan = days
 		}
 	}
 
-	type timedEvent struct {
-		ev backend.CalendarEvent
-		ts time.Time
+	opt, err := rrule.StrToROptionInLocation(ev.RRule, dtStart.Location())
+	if err != nil {
+		return nil, false
 	}
-	var collected []timedEvent
+	if opt.Freq == rrule.SECONDLY || opt.Freq == rrule.MINUTELY {
+		return nil, false
+	}
+	opt.Dtstart = dtStart
+	rule, err := rrule.NewRRule(*opt)
+	if err != nil {
+		return nil, false
+	}
+	var set rrule.Set
+	set.RRule(rule)
+	for _, ex := range ev.ExDates {
+		if t, tok := parseStrictEventTime(ex); tok {
+			set.ExDate(t.In(dtStart.Location()))
+		}
+	}
+	for _, ov := range overrides {
+		set.ExDate(ov.In(dtStart.Location()))
+	}
+
+	winStart := start
+	if winStart.IsZero() {
+		winStart = time.Now().AddDate(0, -1, 0)
+	}
+	winEnd := end
+	if winEnd.IsZero() {
+		winEnd = winStart.AddDate(0, 3, 0)
+	}
+	if winEnd.After(winStart.AddDate(5, 0, 0)) {
+		winEnd = winStart.AddDate(5, 0, 0)
+	}
+	occ := set.Between(winStart.Add(-dur), winEnd, true)
+	emitted := 0
+	for _, o := range occ {
+		if emitted >= maxOccurrences {
+			break
+		}
+		var occEnd time.Time
+		if ev.AllDay {
+			// Calendar-day arithmetic stays immune to 23h/25h DST transition days.
+			occEnd = o.AddDate(0, 0, allDaySpan)
+		} else {
+			occEnd = o.Add(dur)
+		}
+		if occEnd.Before(winStart) || o.After(winEnd) {
+			continue
+		}
+		ce := storedEventToBridge(ev)
+		ce.IsRecurring = true
+		if ev.AllDay {
+			ce.RecurrenceID = o.Format("2006-01-02")
+			ce.Start = o.Format("2006-01-02")
+			ce.End = occEnd.Format("2006-01-02")
+		} else {
+			ce.RecurrenceID = o.UTC().Format(time.RFC3339)
+			ce.Start = o.Format(time.RFC3339)
+			ce.End = occEnd.Format(time.RFC3339)
+		}
+		collected = append(collected, expandedTimedEvent{ev: ce, ts: o})
+		emitted++
+	}
+	return collected, true
+}
+
+// ExpandEventsInWindow expands stored events (including RRULE + EXDATE series) inside [start, end].
+func ExpandEventsInWindow(events []StoredEvent, start, end time.Time, limit int) []backend.CalendarEvent {
+	// Collect RECURRENCE-ID overrides (including cancelled Google exception tombstones) keyed by
+	// (CalendarID, master series ID) so master RRULE expansion never duplicates rescheduled or
+	// cancelled occurrences.
+	overrideExDates := map[string][]time.Time{}
+	for _, ev := range events {
+		if ev.RecurrenceID == "" {
+			continue
+		}
+		t, ok := parseStrictEventTime(ev.RecurrenceID)
+		if !ok {
+			continue
+		}
+		seriesKey := ev.RecurringEventID
+		if seriesKey == "" {
+			seriesKey = ev.ExternalID
+		}
+		if seriesKey == "" {
+			seriesKey = ev.UID
+		}
+		if seriesKey != "" {
+			k := ev.CalendarID + "\x00" + seriesKey
+			overrideExDates[k] = append(overrideExDates[k], t)
+		}
+		if ev.UID != "" && ev.UID != seriesKey {
+			k := ev.CalendarID + "\x00" + ev.UID
+			overrideExDates[k] = append(overrideExDates[k], t)
+		}
+	}
+
+	var collected []expandedTimedEvent
 
 	inWindow := func(evStart, evEnd time.Time) bool {
 		if !end.IsZero() && evStart.After(end) {
@@ -405,6 +642,20 @@ func ExpandEventsInWindow(events []StoredEvent, start, end time.Time, limit int)
 		}
 		dtStart := parseFlexibleEventTime(ev.StartISO, ev.StartUnix)
 		dtEnd := parseFlexibleEventTime(ev.EndISO, ev.EndUnix)
+		if !ev.AllDay && ev.StartTZ != "" {
+			if tzLoc, err := loadTimezone(ev.StartTZ); err == nil {
+				dtStart = dtStart.In(tzLoc)
+				if ev.EndTZ != "" && ev.EndTZ != ev.StartTZ {
+					if endLoc, eerr := loadTimezone(ev.EndTZ); eerr == nil {
+						dtEnd = dtEnd.In(endLoc)
+					} else {
+						dtEnd = dtEnd.In(tzLoc)
+					}
+				} else {
+					dtEnd = dtEnd.In(tzLoc)
+				}
+			}
+		}
 		if dtEnd.IsZero() || dtEnd.Before(dtStart) {
 			if ev.AllDay {
 				dtEnd = dtStart.AddDate(0, 0, 1)
@@ -416,110 +667,27 @@ func ExpandEventsInWindow(events []StoredEvent, start, end time.Time, limit int)
 			if !inWindow(dtStart, dtEnd) {
 				continue
 			}
-			collected = append(collected, timedEvent{ev: storedEventToBridge(ev), ts: dtStart})
+			collected = append(collected, expandedTimedEvent{ev: storedEventToBridge(ev), ts: dtStart})
 			continue
 		}
 
-		// Expand RRULE recurrence series within [start, end], defending against high-frequency DoS rules.
-		rruleUpper := strings.ToUpper(ev.RRule)
-		if strings.Contains(rruleUpper, "FREQ=SECONDLY") || strings.Contains(rruleUpper, "FREQ=MINUTELY") {
-			if inWindow(dtStart, dtEnd) {
-				collected = append(collected, timedEvent{ev: storedEventToBridge(ev), ts: dtStart})
-			}
-			continue
+		// Gather overrides matching this master's ExternalID or UID.
+		var overrides []time.Time
+		if ev.ExternalID != "" {
+			overrides = append(overrides, overrideExDates[ev.CalendarID+"\x00"+ev.ExternalID]...)
+		}
+		if ev.UID != "" && ev.UID != ev.ExternalID {
+			overrides = append(overrides, overrideExDates[ev.CalendarID+"\x00"+ev.UID]...)
 		}
 
-		dur := dtEnd.Sub(dtStart)
-		if dur <= 0 {
-			if ev.AllDay {
-				dur = 24 * time.Hour
-			} else {
-				dur = time.Hour
-			}
-		}
-		allDaySpan := 1
-		if ev.AllDay {
-			days := int(dtEnd.Sub(dtStart).Hours()+12) / 24
-			if days >= 1 {
-				allDaySpan = days
-			}
-		}
-
-		opt, err := rrule.StrToROptionInLocation(ev.RRule, dtStart.Location())
-		if err != nil {
-			if inWindow(dtStart, dtEnd) {
-				collected = append(collected, timedEvent{ev: storedEventToBridge(ev), ts: dtStart})
+		expanded, ok := expandSingleEventRecurrence(ev, dtStart, dtEnd, start, end, overrides, maxOccurrencesPerEvent)
+		if !ok {
+			if isSaneEventYear(dtStart) && inWindow(dtStart, dtEnd) {
+				collected = append(collected, expandedTimedEvent{ev: storedEventToBridge(ev), ts: dtStart})
 			}
 			continue
 		}
-		if opt.Freq == rrule.SECONDLY || opt.Freq == rrule.MINUTELY {
-			if inWindow(dtStart, dtEnd) {
-				collected = append(collected, timedEvent{ev: storedEventToBridge(ev), ts: dtStart})
-			}
-			continue
-		}
-		opt.Dtstart = dtStart
-		rule, err := rrule.NewRRule(*opt)
-		if err != nil {
-			if inWindow(dtStart, dtEnd) {
-				collected = append(collected, timedEvent{ev: storedEventToBridge(ev), ts: dtStart})
-			}
-			continue
-		}
-		var set rrule.Set
-		set.RRule(rule)
-		for _, ex := range ev.ExDates {
-			if t, ok := parseStrictEventTime(ex); ok {
-				set.ExDate(t.In(dtStart.Location()))
-			}
-		}
-		if ovs := overrideExDates[ev.CalendarID+"\x00"+ev.ExternalID]; len(ovs) > 0 {
-			for _, ov := range ovs {
-				set.ExDate(ov.In(dtStart.Location()))
-			}
-		}
-
-		winStart := start
-		if winStart.IsZero() {
-			winStart = time.Now().AddDate(0, -1, 0)
-		}
-		winEnd := end
-		if winEnd.IsZero() {
-			winEnd = winStart.AddDate(0, 3, 0)
-		}
-		if winEnd.After(winStart.AddDate(5, 0, 0)) {
-			winEnd = winStart.AddDate(5, 0, 0)
-		}
-		occ := set.Between(winStart.Add(-dur), winEnd, true)
-		emitted := 0
-		for _, o := range occ {
-			if emitted >= maxOccurrencesPerEvent {
-				break
-			}
-			var occEnd time.Time
-			if ev.AllDay {
-				// Calendar-day arithmetic stays immune to 23h/25h DST transition days.
-				occEnd = o.AddDate(0, 0, allDaySpan)
-			} else {
-				occEnd = o.Add(dur)
-			}
-			if occEnd.Before(winStart) || o.After(winEnd) {
-				continue
-			}
-			ce := storedEventToBridge(ev)
-			ce.IsRecurring = true
-			if ev.AllDay {
-				ce.RecurrenceID = o.Format("2006-01-02")
-				ce.Start = o.Format("2006-01-02")
-				ce.End = occEnd.Format("2006-01-02")
-			} else {
-				ce.RecurrenceID = o.UTC().Format(time.RFC3339)
-				ce.Start = o.Format(time.RFC3339)
-				ce.End = occEnd.Format(time.RFC3339)
-			}
-			collected = append(collected, timedEvent{ev: ce, ts: o})
-			emitted++
-		}
+		collected = append(collected, expanded...)
 	}
 
 	sort.Slice(collected, func(i, j int) bool {
@@ -848,6 +1016,481 @@ func buildEventsICS(calName string, events []StoredEvent, method string) string 
 	var buf bytes.Buffer
 	_ = ical.NewEncoder(&buf).Encode(cal)
 	return buf.String()
+}
+
+// normalizedICalRecurrenceID extracts the normalized RECURRENCE-ID string of a VEVENT component
+// matching the format produced by icalEventToStored.
+func normalizedICalRecurrenceID(comp *ical.Component, vtz vtimezoneMap) string {
+	recIDProp := comp.Props.Get(ical.PropRecurrenceID)
+	if recIDProp == nil {
+		return ""
+	}
+	allDay := false
+	if sp := comp.Props.Get(ical.PropDateTimeStart); sp != nil {
+		_, allDay, _ = parseICalPropTimeWithTZ(sp, vtz)
+	}
+	if t, isDate, err := parseICalPropTimeWithTZ(recIDProp, vtz); err == nil {
+		if isDate || allDay {
+			return t.Format("2006-01-02")
+		}
+		return t.UTC().Format(time.RFC3339)
+	}
+	return strings.TrimSpace(recIDProp.Value)
+}
+
+func recurrenceIDMatches(a, b string) bool {
+	if a == b {
+		return true
+	}
+	if a == "" || b == "" {
+		return false
+	}
+	ta, oka := parseStrictEventTime(a)
+	tb, okb := parseStrictEventTime(b)
+	if !oka || !okb {
+		return false
+	}
+	if len(a) == 10 || len(b) == 10 {
+		return ta.Format("2006-01-02") == tb.Format("2006-01-02")
+	}
+	d := ta.Sub(tb)
+	if d < 0 {
+		d = -d
+	}
+	return d <= time.Second
+}
+
+func setICalDateTimePreservingTZ(comp *ical.Component, propName string, target time.Time, allDay bool, fallbackTZ string, vtz vtimezoneMap) {
+	existing := comp.Props.Get(propName)
+	if existing != nil {
+		if origT, origAllDay, err := parseICalPropTimeWithTZ(existing, vtz); err == nil {
+			if allDay && origAllDay && origT.Format("2006-01-02") == target.Format("2006-01-02") {
+				return
+			}
+			if !allDay && !origAllDay && origT.Equal(target) {
+				return
+			}
+		}
+	}
+	if allDay {
+		comp.Props.SetDate(propName, target)
+		return
+	}
+	tzid := ""
+	wasFloating := false
+	if existing != nil {
+		tzid = strings.TrimSpace(existing.Params.Get(ical.ParamTimezoneID))
+		if tzid == "" && !strings.HasSuffix(strings.TrimSpace(existing.Value), "Z") && len(strings.TrimSpace(existing.Value)) > 8 {
+			wasFloating = true
+		}
+	}
+	if tzid == "" && fallbackTZ != "" {
+		tzid = fallbackTZ
+	}
+	if tzid != "" {
+		loc, err := loadTimezone(tzid)
+		if err != nil && vtz != nil {
+			if vloc, ok := vtz.resolveLocation(tzid, target.UTC()); ok {
+				loc = vloc
+				err = nil
+			}
+		}
+		if err == nil {
+			p := ical.NewProp(propName)
+			p.Params.Set(ical.ParamTimezoneID, tzid)
+			p.Value = target.In(loc).Format("20060102T150405")
+			comp.Props.Set(p)
+			return
+		}
+	}
+	if wasFloating {
+		p := ical.NewProp(propName)
+		p.Value = target.In(time.Local).Format("20060102T150405")
+		comp.Props.Set(p)
+		return
+	}
+	comp.Props.SetDateTime(propName, target.UTC())
+}
+
+func buildExDateProp(ex string, allDay bool, masterTZID string, vtz vtimezoneMap) (*ical.Prop, bool) {
+	et, ok := parseStrictEventTime(ex)
+	if !ok {
+		return nil, false
+	}
+	p := ical.NewProp("EXDATE")
+	if allDay {
+		p.SetDate(et.Local())
+		return p, true
+	}
+	if masterTZID != "" {
+		loc, err := loadTimezone(masterTZID)
+		if err != nil && vtz != nil {
+			if vloc, vok := vtz.resolveLocation(masterTZID, et.UTC()); vok {
+				loc = vloc
+				err = nil
+			}
+		}
+		if err == nil {
+			p.Params.Set(ical.ParamTimezoneID, masterTZID)
+			p.Value = et.In(loc).Format("20060102T150405")
+			return p, true
+		}
+	}
+	p.SetDateTime(et.UTC())
+	return p, true
+}
+
+func extractNormalizedExDates(comp *ical.Component, allDay bool, vtz vtimezoneMap) []string {
+	var out []string
+	for _, p := range comp.Props.Values("EXDATE") {
+		for _, raw := range strings.Split(p.Value, ",") {
+			raw = strings.TrimSpace(raw)
+			if raw == "" {
+				continue
+			}
+			tmp := ical.Prop{Name: p.Name, Params: p.Params, Value: raw}
+			if t, isDate, err := parseICalPropTimeWithTZ(&tmp, vtz); err == nil {
+				if isDate || allDay {
+					out = append(out, t.Format("2006-01-02"))
+				} else {
+					out = append(out, t.UTC().Format(time.RFC3339))
+				}
+			}
+		}
+	}
+	return out
+}
+
+func exDateListEqual(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for _, x := range a {
+		found := false
+		for _, y := range b {
+			if recurrenceIDMatches(x, y) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+func attendeesEqual(a, b []backend.EventAttendee) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if !strings.EqualFold(a[i].Email, b[i].Email) || a[i].Name != b[i].Name || a[i].Status != b[i].Status {
+			return false
+		}
+	}
+	return true
+}
+
+// patchEventInICS updates only the edited VEVENT (master or RECURRENCE-ID override) inside an
+// existing VCALENDAR resource, preserving VTIMEZONE, sibling VEVENTs, TZID, CATEGORIES, VALARM,
+// and unknown properties. Falls back to ExportEventsICS when rawICS is empty or unparseable.
+func patchEventInICS(rawICS, calName string, ev StoredEvent) string {
+	if strings.TrimSpace(rawICS) == "" {
+		return ExportEventsICS(calName, []StoredEvent{ev})
+	}
+	cal, err := ical.NewDecoder(strings.NewReader(rawICS)).Decode()
+	if err != nil || cal == nil {
+		return ExportEventsICS(calName, []StoredEvent{ev})
+	}
+	vtz := extractVTimezones(cal)
+
+	var target *ical.Component
+	var masterComp *ical.Component
+	for _, ch := range cal.Children {
+		if ch == nil || ch.Name != ical.CompEvent {
+			continue
+		}
+		rid := normalizedICalRecurrenceID(ch, vtz)
+		if rid == "" && masterComp == nil {
+			masterComp = ch
+		}
+		if ev.RecurrenceID == "" {
+			if rid == "" {
+				target = ch
+				break
+			}
+		} else if recurrenceIDMatches(rid, ev.RecurrenceID) {
+			target = ch
+			break
+		}
+	}
+
+	if target == nil {
+		// Create a new VEVENT component inside the existing VCALENDAR (e.g. brand-new override).
+		newEv := ical.NewEvent()
+		uid := ev.UID
+		if uid == "" && masterComp != nil {
+			uid, _ = masterComp.Props.Text(ical.PropUID)
+		}
+		if uid == "" {
+			uid = ev.ID + "@mailcove.local"
+		}
+		newEv.Props.SetText(ical.PropUID, uid)
+		if ev.RecurrenceID != "" {
+			masterTZ := ""
+			if masterComp != nil {
+				if sp := masterComp.Props.Get(ical.PropDateTimeStart); sp != nil {
+					masterTZ = strings.TrimSpace(sp.Params.Get(ical.ParamTimezoneID))
+				}
+			}
+			if rt, ok := parseStrictEventTime(ev.RecurrenceID); ok {
+				setICalDateTimePreservingTZ(newEv.Component, ical.PropRecurrenceID, rt, ev.AllDay, masterTZ, vtz)
+			}
+		}
+		cal.Children = append(cal.Children, newEv.Component)
+		target = newEv.Component
+	}
+
+	target.Props.SetDateTime(ical.PropDateTimeStamp, time.Now().UTC())
+	target.Props.SetText(ical.PropSummary, ev.Title)
+	if ev.Location != "" {
+		target.Props.SetText(ical.PropLocation, ev.Location)
+	} else {
+		target.Props.Del(ical.PropLocation)
+	}
+	if ev.Description != "" {
+		target.Props.SetText(ical.PropDescription, ev.Description)
+	} else {
+		target.Props.Del(ical.PropDescription)
+	}
+
+	st := parseFlexibleEventTime(ev.StartISO, ev.StartUnix)
+	en := parseFlexibleEventTime(ev.EndISO, ev.EndUnix)
+	startFallbackTZ := ev.StartTZ
+	if sp := target.Props.Get(ical.PropDateTimeStart); sp != nil {
+		if tz := strings.TrimSpace(sp.Params.Get(ical.ParamTimezoneID)); tz != "" {
+			startFallbackTZ = tz
+		}
+	}
+	endFallbackTZ := ev.EndTZ
+	if endFallbackTZ == "" {
+		endFallbackTZ = startFallbackTZ
+	}
+	setICalDateTimePreservingTZ(target, ical.PropDateTimeStart, st, ev.AllDay, startFallbackTZ, vtz)
+	// Only replace DURATION with DTEND if DTEND already exists or duration/times changed.
+	if target.Props.Get(ical.PropDateTimeEnd) != nil || target.Props.Get(ical.PropDuration) == nil {
+		setICalDateTimePreservingTZ(target, ical.PropDateTimeEnd, en, ev.AllDay, endFallbackTZ, vtz)
+		target.Props.Del(ical.PropDuration)
+	} else {
+		origDur := time.Duration(0)
+		if dp := target.Props.Get(ical.PropDuration); dp != nil {
+			origDur, _ = parseICalDuration(dp.Value)
+		}
+		if en.Sub(st) != origDur {
+			setICalDateTimePreservingTZ(target, ical.PropDateTimeEnd, en, ev.AllDay, endFallbackTZ, vtz)
+			target.Props.Del(ical.PropDuration)
+		}
+	}
+
+	// Only manage RRULE and EXDATE on master events (never add RRULE to RECURRENCE-ID overrides).
+	if ev.RecurrenceID == "" {
+		if ev.RRule != "" {
+			existingRR := ""
+			if rp := target.Props.Get(ical.PropRecurrenceRule); rp != nil {
+				existingRR = strings.TrimSpace(rp.Value)
+			}
+			if existingRR != ev.RRule {
+				target.Props.Set(&ical.Prop{Name: ical.PropRecurrenceRule, Value: ev.RRule})
+			}
+		} else {
+			target.Props.Del(ical.PropRecurrenceRule)
+		}
+
+		existingEx := extractNormalizedExDates(target, ev.AllDay, vtz)
+		if !exDateListEqual(existingEx, ev.ExDates) {
+			masterTZ := ""
+			if sp := target.Props.Get(ical.PropDateTimeStart); sp != nil {
+				masterTZ = strings.TrimSpace(sp.Params.Get(ical.ParamTimezoneID))
+			}
+			// Keep existing EXDATE values that are still present; append newly added ones.
+			var keptProps []ical.Prop
+			var stillPresent []string
+			for _, p := range target.Props.Values("EXDATE") {
+				var keptVals []string
+				for _, raw := range strings.Split(p.Value, ",") {
+					raw = strings.TrimSpace(raw)
+					if raw == "" {
+						continue
+					}
+					tmp := ical.Prop{Name: p.Name, Params: p.Params, Value: raw}
+					if t, isDate, perr := parseICalPropTimeWithTZ(&tmp, vtz); perr == nil {
+						norm := t.UTC().Format(time.RFC3339)
+						if isDate || ev.AllDay {
+							norm = t.Format("2006-01-02")
+						}
+						if slices.ContainsFunc(ev.ExDates, func(want string) bool { return recurrenceIDMatches(want, norm) }) {
+							keptVals = append(keptVals, raw)
+							stillPresent = append(stillPresent, norm)
+						}
+					}
+				}
+				if len(keptVals) > 0 {
+					cp := p
+					cp.Value = strings.Join(keptVals, ",")
+					keptProps = append(keptProps, cp)
+				}
+			}
+			target.Props.Del("EXDATE")
+			for i := range keptProps {
+				target.Props.Add(&keptProps[i])
+			}
+			for _, want := range ev.ExDates {
+				if slices.ContainsFunc(stillPresent, func(have string) bool { return recurrenceIDMatches(have, want) }) {
+					continue
+				}
+				if p, ok := buildExDateProp(want, ev.AllDay, masterTZ, vtz); ok {
+					target.Props.Add(p)
+				}
+			}
+			// Remove any RECURRENCE-ID override VEVENT whose occurrence was just excluded.
+			filtered := cal.Children[:0]
+			for _, ch := range cal.Children {
+				if ch != nil && ch.Name == ical.CompEvent && ch != target {
+					if rid := normalizedICalRecurrenceID(ch, vtz); rid != "" &&
+						slices.ContainsFunc(ev.ExDates, func(ex string) bool { return recurrenceIDMatches(ex, rid) }) {
+						continue
+					}
+				}
+				filtered = append(filtered, ch)
+			}
+			cal.Children = filtered
+		}
+	}
+
+	if ev.Sequence > 0 {
+		target.Props.Set(&ical.Prop{Name: ical.PropSequence, Value: strconv.Itoa(ev.Sequence)})
+	}
+
+	// Preserve existing ORGANIZER/ATTENDEE parameters unless participants actually changed.
+	origOrg, origAtts := icalParticipants(ical.Event{Component: target})
+	if origOrg != ev.Organizer || !attendeesEqual(origAtts, ev.Attendees) {
+		target.Props.Del(ical.PropOrganizer)
+		target.Props.Del(ical.PropAttendee)
+		addICalParticipants(&ical.Event{Component: target}, ev, true)
+	}
+
+	// Preserve existing VALARM components unless ReminderMin actually changed.
+	if icalReminder(target) != ev.ReminderMin {
+		target.Props.Del(propNoAlarm)
+		keptChildren := target.Children[:0]
+		for _, ch := range target.Children {
+			if ch != nil && ch.Name == ical.CompAlarm {
+				continue
+			}
+			keptChildren = append(keptChildren, ch)
+		}
+		target.Children = keptChildren
+		addICalReminder(&ical.Event{Component: target}, ev.Title, ev.ReminderMin)
+	}
+
+	var buf bytes.Buffer
+	if err := ical.NewEncoder(&buf).Encode(cal); err != nil {
+		return ExportEventsICS(calName, []StoredEvent{ev})
+	}
+	return buf.String()
+}
+
+// removeOverrideInICS deletes a RECURRENCE-ID override VEVENT from rawICS and adds a matching
+// EXDATE to the master VEVENT (if present). Returns the updated ICS and the remaining VEVENT count.
+func removeOverrideInICS(rawICS, recID string, allDay bool) (string, int, bool) {
+	if strings.TrimSpace(rawICS) == "" || strings.TrimSpace(recID) == "" {
+		return "", 0, false
+	}
+	cal, err := ical.NewDecoder(strings.NewReader(rawICS)).Decode()
+	if err != nil || cal == nil {
+		return "", 0, false
+	}
+	vtz := extractVTimezones(cal)
+	var masterComp *ical.Component
+	removed := false
+	remaining := 0
+	kept := make([]*ical.Component, 0, len(cal.Children))
+	for _, ch := range cal.Children {
+		if ch != nil && ch.Name == ical.CompEvent {
+			rid := normalizedICalRecurrenceID(ch, vtz)
+			if rid != "" && recurrenceIDMatches(rid, recID) {
+				removed = true
+				continue
+			}
+			if rid == "" && masterComp == nil {
+				masterComp = ch
+			}
+			remaining++
+		}
+		kept = append(kept, ch)
+	}
+	if !removed {
+		return "", remaining, false
+	}
+	cal.Children = kept
+	if masterComp != nil {
+		masterTZ := ""
+		if sp := masterComp.Props.Get(ical.PropDateTimeStart); sp != nil {
+			masterTZ = strings.TrimSpace(sp.Params.Get(ical.ParamTimezoneID))
+		}
+		existingEx := extractNormalizedExDates(masterComp, allDay, vtz)
+		if !slices.ContainsFunc(existingEx, func(ex string) bool { return recurrenceIDMatches(ex, recID) }) {
+			if p, ok := buildExDateProp(recID, allDay, masterTZ, vtz); ok {
+				masterComp.Props.Add(p)
+			}
+		}
+		masterComp.Props.SetDateTime(ical.PropDateTimeStamp, time.Now().UTC())
+	}
+	var buf bytes.Buffer
+	if err := ical.NewEncoder(&buf).Encode(cal); err != nil {
+		return "", remaining, false
+	}
+	return buf.String(), remaining, true
+}
+
+// parseICalExDateLine parses a single RFC 5545 EXDATE line (as returned in Google Calendar's
+// recurrence array, e.g. "EXDATE;TZID=Europe/Berlin:20270125T100000") into normalized ExDate strings.
+func parseICalExDateLine(line string, allDay bool) []string {
+	line = strings.TrimSpace(line)
+	colon := strings.IndexByte(line, ':')
+	if colon <= 0 {
+		return nil
+	}
+	header := line[:colon]
+	valPart := line[colon+1:]
+	params := ical.Params{}
+	segs := strings.Split(header, ";")
+	if !strings.EqualFold(strings.TrimSpace(segs[0]), "EXDATE") {
+		return nil
+	}
+	for _, seg := range segs[1:] {
+		kv := strings.SplitN(seg, "=", 2)
+		if len(kv) == 2 {
+			params.Set(strings.ToUpper(strings.TrimSpace(kv[0])), strings.TrimSpace(kv[1]))
+		}
+	}
+	var out []string
+	for _, raw := range strings.Split(valPart, ",") {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		p := &ical.Prop{Name: "EXDATE", Params: params, Value: raw}
+		if t, isDate, err := parseICalPropTimeWithTZ(p, nil); err == nil {
+			if isDate || allDay {
+				out = append(out, t.Format("2006-01-02"))
+			} else {
+				out = append(out, t.UTC().Format(time.RFC3339))
+			}
+		}
+	}
+	return out
 }
 
 // addICalParticipants writes e's ORGANIZER and ATTENDEEs; stored marks the calendar's own copy.

@@ -191,8 +191,11 @@ func (a *App) saveContactForm(ctx context.Context) {
 		a.emitUpdate(func() {
 			a.contacts.busy = false
 			if err != nil {
-				a.contacts.statusMsg = err.Error()
+				a.contacts.statusMsg = a.errText(err)
 				a.contacts.statusErr = true
+				if code, _ := errorCode(err); code == "conflict" {
+					a.LoadContacts(context.Background())
+				}
 				return
 			}
 			a.selectContact(saved)
@@ -217,8 +220,11 @@ func (a *App) deleteSelectedContact(ctx context.Context) {
 		a.emitUpdate(func() {
 			a.contacts.busy = false
 			if err != nil {
-				a.contacts.statusMsg = err.Error()
+				a.contacts.statusMsg = a.errText(err)
 				a.contacts.statusErr = true
+				if code, _ := errorCode(err); code == "conflict" {
+					a.LoadContacts(context.Background())
+				}
 				return
 			}
 			a.contacts.selectedID = ""
