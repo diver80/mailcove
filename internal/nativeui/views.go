@@ -21,6 +21,7 @@ import (
 // RenderMain builds the entire native GPU-accelerated MailCove UI.
 func (a *App) RenderMain() {
 	c := ui.Current()
+	a.trackWindowContext(c)
 	c.Root().Style(style.Background(style.Palette.Background))
 
 	type mainRenderKey struct {
@@ -167,68 +168,76 @@ func (a *App) renderMainColumn(sz ui.Size) {
 func (a *App) renderComposeContactPicker() {
 	ui.Column().Key("cmp-ct-pick").Style(style.Width(style.Fill), style.Padding(8), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(6)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
-			a.searchField(&a.composeContactFilter, func(string) { a.notifyUI() }).Placeholder(a.tr("Kontakte filtern…", "Filter contacts…")).Key("cmp-ct-search").Style(style.Grow(1))
+			a.searchField(&a.composeContactFilter).Placeholder(a.tr("Kontakte filtern…", "Filter contacts…")).Key("cmp-ct-search").Style(style.Grow(1))
 			ui.Button("✕").Key("cmp-ct-close").Style(style.Padding(3, 8)).OnClick(func() {
 				a.composeContactPickerOpen = false
 				a.notifyUI()
 			})
 		})
-		q := strings.ToLower(strings.TrimSpace(a.composeContactFilter))
-		var matches []backend.ContactRecord
-		for _, rec := range a.contacts.list {
-			if strings.TrimSpace(rec.Email) == "" {
+		// The list follows the filter through its signal: typing re-renders the list only.
+		ui.DynamicOn(a.strSig(&a.composeContactFilter).Get, func(filter string) {
+			a.renderComposeContactMatches(filter)
+		})
+	})
+}
+
+// renderComposeContactMatches lists the contacts with an address that match filter.
+func (a *App) renderComposeContactMatches(filter string) {
+	q := strings.ToLower(strings.TrimSpace(filter))
+	var matches []backend.ContactRecord
+	for _, rec := range a.contacts.list {
+		if strings.TrimSpace(rec.Email) == "" {
+			continue
+		}
+		if q != "" {
+			hay := strings.ToLower(rec.DisplayName + " " + rec.FirstName + " " + rec.LastName + " " + rec.Email + " " + rec.Company)
+			if !strings.Contains(hay, q) {
 				continue
 			}
-			if q != "" {
-				hay := strings.ToLower(rec.DisplayName + " " + rec.FirstName + " " + rec.LastName + " " + rec.Email + " " + rec.Company)
-				if !strings.Contains(hay, q) {
-					continue
-				}
-			}
-			matches = append(matches, rec)
-			if len(matches) >= 20 {
-				break
-			}
 		}
-		if len(matches) == 0 {
-			ui.Text(a.tr("Keine passenden Kontakte mit E-Mail-Adresse.", "No matching contacts with email address.")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
-			return
+		matches = append(matches, rec)
+		if len(matches) >= 20 {
+			break
 		}
-		ui.ScrollView().Key("cmp-ct-list").TrackScroll(a.scrollState("cmp-ct-list")).Style(style.Width(style.Fill), style.MaxHeight(160)).Children(func() {
-			ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
-				for _, rec := range matches {
-					rc := rec
-					formatted := formatEmailAddress(rc.DisplayName, rc.Email)
-					appendAddr := func(cur string) string {
-						cur = strings.TrimSpace(cur)
-						if cur == "" {
-							return formatted
-						}
-						return cur + ", " + formatted
+	}
+	if len(matches) == 0 {
+		ui.Text(a.tr("Keine passenden Kontakte mit E-Mail-Adresse.", "No matching contacts with email address.")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
+		return
+	}
+	ui.ScrollView().Key("cmp-ct-list").TrackScroll(a.scrollState("cmp-ct-list")).Style(style.Width(style.Fill), style.MaxHeight(160)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+			for _, rec := range matches {
+				rc := rec
+				formatted := formatEmailAddress(rc.DisplayName, rc.Email)
+				appendAddr := func(cur string) string {
+					cur = strings.TrimSpace(cur)
+					if cur == "" {
+						return formatted
 					}
-					ui.Row().Key("cmp-ct-row-"+rc.ID).Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
-						label := rc.DisplayName
-						if label == "" {
-							label = rc.Email
-						} else {
-							label += " <" + rc.Email + ">"
-						}
-						ui.Text(label).Style(style.FontSize(12), style.Grow(1), style.SingleLine(true))
-						ui.Button(a.tr("+ An", "+ To")).Key("cmp-ct-to-" + rc.ID).Style(style.Padding(2, 7)).OnClick(func() {
-							a.composeTo = appendAddr(a.composeTo)
-							a.notifyUI()
-						})
-						ui.Button("+ CC").Key("cmp-ct-cc-" + rc.ID).Style(style.Padding(2, 7)).OnClick(func() {
-							a.composeCC = appendAddr(a.composeCC)
-							a.notifyUI()
-						})
-						ui.Button("+ BCC").Key("cmp-ct-bcc-" + rc.ID).Style(style.Padding(2, 7)).OnClick(func() {
-							a.composeBCC = appendAddr(a.composeBCC)
-							a.notifyUI()
-						})
-					})
+					return cur + ", " + formatted
 				}
-			})
+				ui.Row().Key("cmp-ct-row-"+rc.ID).Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
+					label := rc.DisplayName
+					if label == "" {
+						label = rc.Email
+					} else {
+						label += " <" + rc.Email + ">"
+					}
+					ui.Text(label).Style(style.FontSize(12), style.Grow(1), style.SingleLine(true))
+					ui.Button(a.tr("+ An", "+ To")).Key("cmp-ct-to-" + rc.ID).Style(style.Padding(2, 7)).OnClick(func() {
+						a.composeTo = appendAddr(a.composeTo)
+						a.notifyUI()
+					})
+					ui.Button("+ CC").Key("cmp-ct-cc-" + rc.ID).Style(style.Padding(2, 7)).OnClick(func() {
+						a.composeCC = appendAddr(a.composeCC)
+						a.notifyUI()
+					})
+					ui.Button("+ BCC").Key("cmp-ct-bcc-" + rc.ID).Style(style.Padding(2, 7)).OnClick(func() {
+						a.composeBCC = appendAddr(a.composeBCC)
+						a.notifyUI()
+					})
+				})
+			}
 		})
 	})
 }
@@ -453,7 +462,8 @@ func (a *App) renderMailWorkspace() {
 			checked := a.CheckedMessageIDs()
 			searching := a.searchActive()
 			visibleIdx := a.visibleMessageIndices()
-			showFilterBar := !searching && len(a.messages) > 0
+			// The chips stay while searching and while a filter leaves no mail (to reset it).
+			showFilterBar := len(a.messages) > 0 || a.mailListFilter != 0
 			hdrRow := ui.Row().Style(style.Width(style.Fill), style.Padding(8, 12, 6, 10), style.Gap(8), style.Align(style.Center), style.NoShrink(true))
 			if !showFilterBar {
 				hdrRow.Style(style.BorderWidth(0, 0, 1, 0), style.BorderColor(style.Palette.Border))
@@ -599,10 +609,10 @@ func (a *App) renderMailWorkspace() {
 			a.renderUndoSendBar()
 
 			// Inline Undo bar for recent reversible mail actions (Archive, Move, Trash, Read, Star).
-			if a.undo != nil && time.Since(a.undo.CreatedAt) <= undoExpiry {
+			if u := a.visibleUndo(); u != nil {
 				ui.Row().Key("undo-bar").Style(style.Width(style.Fill), style.Padding(6, 10), style.Gap(8), style.Align(style.Center), style.NoShrink(true), style.Background(withAlpha(style.Palette.Accent, 0.10)), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 					ui.Icon(iconUndo).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.Accent), style.NoShrink(true))
-					ui.Text(a.undo.Label).Style(style.FontSize(11.5), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+					ui.Text(u.Label).Style(style.FontSize(11.5), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 					undoBtn := ui.Button(a.tr("Rückgängig (⌘Z)", "Undo (⌘Z)")).Key("undo-do").Style(style.Padding(2, 8))
 					if a.undoBusy {
 						undoBtn.Disabled(true)
@@ -752,7 +762,7 @@ func (a *App) renderMailWorkspace() {
 				emptyStateView(iconFocus,
 					a.tr("Keine Nachrichten in dieser Ansicht", "No messages in this view"),
 					func() string {
-						if a.mailListFilter != 0 && len(a.messages) > 0 {
+						if a.mailListFilter != 0 {
 							return a.tr("Für den aktiven Filter liegen aktuell keine passenden Mails vor.", "No emails match the active filter right now.")
 						}
 						if n := a.accountsNeedingPasswordCount(); n > 0 && n >= len(a.accounts) {
@@ -761,7 +771,7 @@ func (a *App) renderMailWorkspace() {
 						return a.tr("Hier ist gerade nichts. Neue Mails erscheinen automatisch – oder klicke auf Aktualisieren.", "Nothing here right now. New emails appear automatically – or click Refresh.")
 					}(),
 					func() {
-						if a.mailListFilter != 0 && len(a.messages) > 0 {
+						if a.mailListFilter != 0 {
 							ui.Button(a.tr("Filter zurücksetzen", "Reset filter")).Key("lf-reset").OnClick(func() {
 								a.setMailListFilter(0)
 								a.notifyUI()
@@ -1623,6 +1633,7 @@ func (a *App) renderAttachments(msg *backend.MessageDetail) {
 // RenderComposeWindow renders the detached native Compose window on desktop.
 func (a *App) RenderComposeWindow() {
 	c := ui.Current()
+	a.trackWindowContext(c)
 	c.Root().Style(style.Background(style.Palette.Surface))
 
 	type composeRenderKey struct {
@@ -1753,7 +1764,11 @@ func (a *App) renderComposeContent(inWindow bool) {
 			ui.Row().Key("cmp-close-ask").Style(style.Width(style.Fill), style.Padding(8, 10), style.Gap(8), style.Align(style.Center), style.Radius(8), style.Background(withAlpha(style.Palette.
 				Warning, 0.16)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.
 				Warning, 0.5))).Children(func() {
-				ui.Text(a.tr("Nicht gesendet.", "Not sent.")).Style(style.FontSize(12.5), style.FontWeight(style.Bold), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+				askText := a.tr("Nicht gesendet.", "Not sent.")
+				if a.composePendingOpen != nil {
+					askText = a.tr("Nicht gesendet — erst speichern oder verwerfen, dann öffnet sich die neue E-Mail.", "Not sent — save or discard it first, then the new email opens.")
+				}
+				ui.Text(askText).Style(style.FontSize(12.5), style.FontWeight(style.Bold), style.Grow(1), style.MinWidth(0), style.SingleLine(true)).Tooltip(askText)
 				if !a.readOnly {
 					ui.PrimaryButton(a.tr("Als Entwurf speichern", "Save as draft")).Key("cmp-ask-save").OnClick(func() {
 						defer a.notifyUI()
@@ -1765,7 +1780,7 @@ func (a *App) renderComposeContent(inWindow bool) {
 					a.notifyUI()
 				})
 				ui.Button(a.tr("Weiter schreiben", "Keep writing")).Key("cmp-ask-keep").OnClick(func() {
-					a.composeCloseAsk = false
+					a.keepWritingCompose()
 					a.notifyUI()
 				})
 			})
@@ -1998,12 +2013,7 @@ func (a *App) renderComposeContent(inWindow bool) {
 							return
 						}
 						a.composeAIHandledEnter = true
-						if !a.composeConfirm {
-							a.composeConfirm = true
-							a.toast(a.tr("Nochmal ⌘↩ drücken zum Senden", "Press ⌘↩ again to send"), "info")
-						} else {
-							a.requestComposeSend(context.Background(), a.buildComposeReq(false))
-						}
+						a.composeSendKey(true)
 						a.notifyUI()
 					})
 				}
@@ -2208,7 +2218,7 @@ func (a *App) renderComposeContent(inWindow bool) {
 						a.SaveDraft(context.Background(), a.buildComposeReq(false), a.composeDraftSavedMsg())
 					})
 					sendLabel := a.tr("Senden", "Send")
-					if a.composeConfirm {
+					if a.composeSendArmed() {
 						sendLabel = a.tr("Wirklich senden?", "Confirm Send?")
 					}
 					if a.composeBusy {
@@ -2222,11 +2232,7 @@ func (a *App) renderComposeContent(inWindow bool) {
 						if a.composeBusy {
 							return
 						}
-						if !a.composeConfirm {
-							a.composeConfirm = true
-						} else {
-							a.requestComposeSend(context.Background(), a.buildComposeReq(false))
-						}
+						a.composeSendKey(false)
 						a.notifyUI()
 					})
 				}
@@ -2268,12 +2274,7 @@ func (a *App) renderComposeContent(inWindow bool) {
 				if a.composeAIHandledEnter || a.readOnly || a.composeBusy {
 					return
 				}
-				if !a.composeConfirm {
-					a.composeConfirm = true
-					a.toast(a.tr("Nochmal ⌘↩ drücken zum Senden", "Press ⌘↩ again to send"), "info")
-				} else {
-					a.requestComposeSend(context.Background(), a.buildComposeReq(false))
-				}
+				a.composeSendKey(true)
 				a.notifyUI()
 			})
 			ui.Shortcut(ui.Cmd, ui.KeyS, func() {
@@ -2292,6 +2293,7 @@ func (a *App) renderComposeSuggestions(field string, suggestions []mailengine.Re
 	if a.isPhone() || field == "event" {
 		indent = 0
 	}
+	cursor := a.composeSuggestCursor(field)
 	ui.Row().Key("cmp-sug-"+field).Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Align(style.Center), style.PaddingLeft(indent)).Children(func() {
 		for i, s := range suggestions {
 			sCopy := s
@@ -2299,7 +2301,11 @@ func (a *App) renderComposeSuggestions(field string, suggestions []mailengine.Re
 			if sCopy.DisplayName != "" && !strings.EqualFold(sCopy.DisplayName, sCopy.Email) {
 				lbl = fmt.Sprintf("%s <%s>", sCopy.DisplayName, sCopy.Email)
 			}
-			btn := ui.Button(lbl).Key(fmt.Sprintf("cmp-sug-%s-%d", field, i)).Style(style.Padding(3, 8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Accent, 0.45)))
+			bg := style.Palette.Background
+			if i == cursor && !a.isPhone() {
+				bg = withAlpha(style.Palette.Accent, 0.18)
+			}
+			btn := ui.Button(lbl).Key(fmt.Sprintf("cmp-sug-%s-%d", field, i)).Style(style.Padding(3, 8), style.Background(bg), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Accent, 0.45)))
 			if a.isPhone() {
 				btn.Style(style.MinHeight(44), style.Padding(8, 12)) // touch target
 			}
@@ -2308,7 +2314,7 @@ func (a *App) renderComposeSuggestions(field string, suggestions []mailengine.Re
 			})
 		}
 		if !a.isPhone() {
-			ui.Text(a.tr("↩ übernimmt den ersten Vorschlag", "↩ accepts the first suggestion")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+			ui.Text(a.tr("↑/↓ wählen · ↩ übernimmt", "↑/↓ choose · ↩ accepts")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		}
 	})
 }
@@ -2647,7 +2653,9 @@ func (a *App) renderOutboxModal() {
 
 func (a *App) renderQuickRuleModal() {
 	a.modal(&a.quickRuleOpen, func() {
-		preview := a.QuickRulePreview()
+		// The preview, the rule banner and the save row follow the condition fields through their
+		// signals: typing re-renders those sections only, not the whole window.
+		ruleFields := a.quickRuleFieldsSig()
 		// TODO(mygo 1.0): .Width(a.modalW(740)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .MaxHeight(a.modalH(760)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(style.Width(a.modalW(740)), style.MaxHeight(a.modalH(760)), style.Padding(18), style.Radius(12), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(10)).Children(func() {
@@ -2725,15 +2733,15 @@ func (a *App) renderQuickRuleModal() {
 					// Editable conditions
 					ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 						ui.Text(a.tr("Absender enthält", "From contains")).Style(style.Width(130), style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-						a.textInput(&a.quickRuleFromText, func(string) { a.notifyUI() }).Placeholder(a.tr("z. B. newsletter@shop.de, @domain.de (kommagetrennt)", "e.g. newsletter@shop.de, @domain.de (comma-separated)")).Key("qr-from").Style(style.Grow(1))
+						a.textInput(&a.quickRuleFromText).Placeholder(a.tr("z. B. newsletter@shop.de, @domain.de (kommagetrennt)", "e.g. newsletter@shop.de, @domain.de (comma-separated)")).Key("qr-from").Style(style.Grow(1))
 					})
 					ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 						ui.Text(a.tr("Betreff enthält", "Subject contains")).Style(style.Width(130), style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-						a.textInput(&a.quickRuleSubjectText, func(string) { a.notifyUI() }).Placeholder(a.tr("optional, z. B. [Alert], Wochenangebot (kommagetrennt)", "optional, e.g. [Alert], Weekly Deals (comma-separated)")).Key("qr-subj").Style(style.Grow(1))
+						a.textInput(&a.quickRuleSubjectText).Placeholder(a.tr("optional, z. B. [Alert], Wochenangebot (kommagetrennt)", "optional, e.g. [Alert], Weekly Deals (comma-separated)")).Key("qr-subj").Style(style.Grow(1))
 					})
 					ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 						ui.Text(a.tr("Header enthält", "Header contains")).Style(style.Width(130), style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-						a.textInput(&a.quickRuleHeaderText, func(string) { a.notifyUI() }).Placeholder(a.tr("optional, z. B. List-Id: jira, X-Mailer: Atlassian", "optional, e.g. List-Id: jira, X-Mailer: Atlassian")).Key("qr-hdr").Style(style.Grow(1))
+						a.textInput(&a.quickRuleHeaderText).Placeholder(a.tr("optional, z. B. List-Id: jira, X-Mailer: Atlassian", "optional, e.g. List-Id: jira, X-Mailer: Atlassian")).Key("qr-hdr").Style(style.Grow(1))
 					})
 
 					// Action & optional folder
@@ -2761,103 +2769,107 @@ func (a *App) renderQuickRuleModal() {
 							ui.Text(a.quickRuleInfo).Style(style.FontSize(11.5))
 						})
 					}
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					if tf := a.quickRuleTarget; tf != nil {
-						msg := a.trf("Ergänzt die bestehende Regel „%s“ um diese Bedingungen (ODER); ihre Aktionen bleiben.", "Adds these conditions to the existing rule “%s” (OR); its actions stay.", tf.Name)
-						if a.quickRuleTargetMode == "replace" {
-							msg = a.trf("Ersetzt die bestehende Regel „%s“ durch diese Regel.", "Replaces the existing rule “%s” with this rule.", tf.Name)
-						} else if !quickRuleAppendable(backend.FilterUpsertRequest{MatchAll: a.quickRuleMatchAll, Conditions: a.quickRuleConditions()}) {
-							msg = a.trf("Diese Bedingungen gelten nur zusammen (UND) und lassen sich nicht an „%s“ anhängen; es wird eine neue Regel angelegt.",
-								"These conditions only apply together (AND) and can't be added to “%s”; a new rule is created.", tf.Name)
-						}
-						ui.Row().Key("qr-target").Style(style.Width(style.Fill), style.Padding(8, 10), style.Gap(8), style.Radius(8), style.Align(style.Center), style.Wrap(true), style.Background(withAlpha(style.Palette.Warning, 0.12)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Warning, 0.4))).Children(func() {
-							ui.Text(msg).Style(style.FontSize(11.5), style.Grow(1), style.MinWidth(160))
-							ui.Button(a.tr("Stattdessen neue Regel", "Create a new rule instead")).Key("qr-target-new").Style(style.Padding(3, 9)).OnClick(func() {
-								a.quickRuleTarget, a.quickRuleTargetMode = nil, ""
-								a.notifyUI()
-							})
-						})
-					}
-
-					// Live Preview BEFORE saving
-					ui.Column().Style(style.Width(style.Fill), style.Padding(12), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(8)).Children(func() {
-						ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Wrap(true)).Children(func() {
-							ui.Text(a.tr("Live-Preview vor dem Speichern", "Live Preview Before Saving")).Style(style.FontSize(13), style.FontWeight(style.Bold), style.Grow(1))
-							markColor := style.Palette.Success
-							if preview.MarkedTotal > 0 && preview.MarkedMatched < preview.MarkedTotal {
-								markColor = style.Palette.Warning
-							}
-							if preview.MarkedMatched == 0 {
-								markColor = style.Palette.Danger
-							}
-							pillBadge(a.trf("Markiert: %d/%d", "Selected: %d/%d", preview.MarkedMatched, preview.MarkedTotal), withAlpha(markColor, 0.18), markColor)
-							extraClr := style.Palette.TextMuted
-							extraBg := style.Palette.Surface
-							if preview.ExtraTotal > 0 {
-								extraClr = style.Palette.Warning
-								extraBg = withAlpha(style.Palette.Warning, 0.18)
-							}
-							pillBadge(a.trf("+%d weitere Treffer im Posteingang", "+%d more inbox matches", preview.ExtraTotal), extraBg, extraClr)
-						})
-
-						// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-						for i, w := range preview.Warnings {
-							clr := style.Palette.Warning
-							if w.Broad && preview.Destructive {
-								clr = style.Palette.Danger
-							}
-							ui.Row().Key(fmt.Sprintf("qr-warn-%d", i)).Style(style.Width(style.Fill), style.Padding(6, 10), style.Radius(6), style.Background(withAlpha(clr, 0.14)), style.BorderWidth(1), style.BorderColor(withAlpha(clr, 0.45))).Children(func() {
-								ui.Text(a.tr(w.DE, w.EN)).Style(style.FontSize(11.5), style.TextColor(clr))
-							})
-						}
-
+					ui.DynamicOn(ruleFields, func(k quickRuleFields) {
+						a.applyQuickRuleFields(k)
+						preview := a.QuickRulePreview()
 						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-						if len(preview.MarkedItems) > 0 {
-							ui.Text(a.tr("Markierte Mails:", "Selected emails:")).Style(style.FontSize(11.5), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted))
-							maxShow := min(len(preview.MarkedItems), 5)
-							for i := 0; i < maxShow; i++ {
-								it := preview.MarkedItems[i]
-								badge := "✓"
-								clr := style.Palette.Success
-								if !it.Matched {
-									badge = "✕"
+						if tf := a.quickRuleTarget; tf != nil {
+							msg := a.trf("Ergänzt die bestehende Regel „%s“ um diese Bedingungen (ODER); ihre Aktionen bleiben.", "Adds these conditions to the existing rule “%s” (OR); its actions stay.", tf.Name)
+							if a.quickRuleTargetMode == "replace" {
+								msg = a.trf("Ersetzt die bestehende Regel „%s“ durch diese Regel.", "Replaces the existing rule “%s” with this rule.", tf.Name)
+							} else if !quickRuleAppendable(backend.FilterUpsertRequest{MatchAll: a.quickRuleMatchAll, Conditions: a.quickRuleConditions()}) {
+								msg = a.trf("Diese Bedingungen gelten nur zusammen (UND) und lassen sich nicht an „%s“ anhängen; es wird eine neue Regel angelegt.",
+									"These conditions only apply together (AND) and can't be added to “%s”; a new rule is created.", tf.Name)
+							}
+							ui.Row().Key("qr-target").Style(style.Width(style.Fill), style.Padding(8, 10), style.Gap(8), style.Radius(8), style.Align(style.Center), style.Wrap(true), style.Background(withAlpha(style.Palette.Warning, 0.12)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Warning, 0.4))).Children(func() {
+								ui.Text(msg).Style(style.FontSize(11.5), style.Grow(1), style.MinWidth(160))
+								ui.Button(a.tr("Stattdessen neue Regel", "Create a new rule instead")).Key("qr-target-new").Style(style.Padding(3, 9)).OnClick(func() {
+									a.quickRuleTarget, a.quickRuleTargetMode = nil, ""
+									a.notifyUI()
+								})
+							})
+						}
+
+						// Live Preview BEFORE saving
+						ui.Column().Style(style.Width(style.Fill), style.Padding(12), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(8)).Children(func() {
+							ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Wrap(true)).Children(func() {
+								ui.Text(a.tr("Live-Preview vor dem Speichern", "Live Preview Before Saving")).Style(style.FontSize(13), style.FontWeight(style.Bold), style.Grow(1))
+								markColor := style.Palette.Success
+								if preview.MarkedTotal > 0 && preview.MarkedMatched < preview.MarkedTotal {
+									markColor = style.Palette.Warning
+								}
+								if preview.MarkedMatched == 0 {
+									markColor = style.Palette.Danger
+								}
+								pillBadge(a.trf("Markiert: %d/%d", "Selected: %d/%d", preview.MarkedMatched, preview.MarkedTotal), withAlpha(markColor, 0.18), markColor)
+								extraClr := style.Palette.TextMuted
+								extraBg := style.Palette.Surface
+								if preview.ExtraTotal > 0 {
+									extraClr = style.Palette.Warning
+									extraBg = withAlpha(style.Palette.Warning, 0.18)
+								}
+								pillBadge(a.trf("+%d weitere Treffer im Posteingang", "+%d more inbox matches", preview.ExtraTotal), extraBg, extraClr)
+							})
+
+							// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+							for i, w := range preview.Warnings {
+								clr := style.Palette.Warning
+								if w.Broad && preview.Destructive {
 									clr = style.Palette.Danger
 								}
-								ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
-									ui.Text(badge).Style(style.FontSize(11.5), style.FontWeight(style.Bold), style.TextColor(clr), style.NoShrink(true))
-									ui.Text(truncateText(shortSender(it.From), 24)).Style(style.FontSize(11.5), style.FontWeight(style.Bold), style.NoShrink(true))
-									ui.Text(truncateText(it.Subject, 48)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Grow(1))
+								ui.Row().Key(fmt.Sprintf("qr-warn-%d", i)).Style(style.Width(style.Fill), style.Padding(6, 10), style.Radius(6), style.Background(withAlpha(clr, 0.14)), style.BorderWidth(1), style.BorderColor(withAlpha(clr, 0.45))).Children(func() {
+									ui.Text(a.tr(w.DE, w.EN)).Style(style.FontSize(11.5), style.TextColor(clr))
 								})
 							}
-							if len(preview.MarkedItems) > maxShow {
-								ui.Text(a.trf("… und %d weitere markierte Mails", "… and %d more selected emails", len(preview.MarkedItems)-maxShow)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
-							}
-						}
 
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-						if len(preview.ExtraMatches) > 0 {
-							ui.Text(a.tr("Weitere passende Mails im Posteingang dieses Kontos (aktuelle Ansicht):", "Other matching inbox emails of this account (current view):")).Style(style.FontSize(11.5), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted))
-							maxEx := min(len(preview.ExtraMatches), 5)
-							for i := 0; i < maxEx; i++ {
-								it := preview.ExtraMatches[i]
-								ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
-									ui.Text("•").Style(style.FontSize(11.5), style.FontWeight(style.Bold), style.TextColor(style.Palette.Warning), style.NoShrink(true))
-									ui.Text(truncateText(shortSender(it.From), 24)).Style(style.FontSize(11.5), style.FontWeight(style.Bold), style.NoShrink(true))
-									ui.Text(truncateText(it.Subject, 48)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Grow(1))
-								})
+							// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+							if len(preview.MarkedItems) > 0 {
+								ui.Text(a.tr("Markierte Mails:", "Selected emails:")).Style(style.FontSize(11.5), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted))
+								maxShow := min(len(preview.MarkedItems), 5)
+								for i := 0; i < maxShow; i++ {
+									it := preview.MarkedItems[i]
+									badge := "✓"
+									clr := style.Palette.Success
+									if !it.Matched {
+										badge = "✕"
+										clr = style.Palette.Danger
+									}
+									ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
+										ui.Text(badge).Style(style.FontSize(11.5), style.FontWeight(style.Bold), style.TextColor(clr), style.NoShrink(true))
+										ui.Text(truncateText(shortSender(it.From), 24)).Style(style.FontSize(11.5), style.FontWeight(style.Bold), style.NoShrink(true))
+										ui.Text(truncateText(it.Subject, 48)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Grow(1))
+									})
+								}
+								if len(preview.MarkedItems) > maxShow {
+									ui.Text(a.trf("… und %d weitere markierte Mails", "… and %d more selected emails", len(preview.MarkedItems)-maxShow)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+								}
 							}
-							if len(preview.ExtraMatches) > maxEx {
-								ui.Text(a.trf("… und %d weitere Treffer", "… and %d more matches", len(preview.ExtraMatches)-maxEx)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
-							}
-							a.checkbox(&a.quickRuleApplyPreview, a.trf(
-								"Aktion jetzt auch sofort auf die %d weiteren Preview-Treffer anwenden",
-								"Also apply action immediately to the %d additional preview matches",
-								len(preview.ExtraMatches),
-							)).Key("qr-apply-all")
 
-						} else if preview.MarkedTotal > 0 && preview.MarkedMatched == preview.MarkedTotal {
-							ui.Text(a.tr("Keine unerwarteten Beifänge im Posteingang dieses Kontos gefunden.", "No unintended extra matches in this account's inbox.")).Style(style.FontSize(11.5), style.TextColor(style.Palette.Success))
-						}
+							// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+							if len(preview.ExtraMatches) > 0 {
+								ui.Text(a.tr("Weitere passende Mails im Posteingang dieses Kontos (aktuelle Ansicht):", "Other matching inbox emails of this account (current view):")).Style(style.FontSize(11.5), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted))
+								maxEx := min(len(preview.ExtraMatches), 5)
+								for i := 0; i < maxEx; i++ {
+									it := preview.ExtraMatches[i]
+									ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
+										ui.Text("•").Style(style.FontSize(11.5), style.FontWeight(style.Bold), style.TextColor(style.Palette.Warning), style.NoShrink(true))
+										ui.Text(truncateText(shortSender(it.From), 24)).Style(style.FontSize(11.5), style.FontWeight(style.Bold), style.NoShrink(true))
+										ui.Text(truncateText(it.Subject, 48)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Grow(1))
+									})
+								}
+								if len(preview.ExtraMatches) > maxEx {
+									ui.Text(a.trf("… und %d weitere Treffer", "… and %d more matches", len(preview.ExtraMatches)-maxEx)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+								}
+								a.checkbox(&a.quickRuleApplyPreview, a.trf(
+									"Aktion jetzt auch sofort auf die %d weiteren Preview-Treffer anwenden",
+									"Also apply action immediately to the %d additional preview matches",
+									len(preview.ExtraMatches),
+								)).Key("qr-apply-all")
+
+							} else if preview.MarkedTotal > 0 && preview.MarkedMatched == preview.MarkedTotal {
+								ui.Text(a.tr("Keine unerwarteten Beifänge im Posteingang dieses Kontos gefunden.", "No unintended extra matches in this account's inbox.")).Style(style.FontSize(11.5), style.TextColor(style.Palette.Success))
+							}
+						})
 					})
 
 					// Maintenance notice
@@ -2871,47 +2883,51 @@ func (a *App) renderQuickRuleModal() {
 				})
 			})
 
-			blockReason := a.quickRuleSaveBlockReason(preview)
-			errText := a.quickRuleError
-			if errText == "" && blockReason != "" && preview.MarkedTotal > 0 {
-				errText = blockReason
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if errText != "" {
-				ui.Text(errText).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
-			}
+			ui.DynamicOn(ruleFields, func(k quickRuleFields) {
+				a.applyQuickRuleFields(k)
+				preview := a.QuickRulePreview()
+				blockReason := a.quickRuleSaveBlockReason(preview)
+				errText := a.quickRuleError
+				if errText == "" && blockReason != "" && preview.MarkedTotal > 0 {
+					errText = blockReason
+				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				if errText != "" {
+					ui.Text(errText).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+				}
 
-			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-				// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
-				iconLabelBtn("", iconFilter, a.tr("Filterregeln verwalten", "Manage Filter Rules"), false, a.tr("Gespeicherte MailCove-Regeln anzeigen und verwalten", "View and manage saved MailCove filter rules")).OnClick(func() {
-					defer a.notifyUI()
-					a.OpenFilterRules(context.Background())
-				})
-				ui.Spacer()
-				ui.Button(a.tr("Abbrechen", "Cancel")).Key("qr-cancel").OnClick(func() {
-					a.quickRuleOpen = false
-					a.notifyUI()
-				})
-				saveLbl := a.tr("Regel speichern & anwenden", "Save Rule & Apply")
-				armed := preview.RequiresConfirm && a.quickRuleConfirmArmed()
-				switch {
-				case a.quickRuleBusy:
-					saveLbl = a.tr("Wird gespeichert…", "Saving…")
-				case armed:
-					saveLbl = a.tr("Breite Regel bestätigen & speichern", "Confirm broad rule & save")
-				}
-				save := ui.PrimaryButton(saveLbl).Key("qr-save")
-				if armed {
-					save.Style(style.Background(style.Palette.Danger))
-				}
-				if blockReason != "" || a.quickRuleBusy {
-					save.Disabled(true)
-				}
-				save.OnClick(func() {
-					if !a.quickRuleBusy && blockReason == "" {
-						a.SaveAndApplyQuickRule(context.Background())
+				ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+					// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
+					iconLabelBtn("", iconFilter, a.tr("Filterregeln verwalten", "Manage Filter Rules"), false, a.tr("Gespeicherte MailCove-Regeln anzeigen und verwalten", "View and manage saved MailCove filter rules")).OnClick(func() {
+						defer a.notifyUI()
+						a.OpenFilterRules(context.Background())
+					})
+					ui.Spacer()
+					ui.Button(a.tr("Abbrechen", "Cancel")).Key("qr-cancel").OnClick(func() {
+						a.quickRuleOpen = false
 						a.notifyUI()
+					})
+					saveLbl := a.tr("Regel speichern & anwenden", "Save Rule & Apply")
+					armed := preview.RequiresConfirm && a.quickRuleConfirmArmed()
+					switch {
+					case a.quickRuleBusy:
+						saveLbl = a.tr("Wird gespeichert…", "Saving…")
+					case armed:
+						saveLbl = a.tr("Breite Regel bestätigen & speichern", "Confirm broad rule & save")
 					}
+					save := ui.PrimaryButton(saveLbl).Key("qr-save")
+					if armed {
+						save.Style(style.Background(style.Palette.Danger))
+					}
+					if blockReason != "" || a.quickRuleBusy {
+						save.Disabled(true)
+					}
+					save.OnClick(func() {
+						if !a.quickRuleBusy && blockReason == "" {
+							a.SaveAndApplyQuickRule(context.Background())
+							a.notifyUI()
+						}
+					})
 				})
 			})
 		})

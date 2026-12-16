@@ -20,6 +20,34 @@ type composeSuggestState struct {
 	seq    map[string]uint64
 	revs   map[string]*ui.Signal[uint64]
 	inputs map[string]*ui.TextInputElement
+	// cursor is the suggestion ↑/↓ highlight per field; Enter takes it.
+	cursor map[string]int
+}
+
+// composeSuggestCursor is the highlighted suggestion of field, within its list.
+func (a *App) composeSuggestCursor(field string) int {
+	n := len(a.composeSuggestFieldPtrs(field).list())
+	c := a.composeSuggest.cursor[field]
+	if c >= n {
+		c = n - 1
+	}
+	return max(c, 0)
+}
+
+// moveComposeSuggestCursor moves field's highlight by delta and reports whether there was a list
+// to move in.
+func (a *App) moveComposeSuggestCursor(field string, delta int) bool {
+	n := len(a.composeSuggestFieldPtrs(field).list())
+	if n == 0 {
+		return false
+	}
+	if a.composeSuggest.cursor == nil {
+		a.composeSuggest.cursor = make(map[string]int)
+	}
+	a.composeSuggest.cursor[field] = min(max(a.composeSuggestCursor(field)+delta, 0), n-1)
+	rev := a.composeSuggestRev(field)
+	rev.Set(rev.Peek() + 1)
+	return true
 }
 
 // composeSuggestRev is bumped whenever field's suggestion list changes.
@@ -76,6 +104,7 @@ func (a *App) setComposeSuggestions(field string, list []mailengine.RecipientSug
 		return
 	}
 	*p.listPtr = list
+	delete(a.composeSuggest.cursor, field)
 	rev := a.composeSuggestRev(field)
 	rev.Set(rev.Peek() + 1)
 }
@@ -155,13 +184,14 @@ func (a *App) applyComposeSuggestion(field string, s mailengine.RecipientSuggest
 	}
 }
 
-// acceptFirstComposeSuggestion handles Enter in a recipient input.
+// acceptFirstComposeSuggestion handles Enter in a recipient input: it takes the highlighted
+// suggestion (the first one unless ↑/↓ moved the highlight).
 func (a *App) acceptFirstComposeSuggestion(field string) bool {
 	list := a.composeSuggestFieldPtrs(field).list()
 	if len(list) == 0 {
 		return false
 	}
-	a.applyComposeSuggestion(field, list[0])
+	a.applyComposeSuggestion(field, list[a.composeSuggestCursor(field)])
 	return true
 }
 
@@ -172,6 +202,17 @@ func (a *App) composeRecipientInput(field string, placeholder string) *ui.TextIn
 		a.refreshComposeSuggestions(field, v)
 	}).Placeholder(placeholder).OnSubmit(func() {
 		a.acceptFirstComposeSuggestion(field)
+	})
+	// ↑/↓ walk the suggestions (only while there are some, so the keys keep their caret moves).
+	el.OnKey(func(k ui.KeyEvent) bool {
+		if k.Mods != 0 || (k.Key != ui.KeyDown && k.Key != ui.KeyUp) {
+			return false
+		}
+		delta := 1
+		if k.Key == ui.KeyUp {
+			delta = -1
+		}
+		return a.moveComposeSuggestCursor(field, delta)
 	})
 	if a.composeSuggest.inputs == nil {
 		a.composeSuggest.inputs = make(map[string]*ui.TextInputElement)

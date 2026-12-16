@@ -3,12 +3,12 @@ package nativeui
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/command"
-
-	"github.com/diver80/mailcove/internal/backend"
 )
 
 func (a *App) ensureCmdPalette() *command.State {
@@ -96,11 +96,11 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 		Keywords: "calendar event meeting termin kalender",
 		Disabled: a.readOnly,
 	})
-	if a.undo != nil {
+	if u := a.visibleUndo(); u != nil {
 		add(command.Item{
 			ID:       "act:undo",
 			Title:    a.tr("Letzte Aktion rückgängig machen", "Undo last action"),
-			Detail:   a.undo.Label,
+			Detail:   u.Label,
 			Keywords: "undo revert rückgängig",
 			Shortcut: command.Shortcut{Mods: ui.Cmd, Key: ui.KeyZ},
 		})
@@ -118,6 +118,38 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 			Title:    a.trf("Auswahl (%d Mails) aufheben", "Clear selection (%d emails)", checkedCount),
 			Keywords: "uncheck deselect clear auswahl aufheben",
 		})
+		// The same keys as in the list: they act on the checked mails.
+		add(command.Item{ID: "mail:archive", Title: a.trf("%d markierte Mails archivieren", "Archive %d checked emails", checkedCount), Detail: roDetail,
+			Keywords: "archive archivieren checked markierte", Shortcut: command.Shortcut{Key: ui.KeyE}, Disabled: a.readOnly})
+		add(command.Item{ID: "mail:trash", Title: a.trf("%d markierte Mails in den Papierkorb", "Move %d checked emails to Trash", checkedCount), Detail: roDetail,
+			Keywords: "delete trash löschen papierkorb checked markierte", Shortcut: command.Shortcut{Key: ui.KeyD}, Disabled: a.readOnly})
+		add(command.Item{ID: "mail:toggle-read", Title: a.trf("%d markierte Mails gelesen/ungelesen", "Mark %d checked emails read/unread", checkedCount), Detail: roDetail,
+			Keywords: "read unread gelesen ungelesen checked markierte", Shortcut: command.Shortcut{Key: ui.KeyU}, Disabled: a.readOnly})
+		add(command.Item{ID: "mail:toggle-star", Title: a.trf("%d markierte Mails: Stern setzen/entfernen", "Star / unstar %d checked emails", checkedCount), Detail: roDetail,
+			Keywords: "star flag stern checked markierte", Shortcut: command.Shortcut{Key: ui.KeyS}, Disabled: a.readOnly})
+		add(command.Item{ID: "mail:move", Title: a.trf("%d markierte Mails verschieben…", "Move %d checked emails…", checkedCount), Detail: roDetail,
+			Keywords: "move folder verschieben ordner checked markierte", Shortcut: command.Shortcut{Key: ui.KeyV}, Disabled: a.readOnly})
+	}
+
+	// --- Snooze (b) for the checked or the open mail ---
+	if ids, anySnoozed := a.snoozeTargets(); len(ids) > 0 {
+		for i, p := range nextSnoozePresets(time.Now(), a.uiLang()) {
+			it := command.Item{
+				ID:       "snooze:" + p.ID,
+				Title:    a.tr("Zurückstellen: ", "Snooze: ") + p.Label,
+				Detail:   roDetail,
+				Keywords: "snooze later remind zurückstellen später erinnern",
+				Disabled: a.readOnly,
+			}
+			if i == 0 {
+				it.Shortcut = command.Shortcut{Key: ui.KeyB}
+			}
+			add(it)
+		}
+		if anySnoozed {
+			add(command.Item{ID: "snooze:__clear__", Title: a.tr("Zurückstellen: aufheben", "Snooze: clear"), Detail: roDetail,
+				Keywords: "unsnooze wake snooze zurückstellen aufheben", Disabled: a.readOnly})
+		}
 	}
 
 	// --- Context actions for currently open email ---
@@ -148,7 +180,7 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 		})
 		add(command.Item{
 			ID:       "mail:archive",
-			Title:    a.tr("Mail archivieren", "Archive email"),
+			Title:    a.tr("Mail archivieren (öffnet die nächste)", "Archive email (opens the next one)"),
 			Detail:   roDetail,
 			Keywords: "archive archivieren",
 			Shortcut: command.Shortcut{Key: ui.KeyE},
@@ -250,14 +282,40 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 		})
 	}
 
-	// --- Workspaces & Views ---
-	add(command.Item{ID: "nav:focus", Title: a.tr("Ansicht: Fokus (Ungelesen & ★)", "View: Focus (Unread & ★)"), Keywords: "inbox focus unread fokus posteingang"})
-	add(command.Item{ID: "nav:recent", Title: a.tr("Ansicht: Aktuelle Mails", "View: Recent Mail"), Keywords: "recent all mail aktuelle"})
-	add(command.Item{ID: "nav:action", Title: a.tr("Ansicht: Action / Warten", "View: Action / Waiting"), Keywords: "action waiting followup warten"})
-	add(command.Item{ID: "nav:snoozed", Title: a.tr("Ansicht: Zurückgestellt", "View: Snoozed"), Keywords: "snooze later zurückgestellt"})
-	add(command.Item{ID: "nav:calendar", Title: a.tr("Kalender öffnen", "Open Calendar"), Keywords: "calendar schedule events kalender termine"})
-	add(command.Item{ID: "nav:contacts", Title: a.tr("Kontakte öffnen", "Open Contacts"), Keywords: "contacts addressbook kontakte adressbuch"})
-	add(command.Item{ID: "nav:activity", Title: a.tr("Aktivität & Verlauf öffnen", "Open Activity log"), Keywords: "activity history log aktivität verlauf"})
+	// --- Workspaces & Views (⌘1…⌘7) ---
+	navItem := func(nav, title, keywords string) {
+		add(command.Item{ID: "nav:" + nav, Title: title, Keywords: keywords, Shortcut: command.Shortcut{Mods: ui.Cmd, Key: viewShortcutKey(nav)}})
+	}
+	navItem("focus", a.tr("Ansicht: Fokus (Ungelesen & ★)", "View: Focus (Unread & ★)"), "inbox focus unread fokus posteingang")
+	navItem("recent", a.tr("Ansicht: Aktuelle Mails", "View: Recent Mail"), "recent all mail aktuelle")
+	navItem("action", a.tr("Ansicht: Action / Warten", "View: Action / Waiting"), "action waiting followup warten")
+	navItem("snoozed", a.tr("Ansicht: Zurückgestellt", "View: Snoozed"), "snooze later zurückgestellt")
+	navItem("calendar", a.tr("Kalender öffnen", "Open Calendar"), "calendar schedule events kalender termine")
+	navItem("contacts", a.tr("Kontakte öffnen", "Open Contacts"), "contacts addressbook kontakte adressbuch")
+	navItem("activity", a.tr("Aktivität & Verlauf öffnen", "Open Activity log"), "activity history log aktivität verlauf")
+
+	// --- Search scope (⇧⌘F cycles) ---
+	add(command.Item{ID: "scope:" + fmt.Sprint(searchEverywhere), Title: a.tr("Suchen in: Überall", "Search in: Everywhere"),
+		Keywords: "search scope everywhere suche bereich überall", Shortcut: command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyF}})
+	if a.searchAccountID() != "" {
+		add(command.Item{ID: "scope:" + fmt.Sprint(searchAccount), Title: a.tr("Suchen in: ", "Search in: ") + a.searchScopeName(searchAccount),
+			Keywords: "search scope account suche bereich konto"})
+	}
+	if a.searchFolderID() != "" {
+		add(command.Item{ID: "scope:" + fmt.Sprint(searchFolder), Title: a.tr("Suchen in: ", "Search in: ") + a.searchScopeName(searchFolder),
+			Keywords: "search scope folder suche bereich ordner"})
+	}
+
+	// --- Calendar navigation (j/k, t, d/w/m in the calendar) ---
+	if a.navID == "calendar" {
+		add(command.Item{ID: "cal:today", Title: a.tr("Kalender: Heute", "Calendar: Today"), Keywords: "calendar today kalender heute", Shortcut: command.Shortcut{Key: ui.KeyT}})
+		add(command.Item{ID: "cal:next", Title: a.tr("Kalender: Weiter", "Calendar: Next"), Keywords: "calendar next kalender weiter", Shortcut: command.Shortcut{Key: ui.KeyJ}})
+		add(command.Item{ID: "cal:prev", Title: a.tr("Kalender: Zurück", "Calendar: Previous"), Keywords: "calendar previous kalender zurück", Shortcut: command.Shortcut{Key: ui.KeyK}})
+		add(command.Item{ID: "cal:mode:2", Title: a.tr("Kalender: Tag", "Calendar: Day"), Keywords: "calendar day kalender tag", Shortcut: command.Shortcut{Key: ui.KeyD}})
+		add(command.Item{ID: "cal:mode:1", Title: a.tr("Kalender: Woche", "Calendar: Week"), Keywords: "calendar week kalender woche", Shortcut: command.Shortcut{Key: ui.KeyW}})
+		add(command.Item{ID: "cal:mode:0", Title: a.tr("Kalender: Monat", "Calendar: Month"), Keywords: "calendar month kalender monat", Shortcut: command.Shortcut{Key: ui.KeyM}})
+		add(command.Item{ID: "cal:mode:3", Title: a.tr("Kalender: Agenda", "Calendar: Agenda"), Keywords: "calendar agenda list kalender liste"})
+	}
 	add(command.Item{ID: "act:subscriptions", Title: a.tr("Abos & Newsletter aufräumen", "Clean up subscriptions & newsletters"), Keywords: "subscriptions newsletter unsubscribe abos abmelden"})
 	if a.isDirectMode() {
 		add(command.Item{ID: "act:outbox", Title: a.tr("Postausgang öffnen", "Open Outbox"), Keywords: "outbox queued scheduled postausgang"})
@@ -334,7 +392,7 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 func (a *App) dispatchCommandPalette(ctx context.Context, id string) {
 	switch {
 	case id == "act:compose":
-		a.OpenComposeNew()
+		a.composeNewKey()
 	case id == "act:search":
 		a.focusSearch = true
 	case id == "act:copilot":
@@ -377,38 +435,48 @@ func (a *App) dispatchCommandPalette(ctx context.Context, id string) {
 		a.ClearMailSelection()
 
 	case id == "mail:reply":
-		if a.selectedMsg != nil {
-			a.OpenComposeReply(a.selectedMsg, "")
-		}
+		a.replyKey("reply")
 	case id == "mail:reply-all":
-		if a.selectedMsg != nil {
-			a.OpenComposeReplyAll(a.selectedMsg, "")
-		}
+		a.replyKey("replyAll")
 	case id == "mail:forward":
-		if a.selectedMsg != nil {
-			a.OpenComposeForward(a.selectedMsg)
-		}
+		a.replyKey("forward")
+	// e/d/u/s/v from the palette act like the keys: on the checked mails, else the open one
+	// (whose neighbour opens after archive and trash).
 	case id == "mail:archive":
-		if a.selectedMsg != nil && !a.readOnly {
-			a.PerformMessageAction(ctx, a.selectedMsg.ID, backend.MessageActionsRequest{Archive: true}, a.tr("Archiviert", "Archived"))
-		}
+		a.archiveKey(ctx)
 	case id == "mail:trash":
-		if a.selectedMsg != nil && !a.readOnly {
-			a.trashMails(ctx, nil, a.selectedMsg.ID)
-		}
+		a.paletteTrash(ctx)
 	case id == "mail:toggle-read":
-		if a.selectedMsg != nil && !a.readOnly {
-			next := a.selectedMsg.Unread
-			a.PerformMessageAction(ctx, a.selectedMsg.ID, backend.MessageActionsRequest{Read: &next}, a.tr("Lesestatus aktualisiert", "Read status updated"))
-		}
+		a.readKey(ctx)
 	case id == "mail:toggle-star":
-		if a.selectedMsg != nil && !a.readOnly {
-			next := !a.selectedMsg.Flagged
-			a.PerformMessageAction(ctx, a.selectedMsg.ID, backend.MessageActionsRequest{Flagged: &next}, a.tr("Markierung aktualisiert", "Star updated"))
-		}
+		a.starKey(ctx)
 	case id == "mail:move":
-		if !a.readOnly {
-			a.OpenMovePicker()
+		a.OpenMovePicker()
+	case id == "snooze:__clear__":
+		a.snoozeFromPalette(ctx, time.Time{})
+	case strings.HasPrefix(id, "snooze:"):
+		if p, ok := a.snoozePresetByID(strings.TrimPrefix(id, "snooze:")); ok {
+			a.snoozeFromPalette(ctx, p.Until)
+		}
+	case strings.HasPrefix(id, "scope:"):
+		switch strings.TrimPrefix(id, "scope:") {
+		case fmt.Sprint(searchAccount):
+			a.setSearchScope(searchAccount)
+		case fmt.Sprint(searchFolder):
+			a.setSearchScope(searchFolder)
+		default:
+			a.setSearchScope(searchEverywhere)
+		}
+		a.focusSearch = true
+	case id == "cal:today":
+		a.calendarToday(ctx)
+	case id == "cal:next":
+		a.stepCalendar(ctx, 1)
+	case id == "cal:prev":
+		a.stepCalendar(ctx, -1)
+	case strings.HasPrefix(id, "cal:mode:"):
+		if mode, err := strconv.Atoi(strings.TrimPrefix(id, "cal:mode:")); err == nil {
+			a.setCalendarMode(ctx, mode)
 		}
 	case id == "mail:copy-rich":
 		a.CopySelectedMessageWithImages(ctx)

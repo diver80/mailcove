@@ -290,8 +290,14 @@ func (a *App) PerformBatchAction(ctx context.Context, ids []string, patch backen
 		return
 	}
 	metaByID := make(map[string]actionTarget, len(ids))
+	// prevRead/prevFlag: each listed mail's state before the action, so Undo only reverts the
+	// mails this action actually changed.
+	prevRead := make(map[string]bool, len(ids))
+	prevFlag := make(map[string]bool, len(ids))
 	for _, m := range a.messages {
 		metaByID[m.ID] = actionTarget{id: m.ID, messageID: m.MessageID, accountID: m.AccountID, folderPath: m.Folder, unread: m.Unread}
+		prevRead[m.ID] = !m.Unread
+		prevFlag[m.ID] = m.Flagged
 	}
 	targets := make([]actionTarget, 0, len(ids))
 	for _, id := range ids {
@@ -302,6 +308,7 @@ func (a *App) PerformBatchAction(ctx context.Context, ids []string, patch backen
 		}
 	}
 	removes := patch.RemovesFromFolder()
+	marker := a.beginUndoable(toastMsg)
 	var batchReadSeqs map[string]uint64
 	if !removes && patch.Read != nil {
 		batchReadSeqs = make(map[string]uint64, len(ids))
@@ -379,6 +386,7 @@ func (a *App) PerformBatchAction(ctx context.Context, ids []string, patch backen
 				}
 				a.lastCheckedIndex = -1
 			}
+			var done *undoAction
 			if len(okIDs) > 0 {
 				switch {
 				case removes && len(movedTargets) > 0:
@@ -397,7 +405,7 @@ func (a *App) PerformBatchAction(ctx context.Context, ids []string, patch backen
 						}
 					}
 					if len(undoMoves) > 0 {
-						a.undo = &undoAction{
+						done = &undoAction{
 							Kind:      "move",
 							Label:     fmt.Sprintf("%s (%d)", toastMsg, len(undoMoves)),
 							CreatedAt: time.Now(),
@@ -405,31 +413,28 @@ func (a *App) PerformBatchAction(ctx context.Context, ids []string, patch backen
 						}
 					}
 				case !removes && patch.Read != nil:
-					items := make([]backend.BatchActionItem, 0, len(okIDs))
-					for _, id := range okIDs {
-						items = append(items, backend.BatchActionItem{ID: id, ExpectedMessageID: metaByID[id].messageID})
-					}
-					a.undo = &undoAction{
-						Kind:        "read",
-						Label:       fmt.Sprintf("%s (%d)", toastMsg, len(okIDs)),
-						CreatedAt:   time.Now(),
-						ToggleItems: items,
-						PrevValue:   !*patch.Read,
+					if items := changedToggleItems(okIDs, metaByID, prevRead, *patch.Read); len(items) > 0 {
+						done = &undoAction{
+							Kind:        "read",
+							Label:       fmt.Sprintf("%s (%d)", toastMsg, len(items)),
+							CreatedAt:   time.Now(),
+							ToggleItems: items,
+							PrevValue:   !*patch.Read,
+						}
 					}
 				case !removes && patch.Flagged != nil:
-					items := make([]backend.BatchActionItem, 0, len(okIDs))
-					for _, id := range okIDs {
-						items = append(items, backend.BatchActionItem{ID: id, ExpectedMessageID: metaByID[id].messageID})
-					}
-					a.undo = &undoAction{
-						Kind:        "flag",
-						Label:       fmt.Sprintf("%s (%d)", toastMsg, len(okIDs)),
-						CreatedAt:   time.Now(),
-						ToggleItems: items,
-						PrevValue:   !*patch.Flagged,
+					if items := changedToggleItems(okIDs, metaByID, prevFlag, *patch.Flagged); len(items) > 0 {
+						done = &undoAction{
+							Kind:        "flag",
+							Label:       fmt.Sprintf("%s (%d)", toastMsg, len(items)),
+							CreatedAt:   time.Now(),
+							ToggleItems: items,
+							PrevValue:   !*patch.Flagged,
+						}
 					}
 				}
 			}
+			a.finishUndoable(marker, done)
 			switch {
 			case failed == 0:
 				a.toast(fmt.Sprintf("%s (%d)", toastMsg, len(okIDs)), "success")
@@ -439,13 +444,26 @@ func (a *App) PerformBatchAction(ctx context.Context, ids []string, patch backen
 				a.toast(a.trf("%d von %d angewendet, %d Fehler: %s", "%d of %d applied, %d failed: %s",
 					len(okIDs), len(targets), failed, a.errText(firstErr)), "warning")
 			}
-			a.startMessageLoad(ctx)
-			a.refreshFoldersBackground(ctx)
+			a.refreshAfterAction(ctx)
 			if !removes && !selectedLeftFocus && selectedAffected && a.selectedID != "" {
 				a.reloadMessage(ctx, a.selectedID)
 			}
 		})
 	}()
+}
+
+// changedToggleItems lists the mails of okIDs whose read or star state (prev, by ID) differed
+// from target before the action: Undo reverts only those. A mail without a known previous state
+// counts as changed.
+func changedToggleItems(okIDs []string, meta map[string]actionTarget, prev map[string]bool, target bool) []backend.BatchActionItem {
+	items := make([]backend.BatchActionItem, 0, len(okIDs))
+	for _, id := range okIDs {
+		if was, ok := prev[id]; ok && was == target {
+			continue
+		}
+		items = append(items, backend.BatchActionItem{ID: id, ExpectedMessageID: meta[id].messageID})
+	}
+	return items
 }
 
 // OpenQuickRuleWizard initializes the Quick-Rule Wizard from checked emails, or falls back to

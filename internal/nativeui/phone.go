@@ -268,9 +268,9 @@ func (a *App) renderPhoneStack() {
 // renderPhoneUndoBars shows the undo-send countdowns and the undo of the last move/archive.
 func (a *App) renderPhoneUndoBars() {
 	a.renderUndoSendBar()
-	if a.undo != nil && time.Since(a.undo.CreatedAt) <= undoExpiry {
+	if u := a.visibleUndo(); u != nil {
 		ui.Row().Key("ph-undo").Style(s.Width(s.Fill), s.Padding(6, 14), s.Gap(8), s.Align(s.Center), s.Background(withAlpha(s.Palette.Accent, 0.10)), s.NoShrink(true)).Children(func() {
-			ui.Text(a.undo.Label).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+			ui.Text(u.Label).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 			ui.Button(a.tr("Rückgängig", "Undo")).Key("ph-undo-do").OnClick(func() {
 				defer a.notifyUI()
 				if !a.undoBusy {
@@ -947,7 +947,7 @@ func (a *App) renderPhoneList() {
 				}
 			})
 		}
-		if !a.searchActive() && len(a.messages) > 0 {
+		if len(a.messages) > 0 || a.mailListFilter != 0 {
 			ui.Row().Key("ph-list-filters").Style(s.Width(s.Fill), s.Padding(6, 12), s.Gap(6), s.Wrap(true), s.Align(s.Center), s.NoShrink(true), s.BorderColor(s.Palette.
 				Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 				phFilterPill := func(key, label string, mode int) {
@@ -985,13 +985,13 @@ func (a *App) renderPhoneList() {
 			emptyStateView(iconFocus,
 				a.tr("Keine Nachrichten in dieser Ansicht", "No messages in this view"),
 				func() string {
-					if a.mailListFilter != 0 && len(a.messages) > 0 {
+					if a.mailListFilter != 0 {
 						return a.tr("Für den aktiven Filter liegen aktuell keine passenden Mails vor.", "No emails match the active filter right now.")
 					}
 					return a.tr("Zum Aktualisieren nach unten ziehen.", "Pull down to refresh.")
 				}(),
 				func() {
-					if a.mailListFilter != 0 && len(a.messages) > 0 {
+					if a.mailListFilter != 0 {
 						ui.Button(a.tr("Filter zurücksetzen", "Reset filter")).Key("ph-lf-reset").Style(s.MinHeight(44), s.Padding(10, 16)).OnClick(func() {
 							a.setMailListFilter(0)
 							a.notifyUI()

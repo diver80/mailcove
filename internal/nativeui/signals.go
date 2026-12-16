@@ -24,6 +24,7 @@ type uiSignalsState struct {
 	focusedSelOK  bool
 	textFocused   map[*ui.Context]*ui.Signal[bool]
 	textFocusBind map[*ui.Context]*ui.Signal[int]
+	escapeBlurred map[*ui.Context]bool
 	textFocusSeq  int
 	strSigs       map[*string]*ui.Signal[string]
 	boolSigs      map[*bool]*ui.Signal[bool]
@@ -90,6 +91,9 @@ func (a *App) notifyUI() {
 	}
 	a.syncSignals()
 	if a.sigs.rev != nil {
+		if len(a.sigs.escapeBlurred) > 0 {
+			clear(a.sigs.escapeBlurred)
+		}
 		if a.focusSearch || a.focusChat || a.moveFocus || a.focusComposeAI {
 			a.sigs.focusedPtr = nil
 			a.sigs.focusedCtx = nil
@@ -433,11 +437,76 @@ func (a *App) textFocusBindSig(c *ui.Context) *ui.Signal[int] {
 	return sig
 }
 
+// cleanupContext releases per-window focus tracking maps when a window context is disposed.
+func (a *App) cleanupContext(c *ui.Context) {
+	if c == nil {
+		return
+	}
+	delete(a.sigs.textFocused, c)
+	delete(a.sigs.textFocusBind, c)
+	delete(a.sigs.escapeBlurred, c)
+	if a.sigs.focusedCtx == c {
+		a.sigs.focusedCtx = nil
+		a.sigs.focusedPtr = nil
+		a.sigs.focusedSelOK = false
+	}
+}
+
+// trackWindowContext drops a window's entries in the per-context focus maps once the window is
+// gone (its view disposed), so opening and closing Compose and Event windows leaks nothing. Call
+// it at the top of the window's view. The cleanup changes no state on screen: no rebuild.
+func (a *App) trackWindowContext(c *ui.Context) {
+	if c == nil {
+		return
+	}
+	ui.OnCleanup(a.contextCleanup(c))
+}
+
+func (a *App) contextCleanup(c *ui.Context) func() {
+	return func() { a.cleanupContext(c) }
+}
+
+func (a *App) markEscapeBlurred(c *ui.Context) {
+	if c == nil {
+		return
+	}
+	if a.sigs.escapeBlurred == nil {
+		a.sigs.escapeBlurred = make(map[*ui.Context]bool)
+	}
+	a.sigs.escapeBlurred[c] = true
+}
+
+func (a *App) hasEscapeBlurred(c *ui.Context) bool {
+	return c != nil && a.sigs.escapeBlurred != nil && a.sigs.escapeBlurred[c]
+}
+
+func (a *App) consumeEscapeBlurred(c *ui.Context) bool {
+	if !a.hasEscapeBlurred(c) {
+		return false
+	}
+	delete(a.sigs.escapeBlurred, c)
+	return true
+}
+
+// blurTextFocus releases focus from any focused text input in c so single-key shortcuts resume
+// immediately (e.g. after submitting search or sending a quick reply).
+func (a *App) blurTextFocus(c *ui.Context) {
+	if c == nil {
+		return
+	}
+	a.sigs.focusedPtr = nil
+	a.sigs.focusedCtx = nil
+	a.sigs.focusedSelOK = false
+	a.textFocusBindSig(c).Set(0)
+	a.textFocusedSig(c).Set(false)
+}
+
 // escapeLeavesText makes Escape let go of a text field, as MyGo did before 1.0.0-beta.13 (which
 // keeps the focus where it is, as a browser): the single-key shortcuts only come back once no
 // field has the focus. keep reports an Escape the field itself takes instead (a search field
 // clearing its text first). The key goes on to the field and its parents either way, so dialogs
-// and layers still close on it.
+// and layers still close on it, while markEscapeBlurred prevents the main window's list Escape
+// shortcut from also firing on the same keypress.
 func (a *App) escapeLeavesText(el ui.Element, ctx *ui.Context, keep func() bool) {
 	sig := a.textFocusBindSig(ctx)
 	a.sigs.textFocusSeq++
@@ -445,6 +514,7 @@ func (a *App) escapeLeavesText(el ui.Element, ctx *ui.Context, keep func() bool)
 	el.FocusBind(sig, id)
 	el.OnKey(func(k ui.KeyEvent) bool {
 		if k.Key == ui.KeyEscape && k.Mods == 0 && sig.Peek() == id && (keep == nil || !keep()) {
+			a.markEscapeBlurred(ctx)
 			sig.Set(0)
 		}
 		return false
@@ -460,6 +530,7 @@ func (a *App) bindTextFocusKeep(el ui.Element, ptr *string, getSel func() (int, 
 	a.escapeLeavesText(el, ctx, keepEscape)
 	el.OnFocus(func(focused bool) {
 		if focused {
+			delete(a.sigs.escapeBlurred, ctx)
 			a.sigs.focusedPtr = ptr
 			a.sigs.focusedCtx = ctx
 			a.sigs.focusedSelA, a.sigs.focusedSelB = getSel()
