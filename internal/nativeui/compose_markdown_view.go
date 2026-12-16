@@ -112,7 +112,7 @@ func (a *App) renderComposePreview(inWindow bool) {
 			if strings.TrimSpace(a.composeBody) == "" {
 				ui.Text(a.tr("Noch kein Text.", "No text yet.")).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
 			} else {
-				markdown.View(composePreviewMarkdown(a.composeBody), a.composePreviewOpts()).Key("cmp-preview-md").Style(style.Width(style.Fill))
+				markdown.View(composePreviewMarkdown(composeMarkdownPreviewImages(a.composeBody, a.composeBodyHTML)), a.composePreviewOpts()).Key("cmp-preview-md").Style(style.Width(style.Fill))
 			}
 			if a.composeMD {
 				if tail := composeMarkdownTailText(a.composeBodyHTML); tail != "" {
@@ -150,7 +150,7 @@ func (a *App) composeMarkdownTail() composeMDTail {
 	_, tail := parseComposeEditorHTML(a.composeBodyHTML)
 	var quote []string
 	for _, n := range tail {
-		md := editorHTMLToComposeMarkdown(renderNodes([]*xhtml.Node{n}))
+		md := composeTailMarkdown(renderNodes([]*xhtml.Node{n}))
 		if md == "" {
 			continue
 		}

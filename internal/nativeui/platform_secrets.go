@@ -20,7 +20,12 @@ const secretsKeyName = "mailcove-secrets-key"
 // keychain command. On Android they go to a file in the app's storage, encrypted with a key that
 // the Android keystore protects (mygo.Secrets); a plain secrets.json of earlier builds is taken
 // over. Call it before the mail engine starts.
+//
+// It is the first thing the app does before it opens the database and starts the engine, so on
+// the desktops it takes the single-instance lock first (EnsureSingleInstance): a second launch
+// hands its mailto:/pairing link to the running instance and exits here.
 func SetupPlatformSecrets() {
+	EnsureSingleInstance()
 	if runtime.GOOS != "android" {
 		return
 	}
