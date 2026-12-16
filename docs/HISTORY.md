@@ -57,3 +57,4 @@ version range under “Polish & fixes”. Every detail is in the [CHANGELOG](../
 | 0.10.17 | Dec 14 | *Fixes*: compose window no longer stays black on Reply/Forward/New; Markdown replies keep the quote out of the text area |
 | 0.10.18 | Dec 15 | *Fixes*: compose editor no longer stays black on New/Reply/Forward; inline mail images without tall empty blocks |
 | 0.10.19 | Dec 16 | *Changes*: MyGo 1.0.0-beta.13; Escape still leaves text fields; macOS 13+ minimum |
+| 0.10.20 | Dec 16 | *Review release*: no lost compose/config/double sends, single instance, keyring safety, CalDAV/CardDAV/Google series fixes, recurring invitations, attachment & LAN-pairing hardening, provider auto-detection, clearer errors, AI consent, text size, keyboard/undo/search improvements, phone keyboard-aware dialogs |
