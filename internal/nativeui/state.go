@@ -420,6 +420,9 @@ type App struct {
 	sysNotifyProbe func() sysNotifyStatus
 	sysNotifyOpen  func(focus bool)
 
+	// sysNotifyAsking: the system's permission prompt is up (Android POST_NOTIFICATIONS).
+	sysNotifyAsking bool
+
 	sidebarSplit     float32
 	mailSplit        float32
 	copilotSplit     float32

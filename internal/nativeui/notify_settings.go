@@ -1,23 +1,32 @@
 package nativeui
 
 import (
+	"context"
+	"runtime"
 	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// sysNotifyStatus is how the system shows MailCove's notifications. Only macOS reports it;
-// elsewhere it stays unknown and the settings say nothing.
+// sysNotifyStatus is how the system shows MailCove's notifications (macOS UNUserNotificationCenter
+// and Android POST_NOTIFICATIONS / NotificationManager); elsewhere it stays unknown.
 type sysNotifyStatus int
 
 const (
 	sysNotifyUnknown  sysNotifyStatus = iota
-	sysNotifyNotAsked                 // macOS asks with the first notification
-	sysNotifyDenied                   // switched off in System Settings
-	sysNotifyNoAlerts                 // allowed, but with the style "None": no banner
-	sysNotifyBanners                  // banners, gone after a few seconds
-	sysNotifyAlerts                   // alerts, stay until dismissed
+	sysNotifyNotAsked                 // macOS asks with the first notification; Android 13+ needs explicit POST_NOTIFICATIONS grant before WorkManager background alerts
+	sysNotifyDenied                   // switched off in System / Android Settings
+	sysNotifyNoAlerts                 // macOS: allowed, but with the style "None": no banner
+	sysNotifyBanners                  // macOS: banners, gone after a few seconds
+	sysNotifyAlerts                   // macOS: alerts, stay until dismissed
+	sysNotifyGranted                  // Android: notifications permitted
+)
+
+// Swappable in unit tests so Android notification permission flows can be tested headlessly.
+var (
+	sysNotifyRequestFn = requestAndroidNotifyPermission
+	sysNotifyIsAndroid = func() bool { return runtime.GOOS == "android" }
 )
 
 // classifyMacNotifySettings maps UNNotificationSettings' authorizationStatus and alertStyle.
@@ -41,7 +50,7 @@ func classifyMacNotifySettings(authorization, alertStyle int) sysNotifyStatus {
 
 // SetSystemNotifyProbe lets the settings tell how the system shows MailCove's notifications:
 // probe asks the system (off the UI thread), openSettings opens its notification settings, or
-// the Focus settings.
+// the Focus settings (macOS).
 func (a *App) SetSystemNotifyProbe(probe func() sysNotifyStatus, openSettings func(focus bool)) {
 	a.sysNotifyProbe = probe
 	a.sysNotifyOpen = openSettings
@@ -64,13 +73,63 @@ func (a *App) refreshSystemNotifyStatus() {
 	}()
 }
 
-// renderSystemNotifyHint warns in the settings when macOS swallows MailCove's notifications: switched
-// off, or allowed with the style "None", which shows no banner (event reminders then go unnoticed).
+// requestSystemNotifyPermission shows Android's prompt for notifications (POST_NOTIFICATIONS,
+// Android 13+) off the UI thread and takes its answer (UI thread).
+func (a *App) requestSystemNotifyPermission() {
+	if a.sysNotifyAsking || sysNotifyRequestFn == nil {
+		return
+	}
+	a.sysNotifyAsking = true
+	req := sysNotifyRequestFn
+	a.notifyUI()
+	go func() {
+		// The user may take a while to answer the prompt.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		st := req(ctx)
+		a.emitUpdate(func() {
+			a.sysNotifyAsking = false
+			a.sysNotifyAt = time.Now()
+			if st != sysNotifyUnknown {
+				a.sysNotify = st
+			}
+		})
+	}()
+}
+
+// askSystemNotifyPermissionAtStart asks Android once for notifications when MailCove's are on and
+// Android has never asked: without the permission it drops the notifications of the background
+// sync silently, and it would ask only with the first notification in the foreground (UI thread).
+func (a *App) askSystemNotifyPermissionAtStart() {
+	if !sysNotifyIsAndroid() || !a.notifyEnabled || a.sysNotifyProbe == nil || sysNotifyRequestFn == nil || a.sysNotifyAsking {
+		return
+	}
+	probe := a.sysNotifyProbe
+	a.sysNotifyAt = time.Now()
+	go func() {
+		st := probe()
+		a.emitUpdate(func() {
+			a.sysNotify = st
+			if st == sysNotifyNotAsked && a.notifyEnabled {
+				a.requestSystemNotifyPermission()
+			}
+		})
+	}()
+}
+
+// renderSystemNotifyHint warns in Settings → Notifications when macOS or Android blocks or
+// suppresses MailCove's notifications (and offers an explicit Android POST_NOTIFICATIONS request
+// button so background WorkManager alerts are not silently dropped).
 func (a *App) renderSystemNotifyHint() {
 	if !a.notifyEnabled || a.sysNotifyProbe == nil {
 		return
 	}
 	a.refreshSystemNotifyStatus()
+
+	if sysNotifyIsAndroid() {
+		a.renderAndroidNotifyHint()
+		return
+	}
 
 	var text string
 	color := s.Palette.TextMuted
@@ -104,6 +163,47 @@ func (a *App) renderSystemNotifyHint() {
 					a.sysNotifyOpen(true)
 				}
 			})
+		})
+	})
+}
+
+// renderAndroidNotifyHint shows in Settings → Notifications whether Android lets MailCove
+// notify, with a button that asks (or opens Android's settings once declined).
+func (a *App) renderAndroidNotifyHint() {
+	var text string
+	color := s.Palette.TextMuted
+	switch a.sysNotify {
+	case sysNotifyNotAsked:
+		text = a.tr("Android muss Benachrichtigungen erlauben – sonst fallen die Benachrichtigungen im Hintergrund stillschweigend weg.",
+			"Android has to allow notifications – otherwise those of the background sync are silently dropped.")
+		color = s.Palette.Warning
+	case sysNotifyDenied:
+		text = a.tr("Android blockiert Benachrichtigungen von MailCove: Neue Mails und Termin-Erinnerungen erscheinen nicht.",
+			"Android blocks MailCove's notifications: new mail and event reminders will not show.")
+		color = s.Palette.Danger
+	case sysNotifyGranted:
+		text = a.tr("Android erlaubt MailCoves Benachrichtigungen.", "Android allows MailCove's notifications.")
+	default:
+		return
+	}
+	ui.Column().Key("set-sysnotify").Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+		ui.Text(text).Style(s.FontSize(11.5), s.TextColor(color))
+		if a.sysNotify != sysNotifyNotAsked && a.sysNotify != sysNotifyDenied {
+			return
+		}
+		ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
+			if a.sysNotify == sysNotifyNotAsked {
+				b := ui.PrimaryButton(a.tr("Benachrichtigungen erlauben", "Allow notifications")).Key("set-sysnotify-request")
+				if a.sysNotifyAsking {
+					b.Disabled(true)
+				}
+				b.OnClick(a.requestSystemNotifyPermission)
+			}
+			if a.sysNotifyOpen != nil {
+				ui.Button(a.tr("Android-Einstellungen öffnen", "Open Android settings")).Key("set-sysnotify-open").OnClick(func() {
+					a.sysNotifyOpen(false)
+				})
+			}
 		})
 	})
 }
