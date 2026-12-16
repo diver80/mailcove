@@ -25,6 +25,7 @@ func (a *App) shortcutList() []keyHint {
 			h("v", "Verschieben", "Move to folder"),
 			h("s / u", "Stern / Gelesen", "Star / Unread"),
 			h("shift+s", "Stern + nächste Mail", "Star + next email"),
+			h("b", "Zurückstellen", "Snooze"),
 		)
 	}
 	return append(out,
@@ -32,6 +33,8 @@ func (a *App) shortcutList() []keyHint {
 		h("shift+j / k", "Mail scrollen", "Scroll email"),
 		h("shift+a", "Mit KI zusammenfassen", "Summarize with AI"),
 		h("/", "Suchen", "Search"),
+		h("g", "Gehe zu Ordner", "Go to folder"),
+		h("⌘1 … ⌘7", "Ansichten", "Views"),
 		h("c", "Neue E-Mail", "New email"),
 		h("⌘K", "Befehlspalette", "Command Palette"),
 		h("⌘J", "KI-Assistent ein/aus", "Toggle AI Assistant"),

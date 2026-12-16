@@ -920,14 +920,64 @@ func ensureAutoPrintScript(htmlDoc string) string {
 // --- Undo state ---
 
 type undoAction struct {
-	Kind      string // "move" | "read" | "flag"
+	Kind      string // "move" | "read" | "flag" | "snooze" | "pending"
 	Label     string
 	CreatedAt time.Time
 	// For "move" (Archive, Move to folder, non-permanent Trash):
 	MoveItems []backend.UndoMoveItem
-	// For "read" / "flag":
+	// For "read" / "flag": only the mails the action changed, so PrevValue is what each of
+	// them had before (a mail already in the target state is left alone by Undo).
 	ToggleItems []backend.BatchActionItem
 	PrevValue   bool
+	// For "snooze": each mail's snooze before the action (0 = none).
+	SnoozeItems []undoSnoozeItem
+	// Pending marks the slot of an action still running: ⌘Z must not undo the action before
+	// it. prev is the undo it replaced, restored when the running action leaves none.
+	Pending bool
+	prev    *undoAction
+}
+
+// undoSnoozeItem is one mail's snooze before a snooze action.
+type undoSnoozeItem struct {
+	ID        string
+	PrevUntil int64
+}
+
+// beginUndoable puts a pending marker into the undo slot as an undoable action is dispatched
+// (UI thread).
+func (a *App) beginUndoable(label string) *undoAction {
+	prev := a.undo
+	if prev != nil && prev.Pending {
+		prev = prev.prev
+	}
+	m := &undoAction{Kind: "pending", Label: label, CreatedAt: time.Now(), Pending: true, prev: prev}
+	a.undo = m
+	return m
+}
+
+// finishUndoable replaces marker with done once its action returned; a newer action keeps the
+// slot. With nothing to undo (failure, permanent delete) the undo before it comes back.
+func (a *App) finishUndoable(marker, done *undoAction) {
+	if marker == nil || a.undo != marker {
+		return
+	}
+	if done == nil {
+		if p := marker.prev; p != nil && time.Since(p.CreatedAt) <= undoExpiry {
+			a.undo = p
+			return
+		}
+		a.undo = nil
+		return
+	}
+	a.undo = done
+}
+
+// visibleUndo is the undo the Undo bar offers (nil while none, or while an action still runs).
+func (a *App) visibleUndo() *undoAction {
+	if a.undo == nil || a.undo.Pending || time.Since(a.undo.CreatedAt) > undoExpiry {
+		return nil
+	}
+	return a.undo
 }
 
 // --- Sender aliases in the DirectAccount form ---

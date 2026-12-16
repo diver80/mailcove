@@ -515,8 +515,22 @@ func (a *App) cancelPendingSend(nonces ...string) {
 		return
 	}
 	a.popPendingSend(ps.Nonce)
-	a.restoreComposeFromBackup(ps.Restore)
+	restore := ps.Restore
+	// A compose with unsaved edits is never wiped: it asks first, and the undone mail waits.
+	a.guardComposeOpenSticky(func() { a.restoreComposeFromBackup(restore) })
 	a.toast(a.tr("Senden abgebrochen — E-Mail wieder im Editor", "Send cancelled — email restored in compose"), "info")
+}
+
+// undoNewestPendingSend cancels the most recently queued send that is not on its way yet (⌘Z
+// takes it before any mail action) and reports whether there was one.
+func (a *App) undoNewestPendingSend() bool {
+	for i := len(a.pendingSends) - 1; i >= 0; i-- {
+		if ps := a.pendingSends[i]; ps != nil && !ps.Busy {
+			a.cancelPendingSend(ps.Nonce)
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) commitPendingSend(ctx context.Context, nonces ...string) {

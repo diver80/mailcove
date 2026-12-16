@@ -209,6 +209,19 @@ func (a *App) snoozeMailsBatch(ctx context.Context, ids []string, until time.Tim
 	if len(ids) == 1 {
 		neighbor = a.neighborAfterRemoval(ids[0])
 	}
+	// Each mail's snooze before, for Undo.
+	prevUntil := make(map[string]int64, len(ids))
+	for _, m := range a.messages {
+		if idSet[m.ID] {
+			prevUntil[m.ID] = m.SnoozedUntil
+		}
+	}
+	if a.selectedMsg != nil && idSet[a.selectedMsg.ID] {
+		if _, ok := prevUntil[a.selectedMsg.ID]; !ok {
+			prevUntil[a.selectedMsg.ID] = a.selectedMsg.SnoozedUntil
+		}
+	}
+	marker := a.beginUndoable(toastText)
 	a.snoozeSeq++
 	seq := a.snoozeSeq
 	go func() {
@@ -226,7 +239,10 @@ func (a *App) snoozeMailsBatch(ctx context.Context, ids []string, until time.Tim
 			succeeded = append(succeeded, id)
 		}
 		if len(succeeded) == 0 && firstErr != nil {
-			a.emitUpdate(func() { a.toast(a.errText(firstErr), "error") })
+			a.emitUpdate(func() {
+				a.finishUndoable(marker, nil)
+				a.toast(a.errText(firstErr), "error")
+			})
 			return
 		}
 		cnt, cerr := bc.CountSnoozed(c, accID)
@@ -235,6 +251,15 @@ func (a *App) snoozeMailsBatch(ctx context.Context, ids []string, until time.Tim
 			okSet[id] = true
 		}
 		a.emitUpdate(func() {
+			undoItems := make([]undoSnoozeItem, 0, len(succeeded))
+			for _, id := range succeeded {
+				undoItems = append(undoItems, undoSnoozeItem{ID: id, PrevUntil: prevUntil[id]})
+			}
+			var done *undoAction
+			if len(undoItems) > 0 {
+				done = &undoAction{Kind: "snooze", Label: toastText, CreatedAt: time.Now(), SnoozeItems: undoItems}
+			}
+			a.finishUndoable(marker, done)
 			if cerr == nil && a.selectedAccount == accID && seq == a.snoozeSeq {
 				a.snoozedCount = cnt
 			}
@@ -270,7 +295,7 @@ func (a *App) snoozeMailsBatch(ctx context.Context, ids []string, until time.Tim
 			} else {
 				a.toast(toastText, "success")
 			}
-			a.startMessageLoad(context.Background())
+			a.refreshAfterAction(context.Background())
 		})
 	}()
 }
@@ -325,6 +350,21 @@ func (a *App) appendSnoozeMenuItems(menu *ui.Menu, ids []string, anySnoozed bool
 }
 
 // --- Inline Quick-Reply & Reader Privacy Pill & Waiting Banner -------------------------------
+
+// handOffQuickReply opens the full reply editor with the quick reply's text. The quick reply is
+// only emptied once the editor took it: a dirty compose asks first, and "Keep writing" there keeps
+// the typed quick reply.
+func (a *App) handOffQuickReply(msg *backend.MessageDetail) {
+	if msg == nil {
+		return
+	}
+	id := msg.ID
+	a.openComposeReplyGuarded(msg, a.quickReply.body, func() {
+		if a.quickReply.msgID == id {
+			a.quickReply.body = ""
+		}
+	})
+}
 
 func (a *App) resetQuickReply(msgID string) {
 	if a.quickReply.msgID == msgID {
@@ -477,17 +517,13 @@ func (a *App) SendQuickReply(ctx context.Context, msg *backend.MessageDetail) {
 	}
 	// Never send a plaintext quick reply to an encrypted email: hand off to Compose with crypto controls.
 	if detailIsEncrypted(*msg) {
-		draft := a.quickReply.body
-		a.quickReply.body = ""
-		a.OpenComposeReply(msg, draft)
+		a.handOffQuickReply(msg)
 		return
 	}
 	// If the user mentions an attachment, hand off to Compose so they can attach files before sending.
 	if m := missingAttachmentKeywordRE.FindString(bodyText); m != "" {
 		a.toast(a.trf("Anhang erwähnt („%s“) — im Antworten-Fenster kannst du Dateien anhängen.", "Attachment mentioned (“%s”) — attach files in the reply editor.", strings.TrimSpace(m)), "warning")
-		draft := a.quickReply.body
-		a.quickReply.body = ""
-		a.OpenComposeReply(msg, draft)
+		a.handOffQuickReply(msg)
 		return
 	}
 	req := a.quickReplyComposeRequest(msg, bodyText)
@@ -521,6 +557,7 @@ func (a *App) renderInlineQuickReplyCard(msg *backend.MessageDetail) {
 	if a.quickReply.msgID != msg.ID {
 		a.resetQuickReply(msg.ID)
 	}
+	c := ui.Current()
 
 	phone := a.isPhone()
 	own := a.accountAllEmails(msg.AccountID)
@@ -552,9 +589,7 @@ func (a *App) renderInlineQuickReplyCard(msg *backend.MessageDetail) {
 				popBtn.Style(s.MinHeight(40), s.Padding(8, 12))
 			}
 			popBtn.OnClick(func() {
-				draft := a.quickReply.body
-				a.quickReply.body = ""
-				a.OpenComposeReply(msg, draft)
+				a.handOffQuickReply(msg)
 				a.notifyUI()
 			})
 		})
@@ -596,6 +631,7 @@ func (a *App) renderInlineQuickReplyCard(msg *backend.MessageDetail) {
 			if !phone {
 				inp.OnShortcut(ui.Cmd, ui.KeyEnter, func() {
 					if !a.quickReply.sending && strings.TrimSpace(a.quickReply.body) != "" {
+						a.blurTextFocus(c)
 						a.SendQuickReply(context.Background(), msg)
 						a.notifyUI()
 					}
@@ -610,6 +646,7 @@ func (a *App) renderInlineQuickReplyCard(msg *backend.MessageDetail) {
 			})
 			sendBtn.OnClick(func() {
 				if !a.quickReply.sending && strings.TrimSpace(a.quickReply.body) != "" {
+					a.blurTextFocus(c)
 					a.SendQuickReply(context.Background(), msg)
 					a.notifyUI()
 				}
@@ -940,13 +977,15 @@ func (a *App) setMailListFilter(mode int) {
 		}
 	}
 	a.phone.list.Selected = nil
+	// The engine filters the whole view; until it answers, the rows on screen are filtered here.
+	a.startMessageLoad(context.Background())
 }
 
 func (a *App) visibleMessageIndices() []int {
 	if len(a.messages) == 0 {
 		return nil
 	}
-	if a.mailListFilter == 0 || a.searchActive() {
+	if a.mailListFilter == 0 {
 		out := make([]int, len(a.messages))
 		for i := range a.messages {
 			out[i] = i
