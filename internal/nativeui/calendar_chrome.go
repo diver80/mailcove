@@ -422,18 +422,18 @@ func (a *App) renderPhoneLiveMeetingBar() {
 // inviteConflicts finds visible, non-declined timed calendar events overlapping inv's time span,
 // skipping the invitation itself if it is already stored in the calendar.
 func (a *App) inviteConflicts(inv backend.CalendarEvent) []backend.CalendarEvent {
-	if inv.AllDay || strings.TrimSpace(inv.Start) == "" || strings.TrimSpace(inv.End) == "" {
+	winStart, winEnd := inviteWindow(inv)
+	if inv.AllDay || strings.TrimSpace(winStart) == "" || strings.TrimSpace(winEnd) == "" {
 		return nil
 	}
-	invStart, err := parseEventTime(inv.Start)
+	invStart, err := parseEventTime(winStart)
 	if err != nil {
 		return nil
 	}
-	invEnd, err := parseEventTime(inv.End)
+	invEnd, err := parseEventTime(winEnd)
 	if err != nil || !invEnd.After(invStart) {
 		return nil
 	}
-	invTitleNorm := strings.ToLower(strings.TrimSpace(inv.Title))
 	var conflicts []backend.CalendarEvent
 	for _, ev := range a.events {
 		if ev.AllDay || a.isCalendarHidden(ev.CalendarID) || strings.EqualFold(ev.ResponseStatus, "declined") {
@@ -452,8 +452,9 @@ func (a *App) inviteConflicts(inv backend.CalendarEvent) []backend.CalendarEvent
 				et = parsedEnd
 			}
 		}
-		// Skip the same event already imported into a calendar (same title + exact same start & end).
-		if invTitleNorm != "" && strings.ToLower(strings.TrimSpace(ev.Title)) == invTitleNorm && st.Equal(invStart) && et.Equal(invEnd) {
+		// Skip the invitation itself already in a calendar: its series (same UID), or a copy of
+		// it (e.g. a forwarded "WG:" one) at the same time.
+		if sameInviteSeries(inv, ev, invStart, invEnd, st, et) {
 			continue
 		}
 		if st.Before(invEnd) && et.After(invStart) {
@@ -471,14 +472,15 @@ func (a *App) inviteConflicts(inv backend.CalendarEvent) []backend.CalendarEvent
 // inviteFreeBusyBadge returns a pill badge indicating whether the user is free or has a
 // calendar conflict during an invitation's time window.
 func (a *App) inviteFreeBusyBadge(inv backend.CalendarEvent, t *ui.Theme) (text string, bg, fg s.Color, ok bool) {
-	if inv.AllDay || strings.TrimSpace(inv.Start) == "" || strings.TrimSpace(inv.End) == "" {
+	winStart, winEnd := inviteWindow(inv)
+	if inv.AllDay || strings.TrimSpace(winStart) == "" || strings.TrimSpace(winEnd) == "" {
 		return "", s.Color{}, s.Color{}, false
 	}
-	st, err := parseEventTime(inv.Start)
+	st, err := parseEventTime(winStart)
 	if err != nil {
 		return "", s.Color{}, s.Color{}, false
 	}
-	et, err := parseEventTime(inv.End)
+	et, err := parseEventTime(winEnd)
 	if err != nil || !et.After(st) {
 		return "", s.Color{}, s.Color{}, false
 	}

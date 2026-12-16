@@ -1359,7 +1359,24 @@ func (a *App) renderICSBanner(msg *backend.MessageDetail) {
 					})
 					if msg.ICSInvite != nil {
 						var parts []string
-						if when := formatInviteWhenLang(msg.ICSInvite.AllDay, msg.ICSInvite.Start, msg.ICSInvite.End, a.uiLang()); when != "" {
+						inv := msg.ICSInvite
+						if inv.RecurrenceRule != "" && inv.RecurrenceID == "" {
+							// A series: what repeats, the next meeting and since when, not just its first date.
+							st, _ := parseEventTime(inv.Start)
+							if rec := recurrenceSummary(inv.RecurrenceRule, st.Local(), a.uiLang()); rec != "" {
+								parts = append(parts, "↻ "+rec)
+							}
+							if inv.NextStart != "" {
+								if when := formatInviteWhenLang(inv.AllDay, inv.NextStart, inv.NextEnd, a.uiLang()); when != "" {
+									parts = append(parts, a.tr("Nächster Termin: ", "Next: ")+when)
+								}
+								if !st.IsZero() {
+									parts = append(parts, a.tr("seit ", "since ")+inviteDate(st.Local(), a.uiLang()))
+								}
+							} else if when := formatInviteWhenLang(inv.AllDay, inv.Start, inv.End, a.uiLang()); when != "" {
+								parts = append(parts, a.tr("ab ", "from ")+when)
+							}
+						} else if when := formatInviteWhenLang(inv.AllDay, inv.Start, inv.End, a.uiLang()); when != "" {
 							parts = append(parts, when)
 						}
 						if msg.ICSInvite.Location != "" {

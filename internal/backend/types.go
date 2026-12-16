@@ -420,9 +420,15 @@ type CalendarEvent struct {
 	ReadOnly    bool   `json:"readOnly,omitempty"`
 	// RecurrenceID identifies one occurrence of a recurring series ("" for single events and
 	// series masters); IsRecurring marks events that belong to a series (contract §7).
-	RecurrenceID   string          `json:"recurrenceId,omitempty"`
-	RecurrenceRule string          `json:"rrule,omitempty"`
-	IsRecurring    bool            `json:"isRecurring,omitempty"`
+	RecurrenceID   string `json:"recurrenceId,omitempty"`
+	RecurrenceRule string `json:"rrule,omitempty"`
+	IsRecurring    bool   `json:"isRecurring,omitempty"`
+	// UID is the iCalendar UID of the event's series: its occurrences and overrides share it.
+	UID string `json:"uid,omitempty"`
+	// NextStart/NextEnd (invitations to a series only): the next occurrence from now when the
+	// series began earlier, so the invitation card and its conflict check show the meeting to come.
+	NextStart      string          `json:"nextStart,omitempty"`
+	NextEnd        string          `json:"nextEnd,omitempty"`
 	Organizer      string          `json:"organizer,omitempty"` // "Name <email>" or the address
 	Attendees      []EventAttendee `json:"attendees,omitempty"`
 	ResponseStatus string          `json:"responseStatus,omitempty"` // "", "accepted", "tentative", "declined", "needsAction", "imported"

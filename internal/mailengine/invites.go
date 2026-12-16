@@ -594,6 +594,9 @@ func (e *Engine) icsInviteOf(ctx context.Context, detail backend.MessageDetail, 
 		}
 		return &ev
 	}
+	if ev.RecurrenceRule != "" && ev.RecurrenceID == "" {
+		ev.NextStart, ev.NextEnd = nextInviteOccurrence(evs, time.Now())
+	}
 	if len(ev.Attendees) == 0 {
 		var recips []backend.EventAttendee
 		for _, raw := range append(append([]string{}, detail.To...), detail.CC...) {
@@ -606,4 +609,22 @@ func (e *Engine) icsInviteOf(ctx context.Context, detail backend.MessageDetail, 
 	}
 	ev.ResponseStatus, ev.InCalendarName = e.resolveICSInviteStatus(ctx, detail.ID, rawICS, evs[0])
 	return &ev
+}
+
+// nextInviteOccurrence returns the next occurrence (still running or to come at now) of the
+// series an invitation carries, its overrides and exceptions applied, or "" when the series
+// starts later anyway or has ended.
+func nextInviteOccurrence(evs []StoredEvent, now time.Time) (start, end string) {
+	if len(evs) == 0 {
+		return "", ""
+	}
+	first := parseFlexibleEventTime(evs[0].StartISO, evs[0].StartUnix)
+	if !first.IsZero() && !first.Before(now) {
+		return "", ""
+	}
+	occ := ExpandEventsInWindow(evs, now, now.AddDate(2, 0, 0), 1)
+	if len(occ) == 0 {
+		return "", ""
+	}
+	return occ[0].Start, occ[0].End
 }
