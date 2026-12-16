@@ -199,13 +199,12 @@ func (e *Engine) SaveContact(ctx context.Context, c backend.ContactRecord) (back
 
 func (e *Engine) DeleteContact(ctx context.Context, id string) error {
 	existing, gerr := e.store.GetContact(ctx, id)
-	if err := e.store.DeleteContact(ctx, id); err != nil {
-		return err
-	}
 	if gerr == nil && strings.HasPrefix(existing.AddressBookID, "carddav:") {
-		return e.deleteCardDAVContact(ctx, existing)
+		if err := e.deleteCardDAVContact(ctx, existing); err != nil {
+			return err
+		}
 	}
-	return nil
+	return e.store.DeleteContact(ctx, id)
 }
 
 func (e *Engine) SuggestRecipients(ctx context.Context, query string, limit int) []RecipientSuggestion {
@@ -214,8 +213,28 @@ func (e *Engine) SuggestRecipients(ctx context.Context, query string, limit int)
 
 // --- vCard (.vcf) Import & Export (vCard 2.1 / 3.0 / 4.0) ---
 
+// ParsedVCard holds a parsed ContactRecord along with its vCard UID and raw source block.
+type ParsedVCard struct {
+	Contact  backend.ContactRecord
+	UID      string
+	RawVCard string
+}
+
 // ParseVCF parses one or more VCARD records from r into ContactRecords.
 func ParseVCF(r io.Reader) ([]backend.ContactRecord, error) {
+	parsed, err := ParseVCFWithMeta(r)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]backend.ContactRecord, len(parsed))
+	for i, p := range parsed {
+		out[i] = p.Contact
+	}
+	return out, nil
+}
+
+// ParseVCFWithMeta parses one or more VCARD records from r, preserving UID and raw vCard text.
+func ParseVCFWithMeta(r io.Reader) ([]ParsedVCard, error) {
 	// Unfold RFC 6350/2426 folded lines (CRLF/LF followed by single space or tab).
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
@@ -232,8 +251,10 @@ func ParseVCF(r io.Reader) ([]backend.ContactRecord, error) {
 		return nil, fmt.Errorf("vCard lesen: %w", err)
 	}
 
-	var out []backend.ContactRecord
+	var out []ParsedVCard
 	var cur *backend.ContactRecord
+	var curUID string
+	var curLines []string
 	for _, rawLine := range lines {
 		line := strings.TrimSpace(rawLine)
 		if line == "" {
@@ -242,10 +263,13 @@ func ParseVCF(r io.Reader) ([]backend.ContactRecord, error) {
 		upper := strings.ToUpper(line)
 		if upper == "BEGIN:VCARD" {
 			cur = &backend.ContactRecord{AddressBookID: LocalAddressBookID}
+			curUID = ""
+			curLines = []string{line}
 			continue
 		}
 		if upper == "END:VCARD" {
 			if cur != nil {
+				curLines = append(curLines, line)
 				if cur.DisplayName == "" {
 					cur.DisplayName = strings.TrimSpace(cur.FirstName + " " + cur.LastName)
 				}
@@ -253,15 +277,22 @@ func ParseVCF(r io.Reader) ([]backend.ContactRecord, error) {
 					cur.DisplayName = cur.Email
 				}
 				if cur.DisplayName != "" || cur.Email != "" {
-					out = append(out, *cur)
+					out = append(out, ParsedVCard{
+						Contact:  *cur,
+						UID:      curUID,
+						RawVCard: strings.Join(curLines, "\r\n") + "\r\n",
+					})
 				}
 			}
 			cur = nil
+			curUID = ""
+			curLines = nil
 			continue
 		}
 		if cur == nil {
 			continue
 		}
+		curLines = append(curLines, line)
 		colon := indexUnquotedColon(line)
 		if colon <= 0 {
 			continue
@@ -283,6 +314,10 @@ func ParseVCF(r io.Reader) ([]backend.ContactRecord, error) {
 		}
 
 		switch propName {
+		case "UID":
+			if curUID == "" {
+				curUID = strings.TrimSpace(unescapeVCardValue(rawVal))
+			}
 		case "FN":
 			if cur.DisplayName == "" {
 				cur.DisplayName = strings.TrimSpace(unescapeVCardValue(rawVal))
@@ -459,6 +494,124 @@ func FormatVCF(contacts []backend.ContactRecord) string {
 		}
 		b.WriteString("END:VCARD\r\n")
 	}
+	return b.String()
+}
+
+// PatchVCard updates MailCove-managed fields inside an existing raw vCard while preserving UID,
+// VERSION, and unmanaged properties (e.g. PHOTO, BDAY, CATEGORIES, X-*).
+func PatchVCard(rawVCard string, c backend.ContactRecord, uid string) string {
+	if strings.TrimSpace(rawVCard) == "" {
+		return FormatSingleVCardWithUID(c, uid)
+	}
+	scanner := bufio.NewScanner(strings.NewReader(rawVCard))
+	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	var lines []string
+	for scanner.Scan() {
+		line := strings.TrimRight(scanner.Text(), "\r")
+		if len(lines) > 0 && (strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t")) {
+			lines[len(lines)-1] += line[1:]
+		} else {
+			lines = append(lines, line)
+		}
+	}
+	var kept []string
+	hasBegin, hasVersion, hasUID := false, false, false
+	inCard := false
+	for _, rawLine := range lines {
+		line := strings.TrimSpace(rawLine)
+		if line == "" {
+			continue
+		}
+		upper := strings.ToUpper(line)
+		if upper == "BEGIN:VCARD" {
+			hasBegin = true
+			inCard = true
+			continue
+		}
+		if upper == "END:VCARD" {
+			break
+		}
+		if !inCard {
+			continue
+		}
+		colon := indexUnquotedColon(line)
+		if colon <= 0 {
+			kept = append(kept, line)
+			continue
+		}
+		propPart := line[:colon]
+		segs := strings.Split(propPart, ";")
+		propName := strings.ToUpper(strings.TrimSpace(segs[0]))
+		if dot := strings.LastIndexByte(propName, '.'); dot >= 0 {
+			propName = propName[dot+1:]
+		}
+		switch propName {
+		case "VERSION":
+			hasVersion = true
+			kept = append(kept, line)
+		case "UID":
+			hasUID = true
+			kept = append(kept, line)
+		case "FN", "N", "EMAIL", "TEL", "ORG", "TITLE", "URL", "ADR", "NOTE":
+			// Replaced with MailCove's updated fields below.
+		default:
+			kept = append(kept, line)
+		}
+	}
+	if !hasBegin {
+		return FormatSingleVCardWithUID(c, uid)
+	}
+	var b strings.Builder
+	b.WriteString("BEGIN:VCARD\r\n")
+	if !hasVersion {
+		b.WriteString("VERSION:3.0\r\n")
+	}
+	for _, ln := range kept {
+		b.WriteString(ln)
+		b.WriteString("\r\n")
+	}
+	if !hasUID && strings.TrimSpace(uid) != "" {
+		fmt.Fprintf(&b, "UID:%s\r\n", cleanVCardSingleLine(uid))
+	}
+	fn := strings.TrimSpace(c.DisplayName)
+	if fn == "" {
+		fn = strings.TrimSpace(c.FirstName + " " + c.LastName)
+	}
+	if fn == "" {
+		fn = c.Email
+	}
+	fmt.Fprintf(&b, "FN:%s\r\n", escapeVCardValue(fn))
+	if c.LastName != "" || c.FirstName != "" {
+		fmt.Fprintf(&b, "N:%s;%s;;;\r\n", escapeVCardValue(c.LastName), escapeVCardValue(c.FirstName))
+	}
+	if em := cleanVCardSingleLine(c.Email); em != "" {
+		fmt.Fprintf(&b, "EMAIL;TYPE=INTERNET:%s\r\n", em)
+	}
+	if em2 := cleanVCardSingleLine(c.SecondEmail); em2 != "" {
+		fmt.Fprintf(&b, "EMAIL;TYPE=INTERNET:%s\r\n", em2)
+	}
+	if ph := cleanVCardSingleLine(c.Phone); ph != "" {
+		fmt.Fprintf(&b, "TEL;TYPE=WORK,VOICE:%s\r\n", ph)
+	}
+	if mob := cleanVCardSingleLine(c.Mobile); mob != "" {
+		fmt.Fprintf(&b, "TEL;TYPE=CELL,VOICE:%s\r\n", mob)
+	}
+	if c.Company != "" {
+		fmt.Fprintf(&b, "ORG:%s\r\n", escapeVCardValue(c.Company))
+	}
+	if c.JobTitle != "" {
+		fmt.Fprintf(&b, "TITLE:%s\r\n", escapeVCardValue(c.JobTitle))
+	}
+	if web := cleanVCardSingleLine(c.Website); web != "" {
+		fmt.Fprintf(&b, "URL:%s\r\n", web)
+	}
+	if c.Address != "" {
+		fmt.Fprintf(&b, "ADR;TYPE=WORK:;;%s;;;;\r\n", escapeVCardValue(c.Address))
+	}
+	if c.Notes != "" {
+		fmt.Fprintf(&b, "NOTE:%s\r\n", escapeVCardValue(c.Notes))
+	}
+	b.WriteString("END:VCARD\r\n")
 	return b.String()
 }
 

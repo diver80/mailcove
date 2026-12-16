@@ -132,6 +132,26 @@ type StoredEvent struct {
 	Organizer string
 	Attendees []backend.EventAttendee
 	Sequence  int
+	// Href is the CalDAV resource path/URL as reported by the server (may differ from UID).
+	Href string
+	// RecurringEventID is the master event's external ID for Google Calendar exception instances.
+	RecurringEventID string
+	// StartTZ / EndTZ hold the IANA timezone IDs (e.g. "Europe/Berlin") for DST-safe recurrence
+	// expansion and CalDAV/Google writeback.
+	StartTZ string
+	EndTZ   string
+	// Recurrence stores the full provider recurrence list (e.g. Google RRULE + EXDATE + RDATE)
+	// so PATCH writes do not drop EXDATE/RDATE entries.
+	Recurrence []string
+}
+
+// ContactDAVMeta holds CardDAV identity and optimistic-concurrency metadata for a stored contact.
+type ContactDAVMeta struct {
+	UID        string
+	Href       string
+	ETag       string
+	RawVCard   string
+	LocalDirty bool
 }
 
 // StoredFilter represents a local OmaThunder rule executed directly on IMAP messages.
@@ -372,6 +392,52 @@ func (s *Store) migrate() error {
 			}
 		} else if strings.HasPrefix(col, "attendees_json") {
 			_, _ = s.db.Exec(`UPDATE calendars SET sync_token = '' WHERE source = 'google'`)
+		}
+	}
+	// CalDAV resource href, Google recurring exception linkage, timezones, and full recurrence list.
+	for _, col := range []string{
+		`href TEXT NOT NULL DEFAULT ''`,
+		`recurring_event_id TEXT NOT NULL DEFAULT ''`,
+		`start_tz TEXT NOT NULL DEFAULT ''`,
+		`end_tz TEXT NOT NULL DEFAULT ''`,
+		`recurrence_json TEXT NOT NULL DEFAULT ''`,
+	} {
+		if _, err := s.db.Exec(`ALTER TABLE calendar_events ADD COLUMN ` + col); err != nil {
+			if !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+				return fmt.Errorf("migrate calendar_events %s: %w", col, err)
+			}
+		} else if strings.HasPrefix(col, "recurring_event_id") {
+			_, _ = s.db.Exec(`UPDATE calendars SET sync_token = '' WHERE source = 'google'`)
+		}
+	}
+	for _, idx := range []string{
+		`CREATE INDEX IF NOT EXISTS idx_events_cal_href ON calendar_events(calendar_id, href)`,
+		`CREATE INDEX IF NOT EXISTS idx_events_cal_recid ON calendar_events(calendar_id, recurring_event_id)`,
+	} {
+		if _, err := s.db.Exec(idx); err != nil {
+			return fmt.Errorf("migrate calendar_events index: %w", err)
+		}
+	}
+	// CardDAV stable identity (uid, href, etag, raw_vcard) and local edit tracking.
+	for _, col := range []string{
+		`uid TEXT NOT NULL DEFAULT ''`,
+		`href TEXT NOT NULL DEFAULT ''`,
+		`etag TEXT NOT NULL DEFAULT ''`,
+		`raw_vcard TEXT NOT NULL DEFAULT ''`,
+		`local_dirty INTEGER NOT NULL DEFAULT 0`,
+	} {
+		if _, err := s.db.Exec(`ALTER TABLE contacts ADD COLUMN ` + col); err != nil {
+			if !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+				return fmt.Errorf("migrate contacts %s: %w", col, err)
+			}
+		}
+	}
+	for _, idx := range []string{
+		`CREATE INDEX IF NOT EXISTS idx_contacts_book_href ON contacts(address_book_id, href)`,
+		`CREATE INDEX IF NOT EXISTS idx_contacts_book_uid ON contacts(address_book_id, uid)`,
+	} {
+		if _, err := s.db.Exec(idx); err != nil {
+			return fmt.Errorf("migrate contacts index: %w", err)
 		}
 	}
 	if _, err := s.db.Exec(`ALTER TABLE messages ADD COLUMN snoozed_until INTEGER NOT NULL DEFAULT 0`); err != nil {
@@ -1342,6 +1408,9 @@ func (s *Store) UpsertCalendar(ctx context.Context, c StoredCalendar) error {
 	if c.Color == "" {
 		c.Color = "#7aa2f7"
 	}
+	if c.Source == "ical" {
+		c.ReadOnly = true
+	}
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO calendars(id, name, source, read_only, color, sync_token, etag, external_id, last_sync)
 		VALUES(?,?,?,?,?,?,?,?,?)
@@ -1427,6 +1496,19 @@ func (s *Store) DeleteCalendarsBySource(ctx context.Context, source string) erro
 	return tx.Commit()
 }
 
+const calendarEventSelectCols = `e.id, e.calendar_id, COALESCE(c.name,''), e.external_id, e.uid, e.title,
+		       e.start_iso, e.end_iso, e.start_unix, e.end_unix, e.all_day, e.location, e.description,
+		       e.rrule, e.exdates_json, e.recurrence_id, e.is_recurring, e.read_only, e.etag, e.raw_ics, e.status, e.self_response, e.reminder_min, e.organizer, e.attendees_json, e.sequence,
+		       e.href, e.recurring_event_id, e.start_tz, e.end_tz, e.recurrence_json`
+
+func recurrenceListJSON(rec []string) string {
+	if len(rec) == 0 {
+		return ""
+	}
+	b, _ := json.Marshal(rec)
+	return string(b)
+}
+
 func (s *Store) UpsertEvent(ctx context.Context, e StoredEvent) error {
 	exJSON, _ := json.Marshal(nonNilStrings(e.ExDates))
 	if e.Status == "" {
@@ -1436,9 +1518,12 @@ func (s *Store) UpsertEvent(ctx context.Context, e StoredEvent) error {
 		INSERT INTO calendar_events(
 			id, calendar_id, external_id, uid, title, start_iso, end_iso, start_unix, end_unix,
 			all_day, location, description, rrule, exdates_json, recurrence_id, is_recurring,
-			read_only, etag, raw_ics, status, self_response, reminder_min, organizer, attendees_json, sequence
-		) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+			read_only, etag, raw_ics, status, self_response, reminder_min, organizer, attendees_json, sequence,
+			href, recurring_event_id, start_tz, end_tz, recurrence_json
+		) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
+			external_id=excluded.external_id,
+			uid=excluded.uid,
 			title=excluded.title,
 			start_iso=excluded.start_iso,
 			end_iso=excluded.end_iso,
@@ -1459,10 +1544,16 @@ func (s *Store) UpsertEvent(ctx context.Context, e StoredEvent) error {
 			reminder_min=excluded.reminder_min,
 			organizer=excluded.organizer,
 			attendees_json=excluded.attendees_json,
-			sequence=excluded.sequence`,
+			sequence=excluded.sequence,
+			href=excluded.href,
+			recurring_event_id=excluded.recurring_event_id,
+			start_tz=excluded.start_tz,
+			end_tz=excluded.end_tz,
+			recurrence_json=excluded.recurrence_json`,
 		e.ID, e.CalendarID, e.ExternalID, e.UID, e.Title, e.StartISO, e.EndISO, e.StartUnix, e.EndUnix,
 		boolInt(e.AllDay), e.Location, e.Description, e.RRule, string(exJSON), e.RecurrenceID,
 		boolInt(e.IsRecurring), boolInt(e.ReadOnly), e.ETag, e.RawICS, e.Status, e.SelfResponse, e.ReminderMin, e.Organizer, attendeesJSON(e.Attendees), e.Sequence,
+		e.Href, e.RecurringEventID, e.StartTZ, e.EndTZ, recurrenceListJSON(e.Recurrence),
 	)
 	return err
 }
@@ -1486,11 +1577,13 @@ func (s *Store) ReplaceCalendarEvents(ctx context.Context, calendarID string, ev
 			INSERT OR REPLACE INTO calendar_events(
 				id, calendar_id, external_id, uid, title, start_iso, end_iso, start_unix, end_unix,
 				all_day, location, description, rrule, exdates_json, recurrence_id, is_recurring,
-				read_only, etag, raw_ics, status, self_response, reminder_min, organizer, attendees_json, sequence
-			) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+				read_only, etag, raw_ics, status, self_response, reminder_min, organizer, attendees_json, sequence,
+				href, recurring_event_id, start_tz, end_tz, recurrence_json
+			) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			e.ID, e.CalendarID, e.ExternalID, e.UID, e.Title, e.StartISO, e.EndISO, e.StartUnix, e.EndUnix,
 			boolInt(e.AllDay), e.Location, e.Description, e.RRule, string(exJSON), e.RecurrenceID,
 			boolInt(e.IsRecurring), boolInt(e.ReadOnly), e.ETag, e.RawICS, e.Status, e.SelfResponse, e.ReminderMin, e.Organizer, attendeesJSON(e.Attendees), e.Sequence,
+			e.Href, e.RecurringEventID, e.StartTZ, e.EndTZ, recurrenceListJSON(e.Recurrence),
 		)
 		if err != nil {
 			return err
@@ -1499,13 +1592,122 @@ func (s *Store) ReplaceCalendarEvents(ctx context.Context, calendarID string, ev
 	return tx.Commit()
 }
 
+// UpdateCalendarResourceMeta propagates the latest CalDAV href, ETag, and raw_ics across all
+// sibling rows (master + RECURRENCE-ID overrides) sharing the same CalDAV resource.
+func (s *Store) UpdateCalendarResourceMeta(ctx context.Context, calendarID, href, uid, etag, rawICS string) error {
+	if href != "" {
+		_, err := s.db.ExecContext(ctx,
+			`UPDATE calendar_events SET etag=?, raw_ics=?, href=? WHERE calendar_id=? AND (href=? OR (href='' AND uid=? AND uid!=''))`,
+			etag, rawICS, href, calendarID, href, uid)
+		return err
+	}
+	if uid != "" {
+		_, err := s.db.ExecContext(ctx,
+			`UPDATE calendar_events SET etag=?, raw_ics=? WHERE calendar_id=? AND uid=?`,
+			etag, rawICS, calendarID, uid)
+		return err
+	}
+	return nil
+}
+
+// ReplaceCalendarResourceEvents atomically replaces all cached rows for one CalDAV resource
+// (identified by href or uid), e.g. after refetching on 412 Precondition Failed.
+func (s *Store) ReplaceCalendarResourceEvents(ctx context.Context, calendarID, href, uid string, events []StoredEvent) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	switch {
+	case href != "" && uid != "":
+		if _, err := tx.ExecContext(ctx, `DELETE FROM calendar_events WHERE calendar_id=? AND (href=? OR (href='' AND uid=?))`, calendarID, href, uid); err != nil {
+			return err
+		}
+	case href != "":
+		if _, err := tx.ExecContext(ctx, `DELETE FROM calendar_events WHERE calendar_id=? AND href=?`, calendarID, href); err != nil {
+			return err
+		}
+	case uid != "":
+		if _, err := tx.ExecContext(ctx, `DELETE FROM calendar_events WHERE calendar_id=? AND uid=?`, calendarID, uid); err != nil {
+			return err
+		}
+	}
+	for _, e := range events {
+		e.CalendarID = calendarID
+		exJSON, _ := json.Marshal(nonNilStrings(e.ExDates))
+		if e.Status == "" {
+			e.Status = "confirmed"
+		}
+		_, err := tx.ExecContext(ctx, `
+			INSERT OR REPLACE INTO calendar_events(
+				id, calendar_id, external_id, uid, title, start_iso, end_iso, start_unix, end_unix,
+				all_day, location, description, rrule, exdates_json, recurrence_id, is_recurring,
+				read_only, etag, raw_ics, status, self_response, reminder_min, organizer, attendees_json, sequence,
+				href, recurring_event_id, start_tz, end_tz, recurrence_json
+			) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			e.ID, e.CalendarID, e.ExternalID, e.UID, e.Title, e.StartISO, e.EndISO, e.StartUnix, e.EndUnix,
+			boolInt(e.AllDay), e.Location, e.Description, e.RRule, string(exJSON), e.RecurrenceID,
+			boolInt(e.IsRecurring), boolInt(e.ReadOnly), e.ETag, e.RawICS, e.Status, e.SelfResponse, e.ReminderMin, e.Organizer, attendeesJSON(e.Attendees), e.Sequence,
+			e.Href, e.RecurringEventID, e.StartTZ, e.EndTZ, recurrenceListJSON(e.Recurrence),
+		)
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// DeleteCalendarResourceEvents removes all cached rows for one CalDAV resource (master + overrides).
+func (s *Store) DeleteCalendarResourceEvents(ctx context.Context, calendarID, href, uid, eventID string) error {
+	switch {
+	case href != "":
+		_, err := s.db.ExecContext(ctx, `DELETE FROM calendar_events WHERE calendar_id=? AND (href=? OR id=?)`, calendarID, href, eventID)
+		return err
+	case uid != "":
+		_, err := s.db.ExecContext(ctx, `DELETE FROM calendar_events WHERE calendar_id=? AND (uid=? OR id=?)`, calendarID, uid, eventID)
+		return err
+	default:
+		return s.DeleteEvent(ctx, calendarID, eventID)
+	}
+}
+
+// DeleteEventAndChildren removes an event and any recurring exception rows whose recurring_event_id
+// matches externalID (e.g. when a Google Calendar recurring master series is cancelled).
+func (s *Store) DeleteEventAndChildren(ctx context.Context, calendarID, eventID, externalID string) error {
+	if externalID != "" {
+		_, err := s.db.ExecContext(ctx, `DELETE FROM calendar_events WHERE calendar_id=? AND (id=? OR external_id=? OR recurring_event_id=?)`, calendarID, eventID, externalID, externalID)
+		return err
+	}
+	return s.DeleteEvent(ctx, calendarID, eventID)
+}
+
+// FindCalendarMasterEvent returns the master (recurrence_id = ”) row for a CalDAV resource.
+func (s *Store) FindCalendarMasterEvent(ctx context.Context, calendarID, href, uid string) (StoredEvent, error) {
+	if href != "" {
+		row := s.db.QueryRowContext(ctx, `
+			SELECT `+calendarEventSelectCols+`
+			FROM calendar_events e LEFT JOIN calendars c ON c.id = e.calendar_id
+			WHERE e.calendar_id=? AND e.href=? AND e.recurrence_id='' LIMIT 1`, calendarID, href)
+		if ev, err := scanStoredEvent(row); err == nil {
+			return ev, nil
+		}
+	}
+	if uid != "" {
+		row := s.db.QueryRowContext(ctx, `
+			SELECT `+calendarEventSelectCols+`
+			FROM calendar_events e LEFT JOIN calendars c ON c.id = e.calendar_id
+			WHERE e.calendar_id=? AND e.uid=? AND e.recurrence_id='' LIMIT 1`, calendarID, uid)
+		return scanStoredEvent(row)
+	}
+	return StoredEvent{}, sql.ErrNoRows
+}
+
 func (s *Store) GetEvent(ctx context.Context, calendarID, eventID string) (StoredEvent, error) {
 	row := s.db.QueryRowContext(ctx, `
-		SELECT e.id, e.calendar_id, COALESCE(c.name,''), e.external_id, e.uid, e.title,
-		       e.start_iso, e.end_iso, e.start_unix, e.end_unix, e.all_day, e.location, e.description,
-		       e.rrule, e.exdates_json, e.recurrence_id, e.is_recurring, e.read_only, e.etag, e.raw_ics, e.status, e.self_response, e.reminder_min, e.organizer, e.attendees_json, e.sequence
+		SELECT `+calendarEventSelectCols+`
 		FROM calendar_events e LEFT JOIN calendars c ON c.id = e.calendar_id
-		WHERE e.calendar_id=? AND (e.id=? OR e.external_id=?)`, calendarID, eventID, eventID)
+		WHERE e.calendar_id=? AND (e.id=? OR e.external_id=?)
+		ORDER BY CASE WHEN e.id=? THEN 0 WHEN e.recurrence_id='' THEN 1 ELSE 2 END LIMIT 1`, calendarID, eventID, eventID, eventID)
 	return scanStoredEvent(row)
 }
 
@@ -1516,11 +1718,9 @@ func (s *Store) DeleteEvent(ctx context.Context, calendarID, eventID string) err
 
 func (s *Store) ListRawEvents(ctx context.Context, calendarIDs []string) ([]StoredEvent, error) {
 	q := `
-		SELECT e.id, e.calendar_id, COALESCE(c.name,''), e.external_id, e.uid, e.title,
-		       e.start_iso, e.end_iso, e.start_unix, e.end_unix, e.all_day, e.location, e.description,
-		       e.rrule, e.exdates_json, e.recurrence_id, e.is_recurring, e.read_only, e.etag, e.raw_ics, e.status, e.self_response, e.reminder_min, e.organizer, e.attendees_json, e.sequence
+		SELECT ` + calendarEventSelectCols + `
 		FROM calendar_events e LEFT JOIN calendars c ON c.id = e.calendar_id
-		WHERE e.status != 'cancelled'`
+		WHERE (e.status != 'cancelled' OR (e.recurring_event_id != '' AND e.recurrence_id != ''))`
 	var args []any
 	if len(calendarIDs) > 0 {
 		ph := make([]string, len(calendarIDs))
@@ -1553,9 +1753,7 @@ func (s *Store) FindEventsByUIDOrMatch(ctx context.Context, uid, title string, s
 	uid = strings.TrimSpace(uid)
 	if uid != "" {
 		rows, err := s.db.QueryContext(ctx, `
-			SELECT e.id, e.calendar_id, COALESCE(c.name,''), e.external_id, e.uid, e.title,
-			       e.start_iso, e.end_iso, e.start_unix, e.end_unix, e.all_day, e.location, e.description,
-			       e.rrule, e.exdates_json, e.recurrence_id, e.is_recurring, e.read_only, e.etag, e.raw_ics, e.status, e.self_response, e.reminder_min, e.organizer, e.attendees_json, e.sequence
+			SELECT `+calendarEventSelectCols+`
 			FROM calendar_events e LEFT JOIN calendars c ON c.id = e.calendar_id
 			WHERE e.status != 'cancelled' AND e.uid != '' AND lower(e.uid) = lower(?)`, uid)
 		if err != nil {
@@ -1577,9 +1775,7 @@ func (s *Store) FindEventsByUIDOrMatch(ctx context.Context, uid, title string, s
 		return nil, nil
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT e.id, e.calendar_id, COALESCE(c.name,''), e.external_id, e.uid, e.title,
-		       e.start_iso, e.end_iso, e.start_unix, e.end_unix, e.all_day, e.location, e.description,
-		       e.rrule, e.exdates_json, e.recurrence_id, e.is_recurring, e.read_only, e.etag, e.raw_ics, e.status, e.self_response, e.reminder_min, e.organizer, e.attendees_json, e.sequence
+		SELECT `+calendarEventSelectCols+`
 		FROM calendar_events e LEFT JOIN calendars c ON c.id = e.calendar_id
 		WHERE e.status != 'cancelled' AND lower(trim(e.title)) = lower(trim(?)) AND abs(e.start_unix - ?) <= 120`, title, startUnix)
 	if err != nil {
@@ -1646,13 +1842,14 @@ func attendeesJSON(atts []backend.EventAttendee) string {
 
 func scanStoredEvent(row interface{ Scan(dest ...any) error }) (StoredEvent, error) {
 	var e StoredEvent
-	var exJSON, attJSON string
+	var exJSON, attJSON, recJSON string
 	var allDay, isRec, ro int
 	err := row.Scan(
 		&e.ID, &e.CalendarID, &e.CalendarName, &e.ExternalID, &e.UID, &e.Title,
 		&e.StartISO, &e.EndISO, &e.StartUnix, &e.EndUnix, &allDay, &e.Location, &e.Description,
 		&e.RRule, &exJSON, &e.RecurrenceID, &isRec, &ro, &e.ETag, &e.RawICS, &e.Status, &e.SelfResponse, &e.ReminderMin,
 		&e.Organizer, &attJSON, &e.Sequence,
+		&e.Href, &e.RecurringEventID, &e.StartTZ, &e.EndTZ, &recJSON,
 	)
 	if err != nil {
 		return StoredEvent{}, err
@@ -1663,6 +1860,9 @@ func scanStoredEvent(row interface{ Scan(dest ...any) error }) (StoredEvent, err
 	_ = json.Unmarshal([]byte(exJSON), &e.ExDates)
 	if attJSON != "" {
 		_ = json.Unmarshal([]byte(attJSON), &e.Attendees)
+	}
+	if recJSON != "" {
+		_ = json.Unmarshal([]byte(recJSON), &e.Recurrence)
 	}
 	return e, nil
 }
@@ -1760,7 +1960,9 @@ func (s *Store) UpsertContact(ctx context.Context, req backend.ContactUpsertRequ
 			found = true
 		}
 	} else if c.Email != "" {
-		row := s.db.QueryRowContext(ctx, `SELECT id, address_book_id, display_name, first_name, last_name, email, second_email, phone, mobile, company, job_title, website, address, notes FROM contacts WHERE lower(email)=lower(?) LIMIT 1`, c.Email)
+		// Scope email matching strictly to the same address book so remote books never hijack
+		// or merge pre-existing local contacts.
+		row := s.db.QueryRowContext(ctx, `SELECT id, address_book_id, display_name, first_name, last_name, email, second_email, phone, mobile, company, job_title, website, address, notes FROM contacts WHERE address_book_id=? AND lower(email)=lower(?) LIMIT 1`, c.AddressBookID, c.Email)
 		if err := row.Scan(&existing.ID, &existing.AddressBookID, &existing.DisplayName, &existing.FirstName, &existing.LastName, &existing.Email, &existing.SecondEmail, &existing.Phone, &existing.Mobile, &existing.Company, &existing.JobTitle, &existing.Website, &existing.Address, &existing.Notes); err == nil {
 			found = true
 		}
@@ -1769,6 +1971,7 @@ func (s *Store) UpsertContact(ctx context.Context, req backend.ContactUpsertRequ
 	if found {
 		action = "enriched"
 		c.ID = existing.ID
+		c.AddressBookID = existing.AddressBookID
 		c.DisplayName = keepOrFill(existing.DisplayName, c.DisplayName)
 		c.FirstName = keepOrFill(existing.FirstName, c.FirstName)
 		c.LastName = keepOrFill(existing.LastName, c.LastName)
@@ -1784,15 +1987,180 @@ func (s *Store) UpsertContact(ctx context.Context, req backend.ContactUpsertRequ
 	} else if c.ID == "" {
 		c.ID = "ct-" + randomHex(8)
 	}
+	now := time.Now().UTC().Format(time.RFC3339)
 	_, err := s.db.ExecContext(ctx, `
-		INSERT OR REPLACE INTO contacts(
+		INSERT INTO contacts(
 			id, address_book_id, display_name, first_name, last_name, email, second_email,
 			phone, mobile, company, job_title, website, address, notes, updated_at
-		) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET
+			address_book_id=excluded.address_book_id,
+			display_name=excluded.display_name,
+			first_name=excluded.first_name,
+			last_name=excluded.last_name,
+			email=excluded.email,
+			second_email=excluded.second_email,
+			phone=excluded.phone,
+			mobile=excluded.mobile,
+			company=excluded.company,
+			job_title=excluded.job_title,
+			website=excluded.website,
+			address=excluded.address,
+			notes=excluded.notes,
+			updated_at=excluded.updated_at`,
 		c.ID, c.AddressBookID, c.DisplayName, c.FirstName, c.LastName, c.Email, c.SecondEmail,
-		c.Phone, c.Mobile, c.Company, c.JobTitle, c.Website, c.Address, c.Notes, time.Now().UTC().Format(time.RFC3339),
+		c.Phone, c.Mobile, c.Company, c.JobTitle, c.Website, c.Address, c.Notes, now,
 	)
 	return c, action, err
+}
+
+// GetContactDAVMeta returns the stored CardDAV identity and concurrency metadata for contact id.
+func (s *Store) GetContactDAVMeta(ctx context.Context, id string) (ContactDAVMeta, error) {
+	var m ContactDAVMeta
+	var dirty int
+	err := s.db.QueryRowContext(ctx, `SELECT uid, href, etag, raw_vcard, local_dirty FROM contacts WHERE id=?`, id).
+		Scan(&m.UID, &m.Href, &m.ETag, &m.RawVCard, &dirty)
+	m.LocalDirty = dirty != 0
+	return m, err
+}
+
+// SetContactDAVMeta updates CardDAV identity and concurrency metadata for contact id.
+func (s *Store) SetContactDAVMeta(ctx context.Context, id string, meta ContactDAVMeta) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE contacts SET uid=?, href=?, etag=?, raw_vcard=?, local_dirty=? WHERE id=?`,
+		meta.UID, meta.Href, meta.ETag, meta.RawVCard, boolInt(meta.LocalDirty), id)
+	return err
+}
+
+// SetContactLocalDirty marks or clears the pending-local-edit flag for contact id.
+func (s *Store) SetContactLocalDirty(ctx context.Context, id string, dirty bool) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE contacts SET local_dirty=? WHERE id=?`, boolInt(dirty), id)
+	return err
+}
+
+// SyncCardDAVContact applies a remotely fetched CardDAV contact strictly within bookID.
+// Matching keys are (bookID, href) first, then (bookID, uid), and never cross address books.
+// Remote values win unless a local edit is pending against the exact same unchanged ETag.
+func (s *Store) SyncCardDAVContact(ctx context.Context, bookID string, remote CardDAVContact) (backend.ContactRecord, error) {
+	c := remote.Contact
+	c.AddressBookID = bookID
+	c.DisplayName = cleanContactName(c.DisplayName)
+	c.Email = strings.TrimSpace(c.Email)
+	c.SecondEmail = strings.TrimSpace(c.SecondEmail)
+	c.FirstName = strings.TrimSpace(c.FirstName)
+	c.LastName = strings.TrimSpace(c.LastName)
+	if c.DisplayName == "" {
+		c.DisplayName = strings.TrimSpace(c.FirstName + " " + c.LastName)
+	}
+	if c.DisplayName == "" {
+		c.DisplayName = c.Email
+	}
+
+	var existingID, existingETag string
+	var existingDirty int
+	var found bool
+	if remote.Href != "" {
+		if err := s.db.QueryRowContext(ctx,
+			`SELECT id, etag, local_dirty FROM contacts WHERE address_book_id=? AND href=? LIMIT 1`,
+			bookID, remote.Href).Scan(&existingID, &existingETag, &existingDirty); err == nil {
+			found = true
+		}
+	}
+	if !found && remote.UID != "" {
+		if err := s.db.QueryRowContext(ctx,
+			`SELECT id, etag, local_dirty FROM contacts WHERE address_book_id=? AND uid=? LIMIT 1`,
+			bookID, remote.UID).Scan(&existingID, &existingETag, &existingDirty); err == nil {
+			found = true
+		}
+	}
+	if !found && c.Email != "" {
+		// Legacy upgrade fallback: only match rows inside the SAME CardDAV book that have no href/uid yet.
+		if err := s.db.QueryRowContext(ctx,
+			`SELECT id, etag, local_dirty FROM contacts WHERE address_book_id=? AND href='' AND uid='' AND lower(email)=lower(?) LIMIT 1`,
+			bookID, c.Email).Scan(&existingID, &existingETag, &existingDirty); err == nil {
+			found = true
+		}
+	}
+
+	if found {
+		c.ID = existingID
+		// Preserve pending local edit only when server ETag has not changed.
+		if existingDirty != 0 && existingETag != "" && remote.ETag == existingETag {
+			kept, err := s.GetContact(ctx, existingID)
+			if err == nil {
+				return kept, nil
+			}
+		}
+	} else {
+		c.ID = "ct-" + randomHex(8)
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO contacts(
+			id, address_book_id, display_name, first_name, last_name, email, second_email,
+			phone, mobile, company, job_title, website, address, notes, updated_at,
+			uid, href, etag, raw_vcard, local_dirty
+		) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)
+		ON CONFLICT(id) DO UPDATE SET
+			address_book_id=excluded.address_book_id,
+			display_name=excluded.display_name,
+			first_name=excluded.first_name,
+			last_name=excluded.last_name,
+			email=excluded.email,
+			second_email=excluded.second_email,
+			phone=excluded.phone,
+			mobile=excluded.mobile,
+			company=excluded.company,
+			job_title=excluded.job_title,
+			website=excluded.website,
+			address=excluded.address,
+			notes=excluded.notes,
+			updated_at=excluded.updated_at,
+			uid=excluded.uid,
+			href=excluded.href,
+			etag=excluded.etag,
+			raw_vcard=excluded.raw_vcard,
+			local_dirty=0`,
+		c.ID, bookID, c.DisplayName, c.FirstName, c.LastName, c.Email, c.SecondEmail,
+		strings.TrimSpace(c.Phone), strings.TrimSpace(c.Mobile), strings.TrimSpace(c.Company),
+		strings.TrimSpace(c.JobTitle), strings.TrimSpace(c.Website), strings.TrimSpace(c.Address),
+		strings.TrimSpace(c.Notes), now,
+		remote.UID, remote.Href, remote.ETag, remote.RawVCard,
+	)
+	return c, err
+}
+
+// UpdateContactFromRemote overwrites contact id with the latest remote CardDAV version (e.g. after 412 conflict).
+func (s *Store) UpdateContactFromRemote(ctx context.Context, id, bookID string, remote CardDAVContact) (backend.ContactRecord, error) {
+	c := remote.Contact
+	c.ID = id
+	c.AddressBookID = bookID
+	c.DisplayName = cleanContactName(c.DisplayName)
+	c.Email = strings.TrimSpace(c.Email)
+	c.SecondEmail = strings.TrimSpace(c.SecondEmail)
+	c.FirstName = strings.TrimSpace(c.FirstName)
+	c.LastName = strings.TrimSpace(c.LastName)
+	if c.DisplayName == "" {
+		c.DisplayName = strings.TrimSpace(c.FirstName + " " + c.LastName)
+	}
+	if c.DisplayName == "" {
+		c.DisplayName = c.Email
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE contacts SET
+			display_name=?, first_name=?, last_name=?, email=?, second_email=?,
+			phone=?, mobile=?, company=?, job_title=?, website=?, address=?, notes=?,
+			updated_at=?, uid=?, href=?, etag=?, raw_vcard=?, local_dirty=0
+		WHERE id=?`,
+		c.DisplayName, c.FirstName, c.LastName, c.Email, c.SecondEmail,
+		strings.TrimSpace(c.Phone), strings.TrimSpace(c.Mobile), strings.TrimSpace(c.Company),
+		strings.TrimSpace(c.JobTitle), strings.TrimSpace(c.Website), strings.TrimSpace(c.Address),
+		strings.TrimSpace(c.Notes), now,
+		remote.UID, remote.Href, remote.ETag, remote.RawVCard, id,
+	)
+	return c, err
 }
 
 func keepOrFill(existing, incoming string) string {

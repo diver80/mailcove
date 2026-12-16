@@ -1,7 +1,6 @@
 package mailengine
 
 import (
-	"bytes"
 	"context"
 	"encoding/xml"
 	"fmt"
@@ -14,6 +13,20 @@ import (
 	"github.com/diver80/mailcove/internal/backend"
 	"github.com/diver80/mailcove/internal/config"
 )
+
+// CardDAVContact holds a parsed vCard contact along with its CardDAV resource identity.
+type CardDAVContact struct {
+	Contact  backend.ContactRecord
+	UID      string
+	Href     string
+	ETag     string
+	RawVCard string
+}
+
+func davPropStatOK(status string) bool {
+	s := strings.TrimSpace(status)
+	return s == "" || strings.Contains(s, " 200") || strings.HasPrefix(s, "200")
+}
 
 type davMultistatus struct {
 	Responses []davResponse `xml:"response"`
@@ -106,22 +119,34 @@ func FetchCalDAVEvents(ctx context.Context, hc *http.Client, calID, calName, cal
 	}
 	var out []StoredEvent
 	for _, r := range ms.Responses {
+		href := strings.TrimSpace(r.Href)
+		var etag, ics string
 		for _, ps := range r.PropStats {
-			ics := strings.TrimSpace(ps.Prop.CalendarData)
-			if ics == "" {
+			if !davPropStatOK(ps.Status) {
 				continue
 			}
-			evs, perr := ParseICS(calID, calName, false, strings.NewReader(ics))
-			if perr != nil {
-				continue
+			if et := strings.TrimSpace(ps.Prop.ETag); et != "" && etag == "" {
+				etag = et
 			}
-			for i := range evs {
-				evs[i].ETag = strings.Trim(ps.Prop.ETag, `"`)
-				if evs[i].ExternalID == "" {
-					evs[i].ExternalID = r.Href
-				}
-				out = append(out, evs[i])
+			if cd := strings.TrimSpace(ps.Prop.CalendarData); cd != "" && ics == "" {
+				ics = cd
 			}
+		}
+		if ics == "" {
+			continue
+		}
+		evs, perr := ParseICS(calID, calName, false, strings.NewReader(ics))
+		if perr != nil {
+			continue
+		}
+		for i := range evs {
+			evs[i].ETag = etag
+			evs[i].Href = href
+			evs[i].RawICS = ics
+			if evs[i].ExternalID == "" {
+				evs[i].ExternalID = href
+			}
+			out = append(out, evs[i])
 		}
 	}
 	return out, nil
@@ -130,6 +155,20 @@ func FetchCalDAVEvents(ctx context.Context, hc *http.Client, calID, calName, cal
 // FetchCardDAVContacts executes a CardDAV addressbook-query REPORT against bookURL and returns
 // the parsed contact records.
 func FetchCardDAVContacts(ctx context.Context, hc *http.Client, bookURL, username, password string, allowLoopback bool) ([]backend.ContactRecord, error) {
+	items, err := FetchCardDAVContactsWithMeta(ctx, hc, bookURL, username, password, allowLoopback)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]backend.ContactRecord, len(items))
+	for i, it := range items {
+		out[i] = it.Contact
+	}
+	return out, nil
+}
+
+// FetchCardDAVContactsWithMeta executes a CardDAV addressbook-query REPORT against bookURL and
+// returns parsed contacts together with each resource's href, ETag, UID, and raw vCard.
+func FetchCardDAVContactsWithMeta(ctx context.Context, hc *http.Client, bookURL, username, password string, allowLoopback bool) ([]CardDAVContact, error) {
 	safeURL, err := validateDAVURL(bookURL, allowLoopback)
 	if err != nil {
 		return nil, err
@@ -171,19 +210,43 @@ func FetchCardDAVContacts(ctx context.Context, hc *http.Client, bookURL, usernam
 	if err := xml.Unmarshal(raw, &ms); err != nil {
 		return nil, fmt.Errorf("CardDAV XML-Antwort nicht lesbar: %w", err)
 	}
-	var combined bytes.Buffer
+	var out []CardDAVContact
 	for _, r := range ms.Responses {
+		href := strings.TrimSpace(r.Href)
+		var etag, addrData string
 		for _, ps := range r.PropStats {
-			if vd := strings.TrimSpace(ps.Prop.AddressData); vd != "" {
-				combined.WriteString(vd)
-				combined.WriteString("\n")
+			if !davPropStatOK(ps.Status) {
+				continue
+			}
+			if et := strings.TrimSpace(ps.Prop.ETag); et != "" && etag == "" {
+				etag = et
+			}
+			if vd := strings.TrimSpace(ps.Prop.AddressData); vd != "" && addrData == "" {
+				addrData = vd
 			}
 		}
+		if addrData == "" {
+			continue
+		}
+		parsed, perr := ParseVCFWithMeta(strings.NewReader(addrData))
+		if perr != nil {
+			continue
+		}
+		for _, pv := range parsed {
+			rawCard := pv.RawVCard
+			if len(parsed) == 1 {
+				rawCard = addrData
+			}
+			out = append(out, CardDAVContact{
+				Contact:  pv.Contact,
+				UID:      pv.UID,
+				Href:     href,
+				ETag:     etag,
+				RawVCard: rawCard,
+			})
+		}
 	}
-	if combined.Len() == 0 {
-		return nil, nil
-	}
-	return ParseVCF(bytes.NewReader(combined.Bytes()))
+	return out, nil
 }
 
 // AddCalDAVAccount saves a CalDAV calendar subscription (password stored in secretstore) and syncs it immediately.
@@ -252,7 +315,7 @@ func (e *Engine) AddCardDAVAccount(ctx context.Context, name, rawURL, username, 
 		name = "CardDAV"
 	}
 	id := "carddav-" + randomHex(6)
-	contacts, err := FetchCardDAVContacts(ctx, nil, safeURL, username, password, e.allowLoopbackICal)
+	contacts, err := FetchCardDAVContactsWithMeta(ctx, nil, safeURL, username, password, e.allowLoopbackICal)
 	if err != nil {
 		return 0, err
 	}
@@ -274,9 +337,9 @@ func (e *Engine) AddCardDAVAccount(ctx context.Context, name, rawURL, username, 
 		return 0, err
 	}
 	imported := 0
+	bookID := "carddav:" + id
 	for _, ct := range contacts {
-		ct.AddressBookID = "carddav:" + id
-		if _, _, serr := e.store.UpsertContact(ctx, backend.ContactUpsertRequest{Contact: ct, AddressBookID: ct.AddressBookID}); serr == nil {
+		if _, serr := e.store.SyncCardDAVContact(ctx, bookID, ct); serr == nil {
 			imported++
 		}
 	}
@@ -358,7 +421,7 @@ func (e *Engine) SyncAllDAV(ctx context.Context) error {
 			continue
 		}
 		pass, _ := e.secrets.Get(davPasswordKey(acc.ID))
-		cts, ferr := FetchCardDAVContacts(ctx, nil, acc.URL, acc.Username, pass, e.allowLoopbackICal)
+		cts, ferr := FetchCardDAVContactsWithMeta(ctx, nil, acc.URL, acc.Username, pass, e.allowLoopbackICal)
 		if ferr != nil {
 			if firstErr == nil {
 				firstErr = ferr
@@ -368,8 +431,7 @@ func (e *Engine) SyncAllDAV(ctx context.Context) error {
 		bookID := "carddav:" + acc.ID
 		keep := make(map[string]bool, len(cts))
 		for _, ct := range cts {
-			ct.AddressBookID = bookID
-			if saved, _, serr := e.store.UpsertContact(ctx, backend.ContactUpsertRequest{Contact: ct, AddressBookID: bookID}); serr == nil {
+			if saved, serr := e.store.SyncCardDAVContact(ctx, bookID, ct); serr == nil {
 				keep[saved.ID] = true
 			}
 		}
