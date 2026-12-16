@@ -3,6 +3,7 @@ package nativeui
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
@@ -161,6 +162,42 @@ func mustClick(t *testing.T, tt *ui.Tester, label string) {
 		t.Fatalf("click %q: %v (%v)", label, err, tt.Texts())
 	}
 	tt.Frame()
+}
+
+// androidBack is Android's back as mygo delivers it (internal/mobile/surface.go, back): Escape
+// first – it closes a dialog, compose or a selection, and lets go of a text field without
+// taking the key (escapeLeavesText) – and the Back key, which the Router takes, only when
+// nothing took Escape. The Tester does not tell whether a key was taken; what takes Escape here
+// changes the state backState sees, so an unchanged state means Escape went untaken.
+func androidBack(tt *ui.Tester, app *parityApp) {
+	before := app.backState()
+	tt.Key(0, ui.KeyEscape)
+	app.drainUI()
+	tt.Frame()
+	if app.backState() != before {
+		return
+	}
+	tt.Key(0, ui.KeyBack)
+	app.drainUI()
+	tt.Frame()
+}
+
+// backState is what Escape changes when it is taken.
+func (a *parityApp) backState() string {
+	return fmt.Sprint(a.phoneRouter().Location(), a.composeOpen, a.modalOpen(), a.selectedID, a.contacts.selectedID,
+		len(a.CheckedMessageIDs()), a.searchQuery, a.phone.search)
+}
+
+// drainUI runs the UI work queued so far (emitUpdate).
+func (a *parityApp) drainUI() {
+	for {
+		select {
+		case fn := <-a.ui:
+			fn()
+		default:
+			return
+		}
+	}
 }
 
 func longPress(tt *ui.Tester, r ui.Rect) {
@@ -426,12 +463,12 @@ func TestPhoneBackLeavesContactAndSelectionFirst(t *testing.T) {
 	if app.contacts.selectedID != "c1" || r.Query(phoneDetailQuery) != "contact" {
 		t.Fatalf("contact open: %q, query %q", app.contacts.selectedID, r.Location())
 	}
-	tt.Key(0, ui.KeyBack)
+	androidBack(tt, app)
 	swipeSettle(tt, 300*time.Millisecond)
 	if app.contacts.selectedID != "" || r.Path() != phoneRouteList {
 		t.Fatalf("back from the contact: selected %q at %q", app.contacts.selectedID, r.Location())
 	}
-	tt.Key(0, ui.KeyBack)
+	androidBack(tt, app)
 	swipeSettle(tt, 300*time.Millisecond)
 	if r.Path() != phoneRouteMailboxes {
 		t.Fatalf("second back: %q", r.Location())
@@ -450,7 +487,7 @@ func TestPhoneBackLeavesContactAndSelectionFirst(t *testing.T) {
 	if len(app.CheckedMessageIDs()) != 1 || r.Query(phoneDetailQuery) != "select" {
 		t.Fatalf("checked %v at %q", app.CheckedMessageIDs(), r.Location())
 	}
-	tt.Key(0, ui.KeyBack)
+	androidBack(tt, app)
 	swipeSettle(tt, 300*time.Millisecond)
 	if len(app.CheckedMessageIDs()) != 0 || r.Path() != phoneRouteList {
 		t.Fatalf("back with mails checked: %v at %q", app.CheckedMessageIDs(), r.Location())
@@ -732,5 +769,51 @@ func TestPhoneMailAIButtonAndViewModeSheet(t *testing.T) {
 	}
 	if _, ok := tt.Find("Mail-Kontext: Hallo"); !ok {
 		t.Fatalf("context chip expected: %v", tt.Texts())
+	}
+}
+
+// Back with a focused text field: with text in the search field Escape clears it (taken: the
+// screen stays); in an empty field Escape only lets go of it without taking the key, so the same
+// back also leaves the screen – no second back needed after the keyboard was up.
+func TestPhoneBackWithFocusedTextField(t *testing.T) {
+	app := newParityApp(t, nil, nil)
+	app.engineReady = true
+	app.setNav("recent")
+	app.messages = []backend.MessageHeader{{ID: "m1", Subject: "Mail m1", From: "Max Muster <max.muster@example.org>"}}
+	r := app.phoneRouter()
+	r.Push(phoneRouteList)
+	tt := app.phoneTester()
+	swipeSettle(tt, 300*time.Millisecond)
+	mustClick(t, tt, "Suchen")
+	swipeSettle(tt, 100*time.Millisecond)
+	ph := app.searchPlaceholder(false)
+	if !tt.Focused(ph) {
+		t.Fatalf("search field not focused: %v", tt.Texts())
+	}
+	tt.Type("rechnung")
+	app.drainUI()
+	if app.searchQuery != "rechnung" {
+		t.Fatalf("typed %q", app.searchQuery)
+	}
+
+	androidBack(tt, app)
+	swipeSettle(tt, 300*time.Millisecond)
+	if app.searchQuery != "" || r.Path() != phoneRouteList {
+		t.Fatalf("back with text: query %q at %q", app.searchQuery, r.Location())
+	}
+
+	if _, ok := tt.Find(ph); ok && !tt.Focused(ph) {
+		if err := tt.Click(ph); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	androidBack(tt, app)
+	swipeSettle(tt, 300*time.Millisecond)
+	if r.Path() != phoneRouteMailboxes {
+		t.Fatalf("back from an empty focused field should leave the list, at %q", r.Location())
+	}
+	if tt.Focused(ph) {
+		t.Fatal("the search field kept the focus")
 	}
 }

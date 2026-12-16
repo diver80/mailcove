@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/secretstore"
 )
 
 // errorCode classifies err into a contract error code (§2) or a client-side code.
@@ -44,6 +45,11 @@ func errorCode(err error) (code, detail string) {
 func localizeError(err error, lang string) string {
 	if err == nil {
 		return ""
+	}
+	if errors.Is(err, secretstore.ErrKeyringUnavailable) {
+		return trLang(lang,
+			"Schlüsselbund gesperrt oder nicht erreichbar – Passwörter können nicht gelesen werden. Bitte entsperren (unter Linux: libsecret/secret-tool und GNOME Keyring oder KWallet).",
+			"System keyring locked or unavailable – passwords cannot be read. Please unlock it (on Linux: libsecret/secret-tool and GNOME Keyring or KWallet).")
 	}
 	code, detail := errorCode(err)
 	var base string

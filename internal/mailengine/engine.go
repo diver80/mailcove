@@ -505,8 +505,23 @@ func (e *Engine) accountPasswordCtx(ctx context.Context, accountID string) (stri
 		defer cancel()
 		return e.resolveAccountSecret(tctx, acc)
 	}
-	return e.secrets.Get(e.accountSecretKey(accountID))
+	pass, err := e.secrets.Get(e.accountSecretKey(accountID))
+	if err != nil && errors.Is(err, secretstore.ErrKeyringUnavailable) {
+		return "", keyringLockedError{err}
+	}
+	return pass, err
 }
+
+// keyringLockedError is a password that cannot be read because the system keyring is locked or
+// unreachable (not a missing one): the account list shows it, in both languages, as the engine
+// knows none.
+type keyringLockedError struct{ err error }
+
+func (e keyringLockedError) Error() string {
+	return "Schlüsselbund gesperrt oder nicht erreichbar – bitte entsperren / System keyring locked or unavailable – please unlock it"
+}
+
+func (e keyringLockedError) Unwrap() error { return e.err }
 
 // resumeAccount switches a paused account on, as when an account imported from Thunderbird gets
 // its first credentials through an OAuth sign-in.

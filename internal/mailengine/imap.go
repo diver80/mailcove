@@ -24,6 +24,7 @@ import (
 	"github.com/diver80/mailcove/internal/backend"
 	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/safe"
+	"github.com/diver80/mailcove/internal/secretstore"
 	"github.com/diver80/mailcove/internal/triage"
 )
 
@@ -351,6 +352,9 @@ func (e *Engine) syncAccountIMAP(ctx context.Context, acc config.DirectAccount, 
 	pass, err := e.accountPasswordCtx(ctx, acc.ID)
 	if err != nil {
 		logAccountDiag("SYNC", "secret_err account=%s email=%s err=%s", acc.ID, acc.Email, SanitizeDiagErr(err))
+		if errors.Is(err, secretstore.ErrKeyringUnavailable) {
+			return SyncResult{AccountID: acc.ID}, err
+		}
 		return SyncResult{AccountID: acc.ID}, fmt.Errorf("kein Passwort gespeichert für %s", acc.Email)
 	}
 	c, err := dialIMAP(ctx, acc, pass, nil)

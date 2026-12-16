@@ -22,6 +22,11 @@
   },
   "linux": {
     "webview": false,
+    "depends": {
+      "deb": ["libsecret-tools"],
+      "rpm": ["/usr/bin/secret-tool"],
+      "arch": ["libsecret"]
+    },
     "categories": [
       "Office",
       "Email"
