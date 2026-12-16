@@ -25,6 +25,7 @@ import (
 	"golang.org/x/oauth2/google"
 
 	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/config"
 )
 
 const (
@@ -111,10 +112,11 @@ func (e *Engine) StartGoogleCalAuth(ctx context.Context, clientID, clientSecret 
 	}
 
 	// Persist ClientID in config right away.
-	cfg := e.loadConfig()
-	cfg.Direct.GoogleCalendar.ClientID = clientID
-	cfg.Direct.GoogleCalendar.Enabled = true
-	if err := e.saveConfig(cfg); err != nil {
+	if _, err := e.updateConfig(func(cfg *config.Config) error {
+		cfg.Direct.GoogleCalendar.ClientID = clientID
+		cfg.Direct.GoogleCalendar.Enabled = true
+		return nil
+	}); err != nil {
 		return "", fmt.Errorf("Konfiguration speichern: %w", err)
 	}
 
@@ -240,10 +242,13 @@ func (e *Engine) DisconnectGoogleCal(ctx context.Context) error {
 	_ = e.secrets.Delete(secretGCalToken)
 	_ = e.secrets.Delete(secretGCalSecret)
 	_ = e.store.DeleteCalendarsBySource(ctx, "google")
-	cfg := e.loadConfig()
-	cfg.Direct.GoogleCalendar.Enabled = false
-	cfg.Direct.GoogleCalendar.AccountEmail = ""
-	_ = e.saveConfig(cfg)
+	if _, err := e.updateConfig(func(cfg *config.Config) error {
+		cfg.Direct.GoogleCalendar.Enabled = false
+		cfg.Direct.GoogleCalendar.AccountEmail = ""
+		return nil
+	}); err != nil {
+		return err
+	}
 	e.setGCalErr("")
 	e.emitCalendarChanged()
 	return nil
@@ -376,11 +381,13 @@ func (e *Engine) SyncGoogleCalendar(ctx context.Context) error {
 	}
 
 	if primaryEmail != "" {
-		cfg := e.loadConfig()
-		if cfg.Direct.GoogleCalendar.AccountEmail != primaryEmail {
+		_, _ = e.updateConfig(func(cfg *config.Config) error {
+			if cfg.Direct.GoogleCalendar.AccountEmail == primaryEmail {
+				return errConfigNoChange
+			}
 			cfg.Direct.GoogleCalendar.AccountEmail = primaryEmail
-			_ = e.saveConfig(cfg)
-		}
+			return nil
+		})
 	}
 	e.setGCalErr("")
 	e.emitCalendarChanged()

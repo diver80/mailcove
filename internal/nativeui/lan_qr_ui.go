@@ -112,18 +112,37 @@ func (a *App) importLANPairingURI(ctx context.Context) {
 	if uri == "" || a.settings.lanBusy {
 		return
 	}
+	if a.configLoadErr != "" {
+		a.settings.lanMsg, a.settings.lanErr = a.configLoadErr, true
+		a.toast(a.tr("Übertragung abgebrochen: Konfigurationsdatei beschädigt", "Transfer aborted: configuration file corrupted"), "error")
+		return
+	}
 	curCfg, err := a.opts.ConfigLoader()
 	if err != nil {
-		curCfg = a.cfg
+		a.setConfigLoadError(err)
+		a.settings.lanMsg, a.settings.lanErr = err.Error(), true
+		a.toast(a.tr("Übertragung fehlgeschlagen: ", "Transfer failed: ")+err.Error(), "error")
+		return
 	}
+	useDefault := a.usesDefaultConfigStore()
+	saveFn := a.opts.ConfigSaver
 	a.settings.lanBusy = true
 	a.settings.lanMsg, a.settings.lanErr = a.tr("Übertrage…", "Transferring…"), false
-	go func() {
+	a.goSafe("lanImport", func() {
 		c, cancel := context.WithTimeout(ctx, 45*time.Second)
 		defer cancel()
 		merged, added, err := lansync.ImportFromPairingURI(c, uri, curCfg, secretstore.Default())
-		if err == nil && a.opts.ConfigSaver != nil {
-			err = a.opts.ConfigSaver(merged)
+		if err == nil && saveFn != nil {
+			if useDefault {
+				merged, err = config.Update(func(dst *config.Config) error {
+					*dst = merged
+					return nil
+				})
+			} else {
+				a.cfgMu.Lock()
+				err = saveFn(merged)
+				a.cfgMu.Unlock()
+			}
 		}
 		a.emitUpdate(func() {
 			a.settings.lanBusy = false
@@ -145,7 +164,7 @@ func (a *App) importLANPairingURI(ctx context.Context) {
 			}
 			a.RefreshAll(context.Background())
 		})
-	}()
+	})
 }
 
 // ScanPairingQR takes a photo of the desktop's transfer QR code with the system's camera screen

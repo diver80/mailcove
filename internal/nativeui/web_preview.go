@@ -622,16 +622,12 @@ func (a *App) SetWebPreviewAutoEnabled(enabled bool) {
 	a.cfg.App.LinkPreview.Enabled = enabled
 	a.settings.linkPreviewEnabled = enabled
 	if a.opts.ConfigSaver != nil {
-		cfg := a.cfg
-		if a.opts.ConfigLoader != nil {
-			if loaded, err := a.opts.ConfigLoader(); err == nil {
-				cfg = loaded
-			}
+		if cfg, err := a.updateConfig(func(c *config.Config) error {
+			c.App.LinkPreview.Enabled = enabled
+			return nil
+		}); err == nil {
+			a.cfg = cfg
 		}
-		cfg.App.LinkPreview.Enabled = enabled
-		cfg = config.Normalize(cfg)
-		_ = a.opts.ConfigSaver(cfg)
-		a.cfg = cfg
 	}
 
 	p := &a.preview

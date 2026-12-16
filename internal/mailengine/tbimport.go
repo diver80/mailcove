@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -290,63 +291,64 @@ func (e *Engine) ApplyThunderbirdImport(ctx context.Context, profileDir string, 
 	}
 
 	var rep TBImportReport
-	e.cfgMu.Lock()
-	cfg := e.loadConfig()
-	cfgDirty := false
+	var cfg config.Config
+	_, saveErr := e.updateConfig(func(c *config.Config) error {
+		cfgDirty := false
 
-	// 1. Accounts & Signatures
-	if opts.ImportAccounts {
-		existingKey := map[string]bool{}
-		for _, a := range cfg.Direct.Accounts {
-			existingKey[strings.ToLower(a.Email+"|"+a.IMAPHost)] = true
+		// 1. Accounts & Signatures
+		if opts.ImportAccounts {
+			existingKey := map[string]bool{}
+			for _, a := range c.Direct.Accounts {
+				existingKey[strings.ToLower(a.Email+"|"+a.IMAPHost)] = true
+			}
+			for _, a := range prev.Accounts {
+				k := strings.ToLower(a.Email + "|" + a.IMAPHost)
+				if existingKey[k] {
+					rep.AccountsSkipped++
+					continue
+				}
+				// Imported accounts start enabled=false until the user enters their password & tests connection,
+				// so MailCove doesn't hammer IMAP servers with missing credentials.
+				a.Enabled = false
+				c.Direct.Accounts = append(c.Direct.Accounts, a)
+				if !c.Mailbox.AccountEnabled(a.ID) {
+					c.Mailbox.TriageAccountIDs = append(c.Mailbox.TriageAccountIDs, a.ID)
+				}
+				existingKey[k] = true
+				cfgDirty = true
+				rep.AccountsAdded++
+				if strings.TrimSpace(a.Signature) != "" {
+					rep.SignaturesLoaded++
+				}
+			}
 		}
-		for _, a := range prev.Accounts {
-			k := strings.ToLower(a.Email + "|" + a.IMAPHost)
-			if existingKey[k] {
-				rep.AccountsSkipped++
-				continue
-			}
-			// Imported accounts start enabled=false until the user enters their password & tests connection,
-			// so MailCove doesn't hammer IMAP servers with missing credentials.
-			a.Enabled = false
-			cfg.Direct.Accounts = append(cfg.Direct.Accounts, a)
-			if !cfg.Mailbox.AccountEnabled(a.ID) {
-				cfg.Mailbox.TriageAccountIDs = append(cfg.Mailbox.TriageAccountIDs, a.ID)
-			}
-			existingKey[k] = true
-			cfgDirty = true
-			rep.AccountsAdded++
-			if strings.TrimSpace(a.Signature) != "" {
-				rep.SignaturesLoaded++
-			}
-		}
-	}
 
-	// 2. iCal Feeds
-	if opts.ImportICalFeeds {
-		existingURL := map[string]bool{}
-		for _, f := range cfg.Direct.ICalFeeds {
-			existingURL[strings.ToLower(strings.TrimSpace(f.URL))] = true
-		}
-		for _, f := range prev.ICalFeeds {
-			key := strings.ToLower(strings.TrimSpace(f.URL))
-			if key == "" || existingURL[key] {
-				rep.FeedsSkipped++
-				continue
+		// 2. iCal Feeds
+		if opts.ImportICalFeeds {
+			existingURL := map[string]bool{}
+			for _, f := range c.Direct.ICalFeeds {
+				existingURL[strings.ToLower(strings.TrimSpace(f.URL))] = true
 			}
-			cfg.Direct.ICalFeeds = append(cfg.Direct.ICalFeeds, f)
-			existingURL[key] = true
-			cfgDirty = true
-			rep.FeedsAdded++
+			for _, f := range prev.ICalFeeds {
+				key := strings.ToLower(strings.TrimSpace(f.URL))
+				if key == "" || existingURL[key] {
+					rep.FeedsSkipped++
+					continue
+				}
+				c.Direct.ICalFeeds = append(c.Direct.ICalFeeds, f)
+				existingURL[key] = true
+				cfgDirty = true
+				rep.FeedsAdded++
+			}
 		}
-	}
 
-	var saveErr error
-	if cfgDirty {
-		saveErr = e.saveConfig(cfg)
-	}
-	e.cfgMu.Unlock()
-	if saveErr != nil {
+		cfg = *c
+		if !cfgDirty {
+			return errConfigNoChange
+		}
+		return nil
+	})
+	if saveErr != nil && !errors.Is(saveErr, errConfigNoChange) {
 		return rep, fmt.Errorf("Konfiguration speichern: %w", saveErr)
 	}
 

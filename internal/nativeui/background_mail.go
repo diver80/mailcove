@@ -13,6 +13,7 @@ import (
 	"github.com/diver80/mailcove/internal/backend"
 	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/mailengine"
+	"github.com/diver80/mailcove/internal/safe"
 )
 
 // Mail while the app is not open (phones). Android pauses an app in the background, so its IMAP
@@ -109,12 +110,13 @@ func (s *desktopShell) setupBackgroundMail(ctx context.Context, opts Options) {
 		isOffline := !online
 		if !shouldRun {
 			stateMu.Unlock()
-			go applyWorkersState()
+			safe.Go("ui.workersPause", applyWorkersState)
 			s.app.emitUpdate(func() { s.app.noteNetworkOffline(isOffline) })
 			return
 		}
 		if settle > 0 {
 			resumeTimer = time.AfterFunc(settle, func() {
+				defer safe.Recover("ui.workersResumeTimer")
 				stateMu.Lock()
 				stale := timerGen != gen
 				stateMu.Unlock()
@@ -133,26 +135,26 @@ func (s *desktopShell) setupBackgroundMail(ctx context.Context, opts Options) {
 		})
 		if forceRecycle && settle > 0 {
 			// Wi-Fi <-> cellular handoff: drop dead sockets immediately; timer resumes cleanly.
-			go func() {
+			safe.Go("ui.workersRecycle", func() {
 				pauseMu.Lock()
 				pauser.SetWorkersPaused(true)
 				pauseMu.Unlock()
-			}()
+			})
 			return
 		}
 		if settle <= 0 {
-			go applyWorkersState()
+			safe.Go("ui.workersResume", applyWorkersState)
 		}
 	}
 
 	var seen func()
 	if bm, ok := opts.Direct.(backgroundMail); ok && mobile {
 		seen = func() {
-			go func() {
+			safe.Go("ui.markInboxSeen", func() {
 				c, cancel := context.WithTimeout(ctx, 10*time.Second)
 				defer cancel()
 				_ = bm.MarkInboxSeen(c)
-			}()
+			})
 		}
 	}
 
@@ -184,8 +186,13 @@ func (s *desktopShell) setupBackgroundMail(ctx context.Context, opts Options) {
 			seen()
 		}
 		if mobile {
-			// Undo-Send waits in memory only: send now, before Android may kill the app.
-			s.app.emitUpdate(s.app.FlushPendingSendsOnSuspend)
+			// Undo-Send and unsaved non-encrypted compose drafts live in memory only: move
+			// pending sends to the local outbox and force a draft auto-save before Android may
+			// kill the backgrounded app.
+			s.app.emitUpdate(func() {
+				s.app.FlushPendingSendsOnSuspend()
+				s.app.FlushComposeDraftOnSuspend()
+			})
 		}
 		reconcileWorkers(0, false)
 	}
@@ -214,7 +221,7 @@ func (s *desktopShell) setupBackgroundMail(ctx context.Context, opts Options) {
 	})
 
 	mygo.App.WhenReady(func() {
-		go func() {
+		safe.Go("ui.networkInit", func() {
 			st := mygo.Network.Status()
 			active := !mobile || mygo.App.IsActive()
 			stateMu.Lock()
@@ -228,7 +235,7 @@ func (s *desktopShell) setupBackgroundMail(ctx context.Context, opts Options) {
 				settle = 300 * time.Millisecond
 			}
 			reconcileWorkers(settle, false)
-		}()
+		})
 	})
 
 	if !mobile {
@@ -269,7 +276,12 @@ func (s *desktopShell) setupBackgroundMail(ctx context.Context, opts Options) {
 		return nil
 	}
 	background.Handle(backgroundMailTask, func(c context.Context) error {
-		err := runTask(c)
+		var err error
+		if perr := safe.Run("ui.background.task", func() {
+			err = runTask(c)
+		}); perr != nil {
+			err = perr
+		}
 		if rec, ok := opts.Direct.(backgroundRunRecorder); ok {
 			// For the settings: shows whether Android still wakes the app, and how it went.
 			_ = rec.RecordBackgroundRun(context.WithoutCancel(c), time.Now(), err)
@@ -277,11 +289,11 @@ func (s *desktopShell) setupBackgroundMail(ctx context.Context, opts Options) {
 		return err
 	})
 	mygo.App.WhenReady(func() {
-		go func() {
+		safe.Go("ui.background.schedule", func() {
 			if err := background.Schedule(ctx, backgroundMailTask, background.Options{Every: backgroundMailEvery, Network: true}); err != nil {
 				log.Printf("mailcove: background mail: %v", err)
 			}
-		}()
+		})
 	})
 }
 

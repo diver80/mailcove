@@ -38,6 +38,7 @@ import (
 	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/copilot"
 	"github.com/diver80/mailcove/internal/mailengine"
+	"github.com/diver80/mailcove/internal/safe"
 	"github.com/diver80/mailcove/internal/theme"
 	"github.com/diver80/mailcove/internal/triage"
 )
@@ -164,6 +165,12 @@ type composeState struct {
 	// composeDiscardedSeq is the compose session closed by "Verwerfen": an auto-save of it that
 	// lands later is deleted again.
 	composeDiscardedSeq uint64
+	// composeSentSeqs tracks compose sessions that were sent (immediately or via Undo-Send) so
+	// any late in-flight autosave callback deletes the orphan draft instead of leaving it behind.
+	composeSentSeqs       map[uint64]bool
+	composeAutoSaveCancel context.CancelFunc
+	composeQuitAsk        bool
+	composeQuitConfirmed  bool
 	// composeCaret is the caret (runes) the user left in the plain-text body while it read
 	// composeCaretBody; composeCaretApply moves the field's caret there in the next frame.
 	composeCaret             int
@@ -556,6 +563,12 @@ type App struct {
 	notifiedEvents map[string]bool
 	recentAlerts   []AlertItem
 
+	// Config persistence guard & load-error state.
+	cfgMu                sync.Mutex
+	configLoadErr        string
+	configQuarantinePath string
+	onConfirmQuit        func()
+
 	// Debounced reloads triggered by SSE events (safe from any goroutine).
 	msgReload *debouncer
 	calReload *debouncer
@@ -574,8 +587,8 @@ func NewApp(opts Options) *App {
 		}
 	}
 
-	cfg, err := opts.ConfigLoader()
-	if err != nil {
+	cfg, cfgLoadErr := opts.ConfigLoader()
+	if cfgLoadErr != nil {
 		cfg = config.Default()
 	}
 
@@ -628,6 +641,9 @@ func NewApp(opts Options) *App {
 	a.checkedIDs = make(map[string]bool)
 	a.lastCheckedIndex = -1
 	a.composeMDPref = cfg.App.ComposeMarkdown != nil && *cfg.App.ComposeMarkdown
+	if cfgLoadErr != nil {
+		a.setConfigLoadError(cfgLoadErr)
+	}
 	a.composeFmtBar = cfg.App.ComposeFormatBar != nil && *cfg.App.ComposeFormatBar
 	a.quickRuleAction = "trash"
 	a.agentBackend = cfg.AI.Agent.Backend
@@ -773,6 +789,7 @@ func (a *App) pickFile(req FilePickRequest, onDone func(paths []string)) {
 // goroutine; this is the only way background work may change App state.
 func (a *App) emitUpdate(fn func()) {
 	wrapped := func() {
+		defer safe.Recover("ui.emitUpdate")
 		a.batchUI(func() {
 			if fn != nil {
 				fn()
@@ -891,13 +908,13 @@ func (a *App) SetLanguage(pref string) {
 	a.langLabel = langLabelForPref(norm)
 	a.storeLang(resolved)
 
-	cfg, err := a.opts.ConfigLoader()
-	if err != nil {
-		cfg = a.cfg
+	a.cfg.Language = norm
+	if cfg, err := a.updateConfig(func(c *config.Config) error {
+		c.Language = norm
+		return nil
+	}); err == nil {
+		a.cfg = cfg
 	}
-	cfg.Language = norm
-	_ = a.opts.ConfigSaver(cfg)
-	a.cfg = cfg
 	a.languageChanged()
 }
 
@@ -970,21 +987,28 @@ func (a *App) applyThemeChoice(label string) {
 		return
 	}
 	a.themeLabel = picked.Label
-	cfg, err := a.opts.ConfigLoader()
-	if err != nil {
-		cfg = a.cfg
-	}
 	if picked.Mode == "preset" {
-		cfg.Theme.Mode = "preset"
-		cfg.Theme.Preset = picked.Name
+		a.cfg.Theme.Mode = "preset"
+		a.cfg.Theme.Preset = picked.Name
 	} else {
-		cfg.Theme.Mode = picked.Mode
+		a.cfg.Theme.Mode = picked.Mode
 	}
-	_ = a.opts.ConfigSaver(cfg)
-	a.cfg = cfg
-	tc := cfg.Theme
+	mode := picked.Mode
+	name := picked.Name
+	if cfg, err := a.updateConfig(func(c *config.Config) error {
+		if mode == "preset" {
+			c.Theme.Mode = "preset"
+			c.Theme.Preset = name
+		} else {
+			c.Theme.Mode = mode
+		}
+		return nil
+	}); err == nil {
+		a.cfg = cfg
+	}
+	tc := a.cfg.Theme
 	a.themeCfg.Store(&tc)
-	pal, src := theme.ResolveActive(cfg.Theme)
+	pal, src := theme.ResolveActive(a.cfg.Theme)
 	a.applyPalette(pal, src)
 	a.notifyUI()
 }
@@ -1037,14 +1061,7 @@ func (a *App) persistLayoutPrefs() {
 	if mds > 0 {
 		a.cfg.App.ComposeMarkdownSplit = mds
 	}
-	fallbackCfg := a.cfg
-	loadFn := a.opts.ConfigLoader
-	saveFn := a.opts.ConfigSaver
-	go func() {
-		cfg, err := loadFn()
-		if err != nil {
-			cfg = fallbackCfg
-		}
+	a.updateConfigAsync(func(cfg *config.Config) error {
 		hsCopy, scCopy, neCopy := hs, sc, ne
 		cfg.App.HideSidebar = &hsCopy
 		cfg.App.ShowCopilot = &scCopy
@@ -1061,8 +1078,8 @@ func (a *App) persistLayoutPrefs() {
 		if mds > 0 {
 			cfg.App.ComposeMarkdownSplit = mds
 		}
-		_ = saveFn(cfg)
-	}()
+		return nil
+	})
 }
 
 func (a *App) maybePersistLayoutSplits() {
@@ -1079,6 +1096,7 @@ func (a *App) maybePersistLayoutSplits() {
 // runThemeWatcher resolves the live (Omarchy/system) theme OFF the UI thread (it may shell out
 // to `defaults read`) and only posts an update when the palette actually changed.
 func (a *App) runThemeWatcher(ctx context.Context, every time.Duration) {
+	defer safe.Recover("ui.themeWatcher")
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
 	lastKey := ""
@@ -1093,7 +1111,13 @@ func (a *App) runThemeWatcher(ctx context.Context, every time.Duration) {
 			lastKey = ""
 			continue
 		}
-		pal, src := theme.ResolveActive(*tc)
+		var pal theme.Palette
+		var src string
+		if err := safe.Run("ui.themeWatcher.resolve", func() {
+			pal, src = theme.ResolveActive(*tc)
+		}); err != nil {
+			continue
+		}
 		key := pal.Name + "|" + pal.Background + "|" + pal.Accent
 		if key == lastKey {
 			continue
@@ -1231,6 +1255,7 @@ func (a *App) finishRefresh(ctx context.Context) {
 }
 
 func (a *App) refreshBackground(ctx context.Context, snap refreshSnapshot) {
+	defer safe.Recover("ui.refreshBackground")
 	cfg, cfgErr := a.opts.ConfigLoader()
 	var st triage.State
 	stOK := false
@@ -1247,7 +1272,10 @@ func (a *App) refreshBackground(ctx context.Context, snap refreshSnapshot) {
 	}
 	a.emitUpdate(func() {
 		if cfgErr == nil {
+			a.clearConfigLoadError()
 			a.applyConfig(cfg)
+		} else {
+			a.setConfigLoadError(cfgErr)
 		}
 		if stOK {
 			a.triageState = st
@@ -1297,16 +1325,22 @@ func (a *App) refreshBackground(ctx context.Context, snap refreshSnapshot) {
 	done := make(chan struct{}, 7)
 	load := func(i int, fn func(c context.Context) error) {
 		go func() {
+			defer func() {
+				safe.Recover("ui.refresh.load")
+				done <- struct{}{}
+			}()
 			c, cancel := context.WithTimeout(ctx, 8*time.Second)
 			defer cancel()
 			res.errs[i] = fn(c)
-			done <- struct{}{}
 		}()
 	}
 	msgDone := make(chan struct{}, 1)
 	go func() {
+		defer func() {
+			safe.Recover("ui.refresh.messages")
+			msgDone <- struct{}{}
+		}()
 		a.loadMessagesBackground(ctx, bc, snap.msgLoad)
-		msgDone <- struct{}{}
 	}()
 
 	load(0, func(c context.Context) (err error) {
@@ -2452,6 +2486,8 @@ func (a *App) SendCompose(ctx context.Context, req backend.ComposeRequest) {
 	if a.composeNonce == "" {
 		a.composeNonce = backend.NewIdempotencyKey()
 	}
+	a.cancelComposeAutoSave()
+	a.markComposeSessionSent(a.composeSessionSeq)
 	a.sendPreparedCompose(ctx, req, a.composeNonce, a.composeForwardMsgID, a.composeForwardHTML, a.composeKeepHTML,
 		a.composeForwardFrom, a.composeForwardDate, a.composeForwardSubj, a.composeForwardSep, a.composeSessionSeq, nil)
 }
@@ -2483,6 +2519,7 @@ func (a *App) sendPreparedCompose(ctx context.Context, req backend.ComposeReques
 		a.composeBusy = true
 	}
 	go func() {
+		defer safe.Recover("ui.composeSend")
 		c, cancel := context.WithTimeout(ctx, backend.ComposeSendTimeout)
 		defer cancel()
 		if usingWYSIWYG {
@@ -2510,6 +2547,9 @@ func (a *App) sendPreparedCompose(ctx context.Context, req backend.ComposeReques
 				a.composeBusy = false
 			}
 			if err != nil {
+				if fromSessionSeq != 0 {
+					a.unmarkComposeSessionSent(fromSessionSeq)
+				}
 				if fromSessionSeq != 0 && !backend.IsOutcomeUnknown(err) {
 					a.composeNonce = backend.NewIdempotencyKey()
 				}
@@ -2524,11 +2564,11 @@ func (a *App) sendPreparedCompose(ctx context.Context, req backend.ComposeReques
 						// Another compose window is currently open; save failed email as Draft so nothing is lost.
 						draftReq := req
 						draftReq.IdempotencyKey = backend.NewIdempotencyKey()
-						go func() {
+						a.goSafe("composeSendFallbackDraft", func() {
 							dctx, dcancel := context.WithTimeout(context.Background(), 15*time.Second)
 							defer dcancel()
 							_, _ = bc.ComposeDraft(dctx, draftReq)
-						}()
+						})
 						a.toast(a.tr("Senden fehlgeschlagen — als Entwurf gesichert: ", "Send failed — saved as draft: ")+a.errText(err), "error")
 					}
 					return
@@ -2542,6 +2582,10 @@ func (a *App) sendPreparedCompose(ctx context.Context, req backend.ComposeReques
 				a.syncPreviewForMessage(nil)
 			}
 			if fromSessionSeq != 0 && a.composeOpen && a.composeSessionSeq == fromSessionSeq {
+				if a.composeDraftID != "" && a.composeDraftID != req.DraftMessageID {
+					// A racing autosave completed while this send was in flight: clean up the orphan draft.
+					a.deleteDiscardedDraft(req.AccountID, a.composeDraftID)
+				}
 				a.closeCompose()
 			}
 			if fromSessionSeq != 0 {
@@ -3462,6 +3506,7 @@ func (a *App) initComposeCommon(accountID string) {
 	a.composeCryptoTech = 0
 	a.composeReplyEncrypted = false
 	a.composeBaseline, a.composeCloseAsk = "", false
+	a.composeQuitAsk, a.composeQuitConfirmed = false, false
 	a.composeBodyHTML = ""
 	a.composeEditorLoadedGen = 0
 	a.composeEditorDirty = false
@@ -3508,6 +3553,7 @@ func (a *App) closeCompose() {
 	a.stopComposeAutoSaveTicker()
 	a.composeSessionSeq++
 	a.composeOpen, a.composeCloseAsk, a.composeBaseline = false, false, ""
+	a.composeQuitAsk, a.composeQuitConfirmed = false, false
 	a.composeDraftID = ""
 	a.composeInReplyTo = ""
 	a.composeReferences = ""
@@ -3539,6 +3585,7 @@ func (a *App) closeCompose() {
 // discardCompose closes compose on "Verwerfen": a draft this compose session auto-saved goes
 // too. A draft the user reopened from Drafts stays, since the discard drops only the edits.
 func (a *App) discardCompose() {
+	a.cancelComposeAutoSave()
 	if a.composeOwnsDraft() {
 		a.deleteDiscardedDraft(a.composeAccountID, a.composeDraftID)
 	}

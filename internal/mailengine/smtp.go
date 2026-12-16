@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/mail"
 	"strings"
@@ -16,18 +18,70 @@ import (
 	"github.com/diver80/mailcove/internal/config"
 )
 
-func smtpDeadline(ctx context.Context) time.Time {
-	if d, ok := ctx.Deadline(); ok {
-		return d
-	}
-	return time.Now().Add(30 * time.Second)
+var (
+	smtpConnectTimeout    = 20 * time.Second
+	smtpCommandTimeout    = 30 * time.Second
+	smtpDataMinTimeout    = 60 * time.Second
+	smtpDataMaxTimeout    = 15 * time.Minute
+	smtpDataBytesPerSec   = 50 * 1024 // ~50 KB/s conservative slow-uplink budget
+	smtpSubmissionTimeout = 60 * time.Second
+)
+
+// SMTPOutcomeUnknownError marks an SMTP error that happened after the server
+// accepted the DATA command (during body upload or while awaiting the final
+// post-dot reply). Automatically retrying could produce duplicate deliveries.
+type SMTPOutcomeUnknownError struct {
+	Err error
 }
 
-func dialSMTP(ctx context.Context, acc config.DirectAccount, password string) (*smtp.Client, error) {
+func (e *SMTPOutcomeUnknownError) Error() string {
+	if e == nil {
+		return "outcome_unknown: SMTP Versandstatus unklar"
+	}
+	return fmt.Sprintf("outcome_unknown: SMTP Versandstatus unklar (Übertragung unterbrochen): %v", e.Err)
+}
+
+func (e *SMTPOutcomeUnknownError) Unwrap() error { return e.Err }
+
+// IsSMTPOutcomeUnknown reports whether err is a DATA-phase ambiguity error that
+// must never be auto-retried.
+func IsSMTPOutcomeUnknown(err error) bool {
+	var u *SMTPOutcomeUnknownError
+	return errors.As(err, &u)
+}
+
+func smtpPhaseDeadline(ctx context.Context, dur time.Duration) time.Time {
+	d := time.Now().Add(dur)
+	if ctx != nil {
+		if cd, ok := ctx.Deadline(); ok && cd.Before(d) {
+			return cd
+		}
+	}
+	return d
+}
+
+// smtpDataTimeout scales the DATA upload deadline by message size so large
+// attachments on slow uplinks do not time out prematurely.
+func smtpDataTimeout(rawLen int) time.Duration {
+	dur := smtpDataMinTimeout
+	if rawLen > 0 && smtpDataBytesPerSec > 0 {
+		extra := time.Duration(int64(rawLen)/int64(smtpDataBytesPerSec)) * time.Second
+		dur += extra
+	}
+	if dur < smtpDataMinTimeout {
+		return smtpDataMinTimeout
+	}
+	if dur > smtpDataMaxTimeout {
+		return smtpDataMaxTimeout
+	}
+	return dur
+}
+
+func dialSMTP(ctx context.Context, acc config.DirectAccount, password string) (*smtp.Client, net.Conn, error) {
 	started := time.Now()
 	host := strings.TrimSpace(acc.SMTPHost)
 	if host == "" {
-		return nil, fmt.Errorf("SMTP-Host ist nicht konfiguriert")
+		return nil, nil, fmt.Errorf("SMTP-Host ist nicht konfiguriert")
 	}
 	port := acc.SMTPPort
 	if port <= 0 {
@@ -35,8 +89,7 @@ func dialSMTP(ctx context.Context, acc config.DirectAccount, password string) (*
 	}
 	addr := net.JoinHostPort(host, fmt.Sprintf("%d", port))
 	tlsCfg := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
-	deadline := smtpDeadline(ctx)
-	dialer := &net.Dialer{Timeout: 15 * time.Second}
+	dialer := &net.Dialer{Timeout: smtpConnectTimeout}
 	user := acc.EffectiveUsername()
 	mode := strings.ToLower(strings.TrimSpace(acc.SMTPTLS))
 	if mode == "" {
@@ -51,9 +104,11 @@ func dialSMTP(ctx context.Context, acc config.DirectAccount, password string) (*
 	rawConn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		logAccountDiag("SMTP", "dial_err host=%s dur=%s err=%s", addr, time.Since(started).Round(time.Millisecond), SanitizeDiagErr(err))
-		return nil, fmt.Errorf("SMTP Verbindung zu %s fehlgeschlagen: %w", addr, err)
+		return nil, nil, fmt.Errorf("SMTP Verbindung zu %s fehlgeschlagen: %w", addr, err)
 	}
-	_ = rawConn.SetDeadline(deadline)
+	_ = rawConn.SetDeadline(smtpPhaseDeadline(ctx, smtpConnectTimeout+smtpCommandTimeout))
+	stopDialWatch := context.AfterFunc(ctx, func() { _ = rawConn.Close() })
+	defer stopDialWatch()
 
 	var c *smtp.Client
 	switch {
@@ -64,33 +119,36 @@ func dialSMTP(ctx context.Context, acc config.DirectAccount, password string) (*
 		if err != nil {
 			_ = rawConn.Close()
 			logAccountDiag("SMTP", "starttls_err host=%s dur=%s err=%s", addr, time.Since(started).Round(time.Millisecond), SanitizeDiagErr(err))
-			return nil, fmt.Errorf("SMTP STARTTLS zu %s fehlgeschlagen: %w", addr, err)
+			return nil, nil, fmt.Errorf("SMTP STARTTLS zu %s fehlgeschlagen: %w", addr, err)
 		}
 	default:
 		tlsConn := tls.Client(rawConn, tlsCfg)
 		if err = tlsConn.HandshakeContext(ctx); err != nil {
 			_ = rawConn.Close()
 			logAccountDiag("SMTP", "tls_err host=%s dur=%s err=%s", addr, time.Since(started).Round(time.Millisecond), SanitizeDiagErr(err))
-			return nil, fmt.Errorf("SMTP TLS zu %s fehlgeschlagen: %w", addr, err)
+			return nil, nil, fmt.Errorf("SMTP TLS zu %s fehlgeschlagen: %w", addr, err)
 		}
 		c = smtp.NewClient(tlsConn)
 	}
+	c.CommandTimeout = smtpCommandTimeout
+	c.SubmissionTimeout = smtpSubmissionTimeout
 
 	if password != "" {
+		_ = rawConn.SetDeadline(smtpPhaseDeadline(ctx, smtpCommandTimeout))
 		ok, mechs := c.Extension("AUTH")
 		logAccountDiag("SMTP", "connected host=%s dur=%s auth_ext=%v mechs=%q", addr, time.Since(started).Round(time.Millisecond), ok, strings.TrimSpace(mechs))
 		if !ok {
 			_ = c.Close()
-			return nil, fmt.Errorf("SMTP Server %s unterstützt kein AUTH", addr)
+			return nil, nil, fmt.Errorf("SMTP Server %s unterstützt kein AUTH", addr)
 		}
 		if strings.EqualFold(authMode, "xoauth2") {
 			if err := c.Auth(NewXOAUTH2Client(user, password)); err != nil {
 				_ = c.Close()
 				logAccountDiag("SMTP", "auth_err host=%s user=%s mech=XOAUTH2 err=%s", addr, user, SanitizeDiagErr(err))
-				return nil, fmt.Errorf("SMTP XOAUTH2 Anmeldung fehlgeschlagen (%s): %w", user, err)
+				return nil, nil, fmt.Errorf("SMTP XOAUTH2 Anmeldung fehlgeschlagen (%s): %w", user, err)
 			}
 			logAccountDiag("SMTP", "auth_ok host=%s user=%s mech=XOAUTH2", addr, user)
-			return c, nil
+			return c, rawConn, nil
 		}
 		upperMechs := strings.ToUpper(mechs)
 		useLoginFirst := strings.Contains(upperMechs, "LOGIN") && !strings.Contains(upperMechs, "PLAIN")
@@ -108,7 +166,7 @@ func dialSMTP(ctx context.Context, acc config.DirectAccount, password string) (*
 			if !useLoginFirst && strings.Contains(upperMechs, "LOGIN") {
 				if lerr := c.Auth(sasl.NewLoginClient(user, password)); lerr == nil {
 					logAccountDiag("SMTP", "auth_ok host=%s user=%s mech=LOGIN_FALLBACK", addr, user)
-					return c, nil
+					return c, rawConn, nil
 				} else {
 					logAccountDiag("SMTP", "auth_err host=%s user=%s mech=LOGIN_FALLBACK err=%s", addr, user, SanitizeDiagErr(lerr))
 				}
@@ -121,26 +179,31 @@ func dialSMTP(ctx context.Context, acc config.DirectAccount, password string) (*
 				}
 				if nerr := c.Auth(nauth); nerr == nil {
 					logAccountDiag("SMTP", "auth_ok host=%s user=%s mech=%s", addr, user, mech)
-					return c, nil
+					return c, rawConn, nil
 				} else {
 					logAccountDiag("SMTP", "auth_err host=%s user=%s mech=%s err=%s", addr, user, mech, SanitizeDiagErr(nerr))
 				}
 			}
 			_ = c.Close()
-			return nil, fmt.Errorf("SMTP Anmeldung fehlgeschlagen (%s): %w", user, err)
+			return nil, nil, fmt.Errorf("SMTP Anmeldung fehlgeschlagen (%s): %w", user, err)
 		}
 		logAccountDiag("SMTP", "auth_ok host=%s user=%s mech=%s", addr, user, firstMech)
 	}
-	return c, nil
+	return c, rawConn, nil
 }
 
 // TestSMTPConnection verifies SMTP TLS + authentication without sending any email.
 func TestSMTPConnection(ctx context.Context, acc config.DirectAccount, password string) error {
-	c, err := dialSMTP(ctx, acc, password)
+	c, rawConn, err := dialSMTP(ctx, acc, password)
 	if err != nil {
 		return err
 	}
-	defer c.Close()
+	stopWatch := context.AfterFunc(ctx, func() { _ = rawConn.Close() })
+	defer func() {
+		stopWatch()
+		_ = c.Close()
+	}()
+	_ = rawConn.SetDeadline(smtpPhaseDeadline(ctx, 10*time.Second))
 	return c.Quit()
 }
 
@@ -173,14 +236,61 @@ func SendSMTP(ctx context.Context, acc config.DirectAccount, password string, fr
 	if len(cleanRcpts) == 0 {
 		return fmt.Errorf("invalid_argument: keine Empfänger angegeben")
 	}
-	c, err := dialSMTP(ctx, acc, password)
+	c, rawConn, err := dialSMTP(ctx, acc, password)
 	if err != nil {
 		return err
 	}
-	defer c.Close()
-	if err := c.SendMail(cleanFrom, cleanRcpts, bytes.NewReader(raw)); err != nil {
-		return fmt.Errorf("SMTP Versand fehlgeschlagen: %w", err)
+	stopWatch := context.AfterFunc(ctx, func() { _ = rawConn.Close() })
+	defer func() {
+		stopWatch()
+		_ = c.Close()
+	}()
+
+	// Phase 1: Envelope commands (MAIL FROM, RCPT TO, DATA initiation).
+	_ = rawConn.SetDeadline(smtpPhaseDeadline(ctx, smtpCommandTimeout))
+	if err := c.Mail(cleanFrom, nil); err != nil {
+		return fmt.Errorf("SMTP MAIL FROM fehlgeschlagen: %w", err)
 	}
+	for _, rcpt := range cleanRcpts {
+		if err := c.Rcpt(rcpt, nil); err != nil {
+			return fmt.Errorf("SMTP RCPT TO fehlgeschlagen: %w", err)
+		}
+	}
+	wc, err := c.Data()
+	if err != nil {
+		return fmt.Errorf("SMTP DATA fehlgeschlagen: %w", err)
+	}
+
+	// Phase 2: Message body upload scaled by message size.
+	_ = rawConn.SetDeadline(smtpPhaseDeadline(ctx, smtpDataTimeout(len(raw))))
+	if _, err := io.Copy(wc, bytes.NewReader(raw)); err != nil {
+		var smtpErr *smtp.SMTPError
+		if errors.As(err, &smtpErr) {
+			return fmt.Errorf("SMTP Versand fehlgeschlagen: %w", err)
+		}
+		return &SMTPOutcomeUnknownError{Err: err}
+	}
+
+	// Phase 3: Final dot + server acceptance reply.
+	// Once entering final-dot submission, avoid slamming the socket closed immediately on
+	// ctx cancellation: cap the deadline to a short grace window so an already-arriving
+	// 250 OK completes cleanly instead of turning into outcome_unknown.
+	stopWatch()
+	_ = rawConn.SetDeadline(smtpPhaseDeadline(ctx, smtpSubmissionTimeout))
+	stopSubWatch := context.AfterFunc(ctx, func() {
+		grace := min(smtpSubmissionTimeout, 5*time.Second)
+		_ = rawConn.SetDeadline(time.Now().Add(grace))
+	})
+	defer stopSubWatch()
+	if err := wc.Close(); err != nil {
+		var smtpErr *smtp.SMTPError
+		if errors.As(err, &smtpErr) {
+			return fmt.Errorf("SMTP Versand fehlgeschlagen: %w", err)
+		}
+		return &SMTPOutcomeUnknownError{Err: err}
+	}
+
+	_ = rawConn.SetDeadline(time.Now().Add(5 * time.Second))
 	_ = c.Quit()
 	return nil
 }

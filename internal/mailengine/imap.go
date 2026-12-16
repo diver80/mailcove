@@ -9,10 +9,12 @@ import (
 	"io"
 	"net"
 	"net/mail"
+	"os"
 	"runtime"
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/emersion/go-imap/v2"
@@ -21,8 +23,75 @@ import (
 
 	"github.com/diver80/mailcove/internal/backend"
 	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/safe"
 	"github.com/diver80/mailcove/internal/triage"
 )
+
+// imapCommandReadTimeout bounds how long an IMAP connection waits for the first byte of a
+// server response when not in IDLE mode. go-imap/v2 clears the read deadline to zero between
+// responses; imapDeadlineConn replaces that infinite wait with a bounded command timeout.
+var imapCommandReadTimeout = 90 * time.Second
+
+// imapDeadlineConn wraps a net.Conn with idle-aware per-command read deadlines so a silently
+// dropped TCP connection cannot hang IMAP commands indefinitely while IDLE stays unaffected.
+type imapDeadlineConn struct {
+	net.Conn
+	cmdTimeout time.Duration
+	idle       atomic.Bool
+	timedOut   atomic.Bool
+}
+
+func newIMAPDeadlineConn(conn net.Conn, cmdTimeout time.Duration) *imapDeadlineConn {
+	dc := &imapDeadlineConn{Conn: conn, cmdTimeout: cmdTimeout}
+	if cmdTimeout > 0 {
+		_ = conn.SetReadDeadline(time.Now().Add(cmdTimeout))
+	}
+	return dc
+}
+
+func (d *imapDeadlineConn) Read(p []byte) (int, error) {
+	if d.timedOut.Load() {
+		return 0, os.ErrDeadlineExceeded
+	}
+	n, err := d.Conn.Read(p)
+	if err != nil && !d.idle.Load() {
+		var ne net.Error
+		if errors.As(err, &ne) && ne.Timeout() {
+			// go-imap/v2's read loop calls readResponse() after Decoder.EOF() returns a
+			// timeout, which would reset the read deadline to 30s. Latch the timeout and
+			// close the stalled connection immediately.
+			d.timedOut.Store(true)
+			_ = d.Conn.Close()
+		}
+	}
+	return n, err
+}
+
+func (d *imapDeadlineConn) SetReadDeadline(t time.Time) error {
+	if t.IsZero() && !d.idle.Load() && d.cmdTimeout > 0 {
+		return d.Conn.SetReadDeadline(time.Now().Add(d.cmdTimeout))
+	}
+	return d.Conn.SetReadDeadline(t)
+}
+
+func (d *imapDeadlineConn) Write(p []byte) (int, error) {
+	if !d.idle.Load() && d.cmdTimeout > 0 {
+		_ = d.Conn.SetReadDeadline(time.Now().Add(d.cmdTimeout))
+	}
+	return d.Conn.Write(p)
+}
+
+func (d *imapDeadlineConn) setIdle(on bool) {
+	if d == nil {
+		return
+	}
+	d.idle.Store(on)
+	if on {
+		_ = d.Conn.SetReadDeadline(time.Time{})
+	} else if d.cmdTimeout > 0 {
+		_ = d.Conn.SetReadDeadline(time.Now().Add(d.cmdTimeout))
+	}
+}
 
 // IsTransientNetworkError reports whether err looks like a temporary DNS, offline, or socket
 // drop error (common on Android Doze / background UID firewall / Wi-Fi↔cellular handoff).
@@ -80,30 +149,55 @@ func IsTransientNetworkErrorMsg(msg string) bool {
 	return false
 }
 
-func dialIMAPOnce(ctx context.Context, acc config.DirectAccount, addr string, unilateral *imapclient.UnilateralDataHandler) (*imapclient.Client, error) {
-	dialer := &net.Dialer{Timeout: 20 * time.Second}
+func dialIMAPOnce(ctx context.Context, acc config.DirectAccount, addr string, unilateral *imapclient.UnilateralDataHandler) (*imapclient.Client, *imapDeadlineConn, error) {
+	dialer := &net.Dialer{Timeout: 20 * time.Second, KeepAlive: 30 * time.Second}
 	if d, ok := ctx.Deadline(); ok {
 		dialer.Deadline = d
 	}
+	tlsCfg := &tls.Config{ServerName: strings.TrimSpace(acc.IMAPHost), MinVersion: tls.VersionTLS12}
 	opts := &imapclient.Options{
 		Dialer:                dialer,
-		TLSConfig:             &tls.Config{ServerName: strings.TrimSpace(acc.IMAPHost), MinVersion: tls.VersionTLS12},
+		TLSConfig:             tlsCfg,
 		UnilateralDataHandler: unilateral,
 	}
+	rawConn, err := dialer.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return nil, nil, err
+	}
+	dc := newIMAPDeadlineConn(rawConn, imapCommandReadTimeout)
 	mode := strings.ToLower(strings.TrimSpace(acc.IMAPTLS))
 	switch {
 	case mode == "plain" && isLoopbackHost(acc.IMAPHost):
-		return imapclient.DialInsecure(addr, opts)
+		return imapclient.New(dc, opts), dc, nil
 	case mode == "starttls":
-		return imapclient.DialStartTLS(addr, opts)
+		c, err := imapclient.NewStartTLS(dc, opts)
+		if err != nil {
+			_ = rawConn.Close()
+			return nil, nil, err
+		}
+		return c, dc, nil
 	default:
-		return imapclient.DialTLS(addr, opts)
+		tc := tlsCfg.Clone()
+		if tc.NextProtos == nil {
+			tc.NextProtos = []string{"imap"}
+		}
+		tlsConn := tls.Client(dc, tc)
+		if err := tlsConn.HandshakeContext(ctx); err != nil {
+			_ = rawConn.Close()
+			return nil, nil, err
+		}
+		return imapclient.New(tlsConn, opts), dc, nil
 	}
 }
 
 func dialIMAP(ctx context.Context, acc config.DirectAccount, password string, unilateral *imapclient.UnilateralDataHandler) (*imapclient.Client, error) {
+	c, _, err := dialIMAPConn(ctx, acc, password, unilateral)
+	return c, err
+}
+
+func dialIMAPConn(ctx context.Context, acc config.DirectAccount, password string, unilateral *imapclient.UnilateralDataHandler) (*imapclient.Client, *imapDeadlineConn, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	started := time.Now()
 	addr := net.JoinHostPort(strings.TrimSpace(acc.IMAPHost), fmt.Sprintf("%d", acc.IMAPPort))
@@ -118,24 +212,24 @@ func dialIMAP(ctx context.Context, acc config.DirectAccount, password string, un
 	}
 	logAccountDiag("IMAP", "dial host=%s tls=%s user=%s auth=%s pw=(%s)", addr, tlsMode, user, authMode, PasswordMeta(password))
 
-	c, err := dialIMAPOnce(ctx, acc, addr, unilateral)
+	c, dc, err := dialIMAPOnce(ctx, acc, addr, unilateral)
 	// On Android/iOS, DNS lookups immediately after Activity.onResume or a Wi-Fi↔5G handoff
 	// can fail once with "no such host" while netd unfreezes the UID's network route.
 	if err != nil && ctx.Err() == nil && (runtime.GOOS == "android" || runtime.GOOS == "ios") && IsTransientNetworkError(err) {
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, nil, ctx.Err()
 		case <-time.After(1500 * time.Millisecond):
 		}
-		if retryClient, rerr := dialIMAPOnce(ctx, acc, addr, unilateral); rerr == nil {
-			c, err = retryClient, nil
+		if retryClient, retryDC, rerr := dialIMAPOnce(ctx, acc, addr, unilateral); rerr == nil {
+			c, dc, err = retryClient, retryDC, nil
 		} else {
 			err = rerr
 		}
 	}
 	if err != nil {
 		logAccountDiag("IMAP", "dial_err host=%s dur=%s err=%s", addr, time.Since(started).Round(time.Millisecond), SanitizeDiagErr(err))
-		return nil, fmt.Errorf("IMAP Verbindung zu %s fehlgeschlagen: %w", addr, err)
+		return nil, nil, fmt.Errorf("IMAP Verbindung zu %s fehlgeschlagen: %w", addr, err)
 	}
 
 	// Authenticate: XOAUTH2 (Gmail/Microsoft 365) when configured, else SASL PLAIN with LOGIN fallback.
@@ -205,11 +299,11 @@ func dialIMAP(ctx context.Context, acc config.DirectAccount, password string, un
 	if authErr != nil {
 		_ = c.Close()
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return nil, nil, ctx.Err()
 		}
-		return nil, fmt.Errorf("IMAP Anmeldung fehlgeschlagen (%s): %w", user, authErr)
+		return nil, nil, fmt.Errorf("IMAP Anmeldung fehlgeschlagen (%s): %w", user, authErr)
 	}
-	return c, nil
+	return c, dc, nil
 }
 
 func watchIMAPCtx(ctx context.Context, c *imapclient.Client) func() {
@@ -254,7 +348,7 @@ type SyncResult struct {
 }
 
 func (e *Engine) syncAccountIMAP(ctx context.Context, acc config.DirectAccount, inboxOnly bool) (SyncResult, error) {
-	pass, err := e.accountPassword(acc.ID)
+	pass, err := e.accountPasswordCtx(ctx, acc.ID)
 	if err != nil {
 		logAccountDiag("SYNC", "secret_err account=%s email=%s err=%s", acc.ID, acc.Email, SanitizeDiagErr(err))
 		return SyncResult{AccountID: acc.ID}, fmt.Errorf("kein Passwort gespeichert für %s", acc.Email)
@@ -302,6 +396,10 @@ func (e *Engine) syncAccountIMAP(ctx context.Context, acc config.DirectAccount, 
 			continue
 		}
 		fRes, err := e.syncSingleFolderIMAP(ctx, c, acc, f, !inboxOnly)
+		res.NewMessages = append(res.NewMessages, fRes.NewMessages...)
+		res.UpdatedFlags += fRes.UpdatedFlags
+		res.RemovedUIDs += fRes.RemovedUIDs
+		res.BackfillPending = res.BackfillPending || fRes.BackfillPending
 		if err != nil {
 			// Don't fail the whole account if one auxiliary folder is unselectable.
 			if f.Type == "inbox" {
@@ -309,10 +407,6 @@ func (e *Engine) syncAccountIMAP(ctx context.Context, acc config.DirectAccount, 
 			}
 			continue
 		}
-		res.NewMessages = append(res.NewMessages, fRes.NewMessages...)
-		res.UpdatedFlags += fRes.UpdatedFlags
-		res.RemovedUIDs += fRes.RemovedUIDs
-		res.BackfillPending = res.BackfillPending || fRes.BackfillPending
 	}
 
 	// Prefetch newest INBOX bodies so clicking through unread mails is instant.
@@ -553,20 +647,32 @@ func (e *Engine) syncSingleFolderIMAP(ctx context.Context, c *imapclient.Client,
 		res.RemovedUIDs = len(toDelete)
 	}
 
-	// Step 2: Fetch envelopes & threading headers for new UIDs. Only mails above the last known
-	// UIDNEXT are new: a mail that slid into the window after a deletion is an old one.
+	// Step 2: Fetch envelopes & threading headers for new UIDs in chunks of 50. Only mails above
+	// the last known UIDNEXT are new: a mail that slid into the window after a deletion is an old
+	// one. Filters and new-mail notifications run per saved chunk so a failure in a later chunk
+	// never skips filtering or notifying messages already persisted to SQLite.
 	filterSource := isFilterSourceFolder(f)
-	var newFilterMsgs []StoredMessage
 	if len(newUIDs) > 0 {
 		sort.Slice(newUIDs, func(i, j int) bool { return newUIDs[i] > newUIDs[j] })
-		err := e.fetchEnvelopesIMAP(ctx, c, acc, f, newUIDs, 50, func(sm StoredMessage) {
-			if hadPriorSync && (f.UIDNext == 0 || sm.UID >= f.UIDNext) {
-				if f.Type == "inbox" {
-					res.NewMessages = append(res.NewMessages, sm)
+		err := e.fetchEnvelopesIMAPChunks(ctx, c, acc, f, newUIDs, 50, func(chunkMsgs []StoredMessage) {
+			if !hadPriorSync {
+				return
+			}
+			var chunkNew []StoredMessage
+			for _, sm := range chunkMsgs {
+				if f.UIDNext == 0 || sm.UID >= f.UIDNext {
+					chunkNew = append(chunkNew, sm)
 				}
-				if filterSource {
-					newFilterMsgs = append(newFilterMsgs, sm)
-				}
+			}
+			if len(chunkNew) == 0 {
+				return
+			}
+			if filterSource {
+				chunkNew = e.applyLocalFiltersOnNewMessages(ctx, c, acc, f, chunkNew)
+			}
+			if f.Type == "inbox" && len(chunkNew) > 0 {
+				res.NewMessages = append(res.NewMessages, chunkNew...)
+				e.publishNewMailEvent(acc.ID, chunkNew)
 			}
 		})
 		if err != nil {
@@ -585,24 +691,20 @@ func (e *Engine) syncSingleFolderIMAP(ctx context.Context, c *imapclient.Client,
 	}
 
 	_ = e.store.UpdateFolderSyncState(ctx, f.ID, sel.UIDValidity, uint32(sel.UIDNext))
-
-	// Execute enabled local MailCove filters on newly arrived INBOX and active INBOX/* subfolder messages.
-	if filterSource && len(newFilterMsgs) > 0 {
-		remaining := e.applyLocalFiltersOnNewMessages(ctx, c, acc, f, newFilterMsgs)
-		if f.Type == "inbox" {
-			res.NewMessages = remaining
-		}
-	}
 	return res, nil
 }
 
 // fetchEnvelopesIMAP fetches envelopes and threading headers for uids (in chunks) and stores
 // them; stored is called for each stored mail.
 func (e *Engine) fetchEnvelopesIMAP(ctx context.Context, c *imapclient.Client, acc config.DirectAccount, f StoredFolder, uids []imap.UID, chunk int, stored func(StoredMessage)) error {
-	return e.fetchEnvelopesIMAPMode(ctx, c, acc, f, uids, chunk, true, stored)
+	return e.fetchEnvelopesIMAPMode(ctx, c, acc, f, uids, chunk, true, stored, nil)
 }
 
-func (e *Engine) fetchEnvelopesIMAPMode(ctx context.Context, c *imapclient.Client, acc config.DirectAccount, f StoredFolder, uids []imap.UID, chunk int, persist bool, stored func(StoredMessage)) error {
+func (e *Engine) fetchEnvelopesIMAPChunks(ctx context.Context, c *imapclient.Client, acc config.DirectAccount, f StoredFolder, uids []imap.UID, chunk int, onChunk func([]StoredMessage)) error {
+	return e.fetchEnvelopesIMAPMode(ctx, c, acc, f, uids, chunk, true, nil, onChunk)
+}
+
+func (e *Engine) fetchEnvelopesIMAPMode(ctx context.Context, c *imapclient.Client, acc config.DirectAccount, f StoredFolder, uids []imap.UID, chunk int, persist bool, stored func(StoredMessage), onChunk func([]StoredMessage)) error {
 	hdrSection := &imap.FetchItemBodySection{
 		Specifier:    imap.PartSpecifierHeader,
 		HeaderFields: []string{"Message-ID", "In-Reply-To", "References", "List-Id", "List-Unsubscribe", "List-Unsubscribe-Post"},
@@ -628,6 +730,7 @@ func (e *Engine) fetchEnvelopesIMAPMode(ctx context.Context, c *imapclient.Clien
 		if err != nil {
 			return fmt.Errorf("IMAP FETCH headers %q: %w", f.Path, err)
 		}
+		var savedChunk []StoredMessage
 		for _, fm := range fetched {
 			sm := fetchBufferToStoredMessage(acc.ID, f, fm, hdrSection)
 			if persist {
@@ -638,6 +741,12 @@ func (e *Engine) fetchEnvelopesIMAPMode(ctx context.Context, c *imapclient.Clien
 			if stored != nil {
 				stored(sm)
 			}
+			if onChunk != nil {
+				savedChunk = append(savedChunk, sm)
+			}
+		}
+		if onChunk != nil && len(savedChunk) > 0 {
+			onChunk(savedChunk)
 		}
 	}
 	return nil
@@ -686,7 +795,7 @@ func (e *Engine) backfillOlderIMAP(ctx context.Context, c *imapclient.Client, ac
 }
 
 func (e *Engine) prefetchFolderBodies(ctx context.Context, c *imapclient.Client, acc config.DirectAccount, f StoredFolder, limit int) {
-	uids, err := e.store.UnfetchedRecentUIDs(ctx, f.ID, limit)
+	uids, err := e.store.UnfetchedRecentUIDsMaxSize(ctx, f.ID, limit, maxFetchRawEMLBytes)
 	if err != nil || len(uids) == 0 {
 		return
 	}
@@ -713,11 +822,11 @@ func (e *Engine) prefetchFolderBodies(ctx context.Context, c *imapclient.Client,
 		}
 		for _, fm := range fetched {
 			raw := fm.FindBodySection(bodySec)
-			if len(raw) == 0 {
+			if len(raw) == 0 || len(raw) > maxFetchRawEMLBytes {
 				continue
 			}
 			id := MessageStoreID(acc.ID, f.Path, uint32(fm.UID))
-			existing, err := e.store.GetMessage(ctx, id)
+			existing, err := e.store.GetMessageHeader(ctx, id)
 			if err != nil {
 				continue
 			}
@@ -1229,7 +1338,7 @@ func (e *Engine) searchServerIMAP(ctx context.Context, acc config.DirectAccount,
 			// Never upsert onto stale cached rows if UIDVALIDITY changed since the last sync.
 			if ferr := e.fetchEnvelopesIMAPMode(ctx, c, acc, f, missing, 50, !validityChanged, func(sm StoredMessage) {
 				results = append(results, sm)
-			}); ferr != nil && firstErr == nil {
+			}, nil); ferr != nil && firstErr == nil {
 				firstErr = ferr
 			}
 		}
@@ -1405,7 +1514,7 @@ func (e *Engine) syncSpecificFoldersIMAP(ctx context.Context, acc config.DirectA
 }
 
 func (e *Engine) appendMessageIMAP(ctx context.Context, acc config.DirectAccount, folderPath string, raw []byte, flags []imap.Flag, searchMsgID string) (uint32, error) {
-	pass, err := e.accountPassword(acc.ID)
+	pass, err := e.accountPasswordCtx(ctx, acc.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -1923,7 +2032,13 @@ func (e *Engine) runIMAPIdleLoop(ctx context.Context, acc config.DirectAccount) 
 	backoff := 2 * time.Second
 	for ctx.Err() == nil {
 		// Perform an initial sync (or recovery sync after reconnect).
-		res, err := e.SyncAccount(ctx, acc.ID, false)
+		var res SyncResult
+		var err error
+		if perr := safe.Run("imap.sync:"+acc.ID, func() {
+			res, err = e.SyncAccount(ctx, acc.ID, false)
+		}); perr != nil {
+			err = perr
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return
@@ -1939,7 +2054,13 @@ func (e *Engine) runIMAPIdleLoop(ctx context.Context, acc config.DirectAccount) 
 		backoff = 2 * time.Second
 
 		// Start IDLE watcher on INBOX.
-		if err := e.idleOnce(ctx, acc, res.BackfillPending); err != nil && ctx.Err() == nil {
+		var idleErr error
+		if perr := safe.Run("imap.idle:"+acc.ID, func() {
+			idleErr = e.idleOnce(ctx, acc, res.BackfillPending)
+		}); perr != nil {
+			idleErr = perr
+		}
+		if idleErr != nil && ctx.Err() == nil {
 			select {
 			case <-ctx.Done():
 				return
@@ -1966,7 +2087,7 @@ func nextFullSync(backfillPending bool) time.Duration {
 }
 
 func (e *Engine) idleOnce(ctx context.Context, acc config.DirectAccount, backfillPending bool) error {
-	pass, err := e.accountPassword(acc.ID)
+	pass, err := e.accountPasswordCtx(ctx, acc.ID)
 	if err != nil {
 		return err
 	}
@@ -1977,7 +2098,7 @@ func (e *Engine) idleOnce(ctx context.Context, acc config.DirectAccount, backfil
 		default:
 		}
 	}
-	c, err := dialIMAP(ctx, acc, pass, &imapclient.UnilateralDataHandler{
+	c, dc, err := dialIMAPConn(ctx, acc, pass, &imapclient.UnilateralDataHandler{
 		Mailbox: func(_ *imapclient.UnilateralDataMailbox) { trigger() },
 		Expunge: func(_ uint32) { trigger() },
 		// Flag changes from other devices (read, starred).
@@ -2031,12 +2152,15 @@ func (e *Engine) idleOnce(ctx context.Context, acc config.DirectAccount, backfil
 	// keep pushing the next full sync away.
 	lastFull := time.Now()
 	for ctx.Err() == nil {
+		dc.setIdle(true)
 		idleCmd, err := c.Idle()
 		if err != nil {
+			dc.setIdle(false)
 			return err
 		}
 		doneCh := make(chan error, 1)
 		go func() {
+			defer safe.Recover("imap.idle.wait")
 			doneCh <- idleCmd.Wait()
 		}()
 
@@ -2045,18 +2169,21 @@ func (e *Engine) idleOnce(ctx context.Context, acc config.DirectAccount, backfil
 		select {
 		case <-ctx.Done():
 			refreshTimer.Stop()
+			dc.setIdle(false)
 			_ = idleCmd.Close()
 			_ = c.Close()
 			<-doneCh
 			return ctx.Err()
 		case <-notifyCh:
 			refreshTimer.Stop()
+			dc.setIdle(false)
 			_ = idleCmd.Close()
 			if werr := <-doneCh; werr != nil {
 				return werr
 			}
 			_, _ = e.SyncAccount(ctx, acc.ID, true)
 		case <-refreshTimer.C:
+			dc.setIdle(false)
 			_ = idleCmd.Close()
 			if werr := <-doneCh; werr != nil {
 				return werr
@@ -2070,6 +2197,7 @@ func (e *Engine) idleOnce(ctx context.Context, acc config.DirectAccount, backfil
 			}
 		case werr := <-doneCh:
 			refreshTimer.Stop()
+			dc.setIdle(false)
 			return werr
 		}
 	}

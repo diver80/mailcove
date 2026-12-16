@@ -8,6 +8,7 @@ import (
 	"net/mail"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"sort"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/events"
 	"github.com/diver80/mailcove/internal/pgp"
+	"github.com/diver80/mailcove/internal/safe"
 	"github.com/diver80/mailcove/internal/secretstore"
 	"github.com/diver80/mailcove/internal/smime"
 )
@@ -61,13 +63,14 @@ type AccountTestResult struct {
 // It implements bridge.RPCClient directly so the entire MailCove native UI, AI
 // assistant, triage, archive, and Quick-Rule stack runs in-process.
 type Engine struct {
-	store   *Store
-	secrets secretstore.Store
-	smime   *smime.Manager
-	pgp     *pgp.Manager
-	events  *events.Hub
-	loadCfg func() (config.Config, error)
-	saveCfg func(config.Config) error
+	store         *Store
+	secrets       secretstore.Store
+	smime         *smime.Manager
+	pgp           *pgp.Manager
+	events        *events.Hub
+	loadCfg       func() (config.Config, error)
+	saveCfg       func(config.Config) error
+	useDefaultCfg bool
 
 	// activitySource is who the activity log names by default (Options.ActivitySource).
 	activitySource string
@@ -90,6 +93,7 @@ type Engine struct {
 	accLastSync     map[string]time.Time
 	accLastErr      map[string]string
 	syncLocks       map[string]*sync.Mutex
+	configErr       error
 	gcalLastErr     string
 	gcalOAuthCancel context.CancelFunc
 	started         bool
@@ -132,27 +136,45 @@ func New(opts Options) (*Engine, error) {
 	if saveCfg == nil {
 		saveCfg = config.Save
 	}
+	useDefaultCfg := funcPtrEqual(loadCfg, config.Load) && funcPtrEqual(saveCfg, config.Save)
+	if opts.ActivitySource != ActivityByMCP {
+		// Any outbox row still marked 'sending' belonged to an earlier process that exited
+		// mid-SMTP; transition it to 'outcome_unknown' so it is never automatically resent.
+		_, _ = st.RecoverInterruptedOutbox(context.Background())
+	}
 	rootCtx, rootCancel := context.WithCancel(context.Background())
 	smimeDir := filepath.Join(filepath.Dir(dbPath), "smime")
 	pgpDir := filepath.Join(filepath.Dir(dbPath), "pgp")
 	return &Engine{
-		store:       st,
-		secrets:     secrets,
-		smime:       smime.NewManager(smimeDir, secrets),
-		pgp:         pgp.NewManager(pgpDir, secrets),
-		events:      ev,
-		loadCfg:     loadCfg,
-		saveCfg:     saveCfg,
-		rootCtx:     rootCtx,
-		rootCancel:  rootCancel,
-		workers:     map[string]context.CancelFunc{},
-		accState:    map[string]string{},
-		accLastSync: map[string]time.Time{},
-		accLastErr:  map[string]string{},
-		syncLocks:   map[string]*sync.Mutex{},
+		store:         st,
+		secrets:       secrets,
+		smime:         smime.NewManager(smimeDir, secrets),
+		pgp:           pgp.NewManager(pgpDir, secrets),
+		events:        ev,
+		loadCfg:       loadCfg,
+		saveCfg:       saveCfg,
+		useDefaultCfg: useDefaultCfg,
+		rootCtx:       rootCtx,
+		rootCancel:    rootCancel,
+		workers:       map[string]context.CancelFunc{},
+		accState:      map[string]string{},
+		accLastSync:   map[string]time.Time{},
+		accLastErr:    map[string]string{},
+		syncLocks:     map[string]*sync.Mutex{},
 
 		activitySource: opts.ActivitySource,
 	}, nil
+}
+
+func funcPtrEqual(a, b any) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	va, vb := reflect.ValueOf(a), reflect.ValueOf(b)
+	if va.Kind() != reflect.Func || vb.Kind() != reflect.Func {
+		return false
+	}
+	return va.Pointer() == vb.Pointer()
 }
 
 // Store returns the underlying SQLite Store.
@@ -305,6 +327,7 @@ func (e *Engine) spawn(fn func(ctx context.Context)) {
 	e.mu.RUnlock()
 	go func() {
 		defer e.wg.Done()
+		defer safe.Recover("engine.spawn")
 		fn(ctx)
 	}()
 }
@@ -337,6 +360,9 @@ func (e *Engine) Start(ctx context.Context) {
 	e.reconcileAccountWorkers()
 
 	e.spawn(func(rctx context.Context) {
+		_, _ = e.store.PruneIdempotencyKeys(rctx, idempotencyRetention)
+	})
+	e.spawn(func(rctx context.Context) {
 		e.runCalendarSyncLoop(rctx)
 	})
 	e.spawn(func(rctx context.Context) {
@@ -348,6 +374,7 @@ func (e *Engine) runOutboxLoop(ctx context.Context) {
 	// Also what sends "send later" mails while the app is open, so they go out within this tick.
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
+	lastPrune := time.Now()
 	for {
 		select {
 		case <-ctx.Done():
@@ -356,7 +383,15 @@ func (e *Engine) runOutboxLoop(ctx context.Context) {
 			if e.IsWorkersPaused() {
 				continue
 			}
-			_, _ = e.FlushOutbox(ctx)
+			_ = safe.Run("engine.outbox.flush", func() {
+				_, _ = e.FlushOutbox(ctx)
+			})
+			if time.Since(lastPrune) >= 24*time.Hour {
+				lastPrune = time.Now()
+				_ = safe.Run("engine.idempotency.prune", func() {
+					_, _ = e.store.PruneIdempotencyKeys(ctx, idempotencyRetention)
+				})
+			}
 		}
 	}
 }
@@ -379,16 +414,78 @@ func (e *Engine) Close() error {
 	return e.store.Close()
 }
 
-func (e *Engine) loadConfig() config.Config {
+// ConfigError returns the most recent config load error (e.g. corrupt config.json), if any.
+func (e *Engine) ConfigError() error {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.configErr
+}
+
+func (e *Engine) setConfigErr(err error) {
+	e.mu.Lock()
+	e.configErr = err
+	e.mu.Unlock()
+}
+
+func (e *Engine) loadConfigStrict() (config.Config, error) {
 	cfg, err := e.loadCfg()
 	if err != nil {
-		return config.Default()
+		e.setConfigErr(err)
+		return config.Default(), err
 	}
-	return config.Normalize(cfg)
+	e.setConfigErr(nil)
+	return config.Normalize(cfg), nil
+}
+
+func (e *Engine) loadConfig() config.Config {
+	cfg, _ := e.loadConfigStrict()
+	return cfg
 }
 
 func (e *Engine) saveConfig(cfg config.Config) error {
-	return e.saveCfg(config.Normalize(cfg))
+	if _, err := e.loadCfg(); err != nil {
+		e.setConfigErr(err)
+		return err
+	}
+	err := e.saveCfg(config.Normalize(cfg))
+	if err == nil {
+		e.setConfigErr(nil)
+	}
+	return err
+}
+
+// updateConfig atomically loads the latest configuration, applies mutate, normalizes, and saves.
+// It aborts on any load error so a corrupt config.json is never overwritten with defaults.
+func (e *Engine) updateConfig(mutate func(*config.Config) error) (config.Config, error) {
+	e.cfgMu.Lock()
+	defer e.cfgMu.Unlock()
+	if e.useDefaultCfg {
+		cfg, err := config.Update(mutate)
+		if err != nil {
+			if errors.Is(err, config.ErrConfigCorrupt) {
+				e.setConfigErr(err)
+			}
+			return config.Config{}, err
+		}
+		e.setConfigErr(nil)
+		return cfg, nil
+	}
+	cfg, err := e.loadCfg()
+	if err != nil {
+		e.setConfigErr(err)
+		return config.Config{}, err
+	}
+	if mutate != nil {
+		if err := mutate(&cfg); err != nil {
+			return config.Config{}, err
+		}
+	}
+	cfg = config.Normalize(cfg)
+	if err := e.saveCfg(cfg); err != nil {
+		return config.Config{}, err
+	}
+	e.setConfigErr(nil)
+	return cfg, nil
 }
 
 func (e *Engine) accountSecretKey(accountID string) string {
@@ -396,10 +493,17 @@ func (e *Engine) accountSecretKey(accountID string) string {
 }
 
 func (e *Engine) accountPassword(accountID string) (string, error) {
+	return e.accountPasswordCtx(e.rootContext(), accountID)
+}
+
+func (e *Engine) accountPasswordCtx(ctx context.Context, accountID string) (string, error) {
 	if acc, ok := e.findAccount(accountID); ok && strings.EqualFold(strings.TrimSpace(acc.AuthType), "xoauth2") {
-		ctx, cancel := context.WithTimeout(e.rootCtx, 20*time.Second)
+		if ctx == nil {
+			ctx = e.rootContext()
+		}
+		tctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
-		return e.resolveAccountSecret(ctx, acc)
+		return e.resolveAccountSecret(tctx, acc)
 	}
 	return e.secrets.Get(e.accountSecretKey(accountID))
 }
@@ -407,25 +511,26 @@ func (e *Engine) accountPassword(accountID string) (string, error) {
 // resumeAccount switches a paused account on, as when an account imported from Thunderbird gets
 // its first credentials through an OAuth sign-in.
 func (e *Engine) resumeAccount(accountID string) {
-	e.cfgMu.Lock()
-	cfg := e.loadConfig()
 	changed := false
-	for i := range cfg.Direct.Accounts {
-		if cfg.Direct.Accounts[i].ID == accountID && !cfg.Direct.Accounts[i].Enabled {
-			cfg.Direct.Accounts[i].Enabled = true
-			changed = true
+	_, err := e.updateConfig(func(cfg *config.Config) error {
+		for i := range cfg.Direct.Accounts {
+			if cfg.Direct.Accounts[i].ID == accountID && !cfg.Direct.Accounts[i].Enabled {
+				cfg.Direct.Accounts[i].Enabled = true
+				changed = true
+			}
 		}
-	}
-	err := error(nil)
-	if changed {
-		err = e.saveConfig(cfg)
-	}
-	e.cfgMu.Unlock()
+		if !changed {
+			return errConfigNoChange
+		}
+		return nil
+	})
 	if changed && err == nil {
 		e.reconcileAccountWorkers()
 		e.emitMailSync(accountID)
 	}
 }
+
+var errConfigNoChange = errors.New("config unchanged")
 
 func (e *Engine) findAccount(accountID string) (config.DirectAccount, bool) {
 	cfg := e.loadConfig()
@@ -548,6 +653,7 @@ func (e *Engine) reconcileAccountWorkers() {
 			e.wg.Add(1)
 			go func() {
 				defer e.wg.Done()
+				defer safe.Recover("imap.idle:" + aCopy.ID)
 				e.runIMAPIdleLoop(wctx, aCopy)
 			}()
 		}
@@ -684,40 +790,39 @@ func (e *Engine) SaveAccount(ctx context.Context, acc config.DirectAccount, pass
 			acc.ID, acc.Email, acc.EffectiveUsername(), acc.IMAPHost, acc.IMAPPort, acc.IMAPTLS, acc.SMTPHost, acc.SMTPPort, acc.SMTPTLS, acc.AuthType)
 	}
 
-	e.cfgMu.Lock()
-	cfg := e.loadConfig()
-	cfg.Direct.Mode = config.EngineDirect
-	// In standalone Direct Mode, user-added IMAP/SMTP accounts are writable and send-capable.
-	cfg.Mailbox.ReadOnly = false
+	_, saveErr := e.updateConfig(func(cfg *config.Config) error {
+		cfg.Direct.Mode = config.EngineDirect
+		// In standalone Direct Mode, user-added IMAP/SMTP accounts are writable and send-capable.
+		cfg.Mailbox.ReadOnly = false
 
-	updated := false
-	for i := range cfg.Direct.Accounts {
-		if cfg.Direct.Accounts[i].ID == acc.ID {
-			prev := cfg.Direct.Accounts[i]
-			if acc.SyncLimit <= 0 {
-				acc.SyncLimit = prev.SyncLimit
+		updated := false
+		for i := range cfg.Direct.Accounts {
+			if cfg.Direct.Accounts[i].ID == acc.ID {
+				prev := cfg.Direct.Accounts[i]
+				if acc.SyncLimit <= 0 {
+					acc.SyncLimit = prev.SyncLimit
+				}
+				// The form carries the sync switch; only a first password for a paused imported
+				// account turns syncing on by itself. Aliases (incl. their signatures) come complete
+				// from the form, so they replace the old list as-is.
+				if !acc.Enabled && !prev.Enabled && !hadPassword && password != "" {
+					acc.Enabled = true
+				}
+				cfg.Direct.Accounts[i] = acc
+				updated = true
+				break
 			}
-			// The form carries the sync switch; only a first password for a paused imported
-			// account turns syncing on by itself. Aliases (incl. their signatures) come complete
-			// from the form, so they replace the old list as-is.
-			if !acc.Enabled && !prev.Enabled && !hadPassword && password != "" {
-				acc.Enabled = true
-			}
-			cfg.Direct.Accounts[i] = acc
-			updated = true
-			break
 		}
-	}
-	if !updated {
-		// New accounts always start syncing.
-		acc.Enabled = true
-		cfg.Direct.Accounts = append(cfg.Direct.Accounts, acc)
-	}
-	if !cfg.Mailbox.AccountEnabled(acc.ID) {
-		cfg.Mailbox.TriageAccountIDs = append(cfg.Mailbox.TriageAccountIDs, acc.ID)
-	}
-	saveErr := e.saveConfig(cfg)
-	e.cfgMu.Unlock()
+		if !updated {
+			// New accounts always start syncing.
+			acc.Enabled = true
+			cfg.Direct.Accounts = append(cfg.Direct.Accounts, acc)
+		}
+		if !cfg.Mailbox.AccountEnabled(acc.ID) {
+			cfg.Mailbox.TriageAccountIDs = append(cfg.Mailbox.TriageAccountIDs, acc.ID)
+		}
+		return nil
+	})
 	if saveErr != nil {
 		return acc, saveErr
 	}
@@ -748,50 +853,51 @@ func (e *Engine) DeleteAccount(ctx context.Context, accountID string) error {
 	e.mu.Unlock()
 
 	// Remove from config first so no new sync can start for this account.
-	e.cfgMu.Lock()
-	cfg := e.loadConfig()
 	var removedEmails []string
 	keptEmails := map[string]bool{}
-	filtered := make([]config.DirectAccount, 0, len(cfg.Direct.Accounts))
-	for _, a := range cfg.Direct.Accounts {
-		if a.ID == accountID {
+	_, saveErr := e.updateConfig(func(cfg *config.Config) error {
+		removedEmails = nil
+		keptEmails = map[string]bool{}
+		filtered := make([]config.DirectAccount, 0, len(cfg.Direct.Accounts))
+		for _, a := range cfg.Direct.Accounts {
+			if a.ID == accountID {
+				if em := strings.ToLower(strings.TrimSpace(a.Email)); em != "" {
+					removedEmails = append(removedEmails, em)
+				}
+				for _, al := range a.Aliases {
+					if em := strings.ToLower(strings.TrimSpace(al.Email)); em != "" {
+						removedEmails = append(removedEmails, em)
+					}
+				}
+				continue
+			}
 			if em := strings.ToLower(strings.TrimSpace(a.Email)); em != "" {
-				removedEmails = append(removedEmails, em)
+				keptEmails[em] = true
 			}
 			for _, al := range a.Aliases {
 				if em := strings.ToLower(strings.TrimSpace(al.Email)); em != "" {
-					removedEmails = append(removedEmails, em)
+					keptEmails[em] = true
 				}
 			}
-			continue
+			filtered = append(filtered, a)
 		}
-		if em := strings.ToLower(strings.TrimSpace(a.Email)); em != "" {
-			keptEmails[em] = true
-		}
-		for _, al := range a.Aliases {
-			if em := strings.ToLower(strings.TrimSpace(al.Email)); em != "" {
-				keptEmails[em] = true
+		cfg.Direct.Accounts = filtered
+		triageIDs := cfg.Mailbox.TriageAccountIDs[:0]
+		for _, id := range cfg.Mailbox.TriageAccountIDs {
+			if id != accountID {
+				triageIDs = append(triageIDs, id)
 			}
 		}
-		filtered = append(filtered, a)
-	}
-	cfg.Direct.Accounts = filtered
-	triageIDs := cfg.Mailbox.TriageAccountIDs[:0]
-	for _, id := range cfg.Mailbox.TriageAccountIDs {
-		if id != accountID {
-			triageIDs = append(triageIDs, id)
+		cfg.Mailbox.TriageAccountIDs = triageIDs
+		excluded := cfg.Mailbox.TriageExcludedAccountIDs[:0]
+		for _, id := range cfg.Mailbox.TriageExcludedAccountIDs {
+			if id != accountID {
+				excluded = append(excluded, id)
+			}
 		}
-	}
-	cfg.Mailbox.TriageAccountIDs = triageIDs
-	excluded := cfg.Mailbox.TriageExcludedAccountIDs[:0]
-	for _, id := range cfg.Mailbox.TriageExcludedAccountIDs {
-		if id != accountID {
-			excluded = append(excluded, id)
-		}
-	}
-	cfg.Mailbox.TriageExcludedAccountIDs = excluded
-	saveErr := e.saveConfig(cfg)
-	e.cfgMu.Unlock()
+		cfg.Mailbox.TriageExcludedAccountIDs = excluded
+		return nil
+	})
 	if saveErr != nil {
 		return saveErr
 	}
@@ -827,28 +933,27 @@ func (e *Engine) ReorderAccounts(_ context.Context, orderedIDs []string) error {
 	if len(orderedIDs) == 0 {
 		return nil
 	}
-	e.cfgMu.Lock()
-	cfg := e.loadConfig()
-	byID := make(map[string]config.DirectAccount, len(cfg.Direct.Accounts))
-	for _, a := range cfg.Direct.Accounts {
-		byID[a.ID] = a
-	}
-	reordered := make([]config.DirectAccount, 0, len(cfg.Direct.Accounts))
-	seen := make(map[string]bool, len(orderedIDs))
-	for _, id := range orderedIDs {
-		if acc, ok := byID[id]; ok && !seen[id] {
-			seen[id] = true
-			reordered = append(reordered, acc)
+	_, err := e.updateConfig(func(cfg *config.Config) error {
+		byID := make(map[string]config.DirectAccount, len(cfg.Direct.Accounts))
+		for _, a := range cfg.Direct.Accounts {
+			byID[a.ID] = a
 		}
-	}
-	for _, a := range cfg.Direct.Accounts {
-		if !seen[a.ID] {
-			reordered = append(reordered, a)
+		reordered := make([]config.DirectAccount, 0, len(cfg.Direct.Accounts))
+		seen := make(map[string]bool, len(orderedIDs))
+		for _, id := range orderedIDs {
+			if acc, ok := byID[id]; ok && !seen[id] {
+				seen[id] = true
+				reordered = append(reordered, acc)
+			}
 		}
-	}
-	cfg.Direct.Accounts = reordered
-	err := e.saveConfig(cfg)
-	e.cfgMu.Unlock()
+		for _, a := range cfg.Direct.Accounts {
+			if !seen[a.ID] {
+				reordered = append(reordered, a)
+			}
+		}
+		cfg.Direct.Accounts = reordered
+		return nil
+	})
 	if err != nil {
 		return err
 	}
@@ -877,15 +982,18 @@ func (e *Engine) SyncAccount(ctx context.Context, accountID string, inboxOnly bo
 	e.mu.RUnlock()
 	e.setAccountState(accountID, "syncing", "")
 	res, err := e.syncAccountIMAP(ctx, acc, inboxOnly)
-	if err != nil && ctx.Err() != nil {
-		// The caller stopped waiting (its timeout, the system ending a background task): not
-		// a fault of the account, whose worker syncs on.
-		e.mu.Lock()
-		e.accState[accountID] = prevState
-		e.mu.Unlock()
-		return res, err
-	}
 	if err != nil {
+		if len(res.NewMessages) > 0 {
+			e.emitMailSync(accountID)
+		}
+		if ctx.Err() != nil {
+			// The caller stopped waiting (its timeout, the system ending a background task): not
+			// a fault of the account, whose worker syncs on.
+			e.mu.Lock()
+			e.accState[accountID] = prevState
+			e.mu.Unlock()
+			return res, err
+		}
 		if e.IsWorkersPaused() && IsTransientNetworkError(err) {
 			// App just went offline or into Android background/Doze while this sync ran:
 			// do not poison the UI with a scary "no such host" account error.
@@ -901,27 +1009,32 @@ func (e *Engine) SyncAccount(ctx context.Context, accountID string, inboxOnly bo
 		return res, err
 	}
 	e.setAccountState(accountID, "idle", "")
-
-	if len(res.NewMessages) > 0 {
-		payloadMsgs := make([]map[string]any, 0, len(res.NewMessages))
-		for _, m := range res.NewMessages {
-			payloadMsgs = append(payloadMsgs, map[string]any{
-				"id":        m.ID,
-				"accountId": m.AccountID,
-				"folder":    m.FolderPath,
-				"subject":   m.Subject,
-				"from":      m.From,
-				"date":      m.DateISO,
-			})
-		}
-		e.events.Publish("mail.new", map[string]any{
-			"accountId": accountID,
-			"count":     len(payloadMsgs),
-			"messages":  payloadMsgs,
-		})
-	}
+	// New INBOX messages are already filtered and published via "mail.new" per saved chunk in
+	// syncSingleFolderIMAP so a mid-sync failure never skips notifications for saved chunks.
 	e.emitMailSync(accountID)
 	return res, nil
+}
+
+func (e *Engine) publishNewMailEvent(accountID string, msgs []StoredMessage) {
+	if e.events == nil || len(msgs) == 0 {
+		return
+	}
+	payloadMsgs := make([]map[string]any, 0, len(msgs))
+	for _, m := range msgs {
+		payloadMsgs = append(payloadMsgs, map[string]any{
+			"id":        m.ID,
+			"accountId": m.AccountID,
+			"folder":    m.FolderPath,
+			"subject":   m.Subject,
+			"from":      m.From,
+			"date":      m.DateISO,
+		})
+	}
+	e.events.Publish("mail.new", map[string]any{
+		"accountId": accountID,
+		"count":     len(payloadMsgs),
+		"messages":  payloadMsgs,
+	})
 }
 
 // SyncNow syncs accountID (or every enabled account if empty) now. ctx bounds only how long the
@@ -960,6 +1073,7 @@ func (e *Engine) syncNow(ctx context.Context, accountID string) error {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			defer safe.Recover("sync.account:" + accID)
 			if _, err := e.SyncAccount(ctx, accID, false); err != nil {
 				mu.Lock()
 				if firstErr == nil {
@@ -1036,11 +1150,10 @@ func (e *Engine) AddICSFeed(ctx context.Context, name, rawURL string) (int, erro
 	if err != nil {
 		return 0, err
 	}
-	e.cfgMu.Lock()
-	cfg := e.loadConfig()
-	cfg.Direct.ICalFeeds = append(cfg.Direct.ICalFeeds, feed)
-	saveErr := e.saveConfig(cfg)
-	e.cfgMu.Unlock()
+	_, saveErr := e.updateConfig(func(cfg *config.Config) error {
+		cfg.Direct.ICalFeeds = append(cfg.Direct.ICalFeeds, feed)
+		return nil
+	})
 	if saveErr != nil {
 		return n, saveErr
 	}
@@ -1050,17 +1163,16 @@ func (e *Engine) AddICSFeed(ctx context.Context, name, rawURL string) (int, erro
 // DeleteICSFeed removes a subscribed iCal feed and its cached calendar/events.
 func (e *Engine) DeleteICSFeed(ctx context.Context, feedID string) error {
 	_ = e.store.DeleteCalendar(ctx, "ical-"+feedID)
-	e.cfgMu.Lock()
-	cfg := e.loadConfig()
-	out := cfg.Direct.ICalFeeds[:0]
-	for _, f := range cfg.Direct.ICalFeeds {
-		if f.ID != feedID {
-			out = append(out, f)
+	_, saveErr := e.updateConfig(func(cfg *config.Config) error {
+		out := cfg.Direct.ICalFeeds[:0]
+		for _, f := range cfg.Direct.ICalFeeds {
+			if f.ID != feedID {
+				out = append(out, f)
+			}
 		}
-	}
-	cfg.Direct.ICalFeeds = out
-	saveErr := e.saveConfig(cfg)
-	e.cfgMu.Unlock()
+		cfg.Direct.ICalFeeds = out
+		return nil
+	})
 	if saveErr != nil {
 		return saveErr
 	}
@@ -1076,42 +1188,41 @@ func (e *Engine) UpdateCalendarSource(ctx context.Context, kind, id string, enab
 	if color != "" && !validHexColor(color) {
 		return fmt.Errorf("invalid_argument: color %q", color)
 	}
-	e.cfgMu.Lock()
-	cfg := e.loadConfig()
-	calID, found := "", false
-	switch kind {
-	case "ical":
-		for i := range cfg.Direct.ICalFeeds {
-			if f := &cfg.Direct.ICalFeeds[i]; f.ID == id {
-				f.Enabled, found, calID = enabled, true, "ical-"+id
-				if color != "" {
-					f.Color = color
+	calID := ""
+	_, err := e.updateConfig(func(cfg *config.Config) error {
+		found := false
+		switch kind {
+		case "ical":
+			for i := range cfg.Direct.ICalFeeds {
+				if f := &cfg.Direct.ICalFeeds[i]; f.ID == id {
+					f.Enabled, found, calID = enabled, true, "ical-"+id
+					if color != "" {
+						f.Color = color
+					}
+				}
+			}
+		case "caldav", "carddav":
+			list := cfg.Direct.CalDAVAccounts
+			if kind == "carddav" {
+				list = cfg.Direct.CardDAVAccounts
+			}
+			for i := range list {
+				if list[i].ID == id {
+					list[i].Enabled, found = enabled, true
+					if color != "" {
+						list[i].Color = color
+					}
+					if kind == "caldav" {
+						calID = id
+					}
 				}
 			}
 		}
-	case "caldav", "carddav":
-		list := cfg.Direct.CalDAVAccounts
-		if kind == "carddav" {
-			list = cfg.Direct.CardDAVAccounts
+		if !found {
+			return fmt.Errorf("not_found: %s %q", kind, id)
 		}
-		for i := range list {
-			if list[i].ID == id {
-				list[i].Enabled, found = enabled, true
-				if color != "" {
-					list[i].Color = color
-				}
-				if kind == "caldav" {
-					calID = id
-				}
-			}
-		}
-	}
-	if !found {
-		e.cfgMu.Unlock()
-		return fmt.Errorf("not_found: %s %q", kind, id)
-	}
-	err := e.saveConfig(cfg)
-	e.cfgMu.Unlock()
+		return nil
+	})
 	if err != nil {
 		return err
 	}
@@ -1168,7 +1279,9 @@ func (e *Engine) runCalendarSyncLoop(ctx context.Context) {
 		return
 	case <-time.After(1500 * time.Millisecond):
 		if !e.IsWorkersPaused() {
-			_ = e.SyncCalendarsNow(ctx)
+			_ = safe.Run("engine.calendar.sync", func() {
+				_ = e.SyncCalendarsNow(ctx)
+			})
 		}
 	}
 	ticker := time.NewTicker(5 * time.Minute)
@@ -1181,7 +1294,9 @@ func (e *Engine) runCalendarSyncLoop(ctx context.Context) {
 			if e.IsWorkersPaused() {
 				continue
 			}
-			_ = e.SyncCalendarsNow(ctx)
+			_ = safe.Run("engine.calendar.sync", func() {
+				_ = e.SyncCalendarsNow(ctx)
+			})
 		}
 	}
 }

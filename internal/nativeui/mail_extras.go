@@ -215,16 +215,12 @@ func (a *App) SetSenderRemoteImagesAllowed(from string, allow bool) {
 	sort.Strings(next)
 	a.cfg.App.AllowedImageSenders = next
 	if a.opts.ConfigSaver != nil {
-		cfg := a.cfg
-		if a.opts.ConfigLoader != nil {
-			if loaded, err := a.opts.ConfigLoader(); err == nil {
-				cfg = loaded
-			}
+		if cfg, err := a.updateConfig(func(c *config.Config) error {
+			c.App.AllowedImageSenders = next
+			return nil
+		}); err == nil {
+			a.cfg = cfg
 		}
-		cfg.App.AllowedImageSenders = next
-		cfg = config.Normalize(cfg)
-		_ = a.opts.ConfigSaver(cfg)
-		a.cfg = cfg
 	}
 }
 

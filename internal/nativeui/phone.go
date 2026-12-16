@@ -203,6 +203,7 @@ func (a *App) renderPhoneStack() {
 	})
 	ui.Column().Key("ph-root").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.DynamicOn(func() uint64 { return a.revSignal().Get() }, func(uint64) {
+			a.renderConfigErrorBanner()
 			a.renderPhoneLiveMeetingBar()
 		})
 		r.View(func(rt *ui.Route) {

@@ -52,30 +52,30 @@ type StoredFolder struct {
 
 // StoredMessage represents a cached email header + optional fetched body.
 type StoredMessage struct {
-	ID          string
-	AccountID   string
-	FolderID    string
-	FolderPath  string
-	UID         uint32
-	MessageID   string
-	ThreadID    string
-	InReplyTo   string
-	References  string
-	Subject     string
-	From        string
-	To          []string
-	CC          []string
-	DateISO     string
-	DateUnix    int64
-	Read        bool
-	Flagged     bool
-	Size        int64
-	BodyText    string
-	BodyHTML    string
-	BodyFetched bool
-	Attachments []backend.Attachment
-	Headers     map[string]string
-	RawEML      []byte
+	ID           string
+	AccountID    string
+	FolderID     string
+	FolderPath   string
+	UID          uint32
+	MessageID    string
+	ThreadID     string
+	InReplyTo    string
+	References   string
+	Subject      string
+	From         string
+	To           []string
+	CC           []string
+	DateISO      string
+	DateUnix     int64
+	Read         bool
+	Flagged      bool
+	Size         int64
+	BodyText     string
+	BodyHTML     string
+	BodyFetched  bool
+	Attachments  []backend.Attachment
+	Headers      map[string]string
+	RawEML       []byte
 	HasICS       bool
 	ICSBody      string
 	SnoozedUntil int64
@@ -899,6 +899,18 @@ func (s *Store) GetMessage(ctx context.Context, id string) (StoredMessage, error
 	return scanStoredMessage(row)
 }
 
+// GetMessageHeader loads metadata and headers for a single message without reading raw_eml,
+// body_html, body_text, or ics_body. Use this for mail actions and batch operations to avoid
+// loading large message payloads into memory.
+func (s *Store) GetMessageHeader(ctx context.Context, id string) (StoredMessage, error) {
+	row := s.db.QueryRowContext(ctx, `
+		SELECT id, account_id, folder_id, folder_path, uid, message_id, thread_id, in_reply_to, references_hdr,
+		       subject, from_addr, to_json, cc_json, date_iso, date_unix, read, flagged, size,
+		       '', '', body_fetched, '[]', '{}', NULL, has_ics, '', snippet, snoozed_until
+		FROM messages WHERE id=?`, id)
+	return scanStoredMessage(row)
+}
+
 func scanStoredMessage(row interface{ Scan(dest ...any) error }) (StoredMessage, error) {
 	var m StoredMessage
 	var toJSON, ccJSON, attJSON, hdrJSON string
@@ -1291,10 +1303,24 @@ func (s *Store) CountAccountMessages(ctx context.Context, accountID string) int 
 }
 
 func (s *Store) UnfetchedRecentUIDs(ctx context.Context, folderID string, limit int) ([]uint32, error) {
+	return s.UnfetchedRecentUIDsMaxSize(ctx, folderID, limit, maxFetchRawEMLBytes)
+}
+
+// UnfetchedRecentUIDsMaxSize returns recent unfetched message UIDs in folderID whose known
+// RFC822 size does not exceed maxSize (0 means no size limit).
+func (s *Store) UnfetchedRecentUIDsMaxSize(ctx context.Context, folderID string, limit int, maxSize int64) ([]uint32, error) {
 	if limit <= 0 {
 		limit = 25
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT uid FROM messages WHERE folder_id=? AND body_fetched=0 ORDER BY date_unix DESC LIMIT ?`, folderID, limit)
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if maxSize > 0 {
+		rows, err = s.db.QueryContext(ctx, `SELECT uid FROM messages WHERE folder_id=? AND body_fetched=0 AND (size <= 0 OR size <= ?) ORDER BY date_unix DESC LIMIT ?`, folderID, maxSize, limit)
+	} else {
+		rows, err = s.db.QueryContext(ctx, `SELECT uid FROM messages WHERE folder_id=? AND body_fetched=0 ORDER BY date_unix DESC LIMIT ?`, folderID, limit)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -2025,6 +2051,8 @@ func (s *Store) GetIdempotency(ctx context.Context, key string) (json.RawMessage
 	return json.RawMessage(raw), true
 }
 
+const idempotencyRetention = 30 * 24 * time.Hour
+
 func (s *Store) PutIdempotency(ctx context.Context, key string, result json.RawMessage) {
 	if key == "" {
 		return
@@ -2033,6 +2061,21 @@ func (s *Store) PutIdempotency(ctx context.Context, key string, result json.RawM
 		`INSERT OR REPLACE INTO idempotency_keys(key, result_json, created_at) VALUES(?,?,?)`,
 		key, string(result), time.Now().Unix(),
 	)
+}
+
+// PruneIdempotencyKeys deletes stored idempotency entries older than olderThan (default 30 days)
+// so the table does not grow without bound over years of use.
+func (s *Store) PruneIdempotencyKeys(ctx context.Context, olderThan time.Duration) (int64, error) {
+	if olderThan <= 0 {
+		olderThan = idempotencyRetention
+	}
+	cutoff := time.Now().Add(-olderThan).Unix()
+	res, err := s.db.ExecContext(ctx, `DELETE FROM idempotency_keys WHERE created_at > 0 AND created_at < ?`, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
 }
 
 func boolInt(b bool) int {
