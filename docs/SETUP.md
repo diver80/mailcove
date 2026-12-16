@@ -9,9 +9,9 @@ sign-in tokens in the system keychain.
 | What | How in MailCove | Read | Write | Effort |
 |---|---|---|---|---|
 | Mail at IONOS, 1&1, GMX, WEB.DE, STRATO | Account from a provider preset, regular password | ✓ | ✓ | low |
-| Gmail | Account with preset “Gmail (App-Passwort)” | ✓ | ✓ | low |
+| Gmail | Account with preset “Gmail (App Password)” | ✓ | ✓ | low |
 | iCloud Mail, Fastmail | Account from a preset, app password | ✓ | ✓ | low |
-| Microsoft 365 / Outlook.com mail | Account “Microsoft 365 / Outlook (OAuth2)” with your own app registration | ✓ | ✓ | high, often needs IT |
+| Microsoft 365 / Outlook.com mail | Account “Microsoft 365 / Outlook (Browser sign-in · own Client ID)” with your own app registration | ✓ | ✓ | high, often needs IT |
 | Google Calendar & Contacts | Settings → Accounts → Calendar → “Connect Google Calendar” | ✓ | ✓ | medium (once) |
 | Google Calendar without signing in | Secret iCal address as a calendar subscription | ✓ | – | low |
 | Outlook / Microsoft 365 calendar | Published calendar as a calendar subscription | ✓ | – | low, if allowed |
@@ -20,9 +20,16 @@ sign-in tokens in the system keychain.
 
 ## Mail accounts
 
-**Settings → Accounts → Email → “Add New IMAP/SMTP Account”**, then pick the matching preset under
-*Provider*. It fills in servers, ports and encryption; you only enter address and password. The
-username is always the full email address.
+**Settings → Accounts → Email → “Add New Email Account”** and type your email address. MailCove
+detects the provider while you type (*Provider* starts at “Auto-detect from email”): it first uses
+its built-in list (Gmail, iCloud, GMX, WEB.DE, T-Online, Outlook.com, Yahoo, Posteo, mailbox.org,
+freenet, IONOS …), then asks your mail domain (`https://autoconfig.<domain>/mail/config-v1.1.xml`)
+and finally the Thunderbird provider database (`https://autoconfig.thunderbird.net`). Only HTTPS
+is used and only server names and ports are fetched, never your password. You can always pick a
+different preset or enter the servers yourself. The username is always the full email address.
+
+“Save & Sync” signs in to the incoming and outgoing server first. If that fails, the form stays
+open with a plain explanation and a “Save anyway” button.
 
 | Provider | Preset | IMAP | SMTP | Password |
 |---|---|---|---|---|
@@ -31,11 +38,11 @@ username is always the full email address.
 | **GMX** | GMX | `imap.gmx.net` 993 (TLS) | `mail.gmx.net` 587 (STARTTLS) | Account password; enable IMAP access in GMX webmail first |
 | **WEB.DE** | WEB.DE | `imap.web.de` 993 (TLS) | `smtp.web.de` 587 (STARTTLS) | Account password; enable IMAP access in WEB.DE webmail first |
 | **STRATO** | STRATO | `imap.strato.de` 993 (TLS) | `smtp.strato.de` 465 (TLS) | Mailbox password |
-| **Gmail** | Gmail (App-Passwort) | `imap.gmail.com` 993 (TLS) | `smtp.gmail.com` 465 (TLS) | App password (button “Create App Password ↗”; needs 2-Step Verification) |
+| **Gmail** | Gmail (App Password) | `imap.gmail.com` 993 (TLS) | `smtp.gmail.com` 465 (TLS) | App password (button “Create App Password ↗”; needs 2-Step Verification) |
 | **iCloud Mail** | iCloud Mail | `imap.mail.me.com` 993 (TLS) | `smtp.mail.me.com` 587 (STARTTLS) | App-specific password from your Apple Account |
 | **Fastmail** | Fastmail | `imap.fastmail.com` 993 (TLS) | `smtp.fastmail.com` 465 (TLS) | App password from the Fastmail settings |
-| **Microsoft 365 / Outlook.com** | Microsoft 365 / Outlook (OAuth2) | `outlook.office365.com` 993 (TLS) | `smtp.office365.com` 587 (STARTTLS) | No password: sign-in in the browser, see below |
-| Others | Benutzerdefiniert / Custom | per provider | per provider | – |
+| **Microsoft 365 / Outlook.com** | Microsoft 365 / Outlook (Browser sign-in · own Client ID) | `outlook.office365.com` 993 (TLS) | `smtp.office365.com` 587 (STARTTLS) | No password: sign-in in the browser, see below |
+| Others | Custom | per provider | per provider | – |
 
 MailCove only connects encrypted (TLS or STARTTLS). Passwords with umlauts work. If signing in
 fails, MailCove writes a diagnostic log without passwords that you can attach to a support request
