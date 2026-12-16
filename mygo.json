@@ -2,13 +2,13 @@
   "name": "MailCove",
   "slug": "mailcove",
   "identifier": "dev.mailcove.app",
-  "version": "0.10.18",
+  "version": "0.10.19",
   "icon": "resources/icon.png",
   "main": "./cmd/mailcove",
   "out": "dist",
   "urlSchemes": ["mailcove-pair"],
   "macos": {
-    "minimumSystemVersion": "12.0",
+    "minimumSystemVersion": "13.0",
     "infoPlist": {
       "LSApplicationCategoryType": "public.app-category.productivity",
       "NSUserNotificationAlertStyle": "banner",

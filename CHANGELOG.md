@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.19 (2026-12-16)
+
+### Changes
+- **MyGo 1.0.0-beta.13:** MailCove now builds on MyGo 1.0.0-beta.13 (was beta.10).
+- **Escape still leaves text fields:** MyGo now keeps the focus in a text field on Escape, as a browser does; MailCove lets go of it as before, so the single-key shortcuts (`j`, `k`, …) work again right after a search (first Escape clears the search, the second leaves it). Dialogs still close on Escape.
+- **macOS 13 or later:** the app now declares macOS 13 (Ventura) as its minimum, the oldest version its Go runtime supports; it already could not run on macOS 12.
+
 ## 0.10.18 (2026-12-15)
 
 ### Fixes

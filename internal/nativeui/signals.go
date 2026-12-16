@@ -23,6 +23,8 @@ type uiSignalsState struct {
 	focusedSelB   int
 	focusedSelOK  bool
 	textFocused   map[*ui.Context]*ui.Signal[bool]
+	textFocusBind map[*ui.Context]*ui.Signal[int]
+	textFocusSeq  int
 	strSigs       map[*string]*ui.Signal[string]
 	boolSigs      map[*bool]*ui.Signal[bool]
 	intSigs       map[*int]*ui.Signal[int]
@@ -417,8 +419,45 @@ func (a *App) timeInput(ptr *time.Time, onChange ...func(time.Time)) ui.Element 
 	return el
 }
 
+// textFocusBindSig is the window's FocusBind signal of its text fields: each field binds its own
+// number, and setting zero takes the focus from whichever of them has it.
+func (a *App) textFocusBindSig(c *ui.Context) *ui.Signal[int] {
+	if a.sigs.textFocusBind == nil {
+		a.sigs.textFocusBind = make(map[*ui.Context]*ui.Signal[int])
+	}
+	sig := a.sigs.textFocusBind[c]
+	if sig == nil {
+		sig = ui.NewSignal(0)
+		a.sigs.textFocusBind[c] = sig
+	}
+	return sig
+}
+
+// escapeLeavesText makes Escape let go of a text field, as MyGo did before 1.0.0-beta.13 (which
+// keeps the focus where it is, as a browser): the single-key shortcuts only come back once no
+// field has the focus. keep reports an Escape the field itself takes instead (a search field
+// clearing its text first). The key goes on to the field and its parents either way, so dialogs
+// and layers still close on it.
+func (a *App) escapeLeavesText(el ui.Element, ctx *ui.Context, keep func() bool) {
+	sig := a.textFocusBindSig(ctx)
+	a.sigs.textFocusSeq++
+	id := a.sigs.textFocusSeq
+	el.FocusBind(sig, id)
+	el.OnKey(func(k ui.KeyEvent) bool {
+		if k.Key == ui.KeyEscape && k.Mods == 0 && sig.Peek() == id && (keep == nil || !keep()) {
+			sig.Set(0)
+		}
+		return false
+	})
+}
+
 func (a *App) bindTextFocus(el ui.Element, ptr *string, getSel func() (int, int), setSel func(int, int), extraFocus func(bool)) {
+	a.bindTextFocusKeep(el, ptr, getSel, setSel, extraFocus, nil)
+}
+
+func (a *App) bindTextFocusKeep(el ui.Element, ptr *string, getSel func() (int, int), setSel func(int, int), extraFocus func(bool), keepEscape func() bool) {
 	ctx := ui.Current()
+	a.escapeLeavesText(el, ctx, keepEscape)
 	el.OnFocus(func(focused bool) {
 		if focused {
 			a.sigs.focusedPtr = ptr
@@ -471,7 +510,8 @@ func (a *App) textInput(ptr *string, onChange ...func(string)) *ui.TextInputElem
 func (a *App) searchField(ptr *string, onChange ...func(string)) *ui.TextInputElement {
 	sig := a.strSig(ptr)
 	el := ui.SearchField(sig)
-	a.bindTextFocus(el.Element, ptr, el.TextSelection, func(start, end int) { el.SetTextSelection(start, end) }, nil)
+	a.bindTextFocusKeep(el.Element, ptr, el.TextSelection, func(start, end int) { el.SetTextSelection(start, end) }, nil,
+		func() bool { return sig.Peek() != "" })
 	el.OnChange(func() {
 		v := sig.Peek()
 		*ptr = v
