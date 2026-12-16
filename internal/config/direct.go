@@ -47,6 +47,8 @@ type DirectAccount struct {
 	SignatureHTML     string `json:"signatureHtml,omitempty"`     // optional HTML signature for desktop WYSIWYG compose
 	SignaturePosition string `json:"signaturePosition,omitempty"` // "" / "above" (above reply quote) or "below" (after quote)
 	Enabled           bool   `json:"enabled"`
+	// NeedsPassword marks imported accounts (e.g. from Thunderbird) whose password has not yet been entered.
+	NeedsPassword bool `json:"needsPassword,omitempty"`
 }
 
 // Bounds for DirectAccount.SyncLimit.
@@ -108,6 +110,9 @@ type DirectConfig struct {
 type MailProviderPreset struct {
 	ID            string
 	Label         string
+	LabelDE       string
+	LabelEN       string
+	Domains       []string
 	IMAPHost      string
 	IMAPPort      int
 	IMAPTLS       string
@@ -118,21 +123,199 @@ type MailProviderPreset struct {
 	OAuthProvider string
 }
 
-// MailProviderPresets returns common provider presets (IONOS, Gmail, iCloud, Fastmail, etc.).
+// LocalizedLabel returns the DE or EN display label for the provider preset.
+func (p MailProviderPreset) LocalizedLabel(lang string) string {
+	if strings.EqualFold(lang, "de") && p.LabelDE != "" {
+		return p.LabelDE
+	}
+	if p.LabelEN != "" {
+		return p.LabelEN
+	}
+	return p.Label
+}
+
+// MailProviderPresets returns common provider presets (Auto-detect, Gmail, iCloud, T-Online, GMX, WEB.DE, etc.).
 func MailProviderPresets() []MailProviderPreset {
 	return []MailProviderPreset{
-		{ID: "ionos", Label: "IONOS", IMAPHost: "imap.ionos.de", IMAPPort: 993, IMAPTLS: "tls", SMTPHost: "smtp.ionos.de", SMTPPort: 465, SMTPTLS: "tls"},
-		{ID: "gmail", Label: "Gmail (App-Passwort)", IMAPHost: "imap.gmail.com", IMAPPort: 993, IMAPTLS: "tls", SMTPHost: "smtp.gmail.com", SMTPPort: 465, SMTPTLS: "tls"},
-		{ID: "icloud", Label: "iCloud Mail", IMAPHost: "imap.mail.me.com", IMAPPort: 993, IMAPTLS: "tls", SMTPHost: "smtp.mail.me.com", SMTPPort: 587, SMTPTLS: "starttls"},
-		{ID: "fastmail", Label: "Fastmail", IMAPHost: "imap.fastmail.com", IMAPPort: 993, IMAPTLS: "tls", SMTPHost: "smtp.fastmail.com", SMTPPort: 465, SMTPTLS: "tls"},
-		{ID: "gmx", Label: "GMX", IMAPHost: "imap.gmx.net", IMAPPort: 993, IMAPTLS: "tls", SMTPHost: "mail.gmx.net", SMTPPort: 587, SMTPTLS: "starttls"},
-		{ID: "webde", Label: "WEB.DE", IMAPHost: "imap.web.de", IMAPPort: 993, IMAPTLS: "tls", SMTPHost: "smtp.web.de", SMTPPort: 587, SMTPTLS: "starttls"},
-		{ID: "strato", Label: "STRATO", IMAPHost: "imap.strato.de", IMAPPort: 993, IMAPTLS: "tls", SMTPHost: "smtp.strato.de", SMTPPort: 465, SMTPTLS: "tls"},
-		{ID: "1und1", Label: "1&1", IMAPHost: "imap.1und1.de", IMAPPort: 993, IMAPTLS: "tls", SMTPHost: "smtp.1und1.de", SMTPPort: 587, SMTPTLS: "starttls"},
-		{ID: "gmail-oauth", Label: "Gmail (OAuth2 · eigene Client-ID)", IMAPHost: "imap.gmail.com", IMAPPort: 993, IMAPTLS: "tls", SMTPHost: "smtp.gmail.com", SMTPPort: 465, SMTPTLS: "tls", AuthType: "xoauth2", OAuthProvider: "google"},
-		{ID: "m365-oauth", Label: "Microsoft 365 / Outlook (OAuth2 · eigene Client-ID)", IMAPHost: "outlook.office365.com", IMAPPort: 993, IMAPTLS: "tls", SMTPHost: "smtp.office365.com", SMTPPort: 587, SMTPTLS: "starttls", AuthType: "xoauth2", OAuthProvider: "microsoft"},
-		{ID: "custom", Label: "Benutzerdefiniert / Custom", IMAPHost: "", IMAPPort: 993, IMAPTLS: "tls", SMTPHost: "", SMTPPort: 465, SMTPTLS: "tls"},
+		{
+			ID: "auto", Label: "Auto-detect from email",
+			LabelDE: "Automatisch erkennen", LabelEN: "Auto-detect from email",
+			IMAPPort: 993, IMAPTLS: "tls", SMTPPort: 465, SMTPTLS: "tls",
+		},
+		{
+			ID: "gmail", Label: "Gmail (App Password)",
+			LabelDE: "Gmail (App-Passwort)", LabelEN: "Gmail (App Password)",
+			Domains:  []string{"gmail.com", "googlemail.com"},
+			IMAPHost: "imap.gmail.com", IMAPPort: 993, IMAPTLS: "tls",
+			SMTPHost: "smtp.gmail.com", SMTPPort: 465, SMTPTLS: "tls",
+		},
+		{
+			ID: "icloud", Label: "iCloud Mail",
+			LabelDE: "iCloud Mail", LabelEN: "iCloud Mail",
+			Domains:  []string{"icloud.com", "me.com", "mac.com"},
+			IMAPHost: "imap.mail.me.com", IMAPPort: 993, IMAPTLS: "tls",
+			SMTPHost: "smtp.mail.me.com", SMTPPort: 587, SMTPTLS: "starttls",
+		},
+		{
+			ID: "tonline", Label: "T-Online / Magenta",
+			LabelDE: "T-Online / Magenta", LabelEN: "T-Online / Magenta",
+			Domains:  []string{"t-online.de", "magenta.de"},
+			IMAPHost: "secureimap.t-online.de", IMAPPort: 993, IMAPTLS: "tls",
+			SMTPHost: "securesmtp.t-online.de", SMTPPort: 465, SMTPTLS: "tls",
+		},
+		{
+			ID: "gmx", Label: "GMX",
+			LabelDE: "GMX", LabelEN: "GMX",
+			Domains:  []string{"gmx.de", "gmx.net", "gmx.at", "gmx.ch", "gmx.com", "gmx.org", "gmx.eu"},
+			IMAPHost: "imap.gmx.net", IMAPPort: 993, IMAPTLS: "tls",
+			SMTPHost: "mail.gmx.net", SMTPPort: 587, SMTPTLS: "starttls",
+		},
+		{
+			ID: "webde", Label: "WEB.DE",
+			LabelDE: "WEB.DE", LabelEN: "WEB.DE",
+			Domains:  []string{"web.de", "email.de"},
+			IMAPHost: "imap.web.de", IMAPPort: 993, IMAPTLS: "tls",
+			SMTPHost: "smtp.web.de", SMTPPort: 587, SMTPTLS: "starttls",
+		},
+		{
+			ID: "yahoo", Label: "Yahoo Mail",
+			LabelDE: "Yahoo Mail", LabelEN: "Yahoo Mail",
+			Domains:  []string{"yahoo.com", "yahoo.de", "yahoo.co.uk", "yahoo.fr", "ymail.com", "rocketmail.com"},
+			IMAPHost: "imap.mail.yahoo.com", IMAPPort: 993, IMAPTLS: "tls",
+			SMTPHost: "smtp.mail.yahoo.com", SMTPPort: 465, SMTPTLS: "tls",
+		},
+		{
+			ID: "posteo", Label: "Posteo",
+			LabelDE: "Posteo", LabelEN: "Posteo",
+			Domains:  []string{"posteo.de", "posteo.net", "posteo.org", "posteo.eu", "posteo.ch", "posteo.at", "posteo.com", "posteo.mx", "posteo.co", "posteo.info"},
+			IMAPHost: "posteo.de", IMAPPort: 993, IMAPTLS: "tls",
+			SMTPHost: "posteo.de", SMTPPort: 465, SMTPTLS: "tls",
+		},
+		{
+			ID: "mailbox", Label: "mailbox.org",
+			LabelDE: "mailbox.org", LabelEN: "mailbox.org",
+			Domains:  []string{"mailbox.org"},
+			IMAPHost: "imap.mailbox.org", IMAPPort: 993, IMAPTLS: "tls",
+			SMTPHost: "smtp.mailbox.org", SMTPPort: 465, SMTPTLS: "tls",
+		},
+		{
+			ID: "freenet", Label: "freenet.de",
+			LabelDE: "freenet.de", LabelEN: "freenet.de",
+			Domains:  []string{"freenet.de"},
+			IMAPHost: "mx.freenet.de", IMAPPort: 993, IMAPTLS: "tls",
+			SMTPHost: "mx.freenet.de", SMTPPort: 587, SMTPTLS: "starttls",
+		},
+		{
+			ID: "ionos", Label: "IONOS",
+			LabelDE: "IONOS", LabelEN: "IONOS",
+			Domains:  []string{"ionos.de", "ionos.com"},
+			IMAPHost: "imap.ionos.de", IMAPPort: 993, IMAPTLS: "tls",
+			SMTPHost: "smtp.ionos.de", SMTPPort: 465, SMTPTLS: "tls",
+		},
+		{
+			ID: "1und1", Label: "1&1",
+			LabelDE: "1&1", LabelEN: "1&1",
+			Domains:  []string{"1und1.de", "online.de", "onlinehome.de"},
+			IMAPHost: "imap.1und1.de", IMAPPort: 993, IMAPTLS: "tls",
+			SMTPHost: "smtp.1und1.de", SMTPPort: 587, SMTPTLS: "starttls",
+		},
+		{
+			ID: "strato", Label: "STRATO",
+			LabelDE: "STRATO", LabelEN: "STRATO",
+			Domains:  []string{"strato.de"},
+			IMAPHost: "imap.strato.de", IMAPPort: 993, IMAPTLS: "tls",
+			SMTPHost: "smtp.strato.de", SMTPPort: 465, SMTPTLS: "tls",
+		},
+		{
+			ID: "fastmail", Label: "Fastmail",
+			LabelDE: "Fastmail", LabelEN: "Fastmail",
+			Domains:  []string{"fastmail.com", "fastmail.fm", "fastmail.de", "fastmail.org", "fastmail.net", "messagingengine.com"},
+			IMAPHost: "imap.fastmail.com", IMAPPort: 993, IMAPTLS: "tls",
+			SMTPHost: "smtp.fastmail.com", SMTPPort: 465, SMTPTLS: "tls",
+		},
+		{
+			ID: "m365-oauth", Label: "Microsoft 365 / Outlook (Browser sign-in · own Client ID)",
+			LabelDE: "Microsoft 365 / Outlook (Browser-Anmeldung · eigene App-ID)", LabelEN: "Microsoft 365 / Outlook (Browser sign-in · own Client ID)",
+			Domains:  []string{"outlook.com", "outlook.de", "hotmail.com", "hotmail.de", "live.com", "live.de", "msn.com"},
+			IMAPHost: "outlook.office365.com", IMAPPort: 993, IMAPTLS: "tls",
+			SMTPHost: "smtp.office365.com", SMTPPort: 587, SMTPTLS: "starttls",
+			AuthType: "xoauth2", OAuthProvider: "microsoft",
+		},
+		{
+			ID: "gmail-oauth", Label: "Gmail (Browser sign-in · own Client ID)",
+			LabelDE: "Gmail (Browser-Anmeldung · eigene App-ID)", LabelEN: "Gmail (Browser sign-in · own Client ID)",
+			IMAPHost: "imap.gmail.com", IMAPPort: 993, IMAPTLS: "tls",
+			SMTPHost: "smtp.gmail.com", SMTPPort: 465, SMTPTLS: "tls",
+			AuthType: "xoauth2", OAuthProvider: "google",
+		},
+		{
+			ID: "custom", Label: "Custom",
+			LabelDE: "Benutzerdefiniert", LabelEN: "Custom",
+			IMAPHost: "", IMAPPort: 993, IMAPTLS: "tls",
+			SMTPHost: "", SMTPPort: 465, SMTPTLS: "tls",
+		},
 	}
+}
+
+// PresetByID looks up a built-in provider preset by ID.
+func PresetByID(id string) (MailProviderPreset, bool) {
+	id = strings.ToLower(strings.TrimSpace(id))
+	for _, p := range MailProviderPresets() {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return MailProviderPreset{}, false
+}
+
+// EmailDomain extracts and validates the lowercase domain part of an email address.
+// Returns "" if the address does not contain a well-formed public-style domain.
+func EmailDomain(email string) string {
+	email = strings.TrimSpace(email)
+	at := strings.LastIndexByte(email, '@')
+	if at <= 0 || at >= len(email)-1 {
+		return ""
+	}
+	dom := strings.ToLower(strings.TrimSpace(email[at+1:]))
+	if dom == "" || !strings.Contains(dom, ".") {
+		return ""
+	}
+	if strings.HasPrefix(dom, ".") || strings.HasSuffix(dom, ".") || strings.Contains(dom, "..") {
+		return ""
+	}
+	for i := 0; i < len(dom); i++ {
+		c := dom[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-'
+		if !ok {
+			return ""
+		}
+	}
+	parts := strings.Split(dom, ".")
+	if len(parts) < 2 || len(parts[len(parts)-1]) < 2 {
+		return ""
+	}
+	for _, p := range parts {
+		if p == "" || strings.HasPrefix(p, "-") || strings.HasSuffix(p, "-") {
+			return ""
+		}
+	}
+	return dom
+}
+
+// PresetForEmail matches an email address's domain against the built-in provider preset table.
+func PresetForEmail(email string) (MailProviderPreset, bool) {
+	dom := EmailDomain(email)
+	if dom == "" {
+		return MailProviderPreset{}, false
+	}
+	for _, p := range MailProviderPresets() {
+		for _, d := range p.Domains {
+			if strings.EqualFold(d, dom) {
+				return p, true
+			}
+		}
+	}
+	return MailProviderPreset{}, false
 }
 
 // DirectDBPath returns the default local SQLite database path for the MailCove engine.

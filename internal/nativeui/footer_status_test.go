@@ -12,7 +12,7 @@ func TestFooterStatusReflectsSyncErrors(t *testing.T) {
 	th := PaletteToUITheme(theme.ListPresets()[0])
 	a := &App{engineReady: true, syncErrors: map[string]string{}, lang: "en"}
 	a.accounts = []backend.Account{{ID: "work"}, {ID: "home"}}
-	if s, c := a.footerStatus(th); s != "Connected (IMAP)" || c != th.Success {
+	if s, c := a.footerStatus(th); s != "Connected" || c != th.Success {
 		t.Fatalf("no errors: %q", s)
 	}
 	a.syncErrors["work"] = "IMAP Anmeldung fehlgeschlagen (x): imap: NO authentication failed"

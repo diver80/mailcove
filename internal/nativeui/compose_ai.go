@@ -133,6 +133,9 @@ func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 		)
 		return
 	}
+	if !a.aiGate(a.agentBackend, func() { a.RunComposeAI(ctx, mode, tone) }) {
+		return
+	}
 	a.composeAISeq++
 	seq := a.composeAISeq
 	a.composeAILoading = true

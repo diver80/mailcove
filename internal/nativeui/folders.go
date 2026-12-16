@@ -896,27 +896,19 @@ func (a *App) renderFolderRow(row folderRow) {
 	item.Children(func() {
 		ui.Spacer()
 		if isCustom {
-			ui.Show(func() bool { return isActive || hoveredSig.Get() || a.direct.delFolderArmID == f.ID }, func() {
-				if a.direct.delFolderArmID == f.ID && time.Since(a.direct.delFolderArmAt) < 4*time.Second {
-					ui.Button(a.tr("Löschen?", "Delete?")).Key("fd-del-yes-"+f.ID).Style(s.Padding(2, 6), s.TextColor(s.Palette.Danger)).OnClick(func() {
-						a.DeleteIMAPFolder(context.Background(), f.AccountID, f.ID)
+			ui.Show(func() bool { return isActive || hoveredSig.Get() }, func() {
+				iconBtn("fd-menu-"+f.ID, iconDots, a.tr("Ordner verwalten", "Manage folder"), s.Color{}, false).PopoverMenuButton(func(m *ui.Menu) {
+					m.Item(a.tr("Umbenennen…", "Rename…")).OnClick(func() {
+						a.direct.renameFolderID = f.ID
+						a.direct.renameFolderAccID = f.AccountID
+						a.direct.renameFolderName = label
 						a.notifyUI()
 					})
-				} else {
-					iconBtn("fd-menu-"+f.ID, iconDots, a.tr("Ordner verwalten", "Manage folder"), s.Color{}, false).PopoverMenuButton(func(m *ui.Menu) {
-						m.Item(a.tr("Umbenennen…", "Rename…")).OnClick(func() {
-							a.direct.renameFolderID = f.ID
-							a.direct.renameFolderAccID = f.AccountID
-							a.direct.renameFolderName = label
-							a.notifyUI()
-						})
-						m.Item(a.tr("Ordner löschen", "Delete folder")).OnClick(func() {
-							a.direct.delFolderArmID = f.ID
-							a.direct.delFolderArmAt = time.Now()
-							a.notifyUI()
-						})
+					m.Item(a.tr("Ordner löschen…", "Delete folder…")).OnClick(func() {
+						a.OpenDeleteFolderDialog(f)
+						a.notifyUI()
 					})
-				}
+				})
 			})
 		}
 		if f.UnreadCount > 0 && !isTrashOrJunkFolder(f) {

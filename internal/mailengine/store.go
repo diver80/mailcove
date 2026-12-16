@@ -1362,6 +1362,13 @@ func (s *Store) UnreadFolders(ctx context.Context, accountID string) ([]StoredFo
 	return out, nil
 }
 
+// CountFolderMessages counts the cached messages of one folder.
+func (s *Store) CountFolderMessages(ctx context.Context, folderID string) int {
+	var n int
+	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages WHERE folder_id=?`, folderID).Scan(&n)
+	return n
+}
+
 func (s *Store) CountAccountMessages(ctx context.Context, accountID string) int {
 	var n int
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages WHERE account_id=?`, accountID).Scan(&n)
