@@ -23,30 +23,30 @@ type quickRuleState struct {
 	checkedIDs       map[string]bool
 	lastCheckedIndex int // Shift-click anchor; reset whenever the list is replaced
 
-	quickRuleOpen         bool
-	quickRuleName         string
-	quickRuleAccount      string            // account the filter is saved to (and the only one acted on)
-	quickRuleAccountIDs   []string          // accounts among the marked mails (selector when >1)
-	quickRuleAccountLabel string            // selected label in the account selector
-	quickRuleAccountByLbl map[string]string // selector label -> account id
-	quickRuleAllMarked    []backend.MessageHeader
-	quickRuleMarked       []backend.MessageHeader // marked mails of quickRuleAccount
-	quickRuleMarkedIDs    map[string]bool
+	quickRuleOpen          bool
+	quickRuleName          string
+	quickRuleAccount       string            // account the filter is saved to (and the only one acted on)
+	quickRuleAccountIDs    []string          // accounts among the marked mails (selector when >1)
+	quickRuleAccountLabel  string            // selected label in the account selector
+	quickRuleAccountByLbl  map[string]string // selector label -> account id
+	quickRuleAllMarked     []backend.MessageHeader
+	quickRuleMarked        []backend.MessageHeader // marked mails of quickRuleAccount
+	quickRuleMarkedIDs     map[string]bool
 	quickRuleMatchAll      bool
 	quickRuleFromText      string
 	quickRuleSubjectText   string
 	quickRuleHeaderText    string                       // optional comma-separated "Header-Name: value" conditions
 	quickRuleMarkedHeaders map[string]map[string]string // msgID -> lowercase header name -> value (for AI + live preview)
 	quickRuleAction        string                       // "trash", "mark_read_trash", "mark_read", "move"
-	quickRuleActionLabel  string
-	quickRuleFolderPath   string
-	quickRuleApplyPreview bool
-	quickRuleConfirmSig   string // rule signature confirmed by a first click on a broad destructive rule
-	quickRuleBusy         bool
-	quickRuleAILoading    bool
-	quickRuleAISeq        uint64
-	quickRuleError        string
-	quickRuleInfo         string
+	quickRuleActionLabel   string
+	quickRuleFolderPath    string
+	quickRuleApplyPreview  bool
+	quickRuleConfirmSig    string // rule signature confirmed by a first click on a broad destructive rule
+	quickRuleBusy          bool
+	quickRuleAILoading     bool
+	quickRuleAISeq         uint64
+	quickRuleError         string
+	quickRuleInfo          string
 	// quickRuleTarget is an existing rule the AI proposed to fix instead of creating a new one
 	// (nil: create); quickRuleTargetMode is how ("append_or", "replace").
 	quickRuleTarget     *triage.NativeFilter
@@ -769,6 +769,9 @@ func (a *App) quickRuleConfirmArmed() bool {
 // (explicit user click).
 func (a *App) RefineQuickRuleWithAI(ctx context.Context) {
 	if a.quickRuleAILoading {
+		return
+	}
+	if !a.aiGate(a.agentBackend, func() { a.RefineQuickRuleWithAI(ctx) }) {
 		return
 	}
 	bc, err := a.client()

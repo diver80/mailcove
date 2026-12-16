@@ -187,7 +187,13 @@ func (a *App) copilotMailDetached() bool {
 
 func (a *App) sendCopilotPrompt(ctx context.Context, prompt, selectedID string) {
 	text := strings.TrimSpace(prompt)
-	if text == "" || a.chatStreaming || !a.chatBusy.CompareAndSwap(false, true) {
+	if text == "" || a.chatStreaming {
+		return
+	}
+	if !a.aiGate(a.agentBackend, func() { a.sendCopilotPrompt(ctx, prompt, selectedID) }) {
+		return
+	}
+	if !a.chatBusy.CompareAndSwap(false, true) {
 		return
 	}
 	a.chatSeq++

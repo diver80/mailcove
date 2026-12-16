@@ -20,6 +20,7 @@ import (
 	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/mailengine"
 	"github.com/diver80/mailcove/internal/pgp"
+	"github.com/diver80/mailcove/internal/safe"
 	"github.com/diver80/mailcove/internal/smime"
 	"github.com/diver80/mailcove/internal/triage"
 )
@@ -101,38 +102,53 @@ type directUI struct {
 	tab  int // 0 = Mail (IMAP/SMTP), 1 = Calendar (Google & iCal), 2 = Filter Rules, 3 = Thunderbird Import
 
 	// Accounts list & form
-	accounts          []mailengine.AccountSyncStatus
-	editingID         string
-	presetLabel       string
-	accName           string
-	accSender         string // the name in From:
-	accEmail          string
-	accAliasRows      []aliasRow
-	accSyncLimit      string // empty = config.DefaultSyncLimit
-	accEnabled        bool   // "Dieses Konto synchronisieren"
-	accUser           string
-	accPassword       string
-	accPasswordShow   bool
-	accPasswordPaste  string
-	accShowAdvanced   bool
-	accSignature      string
-	accSignatureHTML  string
-	accSigPos         int // 0 = above reply quote, 1 = below quote
-	imapHost          string
-	imapPort          string
-	imapTLS           string
-	smtpHost          string
-	smtpPort          string
-	smtpTLS           string
-	authType          string // "password" | "xoauth2"
-	oauthProvider     string // "google" | "microsoft"
-	oauthClientID     string
-	oauthClientSecret string
-	oauthTenant       string
-	accBusy           bool
-	accTesting        bool
-	accStatusMsg      string
-	accStatusErr      bool
+	accounts             []mailengine.AccountSyncStatus
+	editingID            string
+	presetID             string
+	presetLabel          string
+	presetUserOverridden bool
+	autodiscoverDomain   string
+	autodiscoverSeq      uint64
+	autodiscoverBusy     bool
+	autodiscoverNote     string
+	autodiscoverOpts     *config.AutodiscoverOptions // tests inject httptest endpoints
+	autodiscoverDebounce time.Duration               // 0 = 700 ms, negative = none (tests)
+	accName              string
+	accSender            string // the name in From:
+	accEmail             string
+	accAliasRows         []aliasRow
+	accSyncLimit         string // empty = config.DefaultSyncLimit
+	accEnabled           bool   // "Dieses Konto synchronisieren"
+	accUser              string
+	accPassword          string
+	accPasswordShow      bool
+	accPasswordPaste     string
+	accShowAdvanced      bool
+	accSignature         string
+	accSignatureHTML     string
+	accSigPos            int // 0 = above reply quote, 1 = below quote
+	imapHost             string
+	imapPort             string
+	imapTLS              string
+	smtpHost             string
+	smtpPort             string
+	smtpTLS              string
+	authType             string // "password" | "xoauth2"
+	oauthProvider        string // "google" | "microsoft"
+	oauthClientID        string
+	oauthClientSecret    string
+	oauthTenant          string
+	accBusy              bool
+	accTesting           bool
+	accStatusMsg         string
+	accStatusErr         bool
+	accSaveAnywayReady   bool
+
+	// Inline quick-connect for imported accounts that still need a password
+	inlinePasswords    map[string]string
+	inlinePasswordShow map[string]bool
+	inlineBusyID       string
+	inlineErr          map[string]string
 
 	// Google Calendar & iCal
 	gcalStatus   mailengine.GoogleCalStatus
@@ -241,14 +257,11 @@ type directUI struct {
 	renameFolderID     string
 	renameFolderAccID  string
 	renameFolderName   string
-	delFolderArmID     string
-	delFolderArmAt     time.Time
-	emptyTrashArmID    string
-	emptyTrashArmAt    time.Time
-	emptySpamArmID     string
-	emptySpamArmAt     time.Time
 	delAccArmID        string
 	delAccArmAt        time.Time
+
+	// Everyday-user dialogs, banners and checks (everyday_ux.go).
+	ux uxState
 }
 
 func (a *App) isDirectMode() bool {
@@ -272,7 +285,7 @@ func (a *App) initDirectTabState(tab int) {
 		d.tbOptContacts = true
 		d.tbOptFilters = true
 	}
-	if d.presetLabel == "" {
+	if d.presetID == "" && d.presetLabel == "" {
 		a.applyDirectPreset(config.MailProviderPresets()[0])
 	}
 	if d.tab == 3 {
@@ -301,18 +314,24 @@ func (a *App) OpenDirectModal(tab int) {
 
 func (a *App) applyDirectPreset(p config.MailProviderPreset) {
 	d := &a.direct
-	d.presetLabel = p.Label
-	if p.IMAPHost != "" {
+	d.presetID = p.ID
+	d.presetLabel = p.LocalizedLabel(a.uiLang())
+	if p.ID == "auto" || p.ID == "custom" {
 		d.imapHost = p.IMAPHost
+		d.smtpHost = p.SMTPHost
+	} else {
+		if p.IMAPHost != "" {
+			d.imapHost = p.IMAPHost
+		}
+		if p.SMTPHost != "" {
+			d.smtpHost = p.SMTPHost
+		}
 	}
 	if p.IMAPPort > 0 {
 		d.imapPort = strconv.Itoa(p.IMAPPort)
 	}
 	if p.IMAPTLS != "" {
 		d.imapTLS = p.IMAPTLS
-	}
-	if p.SMTPHost != "" {
-		d.smtpHost = p.SMTPHost
 	}
 	if p.SMTPPort > 0 {
 		d.smtpPort = strconv.Itoa(p.SMTPPort)
@@ -329,14 +348,18 @@ func (a *App) applyDirectPreset(p config.MailProviderPreset) {
 	if d.oauthProvider == "microsoft" && strings.TrimSpace(d.oauthTenant) == "" {
 		d.oauthTenant = "common"
 	}
-	if p.IMAPHost == "" || p.ID == "custom" {
-		d.accShowAdvanced = true
-	}
+	d.accShowAdvanced = (p.ID == "custom")
+	d.accSaveAnywayReady = false
 }
 
 func (a *App) resetDirectAccountForm() {
 	d := &a.direct
 	d.editingID = ""
+	d.presetUserOverridden = false
+	d.autodiscoverDomain = ""
+	d.autodiscoverSeq++
+	d.autodiscoverBusy = false
+	d.autodiscoverNote = ""
 	d.accName = ""
 	d.accSender = ""
 	d.accEmail = ""
@@ -358,7 +381,124 @@ func (a *App) resetDirectAccountForm() {
 	d.oauthTenant = "common"
 	d.accStatusMsg = ""
 	d.accStatusErr = false
+	d.accSaveAnywayReady = false
 	a.applyDirectPreset(config.MailProviderPresets()[0])
+}
+
+// onDirectEmailChanged auto-selects a known provider preset or runs HTTPS autodiscovery off the
+// UI thread whenever the email domain changes on a new account form (unless the user manually
+// picked a provider preset).
+func (a *App) onDirectEmailChanged(email string) {
+	d := &a.direct
+	d.accSaveAnywayReady = false
+	if d.editingID != "" || d.presetUserOverridden {
+		return
+	}
+	dom := config.EmailDomain(email)
+	if dom == "" {
+		if d.autodiscoverDomain != "" || d.autodiscoverBusy || d.autodiscoverNote != "" {
+			d.autodiscoverDomain = ""
+			d.autodiscoverSeq++
+			d.autodiscoverBusy = false
+			d.autodiscoverNote = ""
+			if d.presetID != "auto" {
+				a.applyDirectPreset(config.MailProviderPresets()[0])
+			}
+			a.notifyUI()
+		}
+		return
+	}
+	if dom == d.autodiscoverDomain {
+		return
+	}
+	d.autodiscoverDomain = dom
+	d.autodiscoverSeq++
+	seq := d.autodiscoverSeq
+
+	// 1. Instant local provider table match (zero network).
+	if p, ok := config.PresetForEmail(email); ok {
+		a.applyDirectPreset(p)
+		d.autodiscoverBusy = false
+		d.autodiscoverNote = a.trf("Anbieter erkannt: %s", "Provider detected: %s", p.LocalizedLabel(a.uiLang()))
+		a.notifyUI()
+		return
+	}
+
+	// 2. Remote HTTPS autodiscovery off the UI thread (domain autoconfig → Mozilla ISPDB).
+	d.imapHost = ""
+	d.smtpHost = ""
+	d.presetID = "auto"
+	d.presetLabel = config.MailProviderPresets()[0].LocalizedLabel(a.uiLang())
+	d.authType = "password"
+	d.oauthProvider = ""
+	d.autodiscoverBusy = true
+	d.autodiscoverNote = a.trf("Suche Server-Einstellungen für %s…", "Looking up server settings for %s…", dom)
+	a.notifyUI()
+
+	var opts config.AutodiscoverOptions
+	if d.autodiscoverOpts != nil {
+		opts = *d.autodiscoverOpts
+	} else {
+		opts = config.DefaultAutodiscoverOptions()
+	}
+	emailCopy := strings.TrimSpace(email)
+	debounce := d.autodiscoverDebounce
+	if debounce == 0 {
+		debounce = 700 * time.Millisecond
+	}
+	go func() {
+		defer safe.Recover("ui.autodiscover")
+		// Wait until typing pauses: "gmail.co" must not ask autoconfig.gmail.co on the way
+		// to "gmail.com".
+		if debounce > 0 {
+			time.Sleep(debounce)
+			current := make(chan bool, 1)
+			a.postUI(func() { current <- seq == a.direct.autodiscoverSeq })
+			select {
+			case ok := <-current:
+				if !ok {
+					return
+				}
+			case <-time.After(5 * time.Second):
+				return
+			}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 9*time.Second)
+		defer cancel()
+		res, ok, _ := config.Autodiscover(ctx, emailCopy, opts)
+		a.emitUpdate(func() {
+			if seq != a.direct.autodiscoverSeq || a.direct.editingID != "" || a.direct.presetUserOverridden {
+				return
+			}
+			a.direct.autodiscoverBusy = false
+			if ok && res.IMAPHost != "" {
+				a.direct.imapHost = res.IMAPHost
+				a.direct.imapPort = strconv.Itoa(res.IMAPPort)
+				a.direct.imapTLS = res.IMAPTLS
+				if res.SMTPHost != "" {
+					a.direct.smtpHost = res.SMTPHost
+					a.direct.smtpPort = strconv.Itoa(res.SMTPPort)
+					a.direct.smtpTLS = res.SMTPTLS
+				}
+				if custom, okc := config.PresetByID("custom"); okc {
+					a.direct.presetID = custom.ID
+					a.direct.presetLabel = custom.LocalizedLabel(a.uiLang())
+				}
+				name := res.DisplayName
+				if name == "" {
+					name = dom
+				}
+				a.direct.autodiscoverNote = a.trf("Server automatisch erkannt (%s)", "Servers auto-detected (%s)", name)
+				a.direct.accShowAdvanced = false
+				return
+			}
+			a.direct.autodiscoverNote = a.tr(
+				"Keine automatischen Server-Daten gefunden — bitte IMAP/SMTP-Server unten eintragen.",
+				"No automatic server settings found — please enter IMAP/SMTP servers below.",
+			)
+			a.direct.accShowAdvanced = true
+		})
+	}()
 }
 
 func (a *App) editDirectAccount(accountID string) {
@@ -407,16 +547,26 @@ func (a *App) editDirectAccount(accountID string) {
 			if d.oauthTenant == "" {
 				d.oauthTenant = "common"
 			}
-			d.presetLabel = config.MailProviderPresets()[len(config.MailProviderPresets())-1].Label
-			for _, p := range config.MailProviderPresets() {
+			presets := config.MailProviderPresets()
+			customPreset := presets[len(presets)-1]
+			d.presetID = customPreset.ID
+			d.presetLabel = customPreset.LocalizedLabel(a.uiLang())
+			for _, p := range presets {
 				if p.IMAPHost != "" && strings.EqualFold(p.IMAPHost, acc.IMAPHost) &&
 					(p.AuthType == acc.AuthType || (p.AuthType == "" && (acc.AuthType == "" || acc.AuthType == "password"))) {
-					d.presetLabel = p.Label
+					d.presetID = p.ID
+					d.presetLabel = p.LocalizedLabel(a.uiLang())
 					break
 				}
 			}
+			d.presetUserOverridden = true
+			d.autodiscoverDomain = config.EmailDomain(acc.Email)
+			d.autodiscoverSeq++
+			d.autodiscoverBusy = false
+			d.autodiscoverNote = ""
 			d.accStatusMsg = ""
 			d.accStatusErr = false
+			d.accSaveAnywayReady = false
 			return
 		}
 	}
@@ -461,8 +611,12 @@ func (a *App) buildDirectAccountFromForm() (config.DirectAccount, string, error)
 	d := &a.direct
 	email := strings.TrimSpace(d.accEmail)
 	imapHost := strings.TrimSpace(d.imapHost)
-	if email == "" || imapHost == "" {
-		return config.DirectAccount{}, "", fmt.Errorf("%s", a.tr("E-Mail-Adresse und IMAP-Server sind erforderlich.", "Email address and IMAP server are required."))
+	if email == "" {
+		return config.DirectAccount{}, "", fmt.Errorf("%s", a.tr("Bitte gib deine E-Mail-Adresse ein.", "Please enter your email address."))
+	}
+	if imapHost == "" {
+		d.accShowAdvanced = true
+		return config.DirectAccount{}, "", fmt.Errorf("%s", a.tr("Bitte wähle einen Anbieter oder trage den IMAP-Server unter „Erweiterte Einstellungen“ ein.", "Please choose a provider or enter your IMAP server under Advanced settings."))
 	}
 	imapPort, err := strconv.Atoi(strings.TrimSpace(d.imapPort))
 	if err != nil || imapPort <= 0 || imapPort > 65535 {
@@ -576,6 +730,35 @@ func (a *App) renderPasswordInput(key string, value *string, show *bool, pending
 	})
 }
 
+// formatAccountTestFailure turns a failed connection test into plain words with a next step;
+// the same reason for receiving and sending is named once.
+func (a *App) formatAccountTestFailure(res mailengine.AccountTestResult) string {
+	in, out := "", ""
+	if !res.IMAPOK {
+		in = a.errString(res.IMAPError)
+		if in == "" {
+			in = a.tr("Verbindung fehlgeschlagen", "Connection failed")
+		}
+	}
+	if !res.SMTPOK {
+		out = a.errString(res.SMTPError)
+		if out == "" {
+			out = a.tr("Kein Postausgangsserver (SMTP) eingetragen", "No outgoing mail server (SMTP) set")
+		}
+	}
+	switch {
+	case in != "" && in == out:
+		return in
+	case in != "" && out != "":
+		return a.tr("Empfangen: ", "Receiving: ") + in + " · " + a.tr("Senden: ", "Sending: ") + out
+	case in != "":
+		return a.tr("Empfangen: ", "Receiving: ") + in + " · " + a.tr("Senden: OK", "Sending: OK")
+	case out != "":
+		return a.trf("Empfangen: OK (%d Ordner)", "Receiving: OK (%d folders)", res.IMAPFolders) + " · " + a.tr("Senden: ", "Sending: ") + out
+	}
+	return ""
+}
+
 func (a *App) testDirectAccountForm(ctx context.Context) {
 	dc := a.opts.Direct
 	if dc == nil || a.direct.accTesting || a.direct.accBusy {
@@ -583,7 +766,7 @@ func (a *App) testDirectAccountForm(ctx context.Context) {
 	}
 	acc, pw, err := a.buildDirectAccountFromForm()
 	if err != nil {
-		a.direct.accStatusMsg = err.Error()
+		a.direct.accStatusMsg = a.errText(err)
 		a.direct.accStatusErr = true
 		return
 	}
@@ -604,33 +787,24 @@ func (a *App) testDirectAccountForm(ctx context.Context) {
 					res.IMAPFolders,
 				)
 				a.direct.accStatusErr = false
+				a.direct.accSaveAnywayReady = false
 			} else {
-				var parts []string
-				if res.IMAPOK {
-					parts = append(parts, fmt.Sprintf("IMAP OK (%d)", res.IMAPFolders))
-				} else {
-					parts = append(parts, "IMAP: "+res.IMAPError)
-				}
-				if res.SMTPOK {
-					parts = append(parts, "SMTP OK")
-				} else {
-					parts = append(parts, "SMTP: "+res.SMTPError)
-				}
-				a.direct.accStatusMsg = strings.Join(parts, " · ")
+				a.direct.accStatusMsg = a.formatAccountTestFailure(res)
 				a.direct.accStatusErr = true
 			}
 		})
 	}()
 }
 
-func (a *App) saveDirectAccountForm(ctx context.Context) {
+func (a *App) saveDirectAccountForm(ctx context.Context, skipTest ...bool) {
 	dc := a.opts.Direct
 	if dc == nil || a.direct.accBusy {
 		return
 	}
+	forceSave := len(skipTest) > 0 && skipTest[0]
 	acc, pw, err := a.buildDirectAccountFromForm()
 	if err != nil {
-		a.direct.accStatusMsg = err.Error()
+		a.direct.accStatusMsg = a.errText(err)
 		a.direct.accStatusErr = true
 		return
 	}
@@ -640,17 +814,38 @@ func (a *App) saveDirectAccountForm(ctx context.Context) {
 		return
 	}
 	a.direct.accBusy = true
-	a.direct.accStatusMsg = a.tr("Speichere Konto & starte Synchronisierung…", "Saving account & starting sync…")
 	a.direct.accStatusErr = false
+	if !forceSave && acc.AuthType != "xoauth2" {
+		a.direct.accStatusMsg = a.tr("Prüfe Anmeldung & Verbindung…", "Checking sign-in & connection…")
+	} else {
+		a.direct.accStatusMsg = a.tr("Speichere Konto & starte Synchronisierung…", "Saving account & starting sync…")
+	}
 
 	go func() {
+		// Verify login & server settings BEFORE persisting so a failed login keeps the form
+		// intact and does not leave a broken account behind.
+		if !forceSave && acc.AuthType != "xoauth2" {
+			tc, tcancel := context.WithTimeout(ctx, 20*time.Second)
+			res := dc.TestAccount(tc, acc, pw)
+			tcancel()
+			if !res.IMAPOK || !res.SMTPOK {
+				a.emitUpdate(func() {
+					a.direct.accBusy = false
+					a.direct.accStatusMsg = a.formatAccountTestFailure(res)
+					a.direct.accStatusErr = true
+					a.direct.accSaveAnywayReady = true
+				})
+				return
+			}
+		}
+
 		c, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		saved, err := dc.SaveAccount(c, acc, pw)
 		if err != nil {
 			a.emitUpdate(func() {
 				a.direct.accBusy = false
-				a.direct.accStatusMsg = err.Error()
+				a.direct.accStatusMsg = a.errText(err)
 				a.direct.accStatusErr = true
 			})
 			return
@@ -661,20 +856,141 @@ func (a *App) saveDirectAccountForm(ctx context.Context) {
 		scancel()
 		a.emitUpdate(func() {
 			a.direct.accBusy = false
-			a.resetDirectAccountForm()
+			a.direct.accSaveAnywayReady = false
 			if errors.Is(syncErr, context.DeadlineExceeded) {
+				a.resetDirectAccountForm()
 				a.toast(a.trf("Konto „%s“ verbunden", "Account “%s” connected", saved.Name), "success")
 				a.direct.accStatusMsg = a.trf("Konto „%s“ gespeichert. Der erste Abgleich läuft im Hintergrund weiter.",
 					"Account “%s” saved. The first sync continues in the background.", saved.Name)
 				a.direct.accStatusErr = false
 			} else if syncErr != nil {
-				a.direct.accStatusMsg = a.tr("Konto gespeichert, erster Sync mit Hinweis: ", "Account saved, initial sync note: ") + syncErr.Error()
+				if forceSave {
+					a.resetDirectAccountForm()
+				} else {
+					a.direct.editingID = saved.ID
+				}
+				a.direct.accStatusMsg = a.tr("Konto gespeichert, erster Sync mit Hinweis: ", "Account saved, initial sync note: ") + a.errText(syncErr)
 				a.direct.accStatusErr = true
 			} else {
+				a.resetDirectAccountForm()
 				a.toast(a.trf("Konto „%s“ verbunden & synchronisiert", "Account “%s” connected & synced", saved.Name), "success")
 				a.direct.accStatusMsg = a.trf("Konto „%s“ gespeichert & synchronisiert.", "Account “%s” saved & synced.", saved.Name)
 				a.direct.accStatusErr = false
 			}
+			a.reloadDirectState(context.Background())
+			a.RefreshAll(context.Background())
+		})
+	}()
+}
+
+// accountsNeedingPassword returns configured accounts (e.g. imported from Thunderbird) that still
+// require the user to enter a password before syncing can begin.
+func (a *App) accountsNeedingPassword() []mailengine.AccountSyncStatus {
+	var out []mailengine.AccountSyncStatus
+	seen := make(map[string]bool)
+	for _, st := range a.direct.accounts {
+		if st.NeedsPassword {
+			seen[st.AccountID] = true
+			out = append(out, st)
+		}
+	}
+	for _, acc := range a.cfg.Direct.Accounts {
+		if acc.NeedsPassword && !seen[acc.ID] {
+			seen[acc.ID] = true
+			name := acc.Name
+			if name == "" {
+				name = acc.Email
+			}
+			out = append(out, mailengine.AccountSyncStatus{
+				AccountID:     acc.ID,
+				Name:          name,
+				Email:         acc.Email,
+				Enabled:       acc.Enabled,
+				NeedsPassword: true,
+				State:         "stopped",
+			})
+		}
+	}
+	return out
+}
+
+// quickConnectAccount connects a password-pending (e.g. Thunderbird-imported) account directly
+// from its card by testing the entered password, saving it to the keychain, enabling sync, and
+// triggering an immediate sync.
+func (a *App) quickConnectAccount(ctx context.Context, accountID string) {
+	dc := a.opts.Direct
+	if dc == nil || accountID == "" || a.direct.inlineBusyID != "" {
+		return
+	}
+	d := &a.direct
+	if d.inlineErr == nil {
+		d.inlineErr = make(map[string]string)
+	}
+	pw := stripPasswordLineBreaks(d.inlinePasswords[accountID])
+	if strings.TrimSpace(pw) == "" {
+		d.inlineErr[accountID] = a.tr("Bitte Passwort eingeben.", "Please enter a password.")
+		return
+	}
+	cfg := a.cfg
+	if a.opts.ConfigLoader != nil {
+		if loaded, err := a.opts.ConfigLoader(); err == nil {
+			cfg = loaded
+		}
+	}
+	var target config.DirectAccount
+	found := false
+	for _, acc := range cfg.Direct.Accounts {
+		if acc.ID == accountID {
+			target = acc
+			found = true
+			break
+		}
+	}
+	if !found {
+		d.inlineErr[accountID] = a.tr("Konto nicht gefunden.", "Account not found.")
+		return
+	}
+	target.Enabled = true
+	target.NeedsPassword = false
+	d.inlineBusyID = accountID
+	delete(d.inlineErr, accountID)
+
+	go func() {
+		tc, tcancel := context.WithTimeout(ctx, 20*time.Second)
+		res := dc.TestAccount(tc, target, pw)
+		tcancel()
+		if !res.IMAPOK || !res.SMTPOK {
+			a.emitUpdate(func() {
+				a.direct.inlineBusyID = ""
+				if a.direct.inlineErr == nil {
+					a.direct.inlineErr = make(map[string]string)
+				}
+				a.direct.inlineErr[accountID] = a.formatAccountTestFailure(res)
+			})
+			return
+		}
+		sc, scancel := context.WithTimeout(ctx, 25*time.Second)
+		saved, serr := dc.SaveAccount(sc, target, pw)
+		scancel()
+		if serr != nil {
+			a.emitUpdate(func() {
+				a.direct.inlineBusyID = ""
+				if a.direct.inlineErr == nil {
+					a.direct.inlineErr = make(map[string]string)
+				}
+				a.direct.inlineErr[accountID] = a.errText(serr)
+			})
+			return
+		}
+		syCtx, syCancel := context.WithTimeout(ctx, 45*time.Second)
+		_ = dc.SyncNow(syCtx, saved.ID)
+		syCancel()
+		a.emitUpdate(func() {
+			a.direct.inlineBusyID = ""
+			delete(a.direct.inlinePasswords, accountID)
+			delete(a.direct.inlinePasswordShow, accountID)
+			delete(a.direct.inlineErr, accountID)
+			a.toast(a.trf("Konto „%s“ verbunden & synchronisiert", "Account “%s” connected & synced", saved.Name), "success")
 			a.reloadDirectState(context.Background())
 			a.RefreshAll(context.Background())
 		})
@@ -692,7 +1008,7 @@ func (a *App) deleteDirectAccount(ctx context.Context, accountID string) {
 		err := dc.DeleteAccount(c, accountID)
 		a.emitUpdate(func() {
 			if err != nil {
-				a.toast(err.Error(), "error")
+				a.toast(a.errText(err), "error")
 				return
 			}
 			if a.direct.editingID == accountID {
@@ -749,7 +1065,7 @@ func (a *App) syncDirectAccountNow(ctx context.Context, accountID string) {
 			if errors.Is(err, context.DeadlineExceeded) {
 				a.toast(a.tr("Synchronisierung läuft im Hintergrund weiter", "Sync continues in the background"), "info")
 			} else if err != nil {
-				a.toast(a.tr("Sync-Fehler: ", "Sync error: ")+err.Error(), "error")
+				a.toast(a.tr("Sync-Fehler: ", "Sync error: ")+a.errText(err), "error")
 			} else {
 				a.toast(a.tr("Postfach synchronisiert", "Mailbox synced"), "success")
 			}
@@ -782,7 +1098,7 @@ func (a *App) startGoogleCalendarConnect(ctx context.Context) {
 		if err != nil {
 			a.emitUpdate(func() {
 				a.direct.gcalBusy = false
-				a.direct.gcalMsg = err.Error()
+				a.direct.gcalMsg = a.errText(err)
 				a.direct.gcalErr = true
 			})
 			return
@@ -811,7 +1127,7 @@ func (a *App) startGoogleCalendarConnect(ctx context.Context) {
 				if st.Error != "" {
 					a.emitUpdate(func() {
 						a.direct.gcalStatus = st
-						a.direct.gcalMsg = st.Error
+						a.direct.gcalMsg = a.errString(st.Error)
 						a.direct.gcalErr = true
 					})
 					return
@@ -849,7 +1165,7 @@ func (a *App) disconnectGoogleCalendar(ctx context.Context) {
 		a.emitUpdate(func() {
 			a.direct.gcalBusy = false
 			if err != nil {
-				a.direct.gcalMsg = err.Error()
+				a.direct.gcalMsg = a.errText(err)
 				a.direct.gcalErr = true
 				return
 			}
@@ -875,7 +1191,7 @@ func (a *App) syncDirectCalendarsNow(ctx context.Context) {
 		a.emitUpdate(func() {
 			a.direct.icsBusy = false
 			if err != nil {
-				a.toast(a.tr("Kalender-Sync-Fehler: ", "Calendar sync error: ")+err.Error(), "error")
+				a.toast(a.tr("Kalender-Sync-Fehler: ", "Calendar sync error: ")+a.errText(err), "error")
 			} else {
 				a.toast(a.tr("Kalender synchronisiert", "Calendars synced"), "success")
 			}
@@ -906,7 +1222,7 @@ func (a *App) importICSFileFromForm(ctx context.Context) {
 		a.emitUpdate(func() {
 			a.direct.icsBusy = false
 			if err != nil {
-				a.direct.icsMsg = err.Error()
+				a.direct.icsMsg = a.errText(err)
 				a.direct.icsErr = true
 				return
 			}
@@ -942,7 +1258,7 @@ func (a *App) addICSFeedFromForm(ctx context.Context) {
 		a.emitUpdate(func() {
 			a.direct.icsBusy = false
 			if err != nil {
-				a.direct.icsMsg = err.Error()
+				a.direct.icsMsg = a.errText(err)
 				a.direct.icsErr = true
 				return
 			}
@@ -968,7 +1284,7 @@ func (a *App) deleteICSFeed(ctx context.Context, feedID string) {
 		err := dc.DeleteICSFeed(c, feedID)
 		a.emitUpdate(func() {
 			if err != nil {
-				a.toast(err.Error(), "error")
+				a.toast(a.errText(err), "error")
 				return
 			}
 			a.toast(a.tr("Kalender-Abo entfernt", "Calendar feed removed"), "info")
@@ -989,7 +1305,7 @@ func (a *App) toggleDirectRule(ctx context.Context, accountID, name string, enab
 		err := dc.ToggleFilter(c, accountID, name, enabled)
 		a.emitUpdate(func() {
 			if err != nil {
-				a.direct.rulesErr = err.Error()
+				a.direct.rulesErr = a.errText(err)
 				return
 			}
 			a.reloadDirectState(context.Background())
@@ -1008,7 +1324,7 @@ func (a *App) deleteDirectRule(ctx context.Context, accountID, name string) {
 		err := dc.DeleteFilter(c, accountID, name)
 		a.emitUpdate(func() {
 			if err != nil {
-				a.direct.rulesErr = err.Error()
+				a.direct.rulesErr = a.errText(err)
 				return
 			}
 			a.toast(a.trf("Regel „%s“ gelöscht", "Rule “%s” deleted", name), "info")
@@ -1028,7 +1344,7 @@ func (a *App) moveDirectRule(ctx context.Context, accountID, name string, delta 
 		err := dc.MoveFilter(c, accountID, name, delta)
 		a.emitUpdate(func() {
 			if err != nil {
-				a.direct.rulesErr = err.Error()
+				a.direct.rulesErr = a.errText(err)
 				return
 			}
 			a.reloadDirectState(context.Background())
@@ -1190,8 +1506,8 @@ func (a *App) renderDirectOnboarding() {
 				ui.Text(a.tr("Willkommen bei MailCove", "Welcome to MailCove")).Style(style.FontSize(16), style.FontWeight(style.Bold))
 			})
 			ui.Text(a.tr(
-				"Verbinde jetzt dein E-Mail-Postfach (z. B. IONOS, Gmail, iCloud) per IMAP/SMTP, deinen Google-/iCal-Kalender oder übernimm Konten, Signaturen, Kontakte & Regeln direkt aus einem vorhandenen Thunderbird-Profil.",
-				"Connect your email mailbox (e.g. IONOS, Gmail, iCloud) via IMAP/SMTP, your Google/iCal calendar, or import accounts, signatures, contacts & rules directly from an existing Thunderbird profile.",
+				"Verbinde jetzt dein E-Mail-Postfach (z. B. Gmail, iCloud, GMX, WEB.DE, T-Online, IONOS), deinen Kalender oder übernimm Konten, Signaturen, Kontakte & Regeln direkt aus einem vorhandenen Thunderbird-Profil.",
+				"Connect your email mailbox (e.g. Gmail, iCloud, Yahoo, Outlook, IONOS), your calendar, or import accounts, signatures, contacts & rules directly from an existing Thunderbird profile.",
 			)).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if isMobileOS() {
@@ -1212,7 +1528,7 @@ func (a *App) renderDirectOnboarding() {
 				}
 			}
 			ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
-				iconLabelBtn("ob-imap", iconMail, a.tr("IMAP/SMTP-Konto verbinden", "Connect IMAP/SMTP Account"), !isMobileOS(), "").Style(style.Width(style.Fill)).OnClick(func() {
+				iconLabelBtn("ob-imap", iconMail, a.tr("E-Mail-Konto hinzufügen", "Add email account"), !isMobileOS(), "").Style(style.Width(style.Fill)).OnClick(func() {
 					a.OpenDirectModal(0)
 					a.notifyUI()
 				})
@@ -1241,7 +1557,7 @@ func (a *App) renderDirectContent() {
 	// d.tab is the view (3 the Thunderbird import); a phone has no Thunderbird to import from,
 	// and without that tab the others fit its width.
 	views := []int{0, 1, 2, 3, 4}
-	labels := []string{a.tr("E-Mail", "Email"), a.tr("Kalender", "Calendar"), a.tr("Regeln", "Rules"), a.tr("TB-Import", "TB Import"), "S/MIME & PGP"}
+	labels := []string{a.tr("E-Mail", "Email"), a.tr("Kalender", "Calendar"), a.tr("Regeln", "Rules"), a.tr("Thunderbird-Import", "Thunderbird Import"), "S/MIME & PGP"}
 	if isMobileOS() {
 		views = []int{0, 1, 2, 4}
 		labels = append(labels[:3:3], labels[4])
@@ -1319,7 +1635,7 @@ func (a *App) renderDirectModal() {
 
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 				ui.Icon(iconLock).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.TextMuted))
-				ui.Text(a.tr("Passwörter & OAuth-Tokens werden sicher im System-Schlüsselbund gespeichert.", "Passwords & OAuth tokens are stored securely in your system keychain.")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Grow(1))
+				ui.Text(a.tr("Passwörter & OAuth-Tokens werden sicher im System-Schlüsselbund gespeichert.", "Passwords & OAuth tokens are stored securely in your system keychain.")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.Grow(1))
 				ui.Button(a.tr("Diagnose-Log kopieren", "Copy Diag Log")).Key("dir-diag-copy").
 					Tooltip(a.tr("Kopiert das Verbindungs- & Sync-Log (ohne Passwörter/Tokens) in die Zwischenablage", "Copy account connection & sync log (without passwords/tokens) to clipboard")).OnClick(func() {
 					defer a.notifyUI()
@@ -1361,15 +1677,18 @@ func (a *App) renderDirectMailTab() {
 		for _, acc := range d.accounts {
 			accCopy := acc
 			stateClr := style.Palette.Success
-			stateLbl := a.tr("Live (IDLE)", "Live (IDLE)")
-			switch accCopy.State {
-			case "syncing":
+			stateLbl := a.tr("Aktuell", "Up to date")
+			switch {
+			case accCopy.NeedsPassword:
+				stateClr = style.Palette.Warning
+				stateLbl = a.tr("Passwort erforderlich", "Password needed")
+			case accCopy.State == "syncing":
 				stateClr = style.Palette.Accent
 				stateLbl = a.tr("Synchronisiert…", "Syncing…")
-			case "error":
+			case accCopy.State == "error":
 				stateClr = style.Palette.Danger
 				stateLbl = a.tr("Fehler", "Error")
-			case "stopped":
+			case accCopy.State == "stopped":
 				stateClr = style.Palette.TextMuted
 				stateLbl = a.tr("Pausiert", "Paused")
 			}
@@ -1428,17 +1747,8 @@ func (a *App) renderDirectMailTab() {
 						a.editDirectAccount(accCopy.AccountID)
 						a.notifyUI()
 					})
-					delArmed := d.delAccArmID == accCopy.AccountID && time.Since(d.delAccArmAt) < 5*time.Second
-					if delArmed {
-						btn := ui.Button(a.tr("Wirklich entfernen?", "Confirm remove?")).Key("dir-del-confirm-"+accCopy.AccountID).Style(style.Padding(3, 8), style.Background(withAlpha(style.Palette.
-							Danger, 0.18)), style.BorderWidth(1), style.BorderColor(style.Palette.
-							Danger))
-						btn.OnClick(func() {
-							d.delAccArmID = ""
-							a.deleteDirectAccount(context.Background(), accCopy.AccountID)
-							a.notifyUI()
-						})
-					} else {
+					delArmed := d.delAccArmID == accCopy.AccountID && time.Since(d.delAccArmAt) < 15*time.Second
+					if !delArmed {
 						iconBtn("dir-del-"+accCopy.AccountID, iconTrash, a.tr("Konto entfernen", "Remove account"), style.Palette.Danger, false).OnClick(func() {
 							d.delAccArmID = accCopy.AccountID
 							d.delAccArmAt = time.Now()
@@ -1460,8 +1770,88 @@ func (a *App) renderDirectMailTab() {
 						controls()
 					})
 				}
+				if d.delAccArmID == accCopy.AccountID && time.Since(d.delAccArmAt) < 15*time.Second {
+					ui.Column().Key("dir-del-box-"+accCopy.AccountID).Style(style.Width(style.Fill), style.Padding(8, 10), style.Radius(6), style.Gap(6),
+						style.Background(withAlpha(style.Palette.Danger, 0.12)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Danger, 0.45))).Children(func() {
+						ui.Text(a.trf(
+							"Konto „%s“ aus MailCove entfernen? Deine E-Mails auf dem Server bleiben unberührt. Von diesem Gerät gelöscht werden: die Kontoeinstellungen, das gespeicherte Passwort, die heruntergeladenen Kopien der Mails und eigene S/MIME-/PGP-Schlüssel dieser Adresse (vorher exportieren, falls du sie noch brauchst).",
+							"Remove account “%s” from MailCove? Your emails on the server stay untouched. Removed from this device: the account settings, its saved password, the downloaded copies of its emails and your own S/MIME/PGP keys for this address (export them first if you still need them).",
+							accCopy.Name,
+						)).Style(style.FontSize(11.5), style.TextColor(style.Palette.Text))
+						ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Justify(style.End)).Children(func() {
+							ui.Button(a.tr("Abbrechen", "Cancel")).Key("dir-del-cancel-" + accCopy.AccountID).OnClick(func() {
+								d.delAccArmID = ""
+								a.notifyUI()
+							})
+							ui.Button(a.tr("Aus MailCove entfernen", "Remove from MailCove")).Key("dir-del-confirm-"+accCopy.AccountID).
+								Style(style.Padding(4, 10), style.Background(withAlpha(style.Palette.Danger, 0.2)), style.TextColor(style.Palette.Danger), style.BorderWidth(1), style.BorderColor(style.Palette.Danger)).OnClick(func() {
+								d.delAccArmID = ""
+								a.deleteDirectAccount(context.Background(), accCopy.AccountID)
+								a.notifyUI()
+							})
+						})
+					})
+				}
+				if accCopy.NeedsPassword {
+					if d.inlinePasswords == nil {
+						d.inlinePasswords = make(map[string]string)
+					}
+					if d.inlinePasswordShow == nil {
+						d.inlinePasswordShow = make(map[string]bool)
+					}
+					pwVal := d.inlinePasswords[accCopy.AccountID]
+					pwShow := d.inlinePasswordShow[accCopy.AccountID]
+					ui.Column().Key("dir-needpw-"+accCopy.AccountID).Style(style.Width(style.Fill), style.Padding(8, 10), style.Radius(6), style.Gap(6),
+						style.Background(withAlpha(style.Palette.Warning, 0.12)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Warning, 0.45))).Children(func() {
+						ui.Text(a.tr(
+							"Importiertes Konto — Passwort einmalig eingeben, um E-Mails abzurufen:",
+							"Imported account — enter your password once to start syncing emails:",
+						)).Style(style.FontSize(11.5), style.TextColor(style.Palette.Text))
+						ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center), style.Wrap(a.isPhone())).Children(func() {
+							pwSig := ui.NewSignal(pwVal)
+							inp := ui.TextInput(pwSig).Placeholder(a.tr("Passwort / App-Passwort", "Password / App password")).Password(!pwShow)
+							inp.Key("dir-quick-pw-"+accCopy.AccountID).Style(style.Grow(1), style.MinWidth(160))
+							inp.OnChange(func() {
+								if d.inlinePasswords == nil {
+									d.inlinePasswords = make(map[string]string)
+								}
+								d.inlinePasswords[accCopy.AccountID] = pwSig.Peek()
+							})
+							inp.OnSubmit(func() {
+								a.quickConnectAccount(context.Background(), accCopy.AccountID)
+								a.notifyUI()
+							})
+							eyeIcon, eyeTip := iconEye, a.tr("Passwort anzeigen", "Show password")
+							if pwShow {
+								eyeIcon, eyeTip = iconEyeOff, a.tr("Passwort verbergen", "Hide password")
+							}
+							iconBtn("dir-quick-eye-"+accCopy.AccountID, eyeIcon, eyeTip, style.Palette.TextMuted, pwShow).OnClick(func() {
+								if d.inlinePasswordShow == nil {
+									d.inlinePasswordShow = make(map[string]bool)
+								}
+								d.inlinePasswordShow[accCopy.AccountID] = !d.inlinePasswordShow[accCopy.AccountID]
+								a.notifyUI()
+							})
+							connLbl := a.tr("Verbinden", "Connect")
+							if d.inlineBusyID == accCopy.AccountID {
+								connLbl = a.tr("Verbinde…", "Connecting…")
+							}
+							btn := ui.PrimaryButton(connLbl).Key("dir-quick-conn-" + accCopy.AccountID)
+							if d.inlineBusyID != "" {
+								btn.Disabled(true)
+							}
+							btn.OnClick(func() {
+								a.quickConnectAccount(context.Background(), accCopy.AccountID)
+								a.notifyUI()
+							})
+						})
+						if errMsg := d.inlineErr[accCopy.AccountID]; errMsg != "" {
+							ui.Text(errMsg).Style(style.FontSize(11.5), style.TextColor(style.Palette.Danger))
+						}
+					})
+				}
 				if accCopy.LastError != "" {
-					ui.Text(accCopy.LastError).Style(style.FontSize(11), style.TextColor(style.Palette.Danger))
+					ui.Text(a.errString(accCopy.LastError)).Style(style.FontSize(11.5), style.TextColor(style.Palette.Danger))
 				}
 			})
 		}
@@ -1470,7 +1860,7 @@ func (a *App) renderDirectMailTab() {
 	ui.Divider()
 
 	// Add / Edit account form
-	formTitle := a.tr("Neues IMAP/SMTP-Konto hinzufügen", "Add New IMAP/SMTP Account")
+	formTitle := a.tr("Neues E-Mail-Konto hinzufügen", "Add New Email Account")
 	if d.editingID != "" {
 		formTitle = a.tr("Konto bearbeiten", "Edit Account")
 	}
@@ -1480,6 +1870,7 @@ func (a *App) renderDirectMailTab() {
 		if d.editingID != "" {
 			ui.Button(a.tr("Neu", "New")).Key("dir-new").OnClick(func() {
 				a.resetDirectAccountForm()
+				a.notifyUI()
 			})
 		}
 	})
@@ -1507,16 +1898,52 @@ func (a *App) renderDirectMailTab() {
 		}
 	}
 
-	presets := config.MailProviderPresets()
-	presetLabels := make([]string, len(presets))
-	for i, p := range presets {
-		presetLabels[i] = p.Label
+	formFieldRow(a.tr("E-Mail-Adresse", "Email Address"), func() {
+		emailIn := a.textInput(&d.accEmail, func(v string) {
+			a.onDirectEmailChanged(v)
+		}).Placeholder(a.tr("name@beispiel.de", "name@example.com"))
+		fieldGrow(emailIn.Key("dir-email"))
+	})
+	if d.autodiscoverBusy || d.autodiscoverNote != "" {
+		formFieldRow("", func() {
+			ui.Row().Key("dir-autodisc-note").Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
+				if d.autodiscoverBusy {
+					ui.Spinner()
+				}
+				clr := style.Palette.TextMuted
+				if !d.autodiscoverBusy && d.imapHost != "" {
+					clr = style.Palette.Success
+				}
+				ui.Text(d.autodiscoverNote).Style(style.FontSize(11.5), style.TextColor(clr), style.Grow(1))
+			})
+		})
 	}
+
+	presets := config.MailProviderPresets()
+	lang := a.uiLang()
+	presetLabels := make([]string, len(presets))
+	curPresetLbl := presets[0].LocalizedLabel(lang)
+	for i, p := range presets {
+		lbl := p.LocalizedLabel(lang)
+		presetLabels[i] = lbl
+		if d.presetID != "" && p.ID == d.presetID {
+			curPresetLbl = lbl
+		}
+	}
+	d.presetLabel = curPresetLbl
 	formFieldRow(a.tr("Anbieter", "Provider"), func() {
-		sel := a.selectBox(&d.presetLabel, presetLabels, func(v string) {
+		sel := a.selectValue(curPresetLbl, presetLabels, func(v string) {
 			for _, p := range presets {
-				if p.Label == v {
+				if p.LocalizedLabel(lang) == v {
+					d.presetUserOverridden = (p.ID != "auto")
+					d.autodiscoverSeq++
+					d.autodiscoverBusy = false
+					d.autodiscoverNote = ""
 					a.applyDirectPreset(p)
+					if p.ID == "auto" && strings.TrimSpace(d.accEmail) != "" {
+						d.autodiscoverDomain = ""
+						a.onDirectEmailChanged(d.accEmail)
+					}
 					break
 				}
 			}
@@ -1524,9 +1951,6 @@ func (a *App) renderDirectMailTab() {
 		fieldGrow(sel)
 	})
 
-	formFieldRow(a.tr("E-Mail-Adresse", "Email Address"), func() {
-		fieldGrow(a.textInput(&d.accEmail).Placeholder("name@domain.de").Key("dir-email"))
-	})
 	formFieldRow(a.tr("Dein Name", "Your Name"), func() {
 		fieldGrow(a.textInput(&d.accSender).Placeholder(a.tr("optional, erscheint als Absender", "optional, shown as sender")).Key("dir-sender"))
 	})
@@ -1538,32 +1962,53 @@ func (a *App) renderDirectMailTab() {
 		d.authType = "password"
 	}
 	if d.authType == "xoauth2" {
-		formFieldRow("", func() {
-			ui.Text(a.tr(
-				"Erfordert eine eigene Desktop-App Client-ID (Google Cloud Console / Entra ID). Schneller für Gmail: Vorlage „Gmail (App-Passwort)“ wählen.",
-				"Requires your own desktop app Client ID (Google Cloud Console / Entra ID). Faster for Gmail: choose preset “Gmail (App-Passwort)”.")).
-				Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
-		})
-		formFieldRow("OAuth Client-ID", func() {
+		if d.oauthProvider == "microsoft" {
+			formFieldRow("", func() {
+				ui.Column().Key("dir-ms-tip").Style(style.Width(style.Fill), style.Padding(8, 10), style.Radius(6), style.Gap(4),
+					style.Background(withAlpha(style.Palette.Warning, 0.12)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Warning, 0.45))).Children(func() {
+					ui.Text(a.tr(
+						"Outlook.com, Hotmail und Microsoft 365 erlauben kein normales Passwort für E-Mail-Programme.",
+						"Outlook.com, Hotmail and Microsoft 365 do not accept your regular password in other mail apps.",
+					)).Style(style.FontSize(11.5), style.FontWeight(style.Bold), style.TextColor(style.Palette.Warning))
+					ui.Text(a.tr(
+						"MailCove kann solche Konten nur über eine Browser-Anmeldung mit einer eigenen App-Registrierung (Client-ID) in Microsoft Entra ID verbinden — ohne diese ist Outlook-Mail derzeit leider nicht nutzbar. In Firmen richtet das meist die IT ein. Outlook-Kalender gehen auch ohne App-ID als Kalender-Abo (Tab „Kalender“).",
+						"MailCove can only connect these accounts through a browser sign-in with your own app registration (Client ID) in Microsoft Entra ID — without one, Outlook mail is unfortunately not supported yet. In companies, IT usually sets this up. Outlook calendars also work without an app ID as a calendar subscription (“Calendar” tab).",
+					)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
+				})
+			})
+		} else {
+			gmailAppLbl := "Gmail (App Password)"
+			if p, ok := config.PresetByID("gmail"); ok {
+				gmailAppLbl = p.LocalizedLabel(lang)
+			}
+			formFieldRow("", func() {
+				ui.Text(a.trf(
+					"Erfordert eine eigene Desktop-App Client-ID (Google Cloud Console). Schneller für Gmail: Anbieter „%s“ wählen.",
+					"Requires your own Desktop app Client ID (Google Cloud Console). Faster for Gmail: choose provider “%s”.",
+					gmailAppLbl,
+				)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
+			})
+		}
+		formFieldRow(a.tr("App-ID (Client-ID)", "App ID (Client ID)"), func() {
 			fieldGrow(a.textInput(&d.oauthClientID).Placeholder("Client-ID (Google Cloud / Entra ID)").Key("dir-oauth-cid"))
 		})
 		if d.oauthProvider == "microsoft" {
-			formFieldRow("Tenant", func() {
+			formFieldRow(a.tr("Organisation (Tenant)", "Organization (tenant)"), func() {
 				fieldGrow(a.textInput(&d.oauthTenant).Placeholder("common").Key("dir-oauth-ten"))
 			})
 		} else {
-			formFieldRow("Client-Secret", func() {
+			formFieldRow(a.tr("App-Geheimnis (optional)", "App secret (optional)"), func() {
 				fieldGrow(a.textInput(&d.oauthClientSecret).Password(true).Placeholder(a.tr("optional (Google Desktop Client)", "optional (Google Desktop Client)")).Key("dir-oauth-sec"))
 			})
 		}
 		formFieldRow("", func() {
-			ui.Button(a.tr("Per OAuth2 im Browser anmelden…", "Sign in via OAuth2 in Browser…")).Key("dir-oauth-go").OnClick(func() {
+			ui.Button(a.tr("Im Browser anmelden…", "Sign in via browser…")).Key("dir-oauth-go").OnClick(func() {
 				if d.accBusy {
 					return
 				}
 				acc, _, berr := a.buildDirectAccountFromForm()
 				if berr != nil {
-					d.accStatusMsg = berr.Error()
+					d.accStatusMsg = a.errText(berr)
 					d.accStatusErr = true
 					a.notifyUI()
 				} else if strings.TrimSpace(acc.OAuthClientID) == "" {
@@ -1573,7 +2018,7 @@ func (a *App) renderDirectMailTab() {
 				} else {
 					sec := strings.TrimSpace(d.oauthClientSecret)
 					d.accBusy = true
-					d.accStatusMsg = a.tr("Browser wird für OAuth2-Anmeldung geöffnet…", "Opening browser for OAuth2 sign-in…")
+					d.accStatusMsg = a.tr("Browser wird zur Anmeldung geöffnet…", "Opening browser to sign in…")
 					d.accStatusErr = false
 					a.notifyUI()
 					go func() {
@@ -1583,7 +2028,7 @@ func (a *App) renderDirectMailTab() {
 						if serr != nil {
 							a.emitUpdate(func() {
 								a.direct.accBusy = false
-								a.direct.accStatusMsg = serr.Error()
+								a.direct.accStatusMsg = a.errText(serr)
 								a.direct.accStatusErr = true
 							})
 							return
@@ -1594,7 +2039,7 @@ func (a *App) renderDirectMailTab() {
 							a.direct.editingID = saved.ID
 							a.direct.oauthClientSecret = ""
 							if oerr != nil {
-								a.direct.accStatusMsg = oerr.Error()
+								a.direct.accStatusMsg = a.errText(oerr)
 								a.direct.accStatusErr = true
 							} else {
 								a.direct.accStatusMsg = a.tr("Browser geöffnet — Anmeldung dort abschließen, danach startet der Sync automatisch.", "Browser opened — complete sign-in there, sync will start automatically.")
@@ -1612,26 +2057,14 @@ func (a *App) renderDirectMailTab() {
 		})
 		if d.accPassword != "" && strings.TrimSpace(d.accPassword) != d.accPassword {
 			formFieldRow("", func() {
-				ui.Text(a.tr("Hinweis: Das Passwort beginnt oder endet mit einem Leerzeichen.", "Note: Password starts or ends with a space.")).Style(style.FontSize(11), style.TextColor(style.Palette.Warning))
+				ui.Text(a.tr("Hinweis: Das Passwort beginnt oder endet mit einem Leerzeichen.", "Note: Password starts or ends with a space.")).Style(style.FontSize(11.5), style.TextColor(style.Palette.Warning))
 			})
 		}
-		if strings.Contains(strings.ToLower(strings.TrimSpace(d.imapHost)), "gmail.com") {
-			formFieldRow("", func() {
-				ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
-					ui.Text(a.tr(
-						"Google verlangt ein 16-stelliges App-Passwort (kein normales Login-Passwort).",
-						"Google requires a 16-character App Password (not your regular login password).")).
-						Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Grow(1))
-					ui.Button(a.tr("App-Passwort erstellen ↗", "Create App Password ↗")).Key("dir-gmail-apppw").Style(style.Padding(3, 8)).OnClick(func() {
-						_ = openExternalURL("https://myaccount.google.com/apppasswords")
-					})
-				})
-			})
-		}
+		a.renderDirectProviderTip(formFieldRow)
 	}
 
 	// Collapsible advanced settings (server/ports, username, aliases, auth method, signatures, sync limit).
-	advOpen := d.accShowAdvanced || strings.TrimSpace(d.imapHost) == ""
+	advOpen := d.accShowAdvanced || (d.presetID == "custom" && strings.TrimSpace(d.imapHost) == "")
 	advLabel := a.tr("▸ Erweiterte Einstellungen (Server, Signatur, Aliase…)", "▸ Advanced settings (servers, signature, aliases…)")
 	if advOpen {
 		advLabel = a.tr("▾ Erweiterte Einstellungen ausblenden", "▾ Hide advanced settings")
@@ -1643,45 +2076,78 @@ func (a *App) renderDirectMailTab() {
 		})
 		if !advOpen && strings.TrimSpace(d.imapHost) != "" {
 			summary := fmt.Sprintf("%s:%s · %s:%s", strings.TrimSpace(d.imapHost), strings.TrimSpace(d.imapPort), strings.TrimSpace(d.smtpHost), strings.TrimSpace(d.smtpPort))
-			ui.Text(summary).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Grow(1))
+			ui.Text(summary).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Grow(1))
 		}
 	})
 
 	if advOpen {
 		formFieldRow(a.tr("Kontoname", "Account Name"), func() {
-			fieldGrow(a.textInput(&d.accName).Placeholder(a.tr("optional, z. B. IONOS Privat", "optional, e.g. Work")).Key("dir-name"))
+			fieldGrow(a.textInput(&d.accName).Placeholder(a.tr("optional, z. B. Privat", "optional, e.g. Work")).Key("dir-name"))
 		})
 		formFieldRow(a.tr("Benutzername", "Username"), func() {
 			fieldGrow(a.textInput(&d.accUser).Placeholder(a.tr("leer = E-Mail-Adresse", "empty = email address")).Key("dir-user"))
 		})
 		a.renderDirectAliasRows(formFieldRow)
-		authChoices := []string{"password", "xoauth2"}
-		formFieldRow(a.tr("Anmeldung", "Auth Method"), func() {
+		pwAuthLbl := a.tr("Passwort", "Password")
+		oauthAuthLbl := a.tr("Browser-Anmeldung (OAuth2)", "Browser sign-in (OAuth2)")
+		authLabels := []string{pwAuthLbl, oauthAuthLbl}
+		curAuthLbl := pwAuthLbl
+		if d.authType == "xoauth2" {
+			curAuthLbl = oauthAuthLbl
+		}
+		formFieldRow(a.tr("Anmeldung", "Sign-in method"), func() {
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
-				a.selectBox(&d.authType, authChoices).Key("dir-auth").Style(style.Width(130))
+				a.selectValue(curAuthLbl, authLabels, func(v string) {
+					if v == oauthAuthLbl {
+						d.authType = "xoauth2"
+					} else {
+						d.authType = "password"
+					}
+				}).Key("dir-auth").Style(style.Width(200))
 				if d.authType == "xoauth2" {
-					provChoices := []string{"google", "microsoft"}
-					if d.oauthProvider == "" {
+					provLabels := []string{"Google", "Microsoft"}
+					curProv := "Google"
+					if strings.EqualFold(d.oauthProvider, "microsoft") {
+						curProv = "Microsoft"
+					} else if d.oauthProvider == "" {
 						d.oauthProvider = "google"
 					}
-					a.selectBox(&d.oauthProvider, provChoices).Key("dir-oauth-prov").Style(style.Width(120))
+					a.selectValue(curProv, provLabels, func(v string) {
+						d.oauthProvider = strings.ToLower(v)
+					}).Key("dir-oauth-prov").Style(style.Width(130))
 				}
 			})
 		})
 
-		tlsChoices := []string{"tls", "starttls"}
-		formFieldRow("IMAP-Server", func() {
+		tlsLabels := []string{"SSL/TLS", "STARTTLS"}
+		tlsDisplay := func(raw string) string {
+			if strings.EqualFold(raw, "starttls") {
+				return "STARTTLS"
+			}
+			return "SSL/TLS"
+		}
+		tlsFromDisplay := func(lbl string) string {
+			if lbl == "STARTTLS" {
+				return "starttls"
+			}
+			return "tls"
+		}
+		formFieldRow(a.tr("Posteingang (IMAP)", "Incoming (IMAP)"), func() {
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
-				a.textInput(&d.imapHost).Placeholder("imap.ionos.de").Key("dir-imap-h").Style(style.Grow(1), style.MinWidth(140))
+				a.textInput(&d.imapHost).Placeholder("imap.example.com").Key("dir-imap-h").Style(style.Grow(1), style.MinWidth(140))
 				a.textInput(&d.imapPort).Placeholder("993").Key("dir-imap-p").Style(style.Width(68))
-				a.selectBox(&d.imapTLS, tlsChoices).Key("dir-imap-t").Style(style.Width(100))
+				a.selectValue(tlsDisplay(d.imapTLS), tlsLabels, func(v string) {
+					d.imapTLS = tlsFromDisplay(v)
+				}).Key("dir-imap-t").Style(style.Width(110))
 			})
 		})
-		formFieldRow("SMTP-Server", func() {
+		formFieldRow(a.tr("Postausgang (SMTP)", "Outgoing (SMTP)"), func() {
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
-				a.textInput(&d.smtpHost).Placeholder("smtp.ionos.de").Key("dir-smtp-h").Style(style.Grow(1), style.MinWidth(140))
+				a.textInput(&d.smtpHost).Placeholder("smtp.example.com").Key("dir-smtp-h").Style(style.Grow(1), style.MinWidth(140))
 				a.textInput(&d.smtpPort).Placeholder("465").Key("dir-smtp-p").Style(style.Width(68))
-				a.selectBox(&d.smtpTLS, tlsChoices).Key("dir-smtp-t").Style(style.Width(100))
+				a.selectValue(tlsDisplay(d.smtpTLS), tlsLabels, func(v string) {
+					d.smtpTLS = tlsFromDisplay(v)
+				}).Key("dir-smtp-t").Style(style.Width(110))
 			})
 		})
 		if a.isPhone() {
@@ -1721,7 +2187,7 @@ func (a *App) renderDirectMailTab() {
 				ui.Text(a.tr(
 					fmt.Sprintf("Neueste Mails, die jeder Abgleich prüft (%d–%d, leer = %d). Gilt für den Posteingang; andere Ordner höchstens 200. Ältere Mails werden nach und nach nachgeladen.", config.MinSyncLimit, config.MaxSyncLimit, config.DefaultSyncLimit),
 					fmt.Sprintf("Newest emails every sync checks (%d–%d, empty = %d). Applies to the inbox; other folders at most 200. Older emails are loaded gradually.", config.MinSyncLimit, config.MaxSyncLimit, config.DefaultSyncLimit))).
-					Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+					Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 			})
 		})
 		if d.editingID != "" {
@@ -1730,7 +2196,7 @@ func (a *App) renderDirectMailTab() {
 			})
 			if !d.accEnabled {
 				formFieldRow("", func() {
-					ui.Text(a.tr("Pausiert: keine Abrufe mehr, bereits geladene Mails bleiben sichtbar.", "Paused: no more fetching, emails already loaded stay visible.")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+					ui.Text(a.tr("Pausiert: keine Abrufe mehr, bereits geladene Mails bleiben sichtbar.", "Paused: no more fetching, emails already loaded stay visible.")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 				})
 			}
 		}
@@ -1763,6 +2229,13 @@ func (a *App) renderDirectMailTab() {
 			}
 		})
 
+		if d.accSaveAnywayReady && !d.accBusy && !d.accTesting {
+			ui.Button(a.tr("Trotzdem speichern", "Save anyway")).Key("dir-save-anyway").OnClick(func() {
+				defer a.notifyUI()
+				a.saveDirectAccountForm(context.Background(), true)
+			})
+		}
+
 		saveLbl := a.tr("Speichern & synchronisieren", "Save & Sync")
 		if d.accBusy {
 			saveLbl = a.tr("Speichere…", "Saving…")
@@ -1774,7 +2247,70 @@ func (a *App) renderDirectMailTab() {
 		saveBtn.OnClick(func() {
 			defer a.notifyUI()
 			if !d.accBusy && !d.accTesting {
-				a.saveDirectAccountForm(context.Background())
+				a.saveDirectAccountForm(context.Background(), false)
+			}
+		})
+	})
+}
+
+// renderDirectProviderTip displays inline, provider-specific bilingual setup hints (e.g. App Passwords
+// for Gmail/iCloud/Yahoo/Fastmail, IMAP activation in GMX/WEB.DE webmail, T-Online email password).
+func (a *App) renderDirectProviderTip(formFieldRow func(string, func())) {
+	d := &a.direct
+	host := strings.ToLower(strings.TrimSpace(d.imapHost))
+	id := d.presetID
+	var tip, btnLabel, btnURL string
+	switch {
+	case id == "gmail" || strings.Contains(host, "gmail.com"):
+		tip = a.tr(
+			"Google verlangt ein 16-stelliges App-Passwort (Bestätigung in zwei Schritten nötig, nicht das normale Login-Passwort).",
+			"Google requires a 16-character App Password (2-Step Verification needed, not your regular login password).",
+		)
+		btnLabel = a.tr("App-Passwort erstellen ↗", "Create App Password ↗")
+		btnURL = "https://myaccount.google.com/apppasswords"
+	case id == "icloud" || strings.Contains(host, "mail.me.com"):
+		tip = a.tr(
+			"iCloud verlangt ein anwendungsspezifisches Passwort aus deinem Apple Account (Anmeldung & Sicherheit → Anwendungsspezifische Passwörter).",
+			"iCloud requires an app-specific password from your Apple Account (Sign-In and Security → App-Specific Passwords).",
+		)
+		btnLabel = a.tr("Apple Account öffnen ↗", "Open Apple Account ↗")
+		btnURL = "https://account.apple.com/"
+	case id == "gmx" || strings.Contains(host, "gmx.net"):
+		tip = a.tr(
+			"Tipp für GMX: Aktiviere im GMX-Webmail einmalig „Einstellungen → POP3/IMAP Abruf → Zugriff erlauben“, sonst lehnt der Server die Anmeldung ab.",
+			"Tip for GMX: enable IMAP once in GMX webmail under “Settings → POP3/IMAP → Allow access”, otherwise sign-in is rejected.",
+		)
+	case id == "webde" || strings.Contains(host, "web.de"):
+		tip = a.tr(
+			"Tipp für WEB.DE: Aktiviere im WEB.DE-Webmail einmalig „Einstellungen → POP3/IMAP Abruf → Zugriff erlauben“, sonst lehnt der Server die Anmeldung ab.",
+			"Tip for WEB.DE: enable IMAP once in WEB.DE webmail under “Settings → POP3/IMAP → Allow access”, otherwise sign-in is rejected.",
+		)
+	case id == "tonline" || strings.Contains(host, "t-online.de"):
+		tip = a.tr(
+			"Tipp für T-Online: Verwende das separate „Passwort für E-Mail-Programme“ aus dem Telekom-E-Mail-Center (nicht das Telekom-Login-Passwort).",
+			"Tip for T-Online: use your dedicated email-app password from the Telekom Mail Center (different from your Telekom login password).",
+		)
+	case id == "yahoo" || strings.Contains(host, "mail.yahoo.com"):
+		tip = a.tr(
+			"Yahoo verlangt ein App-Passwort (Yahoo-Kontosicherheit → App-Passwort generieren).",
+			"Yahoo requires an App Password (Yahoo Account Security → Generate app password).",
+		)
+	case id == "fastmail" || strings.Contains(host, "fastmail.com"):
+		tip = a.tr(
+			"Fastmail verlangt ein App-Passwort (Fastmail Einstellungen → Datenschutz & Sicherheit → Integrationen).",
+			"Fastmail requires an App Password (Fastmail Settings → Privacy & Security → Integrations).",
+		)
+	}
+	if tip == "" {
+		return
+	}
+	formFieldRow("", func() {
+		ui.Row().Key("dir-provider-tip").Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
+			ui.Text(tip).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.Grow(1))
+			if btnLabel != "" && btnURL != "" {
+				ui.Button(btnLabel).Key("dir-provider-tip-btn").Style(style.Padding(3, 8)).OnClick(func() {
+					_ = openExternalURL(btnURL)
+				})
 			}
 		})
 	})
@@ -1817,8 +2353,8 @@ func (a *App) renderDirectCalendarTab() {
 			ui.Text(info).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		} else {
 			ui.Text(a.tr(
-				"Erstelle in der Google Cloud Console unter „OAuth-Client-IDs“ eine Desktop-App (Calendar API aktivieren). Die Anmeldung erfolgt per Browser-Loopback (PKCE).",
-				"Create a Desktop App OAuth Client ID in Google Cloud Console (enable Calendar API). Sign-in uses local browser loopback (PKCE).",
+				"Erstelle in der Google Cloud Console unter „OAuth-Client-IDs“ eine Desktop-App (Calendar API aktivieren). Die Anmeldung öffnet sich sicher in deinem Browser.",
+				"Create a Desktop App OAuth Client ID in Google Cloud Console (enable Calendar API). Sign-in opens securely in your browser.",
 			)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 			ui.Row().Key("dir-gc-links").Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 				for i, lk := range googleCloudSetupLinks(a) {
@@ -1830,7 +2366,7 @@ func (a *App) renderDirectCalendarTab() {
 		}
 
 		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-			ui.Text("OAuth Client-ID").Style(style.FontSize(12), style.Width(135), style.TextColor(style.Palette.TextMuted))
+			ui.Text(a.tr("App-ID (Client-ID)", "App ID (Client ID)")).Style(style.FontSize(12), style.Width(135), style.TextColor(style.Palette.TextMuted))
 			a.textInput(&d.gcalClientID).Placeholder("123456-abc.apps.googleusercontent.com").Key("dir-gc-id").Style(style.Grow(1))
 		})
 		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
@@ -1842,7 +2378,7 @@ func (a *App) renderDirectCalendarTab() {
 			msg := d.gcalMsg
 			isErr := d.gcalErr
 			if msg == "" {
-				msg = d.gcalStatus.Error
+				msg = a.errString(d.gcalStatus.Error)
 				isErr = true
 			}
 			clr := style.Palette.Success
@@ -2014,7 +2550,7 @@ func (a *App) renderDirectCalendarTab() {
 					a.emitUpdate(func() {
 						a.direct.davBusy = false
 						if err != nil {
-							a.direct.davMsg = err.Error()
+							a.direct.davMsg = a.errText(err)
 							a.direct.davErr = true
 							return
 						}
@@ -2136,7 +2672,7 @@ func (a *App) renderDirectRulesTab() {
 					if is.Severity != "error" {
 						continue
 					}
-					ui.Text("• "+is.FilterName+": "+is.Detail).Style(style.FontSize(11), style.TextColor(style.Palette.Text))
+					ui.Text("• "+is.FilterName+": "+is.Detail).Style(style.FontSize(11.5), style.TextColor(style.Palette.Text))
 					shown++
 					if shown >= 4 {
 						break
@@ -2621,7 +3157,7 @@ func (a *App) CreateIMAPFolder(ctx context.Context, accountID, name string) {
 		a.emitUpdate(func() {
 			a.direct.newFolderBusy = false
 			if err != nil {
-				a.toast(a.tr("Ordner-Fehler: ", "Folder error: ")+err.Error(), "error")
+				a.toast(a.tr("Ordner-Fehler: ", "Folder error: ")+a.errText(err), "error")
 				return
 			}
 			a.direct.newFolderAccountID = ""
@@ -2647,7 +3183,7 @@ func (a *App) RenameIMAPFolder(ctx context.Context, accountID, folderID, newName
 		a.emitUpdate(func() {
 			a.direct.newFolderBusy = false
 			if err != nil {
-				a.toast(a.tr("Ordner umbenennen fehlgeschlagen: ", "Rename folder failed: ")+err.Error(), "error")
+				a.toast(a.tr("Ordner umbenennen fehlgeschlagen: ", "Rename folder failed: ")+a.errText(err), "error")
 				return
 			}
 			a.direct.renameFolderID = ""
@@ -2665,7 +3201,6 @@ func (a *App) DeleteIMAPFolder(ctx context.Context, accountID, folderID string) 
 	if dc == nil || folderID == "" || a.direct.newFolderBusy {
 		return
 	}
-	a.direct.delFolderArmID = ""
 	a.direct.newFolderBusy = true
 	go func() {
 		c, cancel := context.WithTimeout(ctx, 25*time.Second)
@@ -2674,7 +3209,7 @@ func (a *App) DeleteIMAPFolder(ctx context.Context, accountID, folderID string) 
 		a.emitUpdate(func() {
 			a.direct.newFolderBusy = false
 			if err != nil {
-				a.toast(a.tr("Ordner löschen fehlgeschlagen: ", "Delete folder failed: ")+err.Error(), "error")
+				a.toast(a.tr("Ordner löschen fehlgeschlagen: ", "Delete folder failed: ")+a.errText(err), "error")
 				return
 			}
 			if a.navID == "folder:"+folderID {
@@ -2692,14 +3227,13 @@ func (a *App) EmptyAccountTrash(ctx context.Context, accountID string) {
 	if dc == nil || accountID == "" {
 		return
 	}
-	a.direct.emptyTrashArmID = ""
 	go func() {
 		c, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		n, err := dc.EmptyTrash(c, accountID)
 		a.emitUpdate(func() {
 			if err != nil {
-				a.toast(a.tr("Papierkorb-Fehler: ", "Empty trash error: ")+err.Error(), "error")
+				a.toast(a.tr("Papierkorb-Fehler: ", "Empty trash error: ")+a.errText(err), "error")
 				return
 			}
 			a.selectedID = ""
@@ -2718,14 +3252,13 @@ func (a *App) EmptyAccountSpam(ctx context.Context, accountID string) {
 	if dc == nil || accountID == "" {
 		return
 	}
-	a.direct.emptySpamArmID = ""
 	go func() {
 		c, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		n, err := dc.EmptySpam(c, accountID)
 		a.emitUpdate(func() {
 			if err != nil {
-				a.toast(a.tr("Spam-Fehler: ", "Empty spam error: ")+err.Error(), "error")
+				a.toast(a.tr("Spam-Fehler: ", "Empty spam error: ")+a.errText(err), "error")
 				return
 			}
 			a.selectedID = ""
@@ -2865,18 +3398,18 @@ func (a *App) discoverThunderbirdProfiles() {
 			}
 		}
 		d.tbProfilePath = chosen.Path
-		d.tbSelectedLabel = tbProfileLabel(chosen)
+		d.tbSelectedLabel = tbProfileLabel(chosen, a.uiLang())
 		a.inspectThunderbirdProfile(chosen.Path)
 	}
 }
 
-func tbProfileLabel(p mailengine.TBProfileInfo) string {
+func tbProfileLabel(p mailengine.TBProfileInfo, lang string) string {
 	name := strings.TrimSpace(p.Name)
 	if name == "" {
 		name = filepath.Base(p.Path)
 	}
 	if p.IsDefault {
-		return name + " (Standard)"
+		return name + " " + trLang(lang, "(Standard)", "(default)")
 	}
 	return name
 }
@@ -2895,7 +3428,7 @@ func (a *App) inspectThunderbirdProfile(path string) {
 	prev, err := mailengine.InspectThunderbirdProfile(path)
 	if err != nil {
 		d.tbPreview = nil
-		d.tbInspectErr = err.Error()
+		d.tbInspectErr = a.errText(err)
 		return
 	}
 	d.tbPreview = &prev
@@ -2925,8 +3458,8 @@ func (a *App) applyThunderbirdImport(ctx context.Context) {
 		a.emitUpdate(func() {
 			a.direct.tbBusy = false
 			if err != nil {
-				a.direct.tbResultErr = err.Error()
-				a.toast(a.tr("TB-Import fehlgeschlagen: ", "TB import failed: ")+err.Error(), "error")
+				a.direct.tbResultErr = a.errText(err)
+				a.toast(a.tr("Thunderbird-Import fehlgeschlagen: ", "Thunderbird import failed: ")+a.errText(err), "error")
 				return
 			}
 			a.direct.tbResult = &res
@@ -2970,7 +3503,7 @@ func (a *App) renderDirectTBImportTab() {
 			labels := make([]string, 0, len(d.tbProfiles))
 			byLabel := make(map[string]string, len(d.tbProfiles))
 			for _, p := range d.tbProfiles {
-				lbl := tbProfileLabel(p)
+				lbl := tbProfileLabel(p, a.uiLang())
 				labels = append(labels, lbl)
 				byLabel[lbl] = p.Path
 			}
@@ -3061,15 +3594,15 @@ func (a *App) renderDirectTBImportTab() {
 			}
 			if len(cloudCals) > 0 {
 				ui.Text(a.trf(
-					"Hinweis: %d Cloud-Kalender erkannt (%s). Bitte verbinde Google Kalender zusätzlich im Tab „Kalender (Google & iCal)“.",
-					"Note: %d cloud calendar(s) detected (%s). Please connect Google Calendar in the “Calendar (Google & iCal)” tab.",
+					"Hinweis: %d Cloud-Kalender erkannt (%s). Bitte verbinde Google Kalender zusätzlich im Tab „Kalender“.",
+					"Note: %d cloud calendar(s) detected (%s). Please connect Google Calendar in the “Calendar” tab.",
 					len(cloudCals), strings.Join(cloudCals, ", "),
 				)).Style(style.FontSize(11.5), style.TextColor(style.Palette.Warning))
 			}
 
 			if len(prev.Warnings) > 0 {
 				for _, w := range prev.Warnings {
-					ui.Text("• "+w).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+					ui.Text("• "+w).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 				}
 			}
 
@@ -3108,8 +3641,8 @@ func (a *App) renderDirectTBImportTab() {
 			)).Style(style.FontSize(11.5), style.TextColor(style.Palette.Text))
 			if r.AccountsAdded > 0 {
 				ui.Text(a.tr(
-					"Nächster Schritt: Wechsle in den Tab „E-Mail (IMAP/SMTP)“, klicke bei jedem importierten Konto auf „Bearbeiten“ und gib einmalig das Passwort ein (Signatur & Serverdaten sind schon ausgefüllt).",
-					"Next step: switch to the “Email (IMAP/SMTP)” tab, click “Edit” on each imported account and enter its password once (signature & server settings are already filled in).",
+					"Nächster Schritt: Wechsle in den Tab „E-Mail“ und gib bei jedem Konto mit „Passwort erforderlich“ einmalig das Passwort ein — danach startet der Abruf (Signatur & Serverdaten sind schon ausgefüllt).",
+					"Next step: switch to the “Email” tab and enter the password once on each account marked “Password needed” — syncing starts right after (signature & server settings are already filled in).",
 				)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 			}
 		})
@@ -3130,7 +3663,7 @@ func (a *App) renderDirectAliasRows(formFieldRow func(string, func())) {
 					ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 						name := a.textInput(&row.name).Placeholder(a.tr("Name (optional)", "Name (optional)"))
 						name.Key(key + "-name")
-						email := a.textInput(&row.email).Placeholder("alias@domain.de")
+						email := a.textInput(&row.email).Placeholder(a.tr("alias@beispiel.de", "alias@example.com"))
 						email.Key(key + "-email")
 						if a.isPhone() {
 							name.Style(style.Width(style.Fill))

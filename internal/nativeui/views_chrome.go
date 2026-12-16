@@ -169,6 +169,9 @@ func (a *App) renderAccountFilter() {
 // renderAIToggle is the one ✦ AI trigger of the main window (⌘J): filled with the accent
 // color while the AI Assistant panel is open.
 func (a *App) renderAIToggle() {
+	if !a.aiActionsVisible() {
+		return // switched off under Settings → AI & Sync
+	}
 	tip := a.tr("KI-Assistent ein/aus (⌘J)", "Toggle AI Assistant (⌘J)")
 	attrs := []s.Attr{s.Padding(6, 12), s.Radius(8), s.Gap(6), s.Align(s.Center)}
 	fg := s.Palette.Text
@@ -313,7 +316,7 @@ func (a *App) footerStatus(t *ui.Theme) (string, s.Color) {
 	}
 	switch {
 	case failed == 0:
-		return a.tr("Verbunden (IMAP)", "Connected (IMAP)"), t.Success
+		return a.tr("Verbunden", "Connected"), t.Success
 	case failed >= len(a.accounts) && auth:
 		return a.tr("Anmeldung fehlgeschlagen", "Login failed"), t.Danger
 	case failed >= len(a.accounts):
@@ -347,7 +350,8 @@ func (a *App) firstSyncError() (string, string) {
 	if best == "" {
 		return "", ""
 	}
-	return best, a.syncErrors[best]
+	// Raw server text (often German, never a next step) becomes a plain message with what to do.
+	return best, a.errString(a.syncErrors[best])
 }
 
 // renderFooter is the slim status bar: the connection dot with the last sync time on the left

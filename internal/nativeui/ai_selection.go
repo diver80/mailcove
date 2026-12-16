@@ -83,6 +83,9 @@ func (a *App) RunSelectionSummary(ctx context.Context) {
 		a.toast(a.tr("KI nicht verfügbar: ", "AI not available: ")+a.errText(err), "error")
 		return
 	}
+	if !a.aiGate(a.agentBackend, func() { a.RunSelectionSummary(ctx) }) {
+		return
+	}
 	skipped := 0
 	if len(hdrs) > maxSelectionSummary {
 		skipped = len(hdrs) - maxSelectionSummary

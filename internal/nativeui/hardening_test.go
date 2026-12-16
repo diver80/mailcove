@@ -185,6 +185,7 @@ func newTestStack(t *testing.T) *testStack {
 	cfg.Theme.Mode = "preset"
 	cfg.Theme.Preset = "tokyo-night"
 	cfg.AI.Agent = config.ProviderConfig{Backend: "openai", Model: "gpt-4o-mini", Endpoint: aiSrv.URL + "/v1"}
+	cfg.AI.CloudConsentProviders = []string{"openai"} // the user allowed the cloud AI once
 
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
