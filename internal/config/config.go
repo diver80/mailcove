@@ -104,6 +104,22 @@ type AppConfig struct {
 	CopilotSplit  float32 `json:"copilotSplit,omitempty"`
 	// ComposeMarkdownSplit is the Markdown text's share (percent) above the kept quote.
 	ComposeMarkdownSplit float32 `json:"composeMarkdownSplit,omitempty"`
+	// TextScale adjusts the UI zoom factor (default 1.0, range 0.85..1.35).
+	TextScale float32 `json:"textScale,omitempty"`
+}
+
+// EffectiveTextScale returns the UI zoom factor (default 1.0, clamped to 0.85..1.35).
+func (a AppConfig) EffectiveTextScale() float32 {
+	if a.TextScale <= 0 {
+		return 1.0
+	}
+	if a.TextScale < 0.85 {
+		return 0.85
+	}
+	if a.TextScale > 1.35 {
+		return 1.35
+	}
+	return a.TextScale
 }
 
 // EffectiveCompactFolders reports whether less-used folders are grouped into a collapsible
@@ -208,6 +224,9 @@ type AIConfig struct {
 	// CustomInstructions stores optional personal style/context instructions (e.g. name, company,
 	// tone, informal vs. formal addressing rules) injected into AI drafts, summaries, and Copilot chat.
 	CustomInstructions string `json:"customInstructions,omitempty"`
+	// CloudConsentProviders lists canonical cloud AI backend IDs the user has consented to send
+	// non-encrypted mail content to (local backends like ollama require no consent).
+	CloudConsentProviders []string `json:"cloudConsentProviders,omitempty"`
 }
 
 // FeatureFlags switches the three independent MailCove building blocks on or off.
@@ -576,8 +595,25 @@ func Normalize(cfg Config) Config {
 		sort.Strings(out)
 		cfg.App.AllowedImageSenders = out
 	}
+	if cfg.App.TextScale != 0 {
+		cfg.App.TextScale = cfg.App.EffectiveTextScale()
+	}
 	if cfg.App.LinkPreview.Rules == nil {
 		cfg.App.LinkPreview.Rules = DefaultLinkPreviewRules()
+	}
+	if len(cfg.AI.CloudConsentProviders) > 0 {
+		seen := make(map[string]bool, len(cfg.AI.CloudConsentProviders))
+		out := make([]string, 0, len(cfg.AI.CloudConsentProviders))
+		for _, p := range cfg.AI.CloudConsentProviders {
+			p = strings.ToLower(strings.TrimSpace(p))
+			if p == "" || seen[p] {
+				continue
+			}
+			seen[p] = true
+			out = append(out, p)
+		}
+		sort.Strings(out)
+		cfg.AI.CloudConsentProviders = out
 	}
 	if cfg.AI.MaxSnippetChars <= 0 {
 		cfg.AI.MaxSnippetChars = 1600
@@ -661,6 +697,9 @@ func ApplyPatch(base Config, patch []byte) (Config, error) {
 			// A patched endpoints map replaces the old one (and never mutates the caller's map).
 			if _, ok := aiKeys["endpoints"]; ok {
 				base.AI.Endpoints = nil
+			}
+			if _, ok := aiKeys["cloudConsentProviders"]; ok {
+				base.AI.CloudConsentProviders = nil
 			}
 		}
 	}

@@ -387,6 +387,14 @@ func (a *App) requestComposeSend(ctx context.Context, req backend.ComposeRequest
 }
 
 func (a *App) finalizeComposeSend(ctx context.Context, sessSeq uint64, req backend.ComposeRequest) {
+	// A typo in an address must show here, while the window is still open – not after the
+	// undo countdown, when the mail already left the compose window.
+	if msg := a.composeRecipientProblem(req); msg != "" {
+		a.composeConfirm = false
+		a.direct.ux.composeRecipientErr, a.direct.ux.composeRecipientSeq = msg, sessSeq
+		return
+	}
+	a.direct.ux.composeRecipientErr = ""
 	if a.checkComposeMissingAttachment(req) || a.checkComposePlainDecrypted(req) {
 		a.composeWarnSendAt = req.SendAt // "Send anyway" keeps a chosen later time
 		return

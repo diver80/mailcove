@@ -32,8 +32,8 @@ var builtInPalettes = map[string]Palette{
 	"diver-light": {
 		Name: "diver-light", Label: "Diver Light", IsLight: true,
 		Background: "#ffffff", DarkBackground: "#f4f4f5", DarkerBackground: "#e4e4e7", LighterBg: "#ffffff",
-		Foreground: "#18181b", DarkForeground: "#71717a", Accent: "#2563eb", Selection: "#e9e9ec",
-		Border: "#d9d9de", Green: "#16a34a", Yellow: "#d97706", Red: "#dc2626", Blue: "#2563eb",
+		Foreground: "#18181b", DarkForeground: "#52525b", Accent: "#2563eb", Selection: "#e9e9ec",
+		Border: "#d9d9de", Green: "#15803d", Yellow: "#b45309", Red: "#b91c1c", Blue: "#2563eb",
 	},
 	"tokyo-night": {
 		Name: "tokyo-night", Label: "Tokyo Night", IsLight: false,
@@ -50,8 +50,8 @@ var builtInPalettes = map[string]Palette{
 	"catppuccin-latte": {
 		Name: "catppuccin-latte", Label: "Catppuccin Latte", IsLight: true,
 		Background: "#eff1f5", DarkBackground: "#e6e9ef", DarkerBackground: "#dce0e8", LighterBg: "#ffffff",
-		Foreground: "#4c4f69", DarkForeground: "#6c6f85", Accent: "#8839ef", Selection: "#ccd0da",
-		Border: "#bcc0cc", Green: "#40a02b", Yellow: "#df8e1d", Red: "#d20f39", Blue: "#1e66f5",
+		Foreground: "#4c4f69", DarkForeground: "#55586e", Accent: "#7c2ae8", Selection: "#ccd0da",
+		Border: "#bcc0cc", Green: "#15732b", Yellow: "#9a5200", Red: "#b80d32", Blue: "#1a56db",
 	},
 	"nord": {
 		Name: "nord", Label: "Nord", IsLight: false,
@@ -92,8 +92,8 @@ var builtInPalettes = map[string]Palette{
 	"flexoki-light": {
 		Name: "flexoki-light", Label: "Flexoki Light", IsLight: true,
 		Background: "#fffcf0", DarkBackground: "#f2f0e5", DarkerBackground: "#e6e4d9", LighterBg: "#ffffff",
-		Foreground: "#100f0f", DarkForeground: "#6f6e69", Accent: "#205ea6", Selection: "#dad8ce",
-		Border: "#cecdc3", Green: "#66800b", Yellow: "#ad8301", Red: "#af3029", Blue: "#205ea6",
+		Foreground: "#100f0f", DarkForeground: "#575652", Accent: "#205ea6", Selection: "#dad8ce",
+		Border: "#cecdc3", Green: "#4d6300", Yellow: "#8a5a00", Red: "#af3029", Blue: "#205ea6",
 	},
 	"osaka-jade": {
 		Name: "osaka-jade", Label: "Osaka Jade", IsLight: false,
@@ -110,8 +110,8 @@ var builtInPalettes = map[string]Palette{
 	"lumon": {
 		Name: "lumon", Label: "Lumon", IsLight: true,
 		Background: "#e8eff0", DarkBackground: "#dce5e7", DarkerBackground: "#cedadf", LighterBg: "#f5f9fa",
-		Foreground: "#16292e", DarkForeground: "#516b73", Accent: "#0d7c7b", Selection: "#c2d4d8",
-		Border: "#b7cacf", Green: "#15803d", Yellow: "#b45309", Red: "#b91c1c", Blue: "#0369a1",
+		Foreground: "#16292e", DarkForeground: "#435a61", Accent: "#0a6665", Selection: "#c2d4d8",
+		Border: "#b7cacf", Green: "#126b32", Yellow: "#92400e", Red: "#b91c1c", Blue: "#036091",
 	},
 	"ristretto": {
 		Name: "ristretto", Label: "Ristretto", IsLight: false,
@@ -140,8 +140,8 @@ var builtInPalettes = map[string]Palette{
 	"white": {
 		Name: "white", Label: "Pure White", IsLight: true,
 		Background: "#ffffff", DarkBackground: "#f4f4f5", DarkerBackground: "#e4e4e7", LighterBg: "#ffffff",
-		Foreground: "#18181b", DarkForeground: "#71717a", Accent: "#2563eb", Selection: "#e4e4e7",
-		Border: "#d4d4d8", Green: "#16a34a", Yellow: "#ca8a04", Red: "#dc2626", Blue: "#2563eb",
+		Foreground: "#18181b", DarkForeground: "#52525b", Accent: "#2563eb", Selection: "#e4e4e7",
+		Border: "#d4d4d8", Green: "#15803d", Yellow: "#9a5506", Red: "#b91c1c", Blue: "#2563eb",
 	},
 	"retro-82": {
 		Name: "retro-82", Label: "Retro 82", IsLight: false,

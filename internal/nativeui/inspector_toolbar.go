@@ -215,32 +215,37 @@ func (a *App) inspectorMoreMenu(m *ui.Menu, msg *backend.MessageDetail) {
 		a.notifyUI()
 	})
 	m.Separator()
-	m.Item(a.tr("Mail übersetzen", "Translate email")).OnClick(func() {
-		defer a.notifyUI()
-		a.RunInspectorAI(ctx, "translate")
-	})
+	aiOn := a.aiActionsVisible()
+	if aiOn {
+		m.Item(a.tr("Mail übersetzen", "Translate email")).OnClick(func() {
+			defer a.notifyUI()
+			a.RunInspectorAI(ctx, "translate")
+		})
+	}
 	m.Item(a.tr("Drucken…", "Print…")).Shortcut(ui.Cmd, ui.KeyP).OnClick(func() {
 		defer a.notifyUI()
 		a.PrintSelectedMessage(ctx)
 	})
-	m.Submenu(a.tr("KI-Aktionen", "AI actions"), func(sm *ui.Menu) {
-		sm.Item(a.tr("Zusammenfassen", "Summarize")).Shortcut(ui.Shift, ui.KeyA).OnClick(func() {
-			defer a.notifyUI()
-			a.RunInspectorAI(ctx, "summarize")
+	if aiOn {
+		m.Submenu(a.tr("KI-Aktionen", "AI actions"), func(sm *ui.Menu) {
+			sm.Item(a.tr("Zusammenfassen", "Summarize")).Shortcut(ui.Shift, ui.KeyA).OnClick(func() {
+				defer a.notifyUI()
+				a.RunInspectorAI(ctx, "summarize")
+			})
+			sm.Item(a.tr("Antwort-Entwurf erstellen", "Draft reply")).OnClick(func() {
+				defer a.notifyUI()
+				a.RunInspectorAI(ctx, "draft_reply")
+			})
+			sm.Item(a.tr("Termin erkennen", "Extract event")).OnClick(func() {
+				defer a.notifyUI()
+				a.RunInspectorAI(ctx, "extract_events")
+			})
+			sm.Item(a.tr("Kontakte erkennen", "Extract contacts")).OnClick(func() {
+				defer a.notifyUI()
+				a.RunInspectorAI(ctx, "extract_contacts")
+			})
 		})
-		sm.Item(a.tr("Antwort-Entwurf erstellen", "Draft reply")).OnClick(func() {
-			defer a.notifyUI()
-			a.RunInspectorAI(ctx, "draft_reply")
-		})
-		sm.Item(a.tr("Termin erkennen", "Extract event")).OnClick(func() {
-			defer a.notifyUI()
-			a.RunInspectorAI(ctx, "extract_events")
-		})
-		sm.Item(a.tr("Kontakte erkennen", "Extract contacts")).OnClick(func() {
-			defer a.notifyUI()
-			a.RunInspectorAI(ctx, "extract_contacts")
-		})
-	})
+	}
 	m.Separator()
 
 	readLbl, targetRead := a.tr("Als gelesen markieren", "Mark as read"), true

@@ -355,6 +355,9 @@ func (a *App) RunQuickReplySuggestions(ctx context.Context, msg *backend.Message
 		)
 		return
 	}
+	if !a.aiGate(a.agentBackend, func() { a.RunQuickReplySuggestions(ctx, msg) }) {
+		return
+	}
 	a.quickReply.aiSeq++
 	seq := a.quickReply.aiSeq
 	a.quickReply.aiLoading = true

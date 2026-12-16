@@ -49,6 +49,7 @@ func (a *App) RenderMain() {
 // renderFrameChrome applies the per-revision window state: signals, theme and queued toasts.
 func (a *App) renderFrameChrome(c *ui.Context) {
 	a.syncSignals()
+	a.applyTextScale(c)
 	if a.uiTheme != nil && a.uiTheme.theme != nil {
 		c.SetTheme(a.uiTheme.theme)
 	}
@@ -117,6 +118,9 @@ func (a *App) renderMainColumn(sz ui.Size) {
 		a.renderToolbar()
 		ui.Divider()
 		a.renderConfigErrorBanner()
+		if isMailNav(a.navID) {
+			a.renderAccountBanners(false)
+		}
 
 		ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 			if !a.sidebarHidden() && isMailNav(a.navID) {
@@ -249,6 +253,7 @@ func (a *App) renderDialogs() {
 	a.renderHelpModal()
 	a.renderShortcutsModal()
 	a.renderCommandPalette()
+	a.renderEverydayDialogs()
 }
 
 func (a *App) themeLabelList() []string {
@@ -514,42 +519,16 @@ func (a *App) renderMailWorkspace() {
 					}
 				}
 				if trashAcc := a.currentTrashAccountID(); !searching && trashAcc != "" && a.isDirectMode() && len(a.messages) > 0 && !a.readOnly {
-					armed := a.direct.emptyTrashArmID == trashAcc && time.Since(a.direct.emptyTrashArmAt) < 5*time.Second
-					lbl := a.tr("Papierkorb leeren", "Empty Trash")
-					if armed {
-						lbl = a.tr("Wirklich leeren?", "Confirm Empty?")
-					}
-					btn := softBtn("trash-empty", nil, lbl, "").Style(style.Padding(3, 8))
-					if armed {
-						btn.Style(style.Background(withAlpha(style.Palette.Danger, 0.18)), style.TextColor(style.Palette.Danger))
-					}
+					btn := softBtn("trash-empty", nil, a.tr("Papierkorb leeren…", "Empty Trash…"), "").Style(style.Padding(3, 8))
 					btn.OnClick(func() {
-						if armed {
-							a.EmptyAccountTrash(context.Background(), trashAcc)
-						} else {
-							a.direct.emptyTrashArmID = trashAcc
-							a.direct.emptyTrashArmAt = time.Now()
-						}
+						a.OpenEmptyFolderDialog(trashAcc, "trash")
 						a.notifyUI()
 					})
 				}
 				if spamAcc := a.currentSpamAccountID(); !searching && spamAcc != "" && a.isDirectMode() && len(a.messages) > 0 && !a.readOnly {
-					armed := a.direct.emptySpamArmID == spamAcc && time.Since(a.direct.emptySpamArmAt) < 5*time.Second
-					lbl := a.tr("Spam leeren", "Empty Spam")
-					if armed {
-						lbl = a.tr("Wirklich leeren?", "Confirm Empty?")
-					}
-					btn := softBtn("spam-empty", nil, lbl, "").Style(style.Padding(3, 8))
-					if armed {
-						btn.Style(style.Background(withAlpha(style.Palette.Danger, 0.18)), style.TextColor(style.Palette.Danger))
-					}
+					btn := softBtn("spam-empty", nil, a.tr("Spam leeren…", "Empty Spam…"), "").Style(style.Padding(3, 8))
 					btn.OnClick(func() {
-						if armed {
-							a.EmptyAccountSpam(context.Background(), spamAcc)
-						} else {
-							a.direct.emptySpamArmID = spamAcc
-							a.direct.emptySpamArmAt = time.Now()
-						}
+						a.OpenEmptyFolderDialog(spamAcc, "spam")
 						a.notifyUI()
 					})
 				}
@@ -663,10 +642,12 @@ func (a *App) renderMailWorkspace() {
 							a.OpenQuickRuleWizard()
 							a.notifyUI()
 						})
-						iconBtn("bulk-ai", iconSparkles, a.tr("KI: Auswahl zusammenfassen", "AI: Summarize selection"), style.Palette.Accent, a.selSum.loading).OnClick(func() {
-							defer a.notifyUI()
-							a.RunSelectionSummary(context.Background())
-						})
+						if a.aiActionsVisible() {
+							iconBtn("bulk-ai", iconSparkles, a.tr("KI: Auswahl zusammenfassen", "AI: Summarize selection"), style.Palette.Accent, a.selSum.loading).OnClick(func() {
+								defer a.notifyUI()
+								a.RunSelectionSummary(context.Background())
+							})
+						}
 						if !a.readOnly {
 							checkedMsgs := a.CheckedMessages()
 							anyUnread := false
@@ -774,7 +755,10 @@ func (a *App) renderMailWorkspace() {
 						if a.mailListFilter != 0 && len(a.messages) > 0 {
 							return a.tr("Für den aktiven Filter liegen aktuell keine passenden Mails vor.", "No emails match the active filter right now.")
 						}
-						return a.tr("Prüfe Filter, Konto oder klicke auf Aktualisieren.", "Check filters, account, or click Refresh.")
+						if n := a.accountsNeedingPasswordCount(); n > 0 && n >= len(a.accounts) {
+							return a.tr("Deine importierten Konten brauchen noch ihr Passwort – tippe oben auf den Hinweis.", "Your imported accounts still need their password – use the notice above.")
+						}
+						return a.tr("Hier ist gerade nichts. Neue Mails erscheinen automatisch – oder klicke auf Aktualisieren.", "Nothing here right now. New emails appear automatically – or click Refresh.")
 					}(),
 					func() {
 						if a.mailListFilter != 0 && len(a.messages) > 0 {
@@ -1035,17 +1019,18 @@ func (a *App) renderOfflineBanner() {
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.lastError == "" {
 			ui.Spinner()
+			ui.Text(a.tr("MailCove startet…", "Starting MailCove…")).Style(style.FontSize(15), style.FontWeight(style.Bold))
+			ui.Text(a.tr("Deine Postfächer werden geladen. Das dauert nur einen Moment.", "Loading your mailboxes. This only takes a moment.")).
+				Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
+		} else {
+			ui.Text(a.tr("MailCove konnte nicht starten", "MailCove could not start")).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(style.Palette.Danger))
+			ui.Text(a.lastError).Style(style.FontSize(13), style.TextColor(style.Palette.Text))
+			ui.Text(a.tr(
+				"Deine Mails und Einstellungen sind nicht verloren. Versuche es erneut; hilft das nicht, beende MailCove und starte es neu.",
+				"Your emails and settings are not lost. Try again; if that does not help, quit MailCove and start it again.",
+			)).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
 		}
-		ui.Text(a.tr("Mail-Engine startet…", "Starting mail engine…")).Style(style.FontSize(15), style.FontWeight(style.Bold))
-		ui.Text(a.tr(
-			"MailCove verbindet sich lokal mit der IMAP/SMTP-Engine. Falls ein Fehler auftritt, prüfe deine Kontoeinstellungen.",
-			"MailCove is connecting to the local IMAP/SMTP engine. If an error occurs, check your account settings.",
-		)).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if a.lastError != "" {
-			ui.Text(a.lastError).Style(style.FontSize(11.5), style.TextColor(style.Palette.Danger))
-		}
-		ui.PrimaryButton(a.tr("Verbindung prüfen", "Check Connection")).Key("retry-conn").OnClick(func() {
+		ui.PrimaryButton(a.tr("Erneut versuchen", "Try again")).Key("retry-conn").OnClick(func() {
 			a.RefreshAll(context.Background())
 		})
 	})
@@ -1891,13 +1876,15 @@ func (a *App) renderComposeContent(inWindow bool) {
 					ui.Text(a.tr("Betreff:", "Subject:")).Style(style.FontSize(12), style.Width(48), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
 				}
 				a.textInput(&a.composeSubject).Placeholder(a.tr("Betreff…", "Subject…")).Key("cmp-sub").Style(style.Grow(1), style.CaretWidth(2))
-				togglePillBtn("cmp-ai-tog", iconSparkles, a.tr("KI-Hilfe", "AI Assist"), a.composeAIOpen, a.tr("KI-Assistent zum Entwerfen, Verbessern, Übersetzen & Prüfen (⌘J)", "AI assistant to draft, polish, translate & review (⌘J)")).OnClick(func() {
-					a.composeAIOpen = !a.composeAIOpen
-					if a.composeAIOpen {
-						a.focusComposeAI = true
-					}
-					a.notifyUI()
-				})
+				if a.aiActionsVisible() {
+					togglePillBtn("cmp-ai-tog", iconSparkles, a.tr("KI-Hilfe", "AI Assist"), a.composeAIOpen, a.tr("KI-Assistent zum Entwerfen, Verbessern, Übersetzen & Prüfen (⌘J)", "AI assistant to draft, polish, translate & review (⌘J)")).OnClick(func() {
+						a.composeAIOpen = !a.composeAIOpen
+						if a.composeAIOpen {
+							a.focusComposeAI = true
+						}
+						a.notifyUI()
+					})
+				}
 				tplLabel := a.tr("Vorlagen ▾", "Templates ▾")
 				if n := len(a.cfg.App.ComposeTemplates); n > 0 {
 					tplLabel = fmt.Sprintf("%s (%d) ▾", a.tr("Vorlagen", "Templates"), n)
@@ -2204,6 +2191,7 @@ func (a *App) renderComposeContent(inWindow bool) {
 				})
 			}
 
+			a.renderComposeRecipientError()
 			ui.Divider()
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
 				if inWindow {

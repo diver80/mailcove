@@ -38,7 +38,7 @@ func TestStartupShowsLoadingInsteadOfOnboarding(t *testing.T) {
 	app.refreshing = true
 	app.loading = true
 
-	const onboarding = "IMAP/SMTP-Konto verbinden"
+	const onboarding = "E-Mail-Konto hinzufügen"
 	const loadingAccounts = "MailCove lädt deine Konten…"
 	desk := ui.NewTester(app.RenderMain, 1280, 820)
 	phone := ui.NewTester(app.reactiveTestView(func() {

@@ -114,7 +114,7 @@ func TestDirectModeUIEndToEnd(t *testing.T) {
 	if _, ok := tt.Find("MailCove"); !ok {
 		t.Fatalf("expected MailCove header")
 	}
-	if _, ok := tt.Find("IMAP/SMTP-Konto verbinden"); !ok {
+	if _, ok := tt.Find("E-Mail-Konto hinzufügen"); !ok {
 		t.Fatalf("expected MailCove onboarding button")
 	}
 	// The footer shows "Verbunden" until the first sync, then "Stand HH:MM".
@@ -343,7 +343,7 @@ func TestDirectModeUIEndToEnd(t *testing.T) {
 	if _, ok := tt.Find("Einstellungen"); !ok {
 		t.Fatalf("expected unified Settings modal title")
 	}
-	if _, ok := tt.Find("Neues IMAP/SMTP-Konto hinzufügen"); !ok {
+	if _, ok := tt.Find("Neues E-Mail-Konto hinzufügen"); !ok {
 		t.Fatalf("expected IMAP/SMTP form in tab 0")
 	}
 	if _, ok := tt.Find("Verbindung testen"); !ok {

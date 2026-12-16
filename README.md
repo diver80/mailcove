@@ -114,6 +114,12 @@ Every release ships a signed APK. [Obtainium](https://github.com/ImranR98/Obtain
 
 > Seit 0.10.12 ist die APK mit MailCoves eigenem Schlüssel signiert. Eine ältere APK vorher einmal deinstallieren (Android lehnt Updates mit geändertem Schlüssel ab).
 
+### First mail account
+
+Open **Settings → Accounts → Email → Add New Email Account** and type your email address: MailCove picks the provider's servers automatically (built-in list, then the domain's `autoconfig` file and the Thunderbird provider database, HTTPS only) and tests the sign-in before saving. Gmail and iCloud need an app password; GMX and WEB.DE need IMAP enabled in their webmail. Details: **[docs/SETUP.md](docs/SETUP.md)**.
+
+**DE:** Unter **Einstellungen → Konten → E-Mail → Neues E-Mail-Konto hinzufügen** die E-Mail-Adresse eintippen: MailCove erkennt die Server des Anbieters automatisch (eingebaute Liste, dann die `autoconfig`-Datei der Domain und die Thunderbird-Anbieterdatenbank, nur HTTPS) und prüft die Anmeldung vor dem Speichern. Gmail und iCloud brauchen ein App-Passwort, bei GMX und WEB.DE muss IMAP im Webmailer aktiviert sein.
+
 ### Local MCP Server (Claude Code, Claude Desktop, Cursor, Antigravity)
 
 ```bash

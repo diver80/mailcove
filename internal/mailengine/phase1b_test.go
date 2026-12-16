@@ -185,6 +185,9 @@ condition="OR (from,contains,newsletter@shop.de) OR (subject,contains,Rabatt)"
 	if len(cfg.Direct.Accounts) != 1 || cfg.Direct.Accounts[0].Enabled {
 		t.Fatalf("imported account should start disabled until password is set: %+v", cfg.Direct.Accounts)
 	}
+	if !cfg.Direct.Accounts[0].NeedsPassword {
+		t.Fatalf("imported password account must be marked as needing its password: %+v", cfg.Direct.Accounts[0])
+	}
 
 	// Second run must skip duplicates cleanly
 	rep2, err := eng.ApplyThunderbirdImport(context.Background(), profDir, opts)

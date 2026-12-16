@@ -310,6 +310,9 @@ func (e *Engine) ApplyThunderbirdImport(ctx context.Context, profileDir string, 
 				// Imported accounts start enabled=false until the user enters their password & tests connection,
 				// so MailCove doesn't hammer IMAP servers with missing credentials.
 				a.Enabled = false
+				if !strings.EqualFold(a.AuthType, "xoauth2") {
+					a.NeedsPassword = true
+				}
 				c.Direct.Accounts = append(c.Direct.Accounts, a)
 				if !c.Mailbox.AccountEnabled(a.ID) {
 					c.Mailbox.TriageAccountIDs = append(c.Mailbox.TriageAccountIDs, a.ID)

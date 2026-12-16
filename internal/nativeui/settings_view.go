@@ -113,6 +113,18 @@ type settingsUI struct {
 	keys []keyRow
 	err  string
 
+	// Switches that used to live only in config.json, and the cloud AI services the user allowed.
+	assistantOn   bool
+	triageOn      bool
+	readOnlyOn    bool
+	readOnlyWas   bool // written back only when changed: adding an account lifts read-only meanwhile
+	cloudConsents []string
+	// Whether the selected assistant provider can run here (ai.BackendReady), for a status line.
+	agentReadyOK   bool
+	agentReadyCode string
+	// baseline is settingsFingerprint right after OpenSettings: closing asks when it differs.
+	baseline string
+
 	// Encrypted LAN QR-code device transfer (Phase 3)
 	lanSession      *lansync.Session
 	lanQRImg        ui.ImageSource
@@ -180,6 +192,11 @@ func (a *App) OpenSettings() {
 		scanLimit:           strconv.Itoa(cfg.Mailbox.ScanLimit),
 		scanDays:            strconv.Itoa(cfg.Mailbox.ScanDays),
 		archiveDir:          cfg.Mailbox.ArchiveDir,
+		assistantOn:         cfg.Features.Assistant,
+		triageOn:            cfg.Features.Triage,
+		readOnlyOn:          cfg.Mailbox.ReadOnly,
+		readOnlyWas:         cfg.Mailbox.ReadOnly,
+		cloudConsents:       append([]string(nil), cfg.AI.CloudConsentProviders...),
 	}
 	for _, acc := range cfg.Direct.Accounts {
 		label := acc.Name
@@ -300,6 +317,23 @@ func (a *App) OpenSettings() {
 	s.mcpInstalled = make(map[string]bool)
 
 	a.settings = s
+	a.refreshSettingsAIReadiness()
+	a.settings.baseline = settingsFingerprint(&a.settings)
+	a.direct.ux.settingsConfirmOpen = false
+}
+
+// refreshSettingsAIReadiness checks (locally, no network) whether the selected assistant
+// provider can run, for the status line in Settings → AI & Sync.
+func (a *App) refreshSettingsAIReadiness() {
+	s := &a.settings
+	aiCfg := a.cfg.AI
+	aiCfg.Agent = config.ProviderConfig{Backend: s.agentBackend, Model: s.agentModel, Endpoint: strings.TrimSpace(s.agentEndpoint)}
+	aiCfg.AllowUnrestrictedCLI = s.allowCLI
+	if fn := a.direct.ux.aiReadyFn; fn != nil {
+		s.agentReadyOK, s.agentReadyCode = fn(aiCfg, s.agentBackend)
+		return
+	}
+	s.agentReadyOK, s.agentReadyCode = ai.BackendReady(aiCfg, s.agentBackend)
 }
 
 func (a *App) probeMCPClientsBackground() {
@@ -374,6 +408,19 @@ func (a *App) SaveSettings() bool {
 			"Check the numbers: AI calls 1–1000, emails per folder 1–200, days 1–365.")
 		return false
 	}
+	if s.classifyAI && s.triageOn {
+		// Triage then sends mails to the classifier on its own: ask once before that starts.
+		aiCfg := a.cfg.AI
+		aiCfg.Agent = config.ProviderConfig{Backend: s.agentBackend, Endpoint: strings.TrimSpace(s.agentEndpoint)}
+		aiCfg.Classifier = config.ProviderConfig{Backend: s.clfBackend, Endpoint: strings.TrimSpace(s.clfEndpoint)}
+		aiCfg.CloudConsentProviders = s.cloudConsents
+		if !aiConsentGiven(aiCfg, s.clfBackend) {
+			ux := &a.direct.ux
+			ux.consentOpen, ux.consentBackend = true, ai.CanonicalBackend(s.clfBackend)
+			ux.consentRetry = func() { a.SaveSettings() }
+			return false
+		}
+	}
 	updates := map[string]string{}
 	for _, k := range s.keys {
 		switch {
@@ -421,6 +468,12 @@ func (a *App) SaveSettings() bool {
 			cfg.AI.Endpoints = nil
 		}
 		cfg.AI.ClassifyWithAI = s.classifyAI
+		cfg.Features.Assistant = s.assistantOn
+		cfg.Features.Triage = s.triageOn
+		if s.readOnlyOn != s.readOnlyWas {
+			cfg.Mailbox.ReadOnly = s.readOnlyOn
+		}
+		cfg.AI.CloudConsentProviders = append([]string(nil), s.cloudConsents...)
 		cfg.AI.MaxAICallsPerScan = maxCalls
 		cfg.AI.AllowUnrestrictedCLI = s.allowCLI
 		cfg.AI.CustomInstructions = strings.TrimSpace(s.customInstructions)
@@ -555,6 +608,9 @@ func (a *App) SaveSettings() bool {
 		return false
 	}
 	a.applyConfig(cfg)
+	if !cfg.Features.Assistant {
+		a.showCopilot = false
+	}
 	a.syncCopilotFromConfig(cfg)
 	a.applyConfiguredFolderCollapse()
 	a.preview.layout = cfg.App.LinkPreview.Layout
@@ -595,8 +651,7 @@ func (a *App) renderSettingsModal() {
 					ui.Text(v).Style(style.FontSize(10.5), style.TextColor(withAlpha(style.Palette.TextMuted, 0.72)), style.SingleLine(true))
 				}
 			}, func() {
-				a.stopLANQRSession()
-				s.open = false
+				a.requestCloseSettings()
 			})
 			type tabSpec struct {
 				id    int
@@ -648,15 +703,14 @@ func (a *App) renderSettingsModal() {
 			if s.tab == settingsTabAccounts {
 				ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 					ui.Icon(iconLock).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.TextMuted))
-					ui.Text(a.tr("Passwörter & OAuth-Tokens werden sicher im System-Schlüsselbund gespeichert.", "Passwords & OAuth tokens are stored securely in your system keychain.")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Grow(1))
+					ui.Text(a.tr("Passwörter & OAuth-Tokens werden sicher im System-Schlüsselbund gespeichert.", "Passwords & OAuth tokens are stored securely in your system keychain.")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.Grow(1))
 					ui.Button(a.tr("Diagnose-Log kopieren", "Copy Diag Log")).Key("set-diag-copy").
 						Tooltip(a.tr("Kopiert das Verbindungs- & Sync-Log (ohne Passwörter/Tokens) in die Zwischenablage", "Copy account connection & sync log (without passwords/tokens) to clipboard")).OnClick(func() {
 						defer a.notifyUI()
 						a.copyAccountDiagLog()
 					})
 					ui.Button(a.tr("Schließen", "Close")).Key("set-close").OnClick(func() {
-						a.stopLANQRSession()
-						s.open = false
+						a.requestCloseSettings()
 						a.notifyUI()
 					})
 				})
@@ -676,7 +730,8 @@ func (a *App) renderSettingsModal() {
 			}
 		})
 	}, func() {
-		a.stopLANQRSession()
+		// Esc or a click outside: same question as the ✕ when something is unsaved.
+		a.requestCloseSettings()
 	})
 	if wasOpen && !s.open && s.lanSession != nil {
 		a.stopLANQRSession()
@@ -734,6 +789,34 @@ func (a *App) renderSettingsBody() {
 				a.readerBody = readerBody{}
 				a.notifyUI()
 			})
+		})
+
+		field("set-text-size", a.tr("Textgröße", "Text size"), func() {
+			// Applies and saves at once, like the theme: zooms the whole window.
+			labels, values := a.textScaleChoices()
+			cur := a.cfg.App.EffectiveTextScale()
+			sel := labels[0]
+			for i, v := range values {
+				if v == cur {
+					sel = labels[i]
+				}
+			}
+			a.selectValue(sel, labels, func(picked string) {
+				for i, l := range labels {
+					if l != picked {
+						continue
+					}
+					v := values[i]
+					if cfg, err := a.updateConfig(func(c *config.Config) error {
+						c.App.TextScale = v
+						return nil
+					}); err == nil {
+						a.applyConfig(cfg)
+					} else {
+						a.cfg.App.TextScale = v
+					}
+				}
+			}).Key("set-text-size-s").Style(style.Grow(1), style.MinWidth(0))
 		})
 
 		field("set-list-snippet", a.tr("Mail-Liste", "Mail list"), func() {
@@ -797,8 +880,9 @@ func (a *App) renderSettingsBody() {
 		field("set-read", a.tr("Als gelesen markieren", "Mark as read"), func() {
 			a.segmented(&s.markRead, a.tr("Beim Öffnen", "On open"), a.tr("Nach 3 Sekunden", "After 3 seconds"), a.tr("Nie", "Never")).Key("set-read-s")
 		})
-		if a.readOnly {
-			note(a.tr("„Nur lesen“ ist in config.json aktiviert: Mails bleiben ungelesen.", "Read-only is enabled in config.json: emails stay unread."), style.Palette.Warning)
+		a.checkbox(&s.readOnlyOn, a.tr("Nur-lesen-Modus: MailCove ändert nichts in deinen Postfächern", "Read-only mode: MailCove changes nothing in your mailboxes")).Key("set-readonly")
+		if s.readOnlyOn {
+			note(a.tr("Mails bleiben ungelesen; Verschieben, Löschen und Senden sind gesperrt.", "Emails stay unread; moving, deleting and sending are blocked."), style.Palette.Warning)
 		}
 
 		a.settingsSection(a.tr("Archiv", "Archive"))
@@ -1098,8 +1182,9 @@ func (a *App) renderSettingsBody() {
 
 	case settingsTabAI:
 		a.settingsSection(a.tr("KI-Assistent", "AI assistant"))
-		if !a.cfg.Features.Assistant {
-			note(a.tr("Der KI-Assistent ist in config.json ausgeschaltet.", "The AI assistant is switched off in config.json."), style.Palette.Warning)
+		a.checkbox(&s.assistantOn, a.tr("KI-Funktionen anzeigen (Zusammenfassen, Antwort-Entwürfe, KI-Chat)", "Show AI features (summaries, reply drafts, AI chat)")).Key("set-ai-on")
+		if !s.assistantOn {
+			note(a.tr("Aus: Alle KI-Schaltflächen sind ausgeblendet, es geht nichts an einen KI-Dienst.", "Off: all AI buttons are hidden and nothing is sent to an AI service."), style.Palette.TextMuted)
 		}
 		prevAgentBackend := s.agentBackend
 		field("set-ag-b", a.tr("Anbieter", "Provider"), func() {
@@ -1123,8 +1208,36 @@ func (a *App) renderSettingsBody() {
 				s.agentModelsSeq++
 				s.agentModelsErr = ""
 				s.agentModelCustom = false
+				a.refreshSettingsAIReadiness()
 			}).Key("set-ag-bs").Style(style.Grow(1))
 		})
+		if s.agentBackend != "" {
+			if s.agentReadyOK {
+				where := a.tr("Cloud-Dienst: ", "Cloud service: ") + ai.CloudServiceName(s.agentBackend)
+				aiCfg := a.cfg.AI
+				aiCfg.Agent = config.ProviderConfig{Backend: s.agentBackend, Endpoint: strings.TrimSpace(s.agentEndpoint)}
+				if ai.IsLocalBackend(aiCfg, s.agentBackend) {
+					where = a.tr("läuft lokal auf diesem Gerät", "runs locally on this device")
+				}
+				note("✓ "+a.tr("Bereit", "Ready")+" · "+where, style.Palette.Success)
+			} else {
+				note("⚠ "+a.aiSetupHint(s.agentReadyCode, s.agentBackend), style.Palette.Warning)
+			}
+		}
+		if len(s.cloudConsents) > 0 {
+			field("set-ai-consent", a.tr("Erlaubte Cloud-KI", "Allowed cloud AI"), func() {
+				names := make([]string, 0, len(s.cloudConsents))
+				for _, id := range s.cloudConsents {
+					names = append(names, ai.CloudServiceName(id))
+				}
+				ui.Text(strings.Join(names, ", ")).Style(style.FontSize(12), style.Grow(1), style.MinWidth(0))
+				ui.Button(a.tr("Zustimmung zurückziehen", "Withdraw consent")).Key("set-ai-consent-rm").OnClick(func() {
+					s.cloudConsents = nil
+					a.notifyUI()
+				})
+			})
+			note(a.tr("Vor der ersten Nutzung eines Cloud-Dienstes fragt MailCove einmal nach. Zurückziehen gilt nach „Speichern“.", "MailCove asks once before a cloud service is first used. Withdrawing applies after “Save”."), style.Palette.TextMuted)
+		}
 		a.renderSettingsModelField(field, "set-ag", s.agentBackend, &s.agentModel, s.agentEndpoint, &s.agentModels, &s.agentModelsKey, &s.agentModelsLoading, &s.agentModelsSeq, &s.agentModelsErr, &s.agentModelCustom, a.tr("leer = Standard des Anbieters", "empty = provider default"))
 		field("set-ag-e", "Endpoint", func() {
 			epIn := a.textInput(&s.agentEndpoint).Placeholder(a.tr("leer = offizielle Adresse", "empty = official URL"))
@@ -1148,9 +1261,7 @@ func (a *App) renderSettingsBody() {
 			"Automatically applied to reply drafts, summaries, Compose AI Assist, and the AI Assistant chat."), style.Palette.TextMuted)
 
 		a.settingsSection(a.tr("Triage-Scan", "Triage scan"))
-		if !a.cfg.Features.Triage {
-			note(a.tr("Triage-Scans sind in config.json ausgeschaltet.", "Triage scans are switched off in config.json."), style.Palette.Warning)
-		}
+		a.checkbox(&s.triageOn, a.tr("Triage-Scans: Posteingänge nach Wichtigkeit sortieren", "Triage scans: sort inboxes by importance")).Key("set-triage-on")
 		a.checkbox(&s.scanOnNewMail, a.tr("Bei neuer Mail automatisch scannen", "Scan automatically when new mail arrives")).Key("set-new")
 		if len(s.triageAccounts) > 0 {
 			a.settingsLabel(a.tr("In KI-Sortierung einbeziehen", "Include in AI sorting"))
@@ -1211,7 +1322,7 @@ func (a *App) renderSettingsBody() {
 			a.textInput(&s.scanDays).Key("set-days-i").Style(style.Width(90))
 		})
 		if !isMobileOS() {
-			a.checkbox(&s.allowCLI, a.tr("Unbeschränkte CLIs erlauben (agy, opencode-cli)", "Allow unrestricted CLIs (agy, opencode-cli)")).Key("set-cli")
+			a.checkbox(&s.allowCLI, a.tr("Unbeschränkte CLIs erlauben (agy, opencode-cli)", "Allow unrestricted CLIs (agy, opencode-cli)"), func(bool) { a.refreshSettingsAIReadiness() }).Key("set-cli")
 			if s.allowCLI {
 				note(a.tr("Diese CLIs lassen sich nicht vollständig ohne Werkzeuge starten (agy sperrt MailCove Werkzeug für Werkzeug): Ein präparierter Mailtext könnte sie Werkzeuge benutzen lassen.", "These CLIs cannot be started fully without tools (MailCove locks agy's tools one by one): a crafted email could make them use tools."), style.Palette.Warning)
 			}
@@ -1429,7 +1540,7 @@ func (a *App) renderSettingsModelField(
 	if isCLI {
 		a.renderCLIModelHintChips(keyPrefix+"-cli", modelVal, hint)
 	} else if strings.TrimSpace(*modelsErr) != "" {
-		ui.Text(a.tr("Modelle nicht ladbar: ", "Could not load models: ")+*modelsErr).Style(style.FontSize(11), style.TextColor(style.Palette.Warning))
+		ui.Text(a.tr("Modelle nicht ladbar: ", "Could not load models: ")+*modelsErr).Style(style.FontSize(11.5), style.TextColor(style.Palette.Warning))
 	}
 }
 
