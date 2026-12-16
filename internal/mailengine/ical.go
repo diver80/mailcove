@@ -721,6 +721,7 @@ func storedEventToBridge(ev StoredEvent) backend.CalendarEvent {
 		RecurrenceID:    ev.RecurrenceID,
 		RecurrenceRule:  ev.RRule,
 		IsRecurring:     ev.IsRecurring || ev.RRule != "",
+		UID:             ev.UID,
 		ResponseStatus:  ev.SelfResponse,
 		ReminderMinutes: ev.ReminderMin,
 		Organizer:       ev.Organizer,

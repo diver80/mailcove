@@ -3996,6 +3996,12 @@ func (a *App) OpenComposeForward(msg *backend.MessageDetail) {
 		if when := formatInviteWhenLang(msg.ICSInvite.AllDay, msg.ICSInvite.Start, msg.ICSInvite.End, a.uiLang()); when != "" {
 			inviteMeta += fmt.Sprintf("\n%s %s", a.tr("Termin:", "When:"), when)
 		}
+		if inv := msg.ICSInvite; inv.RecurrenceRule != "" && inv.RecurrenceID == "" {
+			st, _ := parseEventTime(inv.Start)
+			if rec := recurrenceSummary(inv.RecurrenceRule, st.Local(), a.uiLang()); rec != "" {
+				inviteMeta += fmt.Sprintf("\n%s %s", a.tr("Wiederholung:", "Repeats:"), rec)
+			}
+		}
 		if loc := strings.TrimSpace(msg.ICSInvite.Location); loc != "" {
 			inviteMeta += fmt.Sprintf("\n%s %s", a.tr("Ort:", "Location:"), loc)
 		}
