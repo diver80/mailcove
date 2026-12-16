@@ -155,3 +155,51 @@ func TestUpdateCalendarSourceSwitchAndColor(t *testing.T) {
 		t.Fatal("unknown sources must be reported")
 	}
 }
+
+// An imported account keeps "needs password" through edits without a password and loses it
+// once one is saved; the status reports it so the UI can ask for it.
+func TestNeedsPasswordFlagLifecycle(t *testing.T) {
+	ctx := context.Background()
+	eng, current := newAccountSettingsEngine(t)
+	cfg := current()
+	cfg.Direct.Accounts = []config.DirectAccount{{ID: "acc-tb", Email: "me@example.org", IMAPHost: "imap.example.org", NeedsPassword: true}}
+	if err := eng.saveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if st := eng.AccountsStatus(ctx); len(st) != 1 || !st[0].NeedsPassword {
+		t.Fatalf("status must report the missing password: %+v", st)
+	}
+	edit := config.DirectAccount{ID: "acc-tb", Email: "me@example.org", IMAPHost: "imap.example.org", Name: "Privat"}
+	if _, err := eng.SaveAccount(ctx, edit, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !current().Direct.Accounts[0].NeedsPassword {
+		t.Fatal("an edit without a password must keep the flag")
+	}
+	if _, err := eng.SaveAccount(ctx, edit, "pw"); err != nil {
+		t.Fatal(err)
+	}
+	if acc := current().Direct.Accounts[0]; acc.NeedsPassword || !acc.Enabled {
+		t.Fatalf("a saved password clears the flag and starts syncing: %+v", acc)
+	}
+
+	// A paused account imported before the flag existed, without a stored password, is detected.
+	cfg = current()
+	cfg.Direct.Accounts = append(cfg.Direct.Accounts, config.DirectAccount{ID: "acc-old", Email: "old@example.org", IMAPHost: "imap.example.org"})
+	if err := eng.saveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range eng.AccountsStatus(ctx) {
+		if want := st.AccountID == "acc-old"; st.NeedsPassword != want {
+			t.Fatalf("%s: NeedsPassword=%v, want %v", st.AccountID, st.NeedsPassword, want)
+		}
+	}
+}
+
+// The folder delete dialog counts the cached mails of the folder.
+func TestFolderMessageCount(t *testing.T) {
+	eng, _ := newAccountSettingsEngine(t)
+	if _, err := eng.FolderMessageCount(context.Background(), "acc", "nope"); err == nil {
+		t.Fatal("unknown folder must fail")
+	}
+}

@@ -40,14 +40,15 @@ type Options struct {
 
 // AccountSyncStatus reports live sync state for one configured IMAP/SMTP account.
 type AccountSyncStatus struct {
-	AccountID    string
-	Name         string
-	Email        string
-	Enabled      bool
-	State        string // "idle", "syncing", "error", "stopped"
-	LastSync     time.Time
-	LastError    string
-	MessageCount int
+	AccountID     string
+	Name          string
+	Email         string
+	Enabled       bool
+	NeedsPassword bool
+	State         string // "idle", "syncing", "error", "stopped"
+	LastSync      time.Time
+	LastError     string
+	MessageCount  int
 }
 
 // AccountTestResult holds independent IMAP & SMTP connection test results.
@@ -674,18 +675,27 @@ func (e *Engine) AccountsStatus(ctx context.Context) []AccountSyncStatus {
 			st = "idle"
 		}
 		out = append(out, AccountSyncStatus{
-			AccountID: a.ID,
-			Name:      a.Name,
-			Email:     a.Email,
-			Enabled:   a.Enabled,
-			State:     st,
-			LastSync:  e.accLastSync[a.ID],
-			LastError: e.accLastErr[a.ID],
+			AccountID:     a.ID,
+			Name:          a.Name,
+			Email:         a.Email,
+			Enabled:       a.Enabled,
+			NeedsPassword: a.NeedsPassword,
+			State:         st,
+			LastSync:      e.accLastSync[a.ID],
+			LastError:     e.accLastErr[a.ID],
 		})
 	}
 	e.mu.RUnlock()
 	for i := range out {
 		out[i].MessageCount = e.store.CountAccountMessages(ctx, out[i].AccountID)
+		// A paused password account without a stored password (e.g. imported before the
+		// NeedsPassword flag existed) needs one before it can sync.
+		if !out[i].NeedsPassword && !out[i].Enabled && e.secrets != nil && i < len(cfg.Direct.Accounts) &&
+			!strings.EqualFold(cfg.Direct.Accounts[i].AuthType, "xoauth2") {
+			if pw, err := e.secrets.Get(e.accountSecretKey(out[i].AccountID)); err != nil || strings.TrimSpace(pw) == "" {
+				out[i].NeedsPassword = true
+			}
+		}
 	}
 	return out
 }
@@ -807,6 +817,13 @@ func (e *Engine) SaveAccount(ctx context.Context, acc config.DirectAccount, pass
 				// from the form, so they replace the old list as-is.
 				if !acc.Enabled && !prev.Enabled && !hadPassword && password != "" {
 					acc.Enabled = true
+				}
+				// The form never carries NeedsPassword: keep the import's flag until a password
+				// (or browser sign-in) arrives.
+				if password != "" || strings.EqualFold(acc.AuthType, "xoauth2") {
+					acc.NeedsPassword = false
+				} else {
+					acc.NeedsPassword = prev.NeedsPassword
 				}
 				cfg.Direct.Accounts[i] = acc
 				updated = true
@@ -2273,6 +2290,16 @@ func (e *Engine) DeleteFolder(ctx context.Context, accountID, folderID string) e
 	_ = e.store.ClearFolderMessages(ctx, f.ID)
 	_, err := e.SyncAccount(ctx, acc.ID, false)
 	return err
+}
+
+// FolderMessageCount returns how many messages of a folder are in the local cache (a lower bound
+// of the server's count when the account syncs only the newest mails).
+func (e *Engine) FolderMessageCount(ctx context.Context, accountID, folderID string) (int, error) {
+	f, ok := e.store.FindFolderByIDOrPath(ctx, accountID, folderID)
+	if !ok {
+		return 0, fmt.Errorf("not_found: Ordner %q nicht gefunden", folderID)
+	}
+	return e.store.CountFolderMessages(ctx, f.ID), nil
 }
 
 // EmptyTrash permanently deletes all messages in the account's Trash folder on IMAP and locally.
