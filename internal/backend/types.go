@@ -229,6 +229,8 @@ type MessagesFilter struct {
 	FolderID        string
 	Query           string
 	Unread          *bool
+	Flagged         *bool
+	HasAttachments  bool
 	UnreadOrFlagged bool
 	SnoozedOnly     bool
 	ExcludeSnoozed  bool
