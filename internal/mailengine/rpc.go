@@ -256,6 +256,8 @@ func (e *Engine) rpcMessagesList(ctx context.Context, params any) (json.RawMessa
 		FolderID        string `json:"folderId"`
 		Query           string `json:"q"`
 		Unread          *bool  `json:"unread"`
+		Flagged         *bool  `json:"flagged"`
+		HasAttachments  bool   `json:"hasAttachments"`
 		UnreadOrFlagged bool   `json:"unreadOrFlagged"`
 		SnoozedOnly     bool   `json:"snoozedOnly"`
 		ExcludeSnoozed  bool   `json:"excludeSnoozed"`
@@ -279,6 +281,8 @@ func (e *Engine) rpcMessagesList(ctx context.Context, params any) (json.RawMessa
 		FolderID:        p.FolderID,
 		Query:           p.Query,
 		Unread:          p.Unread,
+		Flagged:         p.Flagged,
+		HasAttachments:  p.HasAttachments,
 		UnreadOrFlagged: p.UnreadOrFlagged,
 		SnoozedOnly:     p.SnoozedOnly,
 		ExcludeSnoozed:  p.ExcludeSnoozed,

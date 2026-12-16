@@ -184,6 +184,12 @@ func (c *Client) Messages(ctx context.Context, f MessagesFilter) (MessagesPage, 
 	if f.Unread != nil {
 		params["unread"] = *f.Unread
 	}
+	if f.Flagged != nil {
+		params["flagged"] = *f.Flagged
+	}
+	if f.HasAttachments {
+		params["hasAttachments"] = true
+	}
 	if f.UnreadOrFlagged {
 		params["unreadOrFlagged"] = true
 	}

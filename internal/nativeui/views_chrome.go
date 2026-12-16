@@ -16,6 +16,7 @@ import (
 // Settings that are not used daily (language, theme, alerts, panels) live in the ☰ menu.
 
 func (a *App) renderToolbar() {
+	c := ui.Current()
 	ui.Row().Key("topbar").Style(s.Width(s.Fill), s.Height(56), s.Padding(0, 16), s.Gap(14), s.Align(s.Center), s.Background(s.Palette.Surface)).Children(func() {
 		ui.Text("MailCove").Style(s.FontSize(14), s.FontWeight(s.Bold), s.SingleLine(true), s.NoShrink(true))
 
@@ -39,7 +40,9 @@ func (a *App) renderToolbar() {
 					}
 					sf.OnSubmit(func() {
 						a.lastCalSearch = strings.TrimSpace(a.calSearchQuery)
+						a.blurTextFocus(c)
 						a.RefreshAll(context.Background())
+						a.notifyUI()
 					})
 					return sf
 				})
@@ -55,7 +58,10 @@ func (a *App) renderToolbar() {
 						a.LoadMessages(context.Background())
 					}
 				}).Placeholder(a.searchPlaceholder(false))
-				sf.Key("tb-mail-search")
+				sf.Key("tb-mail-search").Tooltip(a.tr(
+					"Suche: from: to: subject: is:unread is:read is:starred has:attachment before:JJJJ-MM-TT after:JJJJ-MM-TT -ausschließen \"exakte Phrase\" · ⌘⇧F wechselt Bereich",
+					"Search: from: to: subject: is:unread is:read is:starred has:attachment before:YYYY-MM-DD after:YYYY-MM-DD -exclude \"exact phrase\" · ⌘⇧F cycles scope",
+				))
 				if a.focusSearch {
 					sf.AutoFocus()
 					a.focusSearch = false
@@ -66,6 +72,7 @@ func (a *App) renderToolbar() {
 					}
 					a.lastSearchQuery = strings.TrimSpace(a.searchQuery)
 					a.lastCheckedIndex = -1
+					a.blurTextFocus(c)
 					a.LoadMessages(context.Background())
 					a.notifyUI()
 				})
@@ -401,7 +408,7 @@ func (a *App) renderFooter() {
 		}
 
 		ui.Spacer()
-		tip := a.tr("Tastenkürzel anzeigen (h)", "Show keyboard shortcuts (h)")
+		tip := a.trf("Tastenkürzel anzeigen (%s)", "Show keyboard shortcuts (%s)", helpKeysLabel())
 		sc := ui.ButtonBase().Key("ft-shortcuts").Style(s.Padding(2, 8), s.Radius(6), s.Gap(5), s.Align(s.Center), s.TextColor(s.Palette.TextMuted),
 			s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text))).Label(a.tr("Tastenkürzel", "Shortcuts")).Tooltip(tip)
 		sc.Children(func() {

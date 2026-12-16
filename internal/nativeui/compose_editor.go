@@ -203,15 +203,7 @@ func (a *App) NotifyComposeDirty() {
 
 // NotifyComposeSend triggers sending (with existing 2-step confirmation) when Cmd/Ctrl+Enter is pressed in the HTML editor.
 func (a *App) NotifyComposeSend() {
-	if a.readOnly || a.composeBusy {
-		return
-	}
-	if !a.composeConfirm {
-		a.composeConfirm = true
-		a.toast(a.tr("Nochmal ⌘↩ drücken zum Senden", "Press ⌘↩ again to send"), "info")
-		return
-	}
-	a.requestComposeSend(context.Background(), a.buildComposeReq(false))
+	a.composeSendKey(true)
 }
 
 // NotifyComposePasteFiles attaches copied files from Finder/Explorer when pasted inside the compose editor.

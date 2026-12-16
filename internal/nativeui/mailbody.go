@@ -1505,7 +1505,8 @@ func (a *App) renderMailSource(msg *backend.MessageDetail) {
 	if src.MessageID != msg.ID && !a.readerSourceBusy {
 		src = buildFallbackMessageSource(msg)
 	}
-	displayText, matchedCount, totalCount := formatSourceDisplayText(src, a.readerSourceOnlyHdr, a.readerSourceFilter)
+	onlyHdr := a.readerSourceOnlyHdr
+	filterSig := a.strSig(&a.readerSourceFilter)
 
 	ui.Column().Key("mail-src-box-"+msg.ID).Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
 		// Compact toolbar: Full Raw vs Headers-Only, live filter, and 1-click Copy.
@@ -1519,11 +1520,13 @@ func (a *App) renderMailSource(msg *backend.MessageDetail) {
 				a.readerSourceOnlyHdr = subSig.Peek() == 1
 				a.notifyUI()
 			})
-			a.textInput(&a.readerSourceFilter, func(string) { a.notifyUI() }).
+			// Typing re-renders only the filtered view below (its signal), not the window.
+			a.textInput(&a.readerSourceFilter).
 				Placeholder(a.tr("Header / Text filtern (z. B. X-, List-Id, Received)…", "Filter headers / text (e.g. X-, List-Id, Received)…")).Key("src-filter").
 				Style(style.Grow(1))
 			ui.Button(a.tr("Kopieren", "Copy")).Key("src-copy").Style(style.Padding(3, 9)).OnClick(func() {
 				defer a.notifyUI()
+				displayText, _, _ := formatSourceDisplayText(src, onlyHdr, a.readerSourceFilter)
 				if displayText != "" {
 					mygo.Clipboard.WriteText(displayText)
 					a.toast(a.tr("Quelltext / Header in Zwischenablage kopiert", "Source / headers copied to clipboard"), "success")
@@ -1546,29 +1549,31 @@ func (a *App) renderMailSource(msg *backend.MessageDetail) {
 			})
 		}
 
-		// Summary metadata line
-		metaParts := []string{
-			a.trf("%d Header", "%d headers", len(src.Headers)),
-			formatByteSize(int64(src.TotalBytes)),
-		}
-		if strings.TrimSpace(a.readerSourceFilter) != "" {
-			if a.readerSourceOnlyHdr {
-				metaParts = append(metaParts, a.trf("%d / %d Treffer", "%d / %d matches", matchedCount, totalCount))
-			} else {
-				metaParts = append(metaParts, a.trf("%d passende Zeilen", "%d matching lines", matchedCount))
+		ui.DynamicOn(filterSig.Get, func(filter string) {
+			displayText, matchedCount, totalCount := formatSourceDisplayText(src, onlyHdr, filter)
+			// Summary metadata line
+			metaParts := []string{
+				a.trf("%d Header", "%d headers", len(src.Headers)),
+				formatByteSize(int64(src.TotalBytes)),
 			}
-		}
-		if src.Truncated {
-			metaParts = append(metaParts, a.tr("Gekürzt ab 128 KB (komplett über „Als .eml speichern“)", "Truncated at 128 KB (use “Save as .eml” for full file)"))
-		}
-		ui.Text(strings.Join(metaParts, " · ")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+			if strings.TrimSpace(filter) != "" {
+				if onlyHdr {
+					metaParts = append(metaParts, a.trf("%d / %d Treffer", "%d / %d matches", matchedCount, totalCount))
+				} else {
+					metaParts = append(metaParts, a.trf("%d passende Zeilen", "%d matching lines", matchedCount))
+				}
+			}
+			if src.Truncated {
+				metaParts = append(metaParts, a.tr("Gekürzt ab 128 KB (komplett über „Als .eml speichern“)", "Truncated at 128 KB (use “Save as .eml” for full file)"))
+			}
+			ui.Text(strings.Join(metaParts, " · ")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if strings.TrimSpace(displayText) == "" {
-			ui.Text(a.tr("Keine passenden Header oder Zeilen gefunden.", "No matching headers or lines found.")).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
-			return
-		}
-		markdown.View(fencedCodeMarkdown(displayText), a.bodyMarkdownOpts()).Key("mail-src-view-"+msg.ID).Style(style.Width(style.Fill), style.MaxWidth(980))
+			if strings.TrimSpace(displayText) == "" {
+				ui.Text(a.tr("Keine passenden Header oder Zeilen gefunden.", "No matching headers or lines found.")).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
+				return
+			}
+			markdown.View(fencedCodeMarkdown(displayText), a.bodyMarkdownOpts()).Key("mail-src-view-"+msg.ID).Style(style.Width(style.Fill), style.MaxWidth(980))
+		})
 	})
 }
 

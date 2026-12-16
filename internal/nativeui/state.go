@@ -154,14 +154,18 @@ type composeState struct {
 	composeOpen bool
 	// composeBaseline is the compose content as opened; closing with other content asks first
 	// (composeCloseAsk) instead of losing it.
-	composeBaseline     string
-	composeCloseAsk     bool
-	composeAccountID    string
-	composeAccountLabel string
-	composeIdentityID   string
-	composeFromEmail    string
-	composeFromName     string
-	composeDraftID      string
+	composeBaseline    string
+	composeCloseAsk    bool
+	composePendingOpen func() // opener waiting for a dirty compose to close (guardComposeOpen)
+	// composePendingSticky: composePendingOpen survives "Keep writing" (an undone send's mail).
+	composePendingSticky bool
+	composeSnapCache     composeSnapshotCache
+	composeAccountID     string
+	composeAccountLabel  string
+	composeIdentityID    string
+	composeFromEmail     string
+	composeFromName      string
+	composeDraftID       string
 	// composeDiscardedSeq is the compose session closed by "Verwerfen": an auto-save of it that
 	// lands later is deleted again.
 	composeDiscardedSeq uint64
@@ -215,6 +219,7 @@ type composeState struct {
 	composeContactFilter     string
 	composeBusy              bool
 	composeConfirm           bool
+	composeConfirmAt         time.Time
 	composeNonce             string // per compose session; send idempotency key = nonce + content hash
 	composeSign              int    // 0: default, 1: sign, 2: don't sign
 	composeDirtyAt           time.Time
@@ -275,28 +280,31 @@ type eventState struct {
 	evDetailOpen bool
 	evDetail     backend.CalendarEvent
 	// calExpanded: agenda rows expanded inline, keyed by calEventKey.
-	calExpanded     map[string]bool
-	eventOpen       bool
-	eventEditingID  string // non-empty when editing an existing event
-	eventEditCalID  string // calendar ID of the event being edited
-	eventEditingEv  backend.CalendarEvent
-	eventCalendar   string
-	eventCalLabels  []string
-	eventCalByLabel map[string]string
-	icsTargetCal    string // selected writable calendar label in the open mail's .ics banner
-	icsTargetMsgID  string // message ID for which icsTargetCal was initialized
-	icsLastCalLabel string // last calendar label manually chosen by the user for .ics invites
-	eventTitle      string
-	eventStart      string
-	eventEnd        string
-	eventAllDay     bool
-	eventLocation   string
-	eventDesc       string
-	eventRecurrence int    // 0: none, 1: daily, 2: weekly, 3: monthly, 4: yearly
-	eventRecCount   string // optional COUNT (e.g. "10")
-	eventRecUntil   string // optional UNTIL (YYYY-MM-DD)
-	eventReminder   int    // minutes before the start, backend.ReminderNone for none
-	eventBusy       bool
+	calExpanded      map[string]bool
+	eventOpen        bool
+	eventBaseline    string
+	eventCloseAsk    bool
+	eventPendingOpen func()
+	eventEditingID   string // non-empty when editing an existing event
+	eventEditCalID   string // calendar ID of the event being edited
+	eventEditingEv   backend.CalendarEvent
+	eventCalendar    string
+	eventCalLabels   []string
+	eventCalByLabel  map[string]string
+	icsTargetCal     string // selected writable calendar label in the open mail's .ics banner
+	icsTargetMsgID   string // message ID for which icsTargetCal was initialized
+	icsLastCalLabel  string // last calendar label manually chosen by the user for .ics invites
+	eventTitle       string
+	eventStart       string
+	eventEnd         string
+	eventAllDay      bool
+	eventLocation    string
+	eventDesc        string
+	eventRecurrence  int    // 0: none, 1: daily, 2: weekly, 3: monthly, 4: yearly
+	eventRecCount    string // optional COUNT (e.g. "10")
+	eventRecUntil    string // optional UNTIL (YYYY-MM-DD)
+	eventReminder    int    // minutes before the start, backend.ReminderNone for none
+	eventBusy        bool
 	// Attendees as typed ("Name <a@b>, c@d"), their autocomplete, and what to do with them.
 	eventAttendees     string
 	eventAttSuggest    []mailengine.RecipientSuggestion
@@ -437,6 +445,7 @@ type App struct {
 	outboxOpen      bool
 	outboxBusy      bool
 	msgLoadSeq      uint64 // incremented per message-list load; stale responses are dropped
+	listRefreshSeq  uint64 // refreshAfterAction: only the last of a burst of actions reloads
 	totalMessages   int
 	mailListFilter  int // 0=All, 1=Unread, 2=Starred, 3=Attachments
 	snoozedCount    int
@@ -775,8 +784,125 @@ func (a *App) TryCloseComposeWindow() bool {
 // CloseEventDialog closes the Calendar Event create/edit modal or detached window.
 func (a *App) CloseEventDialog() {
 	a.eventOpen = false
+	a.eventCloseAsk = false
+	a.eventBaseline = ""
+	a.eventPendingOpen = nil
 	a.syncAuxWindows()
 	a.notifyUI()
+}
+
+// eventSnapshot returns the editable state of the event dialog to detect unsaved edits.
+func (a *App) eventSnapshot() string {
+	return strings.Join([]string{
+		a.eventCalendar,
+		a.eventTitle,
+		a.eventStart,
+		a.eventEnd,
+		strconv.FormatBool(a.eventAllDay),
+		a.eventLocation,
+		a.eventDesc,
+		strconv.Itoa(a.eventRecurrence),
+		a.eventRecCount,
+		a.eventRecUntil,
+		strconv.Itoa(a.eventReminder),
+		a.eventAttendees,
+		strconv.FormatBool(a.eventSendInvites),
+		strconv.FormatBool(a.eventAddMeet),
+	}, "\x01")
+}
+
+// eventIsDirty reports whether the open event window holds unsaved user edits.
+func (a *App) eventIsDirty() bool {
+	if !a.eventOpen {
+		return false
+	}
+	if a.eventBaseline == "" {
+		return false
+	}
+	return a.eventSnapshot() != a.eventBaseline
+}
+
+// discardEventDialog closes the open event dialog and runs any deferred opener waiting behind it.
+func (a *App) discardEventDialog() {
+	pending := a.eventPendingOpen
+	a.eventPendingOpen = nil
+	a.eventOpen = false
+	a.eventCloseAsk = false
+	a.eventBaseline = ""
+	a.syncAuxWindows()
+	if pending != nil {
+		pending()
+	}
+}
+
+// guardEventOpen prevents silently overwriting a dirty event dialog when opening a new or other
+// event: it brings the open dialog to front with the Save/Discard/Keep choice and runs openFn
+// only after Save or Discard. Untouched open dialogs are replaced directly.
+func (a *App) guardEventOpen(openFn func()) bool {
+	if a.eventIsDirty() {
+		a.eventPendingOpen = openFn
+		a.eventCloseAsk = true
+		a.eventWindowSeq++
+		a.syncAuxWindows()
+		return false
+	}
+	a.eventPendingOpen = nil
+	openFn()
+	return true
+}
+
+// composeSendArmed reports whether the two-step ⌘↩ / Send confirmation is armed. It expires after
+// batchKeyConfirmWindow, so a stray ⌘↩ minutes later never sends at once.
+func (a *App) composeSendArmed() bool {
+	if !a.composeConfirm {
+		return false
+	}
+	if !a.composeConfirmAt.IsZero() && time.Since(a.composeConfirmAt) > batchKeyConfirmWindow {
+		a.disarmComposeSend()
+		return false
+	}
+	return true
+}
+
+// armComposeSend arms the two-step send confirmation and disarms it again once
+// batchKeyConfirmWindow passed (the button label goes back to "Send").
+func (a *App) armComposeSend() {
+	a.composeConfirm = true
+	a.composeConfirmAt = time.Now()
+	seq := a.composeSessionSeq
+	armedAt := a.composeConfirmAt
+	if a.updateUI == nil {
+		return
+	}
+	time.AfterFunc(batchKeyConfirmWindow+50*time.Millisecond, func() {
+		a.postUI(func() {
+			if a.composeSessionSeq == seq && a.composeConfirm && a.composeConfirmAt.Equal(armedAt) {
+				a.disarmComposeSend()
+				a.notifyUI()
+			}
+		})
+	})
+}
+
+// composeSendKey is the two-step send of ⌘↩ and the Send button: the first press arms (toast when
+// hint is set), a second one within batchKeyConfirmWindow sends.
+func (a *App) composeSendKey(hint bool) {
+	if a.readOnly || a.composeBusy {
+		return
+	}
+	if !a.composeSendArmed() {
+		a.armComposeSend()
+		if hint {
+			a.toast(a.tr("Nochmal ⌘↩ drücken zum Senden", "Press ⌘↩ again to send"), "info")
+		}
+		return
+	}
+	a.requestComposeSend(context.Background(), a.buildComposeReq(false))
+}
+
+func (a *App) disarmComposeSend() {
+	a.composeConfirm = false
+	a.composeConfirmAt = time.Time{}
 }
 
 // pickFile opens a native OS file dialog when a desktop shell is attached.
@@ -1508,10 +1634,16 @@ type messageLoad struct {
 	key       string // the view, see App.listKey
 	filter    backend.MessagesFilter
 	actionIDs map[string]bool // triage action/waiting cards for the "action" view
+	// listFilter is the list chip the load was made with (see App.mailListFilter).
+	listFilter int
 }
 
 // messagePage is how many mails one list request loads; scrolling near the end loads the next.
 const messagePage = 100
+
+// maxListReload caps how many mails a reload of the list on screen asks for at once: an action
+// reloads the range already scrolled through, not only the first page (the engine allows 5000).
+const maxListReload = 5000
 
 // newMessageLoad snapshots the current view into a new load request (UI thread). Every call
 // supersedes all earlier ones: their responses are dropped. Reloading the view on screen keeps
@@ -1524,13 +1656,13 @@ func (a *App) newMessageLoad() messageLoad {
 // viewLoad describes a load of the view on screen under the current load number (UI thread).
 func (a *App) viewLoad() messageLoad {
 	query := strings.TrimSpace(a.searchQuery)
-	key := a.navID + "\x00" + a.selectedAccount + "\x00" + query
+	key := a.navID + "\x00" + a.selectedAccount + "\x00" + query + fmt.Sprintf("\x00f%d", a.mailListFilter)
 	if query != "" {
 		key += fmt.Sprintf("\x00%d", a.effectiveSearchScope())
 	}
 	limit := messagePage
 	if key == a.listKey {
-		limit = min(max(limit, len(a.messages)), 1000)
+		limit = min(max(limit, len(a.messages)), maxListReload)
 	}
 	req := messageLoad{
 		seq:   a.msgLoadSeq,
@@ -1542,6 +1674,18 @@ func (a *App) viewLoad() messageLoad {
 			Limit:     limit,
 		},
 	}
+	// The Unread / ★ / Attachments chips filter in the engine (all mails of the view, also while
+	// searching), not just the rows loaded so far.
+	yes := true
+	switch a.mailListFilter {
+	case 1:
+		req.filter.Unread = &yes
+	case 2:
+		req.filter.Flagged = &yes
+	case 3:
+		req.filter.HasAttachments = true
+	}
+	req.listFilter = a.mailListFilter
 	if query != "" {
 		// A search looks where the scope bar says, not only in the view on screen.
 		req.filter.AccountID, req.filter.FolderID = a.searchScopeIDs()
@@ -1717,6 +1861,9 @@ func (a *App) applyMessageLoad(req messageLoad, msgs []backend.MessageHeader, to
 	msgs, totalDelta = a.applyPendingReads(req.navID, msgs)
 	if req.navID == "focus" {
 		total = max(total+totalDelta, 0)
+		msgs = a.keepOpenMail(msgs)
+	} else if req.listFilter == 1 {
+		// "Unread" keeps the open mail listed after it was read, as Focus does.
 		msgs = a.keepOpenMail(msgs)
 	}
 	a.setMessages(msgs)
@@ -2595,7 +2742,7 @@ func (a *App) sendPreparedCompose(ctx context.Context, req backend.ComposeReques
 				a.closeCompose()
 			}
 			if fromSessionSeq != 0 {
-				a.composeConfirm = false
+				a.disarmComposeSend()
 			}
 			res := backend.ParseComposeResult(raw)
 			if req.DraftMessageID != "" {
@@ -2728,16 +2875,19 @@ func (a *App) performMessageAction(ctx context.Context, id string, patch backend
 	}
 	// Capture metadata for Undo before mutation.
 	var prevAccountID, prevFolderPath, prevHeaderMsgID string
-	var prevUnread bool
+	var prevUnread, prevFlagged, prevKnown bool
 	for _, m := range a.messages {
 		if m.ID == id {
-			prevAccountID, prevFolderPath, prevHeaderMsgID, prevUnread = m.AccountID, m.Folder, m.MessageID, m.Unread
+			prevAccountID, prevFolderPath, prevHeaderMsgID, prevUnread, prevFlagged = m.AccountID, m.Folder, m.MessageID, m.Unread, m.Flagged
+			prevKnown = true
 			break
 		}
 	}
 	if prevAccountID == "" && a.selectedMsg != nil && a.selectedMsg.ID == id {
-		prevAccountID, prevFolderPath, prevHeaderMsgID, prevUnread = a.selectedMsg.AccountID, a.selectedMsg.Folder, a.selectedMsg.MessageID, a.selectedMsg.Unread
+		prevAccountID, prevFolderPath, prevHeaderMsgID, prevUnread, prevFlagged = a.selectedMsg.AccountID, a.selectedMsg.Folder, a.selectedMsg.MessageID, a.selectedMsg.Unread, a.selectedMsg.Flagged
+		prevKnown = true
 	}
+	marker := a.beginUndoable(toastMsg)
 	var readOpSeq uint64
 	if !patch.RemovesFromFolder() && patch.Read != nil {
 		readOpSeq = a.beginPendingRead(id, *patch.Read)
@@ -2761,6 +2911,7 @@ func (a *App) performMessageAction(ctx context.Context, id string, patch backend
 				stillCurrent = a.endPendingRead(id, readOpSeq)
 			}
 			if err != nil {
+				a.finishUndoable(marker, nil)
 				if readOpSeq != 0 && stillCurrent {
 					a.setLocalRead(id, !*patch.Read)
 				}
@@ -2807,10 +2958,12 @@ func (a *App) performMessageAction(ctx context.Context, id string, patch backend
 				a.selectedMsg = nil
 				a.afterOpenMailRemoved(ctx, openNext)
 			}
-			// Record reversible Undo action (never for permanent deletes).
+			// Record reversible Undo action (never for permanent deletes, nor for a read or star
+			// change that changed nothing).
+			var done *undoAction
 			switch {
 			case removed && movedTarget != "" && prevAccountID != "" && prevFolderPath != "" && prevHeaderMsgID != "":
-				a.undo = &undoAction{
+				done = &undoAction{
 					Kind:      "move",
 					Label:     toastMsg,
 					CreatedAt: time.Now(),
@@ -2822,16 +2975,16 @@ func (a *App) performMessageAction(ctx context.Context, id string, patch backend
 						RestoreUnread:  prevUnread && (patch.Trash || a.isTrashOrJunkPath(prevAccountID, movedTarget)),
 					}},
 				}
-			case !removed && patch.Read != nil:
-				a.undo = &undoAction{
+			case !removed && patch.Read != nil && !(prevKnown && prevUnread != *patch.Read):
+				done = &undoAction{
 					Kind:        "read",
 					Label:       toastMsg,
 					CreatedAt:   time.Now(),
 					ToggleItems: []backend.BatchActionItem{{ID: id, ExpectedMessageID: prevHeaderMsgID}},
 					PrevValue:   !*patch.Read,
 				}
-			case !removed && patch.Flagged != nil:
-				a.undo = &undoAction{
+			case !removed && patch.Flagged != nil && !(prevKnown && prevFlagged == *patch.Flagged):
+				done = &undoAction{
 					Kind:        "flag",
 					Label:       toastMsg,
 					CreatedAt:   time.Now(),
@@ -2839,9 +2992,9 @@ func (a *App) performMessageAction(ctx context.Context, id string, patch backend
 					PrevValue:   !*patch.Flagged,
 				}
 			}
+			a.finishUndoable(marker, done)
 			a.toast(toastMsg, "success")
-			a.startMessageLoad(ctx)
-			a.refreshFoldersBackground(ctx)
+			a.refreshAfterAction(ctx)
 			if !removed && !leftFocus && a.selectedID == id {
 				a.reloadMessage(ctx, id)
 			}
@@ -2852,6 +3005,11 @@ func (a *App) performMessageAction(ctx context.Context, id string, patch backend
 // PerformUndo reverses the last reversible mail action (Archive, Move, Trash, Read, Star). UI thread.
 func (a *App) PerformUndo(ctx context.Context) {
 	if a.undo == nil || a.undoBusy {
+		return
+	}
+	if a.undo.Pending {
+		// The last action is still on its way: undoing the one before it would be wrong.
+		a.toast(a.tr("Aktion läuft noch — gleich nochmal versuchen", "Action still running — try again in a moment"), "info")
 		return
 	}
 	if time.Since(a.undo.CreatedAt) > undoExpiry {
@@ -2904,6 +3062,23 @@ func (a *App) PerformUndo(ctx context.Context) {
 			if uerr == nil && failedCount > 0 && res.FirstError != "" {
 				uerr = fmt.Errorf("%s", res.FirstError)
 			}
+		case "snooze":
+			for _, it := range u.SnoozeItems {
+				until := time.Time{}
+				if it.PrevUntil > time.Now().Unix() {
+					until = time.Unix(it.PrevUntil, 0)
+				}
+				if err := bc.SnoozeMessage(c, it.ID, until); err != nil {
+					if uerr == nil {
+						uerr = err
+					}
+					continue
+				}
+				restoredCount++
+			}
+			if restoredCount > 0 {
+				uerr = nil
+			}
 		}
 		a.emitUpdate(func() {
 			a.undoBusy = false
@@ -2916,6 +3091,22 @@ func (a *App) PerformUndo(ctx context.Context) {
 				return
 			}
 			a.toast(a.tr("Rückgängig gemacht", "Undone"), "success")
+			if u.Kind == "snooze" {
+				prev := make(map[string]int64, len(u.SnoozeItems))
+				for _, it := range u.SnoozeItems {
+					prev[it.ID] = it.PrevUntil
+				}
+				for i := range a.messages {
+					if p, ok := prev[a.messages[i].ID]; ok {
+						a.messages[i].SnoozedUntil = p
+					}
+				}
+				if a.selectedMsg != nil {
+					if p, ok := prev[a.selectedMsg.ID]; ok {
+						a.selectedMsg.SnoozedUntil = p
+					}
+				}
+			}
 			if u.Kind == "flag" || u.Kind == "read" {
 				affected := make(map[string]bool, len(u.ToggleItems))
 				for _, it := range u.ToggleItems {
@@ -2940,8 +3131,7 @@ func (a *App) PerformUndo(ctx context.Context) {
 					a.reloadMessage(ctx, a.selectedID)
 				}
 			}
-			a.startMessageLoad(ctx)
-			a.refreshFoldersBackground(ctx)
+			a.refreshAfterAction(ctx)
 		})
 	}()
 }
@@ -3129,8 +3319,15 @@ func (a *App) CreateCalendarEvent(ctx context.Context, req backend.CreateCalenda
 				a.toast(a.tr("Termin-Fehler: ", "Event error: ")+a.errText(err), "error")
 				return
 			}
+			pending := a.eventPendingOpen
+			a.eventPendingOpen = nil
 			a.eventOpen = false
+			a.eventCloseAsk = false
+			a.eventBaseline = ""
 			a.syncAuxWindows()
+			if pending != nil {
+				pending()
+			}
 			if ev.InviteError != "" {
 				a.toast(a.trf("Termin „%s“ angelegt, Einladung nicht gesendet: %s", "Created event \"%s\", invitation not sent: %s", ev.Title, ev.InviteError), "error")
 			} else if req.SendInvites && len(ev.Attendees) > 0 {
@@ -3164,9 +3361,16 @@ func (a *App) UpdateCalendarEvent(ctx context.Context, calendarID, eventID strin
 				a.toast(a.tr("Termin-Fehler: ", "Event error: ")+a.errText(err), "error")
 				return
 			}
+			pending := a.eventPendingOpen
+			a.eventPendingOpen = nil
 			a.eventOpen = false
+			a.eventCloseAsk = false
+			a.eventBaseline = ""
 			a.eventEditingID = ""
 			a.syncAuxWindows()
+			if pending != nil {
+				pending()
+			}
 			if ev.InviteError != "" {
 				a.toast(a.trf("Termin „%s“ aktualisiert, Teilnehmer nicht informiert: %s", "Updated event \"%s\", attendees not told: %s", ev.Title, ev.InviteError), "error")
 			} else {
@@ -3505,13 +3709,14 @@ func (a *App) initComposeCommon(accountID string) {
 	a.resetComposeSuggestions()
 	a.composeContactPickerOpen = false
 	a.composeContactFilter = ""
-	a.composeConfirm = false
+	a.disarmComposeSend()
 	a.composeNonce = backend.NewIdempotencyKey()
 	a.composeSign = 0
 	a.composeEncrypt = false
 	a.composeCryptoTech = 0
 	a.composeReplyEncrypted = false
 	a.composeBaseline, a.composeCloseAsk = "", false
+	a.composeSnapCache = composeSnapshotCache{}
 	a.composeQuitAsk, a.composeQuitConfirmed = false, false
 	a.composeBodyHTML = ""
 	a.composeEditorLoadedGen = 0
@@ -3539,26 +3744,149 @@ func (a *App) initComposeCommon(accountID string) {
 	a.syncAuxWindows()
 }
 
+type composeSnapshotCache struct {
+	valid       bool
+	to          string
+	cc          string
+	bcc         string
+	subject     string
+	body        string
+	bodyHTML    string
+	editorDirty bool
+	md          bool
+	editorGen   int
+	atts        []string
+	srcs        []string
+	snap        string
+}
+
+// composeSourceKeys names the forwarded source attachments for the snapshot.
+func (a *App) composeSourceKeys() []string {
+	keys := make([]string, len(a.composeSourceAttachments))
+	for i, sa := range a.composeSourceAttachments {
+		keys[i] = sa.MessageID + ":" + sa.PartName + ":" + sa.Name
+	}
+	return keys
+}
+
 // composeSnapshot is the compose content that would be lost on closing.
+// Cached across rebuilds when none of the backing fields changed.
 func (a *App) composeSnapshot() string {
 	a.syncComposeMarkdownSession()
-	srcNames := make([]string, len(a.composeSourceAttachments))
-	for i, sa := range a.composeSourceAttachments {
-		srcNames[i] = sa.MessageID + ":" + sa.PartName + ":" + sa.Name
+	srcs := a.composeSourceKeys()
+	c := &a.composeSnapCache
+	if c.valid &&
+		c.to == a.composeTo &&
+		c.cc == a.composeCC &&
+		c.bcc == a.composeBCC &&
+		c.subject == a.composeSubject &&
+		c.body == a.composeBody &&
+		c.bodyHTML == a.composeBodyHTML &&
+		c.editorDirty == a.composeEditorDirty &&
+		c.md == a.composeMD &&
+		c.editorGen == a.composeEditorGen &&
+		slices.Equal(c.atts, a.composeAttachments) &&
+		slices.Equal(c.srcs, srcs) {
+		return c.snap
 	}
 	dirtyFlag := ""
 	if a.composeEditorDirty {
 		dirtyFlag = "dirty"
 	}
-	return strings.Join([]string{a.composeTo, a.composeCC, a.composeBCC, a.composeSubject, a.composeBody, a.composeBodyHTML, dirtyFlag,
-		strings.Join(a.composeAttachments, "\x00"), strings.Join(srcNames, "\x00")}, "\x01")
+	snap := strings.Join([]string{a.composeTo, a.composeCC, a.composeBCC, a.composeSubject, a.composeBody, a.composeBodyHTML, dirtyFlag,
+		strings.Join(a.composeAttachments, "\x00"), strings.Join(srcs, "\x00")}, "\x01")
+	*c = composeSnapshotCache{
+		valid:       true,
+		to:          a.composeTo,
+		cc:          a.composeCC,
+		bcc:         a.composeBCC,
+		subject:     a.composeSubject,
+		body:        a.composeBody,
+		bodyHTML:    a.composeBodyHTML,
+		editorDirty: a.composeEditorDirty,
+		md:          a.composeMD,
+		editorGen:   a.composeEditorGen,
+		atts:        slices.Clone(a.composeAttachments),
+		srcs:        srcs,
+		snap:        snap,
+	}
+	return snap
+}
+
+// composeHasUnsavedEdits reports whether an open compose session has changes relative to its baseline.
+func (a *App) composeHasUnsavedEdits() bool {
+	if !a.composeOpen {
+		return false
+	}
+	if a.composeBaseline == "" {
+		return false
+	}
+	return a.composeSnapshot() != a.composeBaseline
+}
+
+// guardComposeOpen prevents silently wiping a dirty compose window (including encrypted sessions,
+// which are never auto-saved) when another compose opener is invoked. With unsaved edits it brings
+// Compose to front and asks Save as draft / Discard / Keep writing; openFn runs once the window
+// closes (Save or Discard), and "Keep writing" drops it. An untouched compose is replaced at once.
+// It reports whether openFn ran.
+func (a *App) guardComposeOpen(openFn func()) bool {
+	return a.guardComposeOpenOpt(openFn, false)
+}
+
+// guardComposeOpenSticky is guardComposeOpen for content that must not get lost either (a mail
+// whose send was undone): "Keep writing" keeps openFn waiting until the open compose closes.
+func (a *App) guardComposeOpenSticky(openFn func()) bool {
+	return a.guardComposeOpenOpt(openFn, true)
+}
+
+func (a *App) guardComposeOpenOpt(openFn func(), sticky bool) bool {
+	if a.composeHasUnsavedEdits() {
+		if prev := a.composePendingOpen; prev != nil && a.composePendingSticky && !sticky {
+			// A sticky restore is already waiting: keep it and open the new request after it.
+			a.composePendingOpen = func() {
+				prev()
+				a.guardComposeOpen(openFn)
+			}
+		} else {
+			a.composePendingOpen = openFn
+			a.composePendingSticky = sticky
+		}
+		a.composeCloseAsk = true
+		a.composeWindowSeq++
+		a.syncAuxWindows()
+		return false
+	}
+	if !a.composePendingSticky {
+		a.composePendingOpen = nil
+	}
+	openFn()
+	return true
+}
+
+// keepWritingCompose answers the close/replace prompt with "Keep writing": the compose stays and
+// a replacing opener is dropped (a sticky one waits for the window to close).
+func (a *App) keepWritingCompose() {
+	a.composeCloseAsk = false
+	if !a.composePendingSticky {
+		a.composePendingOpen = nil
+	}
 }
 
 // closeCompose closes the compose window on purpose (sent, saved, discarded).
 func (a *App) closeCompose() {
+	// An opener that waited for this compose (guardComposeOpen) runs once it is closed.
+	pending := a.composePendingOpen
+	a.composePendingOpen, a.composePendingSticky = nil, false
+	defer func() {
+		if pending != nil {
+			pending()
+		}
+	}()
 	a.stopComposeAutoSaveTicker()
 	a.composeSessionSeq++
 	a.composeOpen, a.composeCloseAsk, a.composeBaseline = false, false, ""
+	a.composeSnapCache = composeSnapshotCache{}
+	a.disarmComposeSend()
 	a.composeQuitAsk, a.composeQuitConfirmed = false, false
 	a.composeDraftID = ""
 	a.composeInReplyTo = ""
@@ -3638,6 +3966,12 @@ func (a *App) guardComposeClose() {
 }
 
 func (a *App) OpenComposeNew() {
+	a.guardComposeOpen(func() {
+		a.openComposeNewImpl()
+	})
+}
+
+func (a *App) openComposeNewImpl() {
 	a.initComposeCommon("")
 	a.composeSourceMsg = nil
 	a.resetComposeAIState()
@@ -3651,6 +3985,7 @@ func (a *App) OpenComposeNew() {
 	a.composeBody = appendAccountSignature("", sig)
 	a.composeBodyHTML = buildComposeEditorInitialHTMLWithSig("", composeSignatureBlockHTMLFromParts(sig, sigHTML), sigBelow, "", "", nil, "")
 	a.composeEditorGen++
+	a.composeBaseline = a.composeSnapshot()
 }
 
 // OpenComposeFromMailto opens the compose dialog prefilled from a mailto: URI (UI thread).
@@ -3659,17 +3994,20 @@ func (a *App) OpenComposeFromMailto(rawURL string) {
 	if !ok {
 		return
 	}
-	a.OpenComposeNew()
-	a.composeTo = f.To
-	a.composeCC = f.CC
-	a.composeBCC = f.BCC
-	a.composeSubject = f.Subject
-	if f.Body != "" {
-		sig, sigHTML, sigBelow := a.composeSignatureParts(a.composeAccountID, a.composeFromEmail)
-		a.composeBody = appendAccountSignature(f.Body, sig)
-		a.composeBodyHTML = buildComposeEditorInitialHTMLWithSig(f.Body, composeSignatureBlockHTMLFromParts(sig, sigHTML), sigBelow, "", "", nil, "")
-		a.composeEditorGen++
-	}
+	a.guardComposeOpen(func() {
+		a.openComposeNewImpl()
+		a.composeTo = f.To
+		a.composeCC = f.CC
+		a.composeBCC = f.BCC
+		a.composeSubject = f.Subject
+		if f.Body != "" {
+			sig, sigHTML, sigBelow := a.composeSignatureParts(a.composeAccountID, a.composeFromEmail)
+			a.composeBody = appendAccountSignature(f.Body, sig)
+			a.composeBodyHTML = buildComposeEditorInitialHTMLWithSig(f.Body, composeSignatureBlockHTMLFromParts(sig, sigHTML), sigBelow, "", "", nil, "")
+			a.composeEditorGen++
+		}
+		a.composeBaseline = a.composeSnapshot()
+	})
 }
 
 // OpenComposeFromDraft opens a saved draft message in the compose modal for editing & sending,
@@ -3678,6 +4016,18 @@ func (a *App) OpenComposeFromDraft(msg *backend.MessageDetail) {
 	if msg == nil {
 		return
 	}
+	if a.composeHasUnsavedEdits() {
+		draft := *msg
+		a.guardComposeOpen(func() { a.OpenComposeFromDraft(&draft) })
+		return
+	}
+	// The draft as opened is the baseline: a frame drawn while it is filled in must not count as
+	// unsaved edits.
+	defer func() {
+		if a.composeOpen && a.composeDraftID == msg.ID {
+			a.composeBaseline = a.composeSnapshot()
+		}
+	}()
 	a.initComposeCommon(msg.AccountID)
 	if parsed, err := mail.ParseAddress(msg.From); err == nil && parsed.Address != "" {
 		a.selectComposeIdentity(msg.AccountID, parsed.Address)
@@ -3759,14 +4109,32 @@ func (a *App) isDraftsMessage(msg *backend.MessageDetail) bool {
 }
 
 func (a *App) OpenComposeTo(to string) {
-	a.OpenComposeNew()
-	a.composeTo = strings.TrimSpace(to)
+	trimmed := strings.TrimSpace(to)
+	a.guardComposeOpen(func() {
+		a.openComposeNewImpl()
+		a.composeTo = trimmed
+		a.composeBaseline = a.composeSnapshot()
+	})
 }
 
 func (a *App) OpenComposeReply(msg *backend.MessageDetail, body string) {
+	a.openComposeReplyGuarded(msg, body, nil)
+}
+
+func (a *App) openComposeReplyGuarded(msg *backend.MessageDetail, body string, onOpened func()) bool {
 	if msg == nil {
-		return
+		return false
 	}
+	msgCopy := *msg
+	return a.guardComposeOpen(func() {
+		a.openComposeReplyImpl(&msgCopy, body)
+		if onOpened != nil {
+			onOpened()
+		}
+	})
+}
+
+func (a *App) openComposeReplyImpl(msg *backend.MessageDetail, body string) {
 	a.initComposeCommon(msg.AccountID)
 	srcCopy := *msg
 	a.composeSourceMsg = &srcCopy
@@ -3796,6 +4164,7 @@ func (a *App) OpenComposeReply(msg *backend.MessageDetail, body string) {
 	a.composeReplyEncrypted = msg.Security.Encrypted
 	a.composeHasDecrypted = msg.Security.Encrypted && quote != ""
 	a.refreshReplyAutoEncrypt(msg.Security.Encrypted, msg.Security.PGP)
+	a.composeBaseline = a.composeSnapshot()
 }
 
 // refreshReplyAutoEncrypt checks whether all current To/CC recipients have a known encryption key
@@ -3929,50 +4298,61 @@ func (a *App) OpenComposeReplyAll(msg *backend.MessageDetail, body string) {
 	if msg == nil {
 		return
 	}
-	a.OpenComposeReply(msg, body)
-	a.composeReplyType = "replyAll"
+	msgCopy := *msg
+	a.guardComposeOpen(func() {
+		a.openComposeReplyImpl(&msgCopy, body)
+		a.composeReplyType = "replyAll"
 
-	seen := a.accountAllEmails(msg.AccountID)
-	for em := range a.accountAllEmails(a.composeAccountID) {
-		seen[em] = true
-	}
-	extractAddr := emailAddrKey
-	if fromAddr := extractAddr(msg.From); fromAddr != "" {
-		seen[fromAddr] = true
-	}
-	// Who the reply already goes to (sender, Reply-To or – for own mail – the original To).
-	for _, raw := range splitEmailList(a.composeTo) {
-		if k := extractAddr(raw); k != "" {
-			seen[k] = true
+		seen := a.accountAllEmails(msgCopy.AccountID)
+		for em := range a.accountAllEmails(a.composeAccountID) {
+			seen[em] = true
 		}
-	}
-	var cc []string
-	addCC := func(list []string) {
-		for _, raw := range list {
-			raw = strings.TrimSpace(raw)
-			if raw == "" {
-				continue
-			}
-			key := extractAddr(raw)
-			if key == "" || seen[key] {
-				continue
-			}
-			seen[key] = true
-			cc = append(cc, raw)
+		extractAddr := emailAddrKey
+		if fromAddr := extractAddr(msgCopy.From); fromAddr != "" {
+			seen[fromAddr] = true
 		}
-	}
-	addCC(msg.To)
-	addCC(msg.CC)
-	a.composeCC = strings.Join(cc, ", ")
-	if msg.Security.Encrypted {
-		a.refreshReplyAutoEncrypt(true, msg.Security.PGP)
-	}
+		// Who the reply already goes to (sender, Reply-To or – for own mail – the original To).
+		for _, raw := range splitEmailList(a.composeTo) {
+			if k := extractAddr(raw); k != "" {
+				seen[k] = true
+			}
+		}
+		var cc []string
+		addCC := func(list []string) {
+			for _, raw := range list {
+				raw = strings.TrimSpace(raw)
+				if raw == "" {
+					continue
+				}
+				key := extractAddr(raw)
+				if key == "" || seen[key] {
+					continue
+				}
+				seen[key] = true
+				cc = append(cc, raw)
+			}
+		}
+		addCC(msgCopy.To)
+		addCC(msgCopy.CC)
+		a.composeCC = strings.Join(cc, ", ")
+		if msgCopy.Security.Encrypted {
+			a.refreshReplyAutoEncrypt(true, msgCopy.Security.PGP)
+		}
+		a.composeBaseline = a.composeSnapshot()
+	})
 }
 
 func (a *App) OpenComposeForward(msg *backend.MessageDetail) {
 	if msg == nil {
 		return
 	}
+	msgCopy := *msg
+	a.guardComposeOpen(func() {
+		a.openComposeForwardImpl(&msgCopy)
+	})
+}
+
+func (a *App) openComposeForwardImpl(msg *backend.MessageDetail) {
 	a.initComposeCommon(msg.AccountID)
 	srcCopy := *msg
 	a.composeSourceMsg = &srcCopy
@@ -4073,6 +4453,7 @@ func (a *App) OpenComposeForward(msg *backend.MessageDetail) {
 		fwdMeta := fmt.Sprintf("%s\n%s %s%s\n%s %s\n%s %s%s", sep, a.tr("Von:", "From:"), msg.From, toLine, a.tr("Datum:", "Date:"), dateStr, a.tr("Betreff:", "Subject:"), msg.Subject, inviteMeta)
 		a.composeBodyHTML = buildComposeEditorInitialHTMLWithSigOpts("", sigBlock, sigBelow, fwdMeta, msg.BodyHtml, nil, "", blockRemote)
 		a.composeEditorGen++
+		a.composeBaseline = a.composeSnapshot()
 		if strings.Contains(strings.ToLower(msg.BodyHtml), "cid:") {
 			a.loadInlineImagesForCompose(msg.ID, msg.BodyHtml, fwdMeta, sigBlock, sigBelow, blockRemote, a.composeEditorGen)
 		}
@@ -4081,6 +4462,7 @@ func (a *App) OpenComposeForward(msg *backend.MessageDetail) {
 		a.composeBodyHTML = buildComposeEditorInitialHTMLWithSig("", sigBlock, sigBelow, "", "", nil, header)
 	}
 	a.composeEditorGen++
+	a.composeBaseline = a.composeSnapshot()
 }
 
 func (a *App) loadInlineImagesForCompose(msgID, rawHTML, fwdMeta, sigBlock string, sigBelow, blockRemote bool, gen int) {
@@ -4189,6 +4571,17 @@ func (a *App) composeSecuritySuffix(sec *backend.ComposeSecurity) string {
 }
 
 func (a *App) OpenNewEventModal(prefill *ExtractedEvent) {
+	var pCopy *ExtractedEvent
+	if prefill != nil {
+		cp := *prefill
+		pCopy = &cp
+	}
+	a.guardEventOpen(func() {
+		a.openNewEventModalImpl(pCopy)
+	})
+}
+
+func (a *App) openNewEventModalImpl(prefill *ExtractedEvent) {
 	now := time.Now().Add(time.Hour).Truncate(time.Hour)
 	a.eventEditingID = ""
 	a.eventEditCalID = ""
@@ -4225,7 +4618,9 @@ func (a *App) OpenNewEventModal(prefill *ExtractedEvent) {
 	if a.eventCalendar == "" && len(a.eventCalLabels) > 0 {
 		a.eventCalendar = a.eventCalLabels[0]
 	}
+	a.eventCloseAsk = false
 	a.eventOpen = true
+	a.eventBaseline = a.eventSnapshot()
 	a.eventWindowSeq++
 	a.syncAuxWindows()
 }
@@ -4243,10 +4638,13 @@ func (a *App) OpenNewEventOnDateHour(day time.Time, hour int) {
 	if hour > 23 {
 		hour = 23
 	}
-	a.OpenNewEventModal(nil)
-	start := time.Date(day.Year(), day.Month(), day.Day(), hour, 0, 0, 0, day.Location())
-	a.eventStart = start.Format("2006-01-02T15:04")
-	a.eventEnd = start.Add(time.Hour).Format("2006-01-02T15:04")
+	a.guardEventOpen(func() {
+		a.openNewEventModalImpl(nil)
+		start := time.Date(day.Year(), day.Month(), day.Day(), hour, 0, 0, 0, day.Location())
+		a.eventStart = start.Format("2006-01-02T15:04")
+		a.eventEnd = start.Add(time.Hour).Format("2006-01-02T15:04")
+		a.eventBaseline = a.eventSnapshot()
+	})
 }
 
 // OpenEditEventModal opens the event modal to edit an existing writable calendar event.
@@ -4255,31 +4653,35 @@ func (a *App) OpenEditEventModal(ev backend.CalendarEvent) {
 		a.toast(a.tr("Dieser Kalender ist schreibgeschützt (Abo).", "This calendar is read-only (subscription)."), "info")
 		return
 	}
-	a.eventEditingID = ev.ID
-	a.eventEditCalID = ev.CalendarID
-	a.eventEditingEv = ev
-	a.eventTitle = ev.Title
-	a.eventStart = formatDateTimeInput(ev.Start)
-	a.eventEnd = formatDateTimeInput(ev.End)
-	a.eventAllDay = ev.AllDay
-	a.eventLocation = ev.Location
-	a.eventDesc = ev.Description
-	a.eventRecurrence, a.eventRecCount, a.eventRecUntil = parseEventRRule(ev.RecurrenceRule)
-	a.eventReminder = ev.ReminderMinutes
-	if a.eventReminder == 0 {
-		a.eventReminder = a.defaultEventReminder()
-	}
-	a.resetEventAttendees(ev.Attendees)
-	// Match calendar label
-	for lbl, id := range a.eventCalByLabel {
-		if id == ev.CalendarID {
-			a.eventCalendar = lbl
-			break
+	a.guardEventOpen(func() {
+		a.eventEditingID = ev.ID
+		a.eventEditCalID = ev.CalendarID
+		a.eventEditingEv = ev
+		a.eventTitle = ev.Title
+		a.eventStart = formatDateTimeInput(ev.Start)
+		a.eventEnd = formatDateTimeInput(ev.End)
+		a.eventAllDay = ev.AllDay
+		a.eventLocation = ev.Location
+		a.eventDesc = ev.Description
+		a.eventRecurrence, a.eventRecCount, a.eventRecUntil = parseEventRRule(ev.RecurrenceRule)
+		a.eventReminder = ev.ReminderMinutes
+		if a.eventReminder == 0 {
+			a.eventReminder = a.defaultEventReminder()
 		}
-	}
-	a.eventOpen = true
-	a.eventWindowSeq++
-	a.syncAuxWindows()
+		a.resetEventAttendees(ev.Attendees)
+		// Match calendar label
+		for lbl, id := range a.eventCalByLabel {
+			if id == ev.CalendarID {
+				a.eventCalendar = lbl
+				break
+			}
+		}
+		a.eventCloseAsk = false
+		a.eventOpen = true
+		a.eventBaseline = a.eventSnapshot()
+		a.eventWindowSeq++
+		a.syncAuxWindows()
+	})
 }
 
 func formatDateTimeInput(raw string) string {
@@ -4790,17 +5192,20 @@ func (a *App) executeUnsubscribeTarget(ctx context.Context, accountID, httpsURL,
 		if err != nil {
 			return
 		}
-		a.initComposeCommon(accountID)
-		a.composeTo = u.Opaque
-		if subj := strings.TrimSpace(u.Query().Get("subject")); subj != "" {
-			a.composeSubject = subj
-		} else {
-			a.composeSubject = "Unsubscribe"
-		}
-		body := strings.TrimSpace(u.Query().Get("body"))
-		a.composeBody = body
-		a.composeBodyHTML = buildComposeEditorInitialHTML(body, "", "", "", nil, "")
-		a.composeEditorGen++
+		a.guardComposeOpen(func() {
+			a.initComposeCommon(accountID)
+			a.composeTo = u.Opaque
+			if subj := strings.TrimSpace(u.Query().Get("subject")); subj != "" {
+				a.composeSubject = subj
+			} else {
+				a.composeSubject = "Unsubscribe"
+			}
+			body := strings.TrimSpace(u.Query().Get("body"))
+			a.composeBody = body
+			a.composeBodyHTML = buildComposeEditorInitialHTML(body, "", "", "", nil, "")
+			a.composeEditorGen++
+			a.composeBaseline = a.composeSnapshot()
+		})
 	}
 }
 
