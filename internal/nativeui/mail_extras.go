@@ -597,6 +597,7 @@ var dropSubtreeHTMLTags = map[atom.Atom]bool{
 	atom.Meta: true, atom.Base: true, atom.Link: true, atom.Title: true, atom.Head: true,
 	atom.Frameset: true, atom.Frame: true, atom.Noscript: true, atom.Template: true,
 	atom.Canvas: true, atom.Map: true, atom.Area: true,
+	atom.Xmp: true, atom.Plaintext: true, atom.Noembed: true, atom.Noframes: true,
 }
 
 var allowedCommonHTMLAttrs = map[string]bool{
@@ -625,17 +626,35 @@ func sanitizeInlineStyle(raw string) string {
 		if p == "" || v == "" {
 			continue
 		}
-		// Reject CSS escape sequences, remote URL loads, legacy script expressions, and overlay positioning.
-		if strings.Contains(vLow, "url(") || strings.Contains(vLow, "@import") ||
-			strings.Contains(vLow, "expression(") || strings.Contains(vLow, "javascript:") ||
-			strings.Contains(vLow, "vbscript:") || strings.Contains(vLow, "behavior") ||
-			strings.Contains(vLow, "-moz-binding") || strings.Contains(vLow, "\\") {
+		// Strip all whitespace for compact function/scheme inspection so "url (" or "image-set (" cannot bypass.
+		vCompact := strings.Map(func(r rune) rune {
+			if r <= ' ' {
+				return -1
+			}
+			return r
+		}, vLow)
+		// Reject CSS comments, escape sequences, remote/image resource functions, legacy script expressions, and URL schemes.
+		if strings.Contains(vLow, "/*") || strings.Contains(vLow, "\\") ||
+			strings.Contains(vCompact, "url(") || strings.Contains(vCompact, "image-set(") ||
+			strings.Contains(vCompact, "image(") || strings.Contains(vCompact, "cross-fade(") ||
+			strings.Contains(vCompact, "src(") || strings.Contains(vCompact, "element(") ||
+			strings.Contains(vCompact, "@import") || strings.Contains(vCompact, "expression(") ||
+			strings.Contains(vCompact, "javascript:") || strings.Contains(vCompact, "vbscript:") ||
+			strings.Contains(vCompact, "http://") || strings.Contains(vCompact, "https://") ||
+			strings.Contains(vCompact, "ftp://") || strings.Contains(vCompact, "file:") ||
+			strings.Contains(vCompact, "data:") || strings.Contains(vCompact, "behavior") ||
+			strings.Contains(vCompact, "-moz-binding") {
 			continue
 		}
 		if p == "position" && (strings.Contains(vLow, "fixed") || strings.Contains(vLow, "sticky") || strings.Contains(vLow, "absolute")) {
 			continue
 		}
-		if p == "z-index" || strings.HasPrefix(p, "background-image") || p == "list-style-image" || p == "content" || p == "behavior" || p == "-moz-binding" {
+		if p == "z-index" || strings.HasPrefix(p, "background-image") || p == "list-style-image" ||
+			p == "border-image" || strings.HasPrefix(p, "border-image-") ||
+			p == "mask" || strings.HasPrefix(p, "mask-") ||
+			p == "-webkit-mask" || strings.HasPrefix(p, "-webkit-mask-") ||
+			p == "content" || p == "behavior" || p == "-moz-binding" ||
+			p == "cursor" || p == "filter" || p == "shape-outside" {
 			continue
 		}
 		safe = append(safe, p+": "+v)
@@ -968,33 +987,77 @@ func cleanupStalePrintFiles(dir string) {
 	}
 }
 
-// openPrintHTMLFallback writes a self-contained print-ready HTML document to a private 0700 temp dir,
+// resolvePrivatePrintDir returns a private owner-only 0700 directory for print fallback HTML files.
+// It prefers per-user StateDir/UserCacheDir (verified non-symlink, owner-only, 0700) and falls back
+// to an ephemeral os.MkdirTemp directory rather than trusting a predictable shared /tmp path.
+func resolvePrivatePrintDir() (dir string, ephemeral bool, err error) {
+	if sd, derr := config.StateDir(); derr == nil && sd != "" {
+		cand := filepath.Join(sd, "print")
+		if perr := ensurePrivateDir(cand); perr == nil {
+			return cand, false, nil
+		}
+	}
+	if cd, derr := os.UserCacheDir(); derr == nil && cd != "" {
+		cand := filepath.Join(cd, config.AppID, "print")
+		if perr := ensurePrivateDir(cand); perr == nil {
+			return cand, false, nil
+		}
+	}
+	tmpDir, terr := os.MkdirTemp("", "mailcove-print-*")
+	if terr != nil {
+		return "", false, terr
+	}
+	return tmpDir, true, nil
+}
+
+// openPrintHTMLFallback writes a self-contained print-ready HTML document to a private 0700 dir,
 // injects the auto-print script if needed, opens it in the system browser, and cleans up stale files.
 func openPrintHTMLFallback(htmlDoc string) error {
-	dir := filepath.Join(os.TempDir(), "mailcove-print")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	dir, ephemeral, err := resolvePrivatePrintDir()
+	if err != nil {
 		return err
 	}
-	_ = os.Chmod(dir, 0o700)
-	cleanupStalePrintFiles(dir)
+	if !ephemeral {
+		cleanupStalePrintFiles(dir)
+	}
 
 	doc := ensureAutoPrintScript(htmlDoc)
 	f, err := os.CreateTemp(dir, "mailcove-print-*.html")
 	if err != nil {
+		if ephemeral {
+			_ = os.RemoveAll(dir)
+		}
 		return err
 	}
 	path := f.Name()
-	_ = f.Chmod(0o600)
+	if cerr := f.Chmod(0o600); cerr != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		if ephemeral {
+			_ = os.RemoveAll(dir)
+		}
+		return cerr
+	}
 	if _, err := f.WriteString(doc); err != nil {
 		_ = f.Close()
 		_ = os.Remove(path)
+		if ephemeral {
+			_ = os.RemoveAll(dir)
+		}
 		return err
 	}
 	if err := f.Close(); err != nil {
 		_ = os.Remove(path)
+		if ephemeral {
+			_ = os.RemoveAll(dir)
+		}
 		return err
 	}
 	// Best-effort delayed cleanup after browser has opened the print page.
-	time.AfterFunc(printFallbackTTL, func() { _ = os.Remove(path) })
-	return openLocalFile(path)
+	if ephemeral {
+		time.AfterFunc(printFallbackTTL, func() { _ = os.RemoveAll(dir) })
+	} else {
+		time.AfterFunc(printFallbackTTL, func() { _ = os.Remove(path) })
+	}
+	return openLocalFileFn(path)
 }

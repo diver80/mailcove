@@ -376,18 +376,32 @@ func ImportFromPairingURI(ctx context.Context, pairURI string, curCfg config.Con
 	}
 
 	merged := curCfg
-	existingAcc := make(map[string]bool)
+	hadLocalAccounts := len(merged.Direct.Accounts) > 0 || len(merged.Direct.CalDAVAccounts) > 0 || len(merged.Direct.CardDAVAccounts) > 0
+
+	existingAccEmails := make(map[string]bool, len(merged.Direct.Accounts))
+	existingAccIDs := make(map[string]bool, len(merged.Direct.Accounts))
 	for _, a := range merged.Direct.Accounts {
-		existingAcc[strings.ToLower(strings.TrimSpace(a.Email))] = true
+		if em := strings.ToLower(strings.TrimSpace(a.Email)); em != "" {
+			existingAccEmails[em] = true
+		}
+		if id := strings.TrimSpace(a.ID); id != "" {
+			existingAccIDs[id] = true
+		}
 	}
+	addedAccIDs := make(map[string]bool)
+	addedAccEmails := make(map[string]bool)
 	added := 0
 	for _, a := range bundle.Accounts {
 		em := strings.ToLower(strings.TrimSpace(a.Email))
-		if em == "" || existingAcc[em] {
+		id := strings.TrimSpace(a.ID)
+		if em == "" || id == "" || existingAccEmails[em] || existingAccIDs[id] {
 			continue
 		}
 		merged.Direct.Accounts = append(merged.Direct.Accounts, a)
-		existingAcc[em] = true
+		existingAccEmails[em] = true
+		existingAccIDs[id] = true
+		addedAccIDs[id] = true
+		addedAccEmails[em] = true
 		added++
 		// As an account added in the accounts dialog: MailCove may act on it.
 		if !merged.Mailbox.AccountEnabled(a.ID) {
@@ -397,20 +411,100 @@ func ImportFromPairingURI(ctx context.Context, pairURI string, curCfg config.Con
 	if added > 0 {
 		merged.Mailbox.ReadOnly = false
 	}
+
+	// Merge CalDAV / CardDAV accounts and iCal feeds additively only (never overwrite existing IDs/URLs).
+	existingDAVIDs := make(map[string]bool, len(merged.Direct.CalDAVAccounts)+len(merged.Direct.CardDAVAccounts))
+	existingCalDAVKeys := make(map[string]bool, len(merged.Direct.CalDAVAccounts))
+	for _, d := range merged.Direct.CalDAVAccounts {
+		if id := strings.TrimSpace(d.ID); id != "" {
+			existingDAVIDs[id] = true
+		}
+		existingCalDAVKeys[strings.ToLower(strings.TrimSpace(d.URL))+"|"+strings.ToLower(strings.TrimSpace(d.Username))] = true
+	}
+	existingCardDAVKeys := make(map[string]bool, len(merged.Direct.CardDAVAccounts))
+	for _, d := range merged.Direct.CardDAVAccounts {
+		if id := strings.TrimSpace(d.ID); id != "" {
+			existingDAVIDs[id] = true
+		}
+		existingCardDAVKeys[strings.ToLower(strings.TrimSpace(d.URL))+"|"+strings.ToLower(strings.TrimSpace(d.Username))] = true
+	}
+	addedDAVIDs := make(map[string]bool)
+	for _, d := range bundle.CalDAV {
+		id := strings.TrimSpace(d.ID)
+		key := strings.ToLower(strings.TrimSpace(d.URL)) + "|" + strings.ToLower(strings.TrimSpace(d.Username))
+		if id == "" || strings.TrimSpace(d.URL) == "" || existingDAVIDs[id] || existingCalDAVKeys[key] {
+			continue
+		}
+		merged.Direct.CalDAVAccounts = append(merged.Direct.CalDAVAccounts, d)
+		existingDAVIDs[id] = true
+		existingCalDAVKeys[key] = true
+		addedDAVIDs[id] = true
+	}
+	for _, d := range bundle.CardDAV {
+		id := strings.TrimSpace(d.ID)
+		key := strings.ToLower(strings.TrimSpace(d.URL)) + "|" + strings.ToLower(strings.TrimSpace(d.Username))
+		if id == "" || strings.TrimSpace(d.URL) == "" || existingDAVIDs[id] || existingCardDAVKeys[key] {
+			continue
+		}
+		merged.Direct.CardDAVAccounts = append(merged.Direct.CardDAVAccounts, d)
+		existingDAVIDs[id] = true
+		existingCardDAVKeys[key] = true
+		addedDAVIDs[id] = true
+	}
+	existingFeeds := make(map[string]bool, len(merged.Direct.ICalFeeds))
+	for _, f := range merged.Direct.ICalFeeds {
+		existingFeeds[strings.ToLower(strings.TrimSpace(f.URL))] = true
+	}
+	for _, f := range bundle.ICalFeeds {
+		u := strings.ToLower(strings.TrimSpace(f.URL))
+		if u == "" || existingFeeds[u] {
+			continue
+		}
+		merged.Direct.ICalFeeds = append(merged.Direct.ICalFeeds, f)
+		existingFeeds[u] = true
+	}
+
+	// Import secrets strictly additively: only allowlisted keys for newly added accounts/DAVs,
+	// and never overwrite an existing secret in the local store.
 	if secrets != nil {
 		for k, v := range bundle.Secrets {
-			if k != "" && v != "" {
-				_ = secrets.Set(k, v)
+			if k == "" || v == "" {
+				continue
 			}
+			if !isAllowedImportSecretKey(k, addedAccIDs, addedAccEmails, addedDAVIDs) {
+				continue
+			}
+			if existing, err := secrets.Get(k); err == nil && existing != "" {
+				continue
+			}
+			_ = secrets.Set(k, v)
 		}
 	}
+
+	// If this device already has accounts and the bundle added nothing new, refuse to alter
+	// local preferences, API keys, or AI configuration.
+	if hadLocalAccounts && added == 0 && len(addedDAVIDs) == 0 {
+		merged = config.Normalize(merged)
+		return merged, 0, nil
+	}
+
 	if len(bundle.App.AllowedImageSenders) > 0 {
-		merged.App.AllowedImageSenders = append(merged.App.AllowedImageSenders, bundle.App.AllowedImageSenders...)
+		seen := make(map[string]bool, len(merged.App.AllowedImageSenders))
+		for _, s := range merged.App.AllowedImageSenders {
+			seen[strings.ToLower(strings.TrimSpace(s))] = true
+		}
+		for _, s := range bundle.App.AllowedImageSenders {
+			low := strings.ToLower(strings.TrimSpace(s))
+			if low != "" && !seen[low] {
+				merged.App.AllowedImageSenders = append(merged.App.AllowedImageSenders, low)
+				seen[low] = true
+			}
+		}
 	}
 	if len(bundle.App.HiddenCalendars) > 0 && len(merged.App.HiddenCalendars) == 0 {
 		merged.App.HiddenCalendars = bundle.App.HiddenCalendars
 	}
-	if bundle.Language != "" {
+	if bundle.Language != "" && (merged.Language == "" || merged.Language == "auto") {
 		merged.Language = bundle.Language
 	}
 	if len(bundle.EnvKeys) > 0 {
@@ -421,9 +515,14 @@ func ImportFromPairingURI(ctx context.Context, pairURI string, curCfg config.Con
 		allowed["GOOGLE_API_KEY"] = true
 		toSave := make(map[string]string)
 		for k, v := range bundle.EnvKeys {
-			if allowed[k] && strings.TrimSpace(v) != "" {
-				toSave[k] = strings.TrimSpace(v)
+			if !allowed[k] || strings.TrimSpace(v) == "" {
+				continue
 			}
+			// Never overwrite an already configured local API key.
+			if strings.TrimSpace(config.LookupAPIKey(k)) != "" {
+				continue
+			}
+			toSave[k] = strings.TrimSpace(v)
 		}
 		if len(toSave) > 0 {
 			if err := config.SetEnvFileKeys(toSave); err != nil {
@@ -439,33 +538,131 @@ func ImportFromPairingURI(ctx context.Context, pairURI string, curCfg config.Con
 	return merged, added, nil
 }
 
-// mergeImportedAI merges AI settings from a LAN transfer bundle. On mobile OSes, desktop-only
-// CLI backends (claude-cli, agy, opencode-cli) are automatically remapped to a usable API backend.
-func mergeImportedAI(cur, imported config.AIConfig, envKeys map[string]string, mobile bool) config.AIConfig {
-	out := imported
-	if len(cur.Endpoints) > 0 || len(imported.Endpoints) > 0 {
-		mergedEP := make(map[string]string)
-		for k, v := range cur.Endpoints {
-			mergedEP[k] = v
+// isAllowedImportSecretKey reports whether secret key k belongs to an account or DAV entry
+// newly added by this LAN bundle. Unknown keys and keys for pre-existing accounts are rejected.
+func isAllowedImportSecretKey(k string, addedAccIDs, addedAccEmails, addedDAVIDs map[string]bool) bool {
+	switch {
+	case strings.HasPrefix(k, "account:"):
+		return addedAccIDs[strings.TrimPrefix(k, "account:")]
+	case strings.HasPrefix(k, "oauth:mail:"):
+		return addedAccIDs[strings.TrimPrefix(k, "oauth:mail:")]
+	case strings.HasPrefix(k, "oauth:mail_secret:"):
+		return addedAccIDs[strings.TrimPrefix(k, "oauth:mail_secret:")]
+	case strings.HasPrefix(k, "dav:"):
+		return addedDAVIDs[strings.TrimPrefix(k, "dav:")]
+	case strings.HasPrefix(k, "smime:id:"):
+		return addedAccEmails[strings.ToLower(strings.TrimSpace(strings.TrimPrefix(k, "smime:id:")))]
+	case strings.HasPrefix(k, "smime:pass:"):
+		return addedAccEmails[strings.ToLower(strings.TrimSpace(strings.TrimPrefix(k, "smime:pass:")))]
+	case strings.HasPrefix(k, "pgp:id:"):
+		return addedAccEmails[strings.ToLower(strings.TrimSpace(strings.TrimPrefix(k, "pgp:id:")))]
+	case strings.HasPrefix(k, "pgp:pass:"):
+		return addedAccEmails[strings.ToLower(strings.TrimSpace(strings.TrimPrefix(k, "pgp:pass:")))]
+	default:
+		return false
+	}
+}
+
+func defaultBackendForMobileFlag(mobile bool) string {
+	if mobile {
+		return "gemini-api"
+	}
+	return "claude-cli"
+}
+
+// isLocalAIConfigured reports whether the receiver already has a non-default local AI setup
+// that LAN pairing must not overwrite.
+func isLocalAIConfigured(cur config.AIConfig, mobile bool) bool {
+	def := config.Default().AI
+	if cur.ClassifyWithAI || cur.AllowUnrestrictedCLI {
+		return true
+	}
+	if strings.TrimSpace(cur.CustomInstructions) != "" {
+		return true
+	}
+	if strings.TrimSpace(cur.Agent.Endpoint) != "" || strings.TrimSpace(cur.Classifier.Endpoint) != "" {
+		return true
+	}
+	for _, v := range cur.Endpoints {
+		if strings.TrimSpace(v) != "" {
+			return true
 		}
+	}
+	if m := strings.TrimSpace(cur.Agent.Model); m != "" && m != def.Agent.Model {
+		return true
+	}
+	if m := strings.TrimSpace(cur.Classifier.Model); m != "" && m != def.Classifier.Model {
+		return true
+	}
+	targetDef := defaultBackendForMobileFlag(mobile)
+	isDefaultAgent := func(b string) bool {
+		b = strings.TrimSpace(b)
+		return b == "" || strings.EqualFold(b, targetDef) || strings.EqualFold(b, def.Agent.Backend)
+	}
+	isDefaultClassifier := func(b string) bool {
+		b = strings.TrimSpace(b)
+		return b == "" || strings.EqualFold(b, targetDef) || strings.EqualFold(b, def.Classifier.Backend)
+	}
+	if !isDefaultAgent(cur.Agent.Backend) || !isDefaultClassifier(cur.Classifier.Backend) {
+		return true
+	}
+	return false
+}
+
+// mergeImportedAI merges AI settings additively from a LAN transfer bundle.
+// It never enables AllowUnrestrictedCLI, never imports CLI backends (remapping to a usable API
+// backend on mobile), and never overwrites an already-configured local AI setup or existing endpoints.
+func mergeImportedAI(cur, imported config.AIConfig, envKeys map[string]string, mobile bool) config.AIConfig {
+	out := cur
+	// Never enable unrestricted CLI execution from a LAN bundle on any OS.
+	out.AllowUnrestrictedCLI = cur.AllowUnrestrictedCLI
+	if isLocalAIConfigured(cur, mobile) {
+		return out
+	}
+
+	applyProvider := func(curP, impP config.ProviderConfig) config.ProviderConfig {
+		b := strings.TrimSpace(impP.Backend)
+		if b == "" {
+			return curP
+		}
+		if ai.IsCLIBackend(b) {
+			if mobile {
+				return config.ProviderConfig{
+					Backend: ai.PreferredMobileBackend(envKeys),
+				}
+			}
+			// Never adopt an imported CLI backend (e.g. agy / opencode-cli / claude-cli) on desktop.
+			return curP
+		}
+		return config.ProviderConfig{
+			Backend:  b,
+			Model:    strings.TrimSpace(impP.Model),
+			Endpoint: strings.TrimSpace(impP.Endpoint),
+		}
+	}
+
+	out.Agent = applyProvider(cur.Agent, imported.Agent)
+	out.Classifier = applyProvider(cur.Classifier, imported.Classifier)
+	if strings.TrimSpace(out.CustomInstructions) == "" {
+		out.CustomInstructions = imported.CustomInstructions
+	}
+	out.ClassifyWithAI = imported.ClassifyWithAI
+	out.SkipNewsletters = imported.SkipNewsletters
+	if imported.MaxSnippetChars > 0 {
+		out.MaxSnippetChars = imported.MaxSnippetChars
+	}
+	if imported.MaxAICallsPerScan > 0 {
+		out.MaxAICallsPerScan = imported.MaxAICallsPerScan
+	}
+	if len(imported.Endpoints) > 0 {
+		mergedEP := make(map[string]string, len(imported.Endpoints))
 		for k, v := range imported.Endpoints {
-			if strings.TrimSpace(v) != "" {
-				mergedEP[k] = strings.TrimSpace(v)
+			if v = strings.TrimSpace(v); k != "" && v != "" {
+				mergedEP[k] = v
 			}
 		}
-		out.Endpoints = mergedEP
-	}
-	if mobile {
-		out.AllowUnrestrictedCLI = false
-		if ai.IsCLIBackend(out.Agent.Backend) {
-			out.Agent.Backend = ai.PreferredMobileBackend(envKeys)
-			out.Agent.Model = ""
-			out.Agent.Endpoint = ""
-		}
-		if ai.IsCLIBackend(out.Classifier.Backend) {
-			out.Classifier.Backend = ai.PreferredMobileBackend(envKeys)
-			out.Classifier.Model = ""
-			out.Classifier.Endpoint = ""
+		if len(mergedEP) > 0 {
+			out.Endpoints = mergedEP
 		}
 	}
 	return out

@@ -286,22 +286,31 @@ func (a *App) inspectorMoreMenu(m *ui.Menu, msg *backend.MessageDetail) {
 			a.notifyUI()
 		})
 	}
-	m.Submenu(a.tr("Unterhaltung öffnen in", "Open conversation in"), func(sm *ui.Menu) {
-		sm.Item(a.tr("Claude Code (Terminal)", "Claude Code (terminal)")).OnClick(func() {
-			a.OpenConversationIn(ctx, msg, handoffClaudeCode)
+	if msg.Security.Encrypted {
+		m.Item(a.tr("Unterhaltung öffnen in (bei verschlüsselter Mail deaktiviert)", "Open conversation in (disabled for encrypted email)")).Disabled(true)
+	} else {
+		m.Submenu(a.tr("Unterhaltung öffnen in", "Open conversation in"), func(sm *ui.Menu) {
+			sm.Item(a.tr("Claude Code (Terminal)", "Claude Code (terminal)")).OnClick(func() {
+				defer a.notifyUI()
+				a.OpenConversationIn(ctx, msg, handoffClaudeCode)
+			})
+			sm.Item(a.tr("Antigravity (App)", "Antigravity (app)")).OnClick(func() {
+				defer a.notifyUI()
+				a.OpenConversationIn(ctx, msg, handoffAntigravity)
+			})
+			sm.Item(a.tr("Antigravity-Agent (Terminal)", "Antigravity agent (terminal)")).OnClick(func() {
+				defer a.notifyUI()
+				a.OpenConversationIn(ctx, msg, handoffAgy)
+			})
+			sm.Item(a.tr("Claude (App, über Zwischenablage)", "Claude (app, via clipboard)")).OnClick(func() {
+				defer a.notifyUI()
+				a.OpenConversationIn(ctx, msg, handoffClaudeApp)
+			})
+			sm.Separator()
+			sm.Item(a.tr("Als Markdown kopieren", "Copy as Markdown")).OnClick(func() {
+				defer a.notifyUI()
+				a.OpenConversationIn(ctx, msg, handoffCopy)
+			})
 		})
-		sm.Item(a.tr("Antigravity (App)", "Antigravity (app)")).OnClick(func() {
-			a.OpenConversationIn(ctx, msg, handoffAntigravity)
-		})
-		sm.Item(a.tr("Antigravity-Agent (Terminal)", "Antigravity agent (terminal)")).OnClick(func() {
-			a.OpenConversationIn(ctx, msg, handoffAgy)
-		})
-		sm.Item(a.tr("Claude (App, über Zwischenablage)", "Claude (app, via clipboard)")).OnClick(func() {
-			a.OpenConversationIn(ctx, msg, handoffClaudeApp)
-		})
-		sm.Separator()
-		sm.Item(a.tr("Als Markdown kopieren", "Copy as Markdown")).OnClick(func() {
-			a.OpenConversationIn(ctx, msg, handoffCopy)
-		})
-	})
+	}
 }

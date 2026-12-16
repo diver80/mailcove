@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -119,14 +120,20 @@ func plainBlockToEditableHTML(plain string) string {
 	return b.String()
 }
 
-// buildComposeEditorInitialHTML builds editable HTML for new mails, drafts, replies, and forwards.
+// buildComposeEditorInitialHTML builds editable HTML for new mails, drafts, replies, and forwards,
+// blocking remote images by default to prevent tracking pixels from loading.
 func buildComposeEditorInitialHTML(topPlain, sigPlain, fwdHeader, fwdHTML string, inlineImgs map[string]mailengine.InlineImage, replyQuotePlain string) string {
-	return buildComposeEditorInitialHTMLWithSig(topPlain, composeSignatureBlockHTML(sigPlain), false, fwdHeader, fwdHTML, inlineImgs, replyQuotePlain)
+	return buildComposeEditorInitialHTMLWithSigOpts(topPlain, composeSignatureBlockHTML(sigPlain), false, fwdHeader, fwdHTML, inlineImgs, replyQuotePlain, true)
 }
 
 // buildComposeEditorInitialHTMLWithSig builds editable HTML using an already formatted [data-mdv-sig="1"] block
-// and supports placing the signature above or below quoted replies.
+// and supports placing the signature above or below quoted replies (blocking remote images by default).
 func buildComposeEditorInitialHTMLWithSig(topPlain, sigBlockHTML string, sigBelow bool, fwdHeader, fwdHTML string, inlineImgs map[string]mailengine.InlineImage, replyQuotePlain string) string {
+	return buildComposeEditorInitialHTMLWithSigOpts(topPlain, sigBlockHTML, sigBelow, fwdHeader, fwdHTML, inlineImgs, replyQuotePlain, true)
+}
+
+// buildComposeEditorInitialHTMLWithSigOpts builds editable HTML with explicit remote-image blocking control.
+func buildComposeEditorInitialHTMLWithSigOpts(topPlain, sigBlockHTML string, sigBelow bool, fwdHeader, fwdHTML string, inlineImgs map[string]mailengine.InlineImage, replyQuotePlain string, blockRemoteImages bool) string {
 	var b strings.Builder
 	b.WriteString(`<div data-mdv-user="1">`)
 	b.WriteString(plainBlockToEditableHTML(topPlain))
@@ -146,7 +153,7 @@ func buildComposeEditorInitialHTMLWithSig(topPlain, sigBlockHTML string, sigBelo
 			b.WriteString(strings.ReplaceAll(html.EscapeString(strings.TrimSpace(fwdHeader)), "\n", "<br>"))
 			b.WriteString(`</div>`)
 		}
-		b.WriteString(SanitizeEmailHTML(fwdHTML, inlineImgs, false))
+		b.WriteString(SanitizeEmailHTML(fwdHTML, inlineImgs, blockRemoteImages))
 		b.WriteString(`</div>`)
 	} else if strings.TrimSpace(replyQuotePlain) != "" {
 		norm := strings.TrimSpace(strings.ReplaceAll(replyQuotePlain, "\r\n", "\n"))
@@ -317,6 +324,14 @@ func (a *App) pasteClipboardIntoCompose(inlineImage bool) {
 	}()
 }
 
+func newComposeCSPNonce() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return fmt.Sprintf("mdv%d", time.Now().UnixNano())
+	}
+	return base64.RawURLEncoding.EncodeToString(b[:])
+}
+
 // composeEditorDocumentHTML renders the self-contained dark/light-aware WYSIWYG HTML compose UI.
 func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, lang string) string {
 	de := lang != "en"
@@ -327,6 +342,7 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
 		return formatShortcuts(e)
 	}
 	initJSON, _ := json.Marshal(initialBodyHTML)
+	cspNonce := newComposeCSPNonce()
 
 	editorFg := "#1f2328"
 	editorBg := pal.Surface
@@ -344,6 +360,7 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
 <html>
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'nonce-%s'; connect-src 'none'; font-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <style>
   :root {
     --bg: %s;
@@ -558,7 +575,7 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
     <div id="img-handle" aria-hidden="true"></div>
   </div>
 
-<script>
+<script nonce="%s">
 (function() {
   const edWrap = document.getElementById('ed-wrap');
   const ed = document.getElementById('editor');
@@ -1598,6 +1615,7 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
 </script>
 </body>
 </html>`,
+		cspNonce,
 		pal.Bg, pal.Surface, pal.Text, pal.Muted, pal.Border, pal.Accent, editorBg, editorFg,
 		bodyClass,
 		lbl("Rückgängig (⌘Z)", "Undo (⌘Z)"),
@@ -1654,6 +1672,7 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
 		lbl("Kursiv (⌘I)", "Italic (⌘I)"),
 		lbl("Code", "Code"),
 		lbl("Link einfügen", "Insert link"),
+		cspNonce,
 		string(initJSON),
 		lbl("Spalte", "Column"),
 		lbl("Spalte", "Column"),

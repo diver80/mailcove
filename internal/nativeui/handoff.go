@@ -40,8 +40,16 @@ const (
 const handoffKeep = 24 * time.Hour
 
 // OpenConversationIn hands the open mail's conversation to target (UI thread).
+// Encrypted emails (S/MIME or OpenPGP, decrypted or not) are strictly blocked from external handoff.
 func (a *App) OpenConversationIn(ctx context.Context, msg *backend.MessageDetail, target handoffTarget) {
 	if msg == nil {
+		return
+	}
+	if msg.Security.Encrypted {
+		a.toast(a.tr(
+			"Verschlüsselte E-Mails können nicht an externe Assistenten oder die Zwischenablage übergeben werden.",
+			"Encrypted emails cannot be handed off to external assistants or the clipboard.",
+		), "warning")
 		return
 	}
 	bc, _ := a.client()
@@ -141,6 +149,10 @@ func conversationMarkdown(open *backend.MessageDetail, thread []triage.MessageIn
 		fmt.Sprintf("Email conversation, %d message(s), oldest first. Exported from MailCove on %s.", n, time.Now().Format("2006-01-02 15:04"))))
 
 	if len(thread) == 0 {
+		if open.Security.Encrypted {
+			writeHandoffMail(&b, 1, open.From, open.To, open.CC, open.Date, "", nil, true, false, lang)
+			return b.String()
+		}
 		body := open.BodyText
 		if strings.TrimSpace(body) == "" && open.BodyHtml != "" {
 			body, _ = htmlMailMarkdown(open.BodyHtml)
@@ -149,11 +161,15 @@ func conversationMarkdown(open *backend.MessageDetail, thread []triage.MessageIn
 		for _, at := range open.Attachments {
 			atts = append(atts, fmt.Sprintf("%s (%d KB)", at.Name, max(1, at.Size/1024)))
 		}
-		writeHandoffMail(&b, 1, open.From, open.To, open.CC, open.Date, body, atts, open.Security.Encrypted && !open.Security.Readable(), false, lang)
+		writeHandoffMail(&b, 1, open.From, open.To, open.CC, open.Date, body, atts, false, false, lang)
 		return b.String()
 	}
 	for i, m := range thread {
-		writeHandoffMail(&b, i+1, m.From, m.To, nil, m.Date, m.BodyText, m.Attachments, m.Encrypted && strings.TrimSpace(m.BodyText) == "", true, lang)
+		if m.Encrypted {
+			writeHandoffMail(&b, i+1, m.From, m.To, nil, m.Date, "", nil, true, true, lang)
+			continue
+		}
+		writeHandoffMail(&b, i+1, m.From, m.To, nil, m.Date, m.BodyText, m.Attachments, false, true, lang)
 	}
 	return b.String()
 }
@@ -172,7 +188,7 @@ func writeHandoffMail(b *strings.Builder, n int, from string, to, cc []string, d
 	if len(cc) > 0 {
 		fmt.Fprintf(b, "CC: %s  \n", strings.Join(cc, ", "))
 	}
-	if len(atts) > 0 {
+	if !encrypted && len(atts) > 0 {
 		fmt.Fprintf(b, "%s %s  \n", tr("Anhänge:", "Attachments:"), strings.Join(atts, ", "))
 	}
 	b.WriteString("\n")

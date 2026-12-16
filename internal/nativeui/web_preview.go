@@ -3,6 +3,7 @@ package nativeui
 import (
 	"fmt"
 	"github.com/egoist/mygo"
+	"net/mail"
 	"net/url"
 	"os/exec"
 	"regexp"
@@ -288,14 +289,124 @@ func ExtractMessageLinks(msg *backend.MessageDetail) []ExtractedLink {
 	return out
 }
 
+// extractPreviewSenderAddress parses the real email address and domain from a From header,
+// completely ignoring the display name so attackers cannot spoof rules via `"Jira atlassian" <x@evil.example>`.
+func extractPreviewSenderAddress(fromHeader string) (addr, domain string) {
+	raw := strings.TrimSpace(fromHeader)
+	if raw == "" {
+		return "", ""
+	}
+	if parsed, err := mail.ParseAddress(raw); err == nil && strings.TrimSpace(parsed.Address) != "" {
+		addr = strings.ToLower(strings.TrimSpace(parsed.Address))
+	} else if lt := strings.LastIndexByte(raw, '<'); lt >= 0 {
+		if gt := strings.IndexByte(raw[lt+1:], '>'); gt > 0 {
+			cand := strings.ToLower(strings.TrimSpace(raw[lt+1 : lt+1+gt]))
+			if strings.Contains(cand, "@") && !strings.ContainsAny(cand, " \t\r\n") {
+				addr = cand
+			}
+		}
+	} else if strings.Contains(raw, "@") && !strings.ContainsAny(raw, " \t\r\n<>") {
+		addr = strings.ToLower(raw)
+	}
+	if addr == "" {
+		return "", ""
+	}
+	at := strings.LastIndexByte(addr, '@')
+	if at <= 0 || at >= len(addr)-1 {
+		return "", ""
+	}
+	domain = strings.TrimSuffix(strings.TrimSpace(addr[at+1:]), ".")
+	if domain == "" {
+		return "", ""
+	}
+	return addr, domain
+}
+
+// matchPreviewSender matches pattern strictly against the parsed sender email address/domain
+// (exact email, exact or dot-suffix domain, or exact DNS label of the sender domain).
+func matchPreviewSender(fromHeader, pattern string) bool {
+	pat := strings.ToLower(strings.TrimSpace(pattern))
+	if pat == "" {
+		return true
+	}
+	addr, domain := extractPreviewSenderAddress(fromHeader)
+	if domain == "" {
+		return false
+	}
+	if strings.HasPrefix(pat, "@") {
+		d := strings.TrimSuffix(strings.TrimPrefix(pat, "@"), ".")
+		return d != "" && (domain == d || strings.HasSuffix(domain, "."+d))
+	}
+	if strings.Contains(pat, "@") {
+		return addr == pat
+	}
+	if strings.Contains(pat, ".") {
+		d := strings.TrimSuffix(pat, ".")
+		return d != "" && (domain == d || strings.HasSuffix(domain, "."+d))
+	}
+	for _, label := range strings.Split(domain, ".") {
+		if label == pat {
+			return true
+		}
+	}
+	return false
+}
+
+// matchPreviewURL matches pattern against the parsed URL host (exact or dot-suffix) and path,
+// preventing path/query spoofing such as https://evil.example/atlassian.net/browse/X.
+func matchPreviewURL(rawURL, pattern string) bool {
+	pat := strings.ToLower(strings.TrimSpace(pattern))
+	if pat == "" {
+		return false
+	}
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if host == "" {
+		return false
+	}
+	pat = strings.TrimPrefix(pat, "https://")
+	pat = strings.TrimPrefix(pat, "http://")
+	if strings.HasPrefix(pat, "/") {
+		return strings.Contains(strings.ToLower(u.Path), pat)
+	}
+	patHost := pat
+	patPath := ""
+	if slash := strings.IndexByte(pat, '/'); slash >= 0 {
+		patHost = pat[:slash]
+		patPath = pat[slash:]
+	}
+	if colon := strings.IndexByte(patHost, ':'); colon >= 0 {
+		patHost = patHost[:colon]
+	}
+	patHost = strings.TrimSuffix(strings.TrimSpace(patHost), ".")
+	if patHost == "" {
+		return false
+	}
+	if host != patHost && !strings.HasSuffix(host, "."+patHost) {
+		return false
+	}
+	if patPath == "" || patPath == "/" {
+		return true
+	}
+	lowPath := strings.ToLower(u.Path)
+	return strings.HasPrefix(lowPath, patPath) || strings.Contains(lowPath, patPath)
+}
+
 // MatchPreviewLink checks msg + links against configured auto-preview rules and returns the
-// best matching URL and rule name. Noise links (unsubscribe/legal/preferences/profiles) are skipped,
-// and direct work-item links (e.g. /browse/WORMS-4103) are prioritized over bare project/board links (/browse/WORMS).
+// best matching URL and rule name. Matching uses parsed sender email domain and parsed URL host
+// (exact or dot-suffix) rather than arbitrary substrings. Noise links are skipped, and direct
+// work-item links (e.g. /browse/WORMS-4103) are prioritized over bare project/board links.
 func MatchPreviewLink(msg *backend.MessageDetail, links []ExtractedLink, cfg config.LinkPreviewConfig) (string, string, bool) {
 	if msg == nil || len(links) == 0 {
 		return "", "", false
 	}
-	fromLow := strings.ToLower(strings.TrimSpace(msg.From))
 	subjectKeys := extractWorkItemKeys(msg.Subject)
 	fallbackURL := ""
 	fallbackRule := ""
@@ -309,7 +420,11 @@ func MatchPreviewLink(msg *backend.MessageDetail, links []ExtractedLink, cfg con
 			continue
 		}
 		senderPat := strings.ToLower(strings.TrimSpace(rule.SenderPattern))
-		if senderPat != "" && !strings.Contains(fromLow, senderPat) {
+		// A path-only URL rule without a sender domain constraint would match arbitrary hosts.
+		if strings.HasPrefix(urlPat, "/") && senderPat == "" {
+			continue
+		}
+		if senderPat != "" && !matchPreviewSender(msg.From, senderPat) {
 			continue
 		}
 		bestIdx := -1
@@ -318,7 +433,7 @@ func MatchPreviewLink(msg *backend.MessageDetail, links []ExtractedLink, cfg con
 			if isNoisePreviewLink(lk.URL, lk.Label) {
 				continue
 			}
-			if !strings.Contains(strings.ToLower(lk.URL), urlPat) {
+			if !matchPreviewURL(lk.URL, urlPat) {
 				continue
 			}
 			sc := previewLinkScore(lk, subjectKeys)
@@ -345,6 +460,7 @@ func MatchPreviewLink(msg *backend.MessageDetail, links []ExtractedLink, cfg con
 }
 
 // PickPrimaryLink picks the best link for manual preview opening (matched rule first, else highest-scoring non-noise link).
+// Never falls back to noise/tracking links when all links in the email are noise.
 func PickPrimaryLink(msg *backend.MessageDetail, links []ExtractedLink, cfg config.LinkPreviewConfig) (string, string) {
 	if u, ruleName, ok := MatchPreviewLink(msg, links, cfg); ok {
 		return u, ruleName
@@ -367,9 +483,6 @@ func PickPrimaryLink(msg *backend.MessageDetail, links []ExtractedLink, cfg conf
 	}
 	if bestIdx >= 0 {
 		return promoteBareProjectURL(links[bestIdx].URL, subjectKeys), ""
-	}
-	if len(links) > 0 {
-		return links[0].URL, ""
 	}
 	return "", ""
 }
@@ -453,11 +566,12 @@ func (a *App) syncPreviewForMessage(msg *backend.MessageDetail) {
 		p.urlInput = ""
 		return
 	}
-	// If the user explicitly toggled the preview panel on, refresh to this mail's primary link,
-	// or clear activeURL if this email has no links so the previous email's webpage never leaks.
+	// If the user explicitly toggled the preview panel on, only auto-load if a configured rule
+	// matches this mail; never auto-load arbitrary/tracking first links on navigation. Clear the
+	// previous mail's URL so it never leaks across emails; the user can click a link in the bar.
 	if p.open {
-		if u, rule := PickPrimaryLink(msg, p.links, lpCfg); u != "" {
-			a.LoadPreviewURL(u, rule)
+		if matchedURL, ruleName, ok := MatchPreviewLink(msg, p.links, lpCfg); ok {
+			a.LoadPreviewURL(matchedURL, ruleName)
 		} else {
 			p.activeURL = ""
 			p.urlInput = ""
@@ -680,9 +794,9 @@ func (a *App) renderWebPreviewPane() {
 			})
 		})
 
-		// Quick link switcher strip when the open email contains multiple links
+		// Quick link switcher strip when the open email contains links to choose from
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if len(p.links) > 1 {
+		if len(p.links) > 1 || (len(p.links) == 1 && p.activeURL == "") {
 			ui.Row().Key("wp-links").Style(style.Width(style.Fill), style.Padding(5, 10), style.Gap(5), style.Wrap(true), style.Align(style.Center), style.Background(style.Palette.Background), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 				ui.Text(a.tr("Links:", "Links:")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 				limit := min(len(p.links), 6)
@@ -714,8 +828,13 @@ func (a *App) renderWebPreviewPane() {
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.activeURL == "" {
 			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(20), style.Gap(8)).Children(func() {
-				ui.Text(a.tr("Keine Links in dieser E-Mail gefunden.", "No links found in this email.")).Style(style.FontSize(13), style.FontWeight(style.Bold))
-				ui.Text(a.tr("Gib oben eine https://-Adresse ein oder öffne eine Mail mit Issue-Links (z. B. Jira, Confluence, GitHub).", "Enter an https:// URL above or open an email containing issue links (e.g. Jira, Confluence, GitHub).")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				if len(p.links) > 0 {
+					ui.Text(a.tr("Link nicht automatisch geladen.", "Link not auto-loaded.")).Style(style.FontSize(13), style.FontWeight(style.Bold))
+					ui.Text(a.tr("Wähle oben einen Link aus, um ihn in der Web-Vorschau zu öffnen.", "Select a link above to open it in Web Preview.")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				} else {
+					ui.Text(a.tr("Keine Links in dieser E-Mail gefunden.", "No links found in this email.")).Style(style.FontSize(13), style.FontWeight(style.Bold))
+					ui.Text(a.tr("Gib oben eine https://-Adresse ein oder öffne eine Mail mit Issue-Links (z. B. Jira, Confluence, GitHub).", "Enter an https:// URL above or open an email containing issue links (e.g. Jira, Confluence, GitHub).")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				}
 			})
 		} else if p.host != nil && p.host.Widget() != nil {
 			ui.WebView(p.host.Widget()).Style(style.Grow(1), style.Width(style.Fill))

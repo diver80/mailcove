@@ -3662,14 +3662,15 @@ func (a *App) OpenComposeFromDraft(msg *backend.MessageDetail) {
 		body, _ = htmlMailMarkdown(msg.BodyHtml)
 	}
 	a.composeBody = body
+	blockRemote := !a.readerRemoteImagesAllowedForMsg(msg)
 	if strings.TrimSpace(msg.BodyHtml) != "" {
-		a.composeBodyHTML = SanitizeEmailHTML(msg.BodyHtml, nil, false)
+		a.composeBodyHTML = SanitizeEmailHTML(msg.BodyHtml, nil, blockRemote)
 	} else {
 		a.composeBodyHTML = buildComposeEditorInitialHTML(body, "", "", "", nil, "")
 	}
 	a.composeEditorGen++
 	if strings.Contains(strings.ToLower(msg.BodyHtml), "cid:") {
-		a.loadInlineImagesForCompose(msg.ID, msg.BodyHtml, "", "", false, a.composeEditorGen)
+		a.loadInlineImagesForCompose(msg.ID, msg.BodyHtml, "", "", false, blockRemote, a.composeEditorGen)
 	}
 }
 
@@ -3999,11 +4000,12 @@ func (a *App) OpenComposeForward(msg *backend.MessageDetail) {
 		a.composeForwardSubj = msg.Subject
 		a.composeForwardSep = sep
 		a.composeKeepHTML = true
+		blockRemote := !a.readerRemoteImagesAllowedForMsg(msg)
 		fwdMeta := fmt.Sprintf("%s\n%s %s%s\n%s %s\n%s %s%s", sep, a.tr("Von:", "From:"), msg.From, toLine, a.tr("Datum:", "Date:"), dateStr, a.tr("Betreff:", "Subject:"), msg.Subject, inviteMeta)
-		a.composeBodyHTML = buildComposeEditorInitialHTMLWithSig("", sigBlock, sigBelow, fwdMeta, msg.BodyHtml, nil, "")
+		a.composeBodyHTML = buildComposeEditorInitialHTMLWithSigOpts("", sigBlock, sigBelow, fwdMeta, msg.BodyHtml, nil, "", blockRemote)
 		a.composeEditorGen++
 		if strings.Contains(strings.ToLower(msg.BodyHtml), "cid:") {
-			a.loadInlineImagesForCompose(msg.ID, msg.BodyHtml, fwdMeta, sigBlock, sigBelow, a.composeEditorGen)
+			a.loadInlineImagesForCompose(msg.ID, msg.BodyHtml, fwdMeta, sigBlock, sigBelow, blockRemote, a.composeEditorGen)
 		}
 		return
 	} else {
@@ -4012,7 +4014,7 @@ func (a *App) OpenComposeForward(msg *backend.MessageDetail) {
 	a.composeEditorGen++
 }
 
-func (a *App) loadInlineImagesForCompose(msgID, rawHTML, fwdMeta, sigBlock string, sigBelow bool, gen int) {
+func (a *App) loadInlineImagesForCompose(msgID, rawHTML, fwdMeta, sigBlock string, sigBelow, blockRemote bool, gen int) {
 	dc := a.opts.Direct
 	if dc == nil || msgID == "" || strings.TrimSpace(rawHTML) == "" {
 		return
@@ -4026,9 +4028,9 @@ func (a *App) loadInlineImagesForCompose(msgID, rawHTML, fwdMeta, sigBlock strin
 		}
 		var updatedHTML string
 		if fwdMeta != "" {
-			updatedHTML = buildComposeEditorInitialHTMLWithSig("", sigBlock, sigBelow, fwdMeta, rawHTML, imgs, "")
+			updatedHTML = buildComposeEditorInitialHTMLWithSigOpts("", sigBlock, sigBelow, fwdMeta, rawHTML, imgs, "", blockRemote)
 		} else {
-			updatedHTML = SanitizeEmailHTML(rawHTML, imgs, false)
+			updatedHTML = SanitizeEmailHTML(rawHTML, imgs, blockRemote)
 		}
 		a.emitUpdate(func() {
 			if !a.composeOpen || a.composeEditorGen != gen || a.composeEditorDirty {

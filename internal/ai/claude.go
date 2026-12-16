@@ -11,7 +11,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/diver80/mailcove/internal/config"
 )
@@ -102,7 +104,7 @@ func (c *CLICompleter) Complete(ctx context.Context, systemPrompt, userPrompt st
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, c.buildArg(cliArgPrompt, c.model)...)
 	cmd.Dir = cliWorkDir()
-	cmd.Env = sanitizedCLIEnv()
+	cmd.Env = sanitizedCLIEnvFor(bin)
 	cmd.Stdin = strings.NewReader(cliInput(systemPrompt, userPrompt))
 	stdout := &limitedBuffer{max: cliMaxStdoutBytes}
 	stderr := &limitedBuffer{max: cliMaxStderrBytes}
@@ -170,7 +172,7 @@ func runStreamingCLI(ctx context.Context, bin string, args []string, stdin io.Re
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = cliWorkDir()
-	cmd.Env = sanitizedCLIEnv()
+	cmd.Env = sanitizedCLIEnvFor(bin)
 	cmd.Stdin = stdin
 	stdoutPipe, err := cmd.StdoutPipe()
 	if err != nil {
@@ -227,7 +229,7 @@ func (c *ClaudeCLI) Complete(ctx context.Context, systemPrompt, userPrompt strin
 	// Instructions and mail text go in via stdin so they never show up in the process list.
 	cmd := exec.CommandContext(ctx, bin, c.claudeArgs()...)
 	cmd.Dir = cliWorkDir()
-	cmd.Env = sanitizedCLIEnv()
+	cmd.Env = sanitizedCLIEnvFor(bin)
 	cmd.Stdin = strings.NewReader(cliInput(systemPrompt, userPrompt))
 	stdout := &limitedBuffer{max: cliMaxStdoutBytes}
 	stderr := &limitedBuffer{max: cliMaxStderrBytes}
@@ -362,47 +364,153 @@ func findCLI(name string) (string, error) {
 	return "", exec.ErrNotFound
 }
 
-// cliWorkDir is an empty, dedicated 0700 directory so CLI agents (such as agy with
-// allowNonWorkspaceAccess=false) cannot inspect shared /tmp files or $HOME.
+var (
+	cliFallbackSandboxMu  sync.Mutex
+	cliFallbackSandboxDir string
+)
+
+// cliWorkDir is an empty, dedicated 0700 directory owned by the current user so CLI agents
+// (such as agy with allowNonWorkspaceAccess=false) cannot inspect shared /tmp files or $HOME.
 func cliWorkDir() string {
 	if dir, err := config.StateDir(); err == nil && dir != "" {
 		sb := filepath.Join(dir, "cli-sandbox")
-		if err := os.MkdirAll(sb, 0o700); err == nil {
+		if err := ensurePrivateSandboxDir(sb); err == nil {
 			return sb
 		}
 	}
-	for _, base := range []string{os.TempDir(), "/tmp"} {
-		if fi, err := os.Stat(base); err == nil && fi.IsDir() {
-			sb := filepath.Join(base, "mailcove-cli-sandbox")
-			if err := os.MkdirAll(sb, 0o700); err == nil {
+	if cache, err := os.UserCacheDir(); err == nil && cache != "" {
+		sb := filepath.Join(cache, config.AppID, "cli-sandbox")
+		if err := ensurePrivateSandboxDir(sb); err == nil {
+			return sb
+		}
+	}
+	// Last resort: create a unique per-process 0700 directory via os.MkdirTemp rather than
+	// trusting a pre-existing predictable /tmp/mailcove-cli-sandbox or bare /tmp.
+	cliFallbackSandboxMu.Lock()
+	defer cliFallbackSandboxMu.Unlock()
+	if cliFallbackSandboxDir != "" {
+		if err := ensurePrivateSandboxDir(cliFallbackSandboxDir); err == nil {
+			return cliFallbackSandboxDir
+		}
+		cliFallbackSandboxDir = ""
+	}
+	for _, base := range []string{"", "/tmp"} {
+		if base == "/tmp" && runtime.GOOS == "windows" {
+			continue
+		}
+		if sb, err := os.MkdirTemp(base, "mailcove-cli-sandbox-*"); err == nil {
+			if ensurePrivateSandboxDir(sb) == nil {
+				cliFallbackSandboxDir = sb
 				return sb
 			}
-			return base
+			_ = os.RemoveAll(sb)
 		}
 	}
 	return ""
 }
 
-// sanitizedCLIEnv returns os.Environ() with any deleted TMPDIR replaced by an existing temp dir
-// so child CLIs never fail when a parent session deletes its temporary folder mid-run.
+// sanitizedCLIEnv returns the child CLI environment with PATH extended for standard tool
+// directories (so npm-installed CLIs using `#!/usr/bin/env node` work when launched from
+// Finder/Dock) and any deleted TMPDIR replaced by an existing temp dir.
 func sanitizedCLIEnv() []string {
+	return sanitizedCLIEnvFor("")
+}
+
+// sanitizedCLIEnvFor builds the child CLI environment for bin, prepending bin's directory plus
+// /opt/homebrew/bin, /usr/local/bin, and ~/.local/bin to PATH (no other env widening) and
+// fixing any deleted TMPDIR.
+func sanitizedCLIEnvFor(bin string) []string {
+	extraDirs := cliExtraPathDirs(bin)
 	tmp := os.Getenv("TMPDIR")
-	if tmp == "" {
-		return nil // inherit os.Environ()
+	badTmp := false
+	if tmp != "" {
+		if fi, err := os.Stat(tmp); err != nil || !fi.IsDir() {
+			badTmp = true
+		}
 	}
-	if fi, err := os.Stat(tmp); err == nil && fi.IsDir() {
-		return nil
-	}
+
 	env := os.Environ()
-	out := make([]string, 0, len(env)+1)
+	out := make([]string, 0, len(env)+2)
+	sawPath := false
 	for _, kv := range env {
-		if strings.HasPrefix(kv, "TMPDIR=") {
+		if badTmp && strings.HasPrefix(kv, "TMPDIR=") {
+			continue
+		}
+		if k, v, ok := strings.Cut(kv, "="); ok && isPathEnvKey(k) {
+			out = append(out, k+"="+prependPathDirs(v, extraDirs))
+			sawPath = true
 			continue
 		}
 		out = append(out, kv)
 	}
-	if fi, err := os.Stat("/tmp"); err == nil && fi.IsDir() {
-		out = append(out, "TMPDIR=/tmp")
+	if !sawPath && len(extraDirs) > 0 {
+		out = append(out, "PATH="+strings.Join(extraDirs, string(os.PathListSeparator)))
+	}
+	if badTmp {
+		if fi, err := os.Stat("/tmp"); err == nil && fi.IsDir() {
+			out = append(out, "TMPDIR=/tmp")
+		}
 	}
 	return out
+}
+
+func isPathEnvKey(k string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(k, "PATH")
+	}
+	return k == "PATH"
+}
+
+func cliExtraPathDirs(bin string) []string {
+	var dirs []string
+	seen := make(map[string]bool)
+	add := func(d string) {
+		d = strings.TrimSpace(d)
+		if d == "" || d == "." || seen[d] {
+			return
+		}
+		seen[d] = true
+		dirs = append(dirs, d)
+	}
+	if bin != "" {
+		if dir := filepath.Dir(bin); dir != "" && dir != "." {
+			add(dir)
+		}
+	}
+	if runtime.GOOS != "windows" {
+		add("/opt/homebrew/bin")
+		add("/usr/local/bin")
+	}
+	if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
+		add(filepath.Join(home, ".local", "bin"))
+	}
+	return dirs
+}
+
+func prependPathDirs(curPath string, extra []string) string {
+	sep := string(os.PathListSeparator)
+	seen := make(map[string]bool)
+	parts := make([]string, 0, len(extra)+8)
+	add := func(d string) {
+		d = strings.TrimSpace(d)
+		if d == "" {
+			return
+		}
+		key := d
+		if runtime.GOOS == "windows" {
+			key = strings.ToLower(d)
+		}
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		parts = append(parts, d)
+	}
+	for _, d := range extra {
+		add(d)
+	}
+	for _, d := range filepath.SplitList(curPath) {
+		add(d)
+	}
+	return strings.Join(parts, sep)
 }
