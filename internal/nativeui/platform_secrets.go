@@ -60,19 +60,36 @@ func RepairTransferredAccounts(load func() (config.Config, error), save func(con
 	if runtime.GOOS != "android" || load == nil || save == nil {
 		return
 	}
+	mutate := func(cfg *config.Config) bool {
+		changed := false
+		for _, acc := range cfg.Direct.Accounts {
+			if acc.ID != "" && !cfg.Mailbox.AccountEnabled(acc.ID) {
+				cfg.Mailbox.TriageAccountIDs = append(cfg.Mailbox.TriageAccountIDs, acc.ID)
+				changed = true
+			}
+		}
+		if changed || (cfg.Mailbox.ReadOnly && len(cfg.Direct.Accounts) > 0) {
+			cfg.Mailbox.ReadOnly = false
+			return true
+		}
+		return false
+	}
+	if funcPtrEqual(load, config.Load) && funcPtrEqual(save, config.Save) {
+		_, _ = config.Update(func(cfg *config.Config) error {
+			if !mutate(cfg) {
+				return errConfigUnchanged
+			}
+			return nil
+		})
+		return
+	}
 	cfg, err := load()
 	if err != nil {
 		return
 	}
-	changed := false
-	for _, acc := range cfg.Direct.Accounts {
-		if acc.ID != "" && !cfg.Mailbox.AccountEnabled(acc.ID) {
-			cfg.Mailbox.TriageAccountIDs = append(cfg.Mailbox.TriageAccountIDs, acc.ID)
-			changed = true
-		}
-	}
-	if changed || (cfg.Mailbox.ReadOnly && len(cfg.Direct.Accounts) > 0) {
-		cfg.Mailbox.ReadOnly = false
+	if mutate(&cfg) {
 		_ = save(cfg)
 	}
 }
+
+var errConfigUnchanged = errors.New("config unchanged")

@@ -389,170 +389,168 @@ func (a *App) SaveSettings() bool {
 			return false
 		}
 	}
-	cfg, err := a.opts.ConfigLoader()
+	cfg, err := a.updateConfig(func(cfg *config.Config) error {
+		cfg.AI.Agent = config.ProviderConfig{Backend: s.agentBackend, Model: strings.TrimSpace(s.agentModel), Endpoint: strings.TrimSpace(s.agentEndpoint)}
+		cfg.AI.Classifier = config.ProviderConfig{Backend: s.clfBackend, Model: strings.TrimSpace(s.clfModel), Endpoint: strings.TrimSpace(s.clfEndpoint)}
+		if s.savedEndpoints == nil {
+			s.savedEndpoints = make(map[string]string)
+		}
+		if s.agentBackend != "" {
+			if ep := strings.TrimSpace(s.agentEndpoint); ep != "" {
+				s.savedEndpoints[s.agentBackend] = ep
+			} else {
+				delete(s.savedEndpoints, s.agentBackend)
+			}
+		}
+		if s.classifyAI && s.clfBackend != "" {
+			if ep := strings.TrimSpace(s.clfEndpoint); ep != "" {
+				s.savedEndpoints[s.clfBackend] = ep
+			} else if s.clfBackend != s.agentBackend {
+				delete(s.savedEndpoints, s.clfBackend)
+			}
+		}
+		if len(s.savedEndpoints) > 0 {
+			epCopy := make(map[string]string, len(s.savedEndpoints))
+			for k, v := range s.savedEndpoints {
+				if strings.TrimSpace(v) != "" {
+					epCopy[k] = strings.TrimSpace(v)
+				}
+			}
+			cfg.AI.Endpoints = epCopy
+		} else {
+			cfg.AI.Endpoints = nil
+		}
+		cfg.AI.ClassifyWithAI = s.classifyAI
+		cfg.AI.MaxAICallsPerScan = maxCalls
+		cfg.AI.AllowUnrestrictedCLI = s.allowCLI
+		cfg.AI.CustomInstructions = strings.TrimSpace(s.customInstructions)
+		cfg.Mailbox.ScanOnNewMail = s.scanOnNewMail
+		cfg.Mailbox.TriageExcludedAccountIDs = nil
+		for _, row := range s.triageAccounts {
+			if row.include {
+				if !cfg.Mailbox.AccountEnabled(row.id) {
+					cfg.Mailbox.TriageAccountIDs = append(cfg.Mailbox.TriageAccountIDs, row.id)
+				}
+			} else {
+				cfg.Mailbox.TriageExcludedAccountIDs = append(cfg.Mailbox.TriageExcludedAccountIDs, row.id)
+			}
+		}
+		cfg.Mailbox.ScanLimit = limit
+		cfg.Mailbox.ScanDays = days
+		cfg.Mailbox.ArchiveDir = strings.TrimSpace(s.archiveDir)
+		cfg.App.MarkRead = [...]string{config.MarkReadOnOpen, config.MarkReadDelay, config.MarkReadNever}[min(max(s.markRead, 0), 2)]
+		undoSec := [...]int{0, 5, 10, 20}[min(max(s.undoSendOpt, 0), 3)]
+		autoSec := [...]int{0, 15, 25, 60}[min(max(s.autoSaveOpt, 0), 3)]
+		cfg.App.UndoSendSeconds = &undoSec
+		cfg.App.DraftAutoSaveSeconds = &autoSec
+		tpls := make([]config.ComposeTemplate, 0, len(s.templates))
+		for _, tpl := range s.templates {
+			tpl.Name = strings.TrimSpace(tpl.Name)
+			tpl.Subject = strings.TrimSpace(tpl.Subject)
+			tpl.Body = strings.TrimSpace(tpl.Body)
+			if tpl.Name != "" && tpl.Body != "" {
+				tpls = append(tpls, tpl)
+			}
+		}
+		cfg.App.ComposeTemplates = tpls
+		layout := "side"
+		if s.linkPreviewLayout == 1 {
+			layout = "bottom"
+		}
+		rules := make([]config.LinkPreviewRule, 0, len(s.linkPreviewRules))
+		for _, r := range s.linkPreviewRules {
+			r.Name = strings.TrimSpace(r.Name)
+			r.SenderPattern = strings.TrimSpace(r.SenderPattern)
+			r.URLPattern = strings.TrimSpace(r.URLPattern)
+			if r.URLPattern == "" {
+				continue
+			}
+			if r.Name == "" {
+				r.Name = r.URLPattern
+			}
+			rules = append(rules, r)
+		}
+		cfg.App.LinkPreview = config.LinkPreviewConfig{
+			Enabled:  s.linkPreviewEnabled,
+			AutoLoad: s.linkPreviewAutoLoad,
+			Layout:   layout,
+			Rules:    rules,
+		}
+		compactVal := s.compactFolders
+		cfg.App.CompactFolders = &compactVal
+		if len(s.folderPrefs) > 0 {
+			expMap := make(map[string][]string)
+			pinMap := make(map[string][]string)
+			// Preserve any configured accounts not currently loaded in memory.
+			for accID, paths := range cfg.App.ExpandedFolders {
+				if _, managed := s.folderPrefs[accID]; !managed {
+					expMap[accID] = append([]string(nil), paths...)
+				}
+			}
+			for accID, paths := range cfg.App.PinnedFolders {
+				if _, managed := s.folderPrefs[accID]; !managed {
+					pinMap[accID] = append([]string(nil), paths...)
+				}
+			}
+			for accID, pref := range s.folderPrefs {
+				if pref.custom {
+					// Preserve original folder path casing from known folders where available.
+					canonByLow := make(map[string]string)
+					for _, row := range a.expandableFoldersForAccount(accID) {
+						cp := cleanFolderPath(row.Folder.Path)
+						canonByLow[strings.ToLower(cp)] = cp
+					}
+					out := make([]string, 0, len(pref.expanded))
+					for low, on := range pref.expanded {
+						if !on {
+							continue
+						}
+						if orig, ok := canonByLow[low]; ok {
+							out = append(out, orig)
+						} else {
+							out = append(out, low)
+						}
+					}
+					expMap[accID] = out
+				}
+				if pref.customPinned {
+					canonByLow := make(map[string]string)
+					for _, f := range a.topLevelFoldersForAccount(accID) {
+						cp := cleanFolderPath(f.Path)
+						canonByLow[strings.ToLower(cp)] = cp
+					}
+					out := make([]string, 0, len(pref.pinned))
+					for low, on := range pref.pinned {
+						if !on {
+							continue
+						}
+						if orig, ok := canonByLow[low]; ok {
+							out = append(out, orig)
+						} else {
+							out = append(out, low)
+						}
+					}
+					pinMap[accID] = out
+				}
+			}
+			if len(expMap) > 0 {
+				cfg.App.ExpandedFolders = expMap
+			} else {
+				cfg.App.ExpandedFolders = nil
+			}
+			if len(pinMap) > 0 {
+				cfg.App.PinnedFolders = pinMap
+			} else {
+				cfg.App.PinnedFolders = nil
+			}
+		}
+		cfg.App.AllowedImageSenders = append([]string(nil), s.allowedImageSenders...)
+		// The switch saves itself in the background; this save must not bring back the old value.
+		notify := a.notifyEnabled
+		cfg.App.NotifyEnabled = &notify
+		return nil
+	})
 	if err != nil {
-		cfg = a.cfg
-	}
-	cfg.AI.Agent = config.ProviderConfig{Backend: s.agentBackend, Model: strings.TrimSpace(s.agentModel), Endpoint: strings.TrimSpace(s.agentEndpoint)}
-	cfg.AI.Classifier = config.ProviderConfig{Backend: s.clfBackend, Model: strings.TrimSpace(s.clfModel), Endpoint: strings.TrimSpace(s.clfEndpoint)}
-	if s.savedEndpoints == nil {
-		s.savedEndpoints = make(map[string]string)
-	}
-	if s.agentBackend != "" {
-		if ep := strings.TrimSpace(s.agentEndpoint); ep != "" {
-			s.savedEndpoints[s.agentBackend] = ep
-		} else {
-			delete(s.savedEndpoints, s.agentBackend)
-		}
-	}
-	if s.classifyAI && s.clfBackend != "" {
-		if ep := strings.TrimSpace(s.clfEndpoint); ep != "" {
-			s.savedEndpoints[s.clfBackend] = ep
-		} else if s.clfBackend != s.agentBackend {
-			delete(s.savedEndpoints, s.clfBackend)
-		}
-	}
-	if len(s.savedEndpoints) > 0 {
-		epCopy := make(map[string]string, len(s.savedEndpoints))
-		for k, v := range s.savedEndpoints {
-			if strings.TrimSpace(v) != "" {
-				epCopy[k] = strings.TrimSpace(v)
-			}
-		}
-		cfg.AI.Endpoints = epCopy
-	} else {
-		cfg.AI.Endpoints = nil
-	}
-	cfg.AI.ClassifyWithAI = s.classifyAI
-	cfg.AI.MaxAICallsPerScan = maxCalls
-	cfg.AI.AllowUnrestrictedCLI = s.allowCLI
-	cfg.AI.CustomInstructions = strings.TrimSpace(s.customInstructions)
-	cfg.Mailbox.ScanOnNewMail = s.scanOnNewMail
-	cfg.Mailbox.TriageExcludedAccountIDs = nil
-	for _, row := range s.triageAccounts {
-		if row.include {
-			if !cfg.Mailbox.AccountEnabled(row.id) {
-				cfg.Mailbox.TriageAccountIDs = append(cfg.Mailbox.TriageAccountIDs, row.id)
-			}
-		} else {
-			cfg.Mailbox.TriageExcludedAccountIDs = append(cfg.Mailbox.TriageExcludedAccountIDs, row.id)
-		}
-	}
-	cfg.Mailbox.ScanLimit = limit
-	cfg.Mailbox.ScanDays = days
-	cfg.Mailbox.ArchiveDir = strings.TrimSpace(s.archiveDir)
-	cfg.App.MarkRead = [...]string{config.MarkReadOnOpen, config.MarkReadDelay, config.MarkReadNever}[min(max(s.markRead, 0), 2)]
-	undoSec := [...]int{0, 5, 10, 20}[min(max(s.undoSendOpt, 0), 3)]
-	autoSec := [...]int{0, 15, 25, 60}[min(max(s.autoSaveOpt, 0), 3)]
-	cfg.App.UndoSendSeconds = &undoSec
-	cfg.App.DraftAutoSaveSeconds = &autoSec
-	tpls := make([]config.ComposeTemplate, 0, len(s.templates))
-	for _, tpl := range s.templates {
-		tpl.Name = strings.TrimSpace(tpl.Name)
-		tpl.Subject = strings.TrimSpace(tpl.Subject)
-		tpl.Body = strings.TrimSpace(tpl.Body)
-		if tpl.Name != "" && tpl.Body != "" {
-			tpls = append(tpls, tpl)
-		}
-	}
-	cfg.App.ComposeTemplates = tpls
-	layout := "side"
-	if s.linkPreviewLayout == 1 {
-		layout = "bottom"
-	}
-	rules := make([]config.LinkPreviewRule, 0, len(s.linkPreviewRules))
-	for _, r := range s.linkPreviewRules {
-		r.Name = strings.TrimSpace(r.Name)
-		r.SenderPattern = strings.TrimSpace(r.SenderPattern)
-		r.URLPattern = strings.TrimSpace(r.URLPattern)
-		if r.URLPattern == "" {
-			continue
-		}
-		if r.Name == "" {
-			r.Name = r.URLPattern
-		}
-		rules = append(rules, r)
-	}
-	cfg.App.LinkPreview = config.LinkPreviewConfig{
-		Enabled:  s.linkPreviewEnabled,
-		AutoLoad: s.linkPreviewAutoLoad,
-		Layout:   layout,
-		Rules:    rules,
-	}
-	compactVal := s.compactFolders
-	cfg.App.CompactFolders = &compactVal
-	if len(s.folderPrefs) > 0 {
-		expMap := make(map[string][]string)
-		pinMap := make(map[string][]string)
-		// Preserve any configured accounts not currently loaded in memory.
-		for accID, paths := range cfg.App.ExpandedFolders {
-			if _, managed := s.folderPrefs[accID]; !managed {
-				expMap[accID] = append([]string(nil), paths...)
-			}
-		}
-		for accID, paths := range cfg.App.PinnedFolders {
-			if _, managed := s.folderPrefs[accID]; !managed {
-				pinMap[accID] = append([]string(nil), paths...)
-			}
-		}
-		for accID, pref := range s.folderPrefs {
-			if pref.custom {
-				// Preserve original folder path casing from known folders where available.
-				canonByLow := make(map[string]string)
-				for _, row := range a.expandableFoldersForAccount(accID) {
-					cp := cleanFolderPath(row.Folder.Path)
-					canonByLow[strings.ToLower(cp)] = cp
-				}
-				out := make([]string, 0, len(pref.expanded))
-				for low, on := range pref.expanded {
-					if !on {
-						continue
-					}
-					if orig, ok := canonByLow[low]; ok {
-						out = append(out, orig)
-					} else {
-						out = append(out, low)
-					}
-				}
-				expMap[accID] = out
-			}
-			if pref.customPinned {
-				canonByLow := make(map[string]string)
-				for _, f := range a.topLevelFoldersForAccount(accID) {
-					cp := cleanFolderPath(f.Path)
-					canonByLow[strings.ToLower(cp)] = cp
-				}
-				out := make([]string, 0, len(pref.pinned))
-				for low, on := range pref.pinned {
-					if !on {
-						continue
-					}
-					if orig, ok := canonByLow[low]; ok {
-						out = append(out, orig)
-					} else {
-						out = append(out, low)
-					}
-				}
-				pinMap[accID] = out
-			}
-		}
-		if len(expMap) > 0 {
-			cfg.App.ExpandedFolders = expMap
-		} else {
-			cfg.App.ExpandedFolders = nil
-		}
-		if len(pinMap) > 0 {
-			cfg.App.PinnedFolders = pinMap
-		} else {
-			cfg.App.PinnedFolders = nil
-		}
-	}
-	cfg.App.AllowedImageSenders = append([]string(nil), s.allowedImageSenders...)
-	// The switch saves itself in the background; this save must not bring back the old value.
-	notify := a.notifyEnabled
-	cfg.App.NotifyEnabled = &notify
-	cfg = config.Normalize(cfg)
-	if err := a.opts.ConfigSaver(cfg); err != nil {
 		s.err = a.tr("Nicht gespeichert: ", "Not saved: ") + err.Error()
 		return false
 	}
@@ -725,15 +723,14 @@ func (a *App) renderSettingsBody() {
 		field("set-style-body", a.tr("Mail-Inhalt einfärben", "Recolor mail bodies"), func() {
 			sbSig := ui.NewSignal(a.cfg.Theme.StyleBody)
 			ui.Checkbox(sbSig, a.tr("HTML-Mails an App-Theme anpassen", "Adapt HTML emails to app theme")).Key("set-style-body-c").OnChange(func() {
-				cfg, err := a.opts.ConfigLoader()
-				if err != nil {
-					cfg = a.cfg
+				v := sbSig.Peek()
+				a.cfg.Theme.StyleBody = v
+				if cfg, err := a.updateConfig(func(c *config.Config) error {
+					c.Theme.StyleBody = v
+					return nil
+				}); err == nil {
+					a.applyConfig(cfg)
 				}
-				cfg.Theme.StyleBody = sbSig.Peek()
-				if a.opts.ConfigSaver != nil {
-					_ = a.opts.ConfigSaver(cfg)
-				}
-				a.applyConfig(cfg)
 				a.readerBody = readerBody{}
 				a.notifyUI()
 			})
@@ -743,16 +740,15 @@ func (a *App) renderSettingsBody() {
 			// Saved at once, like "Recolor mail bodies".
 			onSig := ui.NewSignal(a.cfg.App.EffectiveListSnippets())
 			ui.Checkbox(onSig, a.tr("Vorschauzeile in der Liste", "Preview line in the list")).Key("set-list-snippet-c").OnChange(func() {
-				cfg, err := a.opts.ConfigLoader()
-				if err != nil {
-					cfg = a.cfg
-				}
 				v := onSig.Peek()
-				cfg.App.ListSnippets = &v
-				if a.opts.ConfigSaver != nil {
-					_ = a.opts.ConfigSaver(cfg)
+				a.cfg.App.ListSnippets = &v
+				if cfg, err := a.updateConfig(func(c *config.Config) error {
+					vc := v
+					c.App.ListSnippets = &vc
+					return nil
+				}); err == nil {
+					a.applyConfig(cfg)
 				}
-				a.applyConfig(cfg)
 				a.notifyUI()
 			})
 		})
@@ -782,16 +778,15 @@ func (a *App) renderSettingsBody() {
 					if l != picked {
 						continue
 					}
-					cfg, err := a.opts.ConfigLoader()
-					if err != nil {
-						cfg = a.cfg
-					}
 					v := values[i]
-					cfg.App.EventReminderMinutes = &v
-					if a.opts.ConfigSaver != nil {
-						_ = a.opts.ConfigSaver(cfg)
+					a.cfg.App.EventReminderMinutes = &v
+					if cfg, err := a.updateConfig(func(c *config.Config) error {
+						vc := v
+						c.App.EventReminderMinutes = &vc
+						return nil
+					}); err == nil {
+						a.applyConfig(cfg)
 					}
-					a.applyConfig(cfg)
 				}
 			}).Key("set-remind-s").Style(style.Grow(1), style.MinWidth(0))
 		})

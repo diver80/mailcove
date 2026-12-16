@@ -3,6 +3,7 @@ package nativeui
 import (
 	"context"
 	"fmt"
+	"log"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -17,7 +18,39 @@ import (
 	"github.com/diver80/mailcove/internal/backend"
 	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/mailengine"
+	"github.com/diver80/mailcove/internal/safe"
 )
+
+type outboxQueuer interface {
+	QueueComposeOutbox(ctx context.Context, req backend.ComposeRequest) (string, error)
+}
+
+func (a *App) markComposeSessionSent(seq uint64) {
+	if seq == 0 {
+		return
+	}
+	if a.composeSentSeqs == nil {
+		a.composeSentSeqs = make(map[uint64]bool)
+	}
+	if len(a.composeSentSeqs) > 32 {
+		// Keep the map bounded to recent compose sessions.
+		a.composeSentSeqs = make(map[uint64]bool)
+	}
+	a.composeSentSeqs[seq] = true
+}
+
+func (a *App) unmarkComposeSessionSent(seq uint64) {
+	if a.composeSentSeqs != nil {
+		delete(a.composeSentSeqs, seq)
+	}
+}
+
+func (a *App) cancelComposeAutoSave() {
+	if a.composeAutoSaveCancel != nil {
+		a.composeAutoSaveCancel()
+		a.composeAutoSaveCancel = nil
+	}
+}
 
 var missingAttachmentKeywordRE = regexp.MustCompile(`(?i)(^|[^\p{L}\p{N}_])(anhang|anhänge|anhängen|angehängt|angehangen|anbei|beigefügt|beigefuegt|beiliegend|dateianhang|attached|attachment|attachments|enclosed|enclosing)([^\p{L}\p{N}_]|$)`)
 
@@ -321,6 +354,7 @@ func (a *App) requestComposeSend(ctx context.Context, req backend.ComposeRequest
 	if usingWYSIWYG || needFwdImgs {
 		a.composeBusy = true
 		go func() {
+			defer safe.Recover("ui.composeSendPrep")
 			if usingWYSIWYG {
 				rctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 				if htmlOut, textOut, ok := ed.ReadContent(rctx); ok {
@@ -370,6 +404,8 @@ func (a *App) finalizeComposeSend(ctx context.Context, sessSeq uint64, req backe
 		return
 	}
 
+	a.cancelComposeAutoSave()
+	a.markComposeSessionSent(sessSeq)
 	if a.composeNonce == "" {
 		a.composeNonce = backend.NewIdempotencyKey()
 	}
@@ -406,6 +442,7 @@ func (a *App) enqueuePendingSend(req backend.ComposeRequest, nonce string, backu
 	a.pendingSends = append(a.pendingSends, ps)
 
 	go func(ps *pendingComposeSend, nonce string, deadline time.Time, stopCh <-chan struct{}) {
+		defer safe.Recover("ui.undoSendTicker")
 		var done atomic.Bool
 		ticker := time.NewTicker(500 * time.Millisecond)
 		defer ticker.Stop()
@@ -498,46 +535,48 @@ func (a *App) commitPendingSend(ctx context.Context, nonces ...string) {
 		ps.Restore.ForwardFrom, ps.Restore.ForwardDate, ps.Restore.ForwardSubj, ps.Restore.ForwardSep, 0, &restoreCopy)
 }
 
-// FlushPendingSendsOnQuit synchronously dispatches any queued Undo-Send emails (or saves them as
-// drafts on failure) before the app exits so no email is silently dropped during shutdown.
+// FlushPendingSendsOnQuit synchronously moves any queued Undo-Send emails into the local
+// SQLite outbox (already-encrypted MIME for encrypted sessions, never an unencrypted IMAP draft)
+// using a detached context before the app exits, instead of rushing SMTP under a short deadline.
 func (a *App) FlushPendingSendsOnQuit() {
-	bc, queue := a.takePendingSends()
+	oq, bc, queue := a.takePendingSends()
 	for _, ps := range queue {
-		flushPendingSend(bc, ps)
+		flushPendingSend(oq, bc, ps)
 	}
 }
 
-// FlushPendingSendsOnSuspend sends the Undo-Send queue at once when a phone app goes to the
-// background (UI thread): the queue lives in memory only, and Android may kill a background
-// app without a quit. The sends run off the UI thread so the app's pause is not held up.
+// FlushPendingSendsOnSuspend moves the Undo-Send queue into the local SQLite outbox at once
+// when a phone app goes to the background (UI thread): the queue lives in memory only, and
+// Android may kill a background app without a quit. Runs off the UI thread so pause is not blocked.
 func (a *App) FlushPendingSendsOnSuspend() {
-	bc, queue := a.takePendingSends()
+	oq, bc, queue := a.takePendingSends()
 	if len(queue) == 0 {
 		return
 	}
-	go func() {
+	a.goSafe("suspendPendingSends", func() {
 		failed := 0
 		for _, ps := range queue {
-			if !flushPendingSend(bc, ps) {
+			if !flushPendingSend(oq, bc, ps) {
 				failed++
 			}
 		}
 		if failed > 0 {
 			a.emitUpdate(func() {
-				a.toast(a.trf("%d E-Mail(s) im Hintergrund nicht gesendet — als Entwurf gesichert", "%d email(s) not sent in the background — saved as draft", failed), "warning")
+				a.toast(a.trf("%d E-Mail(s) konnten beim Wechsel in den Hintergrund nicht in den Postausgang gelegt werden", "%d email(s) could not be queued in Outbox on backgrounding", failed), "warning")
 			})
 		}
-	}()
+	})
 }
 
 // takePendingSends empties the Undo-Send queue for a flush (UI thread).
-func (a *App) takePendingSends() (*backend.Client, []*pendingComposeSend) {
-	if len(a.pendingSends) == 0 {
-		return nil, nil
+func (a *App) takePendingSends() (outboxQueuer, *backend.Client, []*pendingComposeSend) {
+	if len(a.pendingSends) == 0 || a.readOnly {
+		return nil, nil, nil
 	}
+	oq, _ := a.opts.Direct.(outboxQueuer)
 	bc, err := a.client()
-	if err != nil || a.readOnly {
-		return nil, nil
+	if oq == nil && err != nil {
+		return nil, nil, nil
 	}
 	var queue []*pendingComposeSend
 	for _, ps := range a.pendingSends {
@@ -548,12 +587,13 @@ func (a *App) takePendingSends() (*backend.Client, []*pendingComposeSend) {
 		}
 	}
 	a.pendingSends = nil
-	return bc, queue
+	return oq, bc, queue
 }
 
-// flushPendingSend sends one queued mail, or saves it as a draft when sending fails (the engine
-// itself queues it in the outbox on network errors). It reports whether the mail went out.
-func flushPendingSend(bc *backend.Client, ps *pendingComposeSend) bool {
+// flushPendingSend persists one pending Undo-Send mail into the local SQLite outbox when the
+// direct engine is available (safe for encrypted mail and resilient to shutdown cancellation),
+// falling back to bc.ComposeSend only for non-direct/mock RPC clients.
+func flushPendingSend(oq outboxQueuer, bc *backend.Client, ps *pendingComposeSend) bool {
 	req := ps.Req
 	var srcAttKeys []string
 	for _, sa := range req.SourceAttachments {
@@ -564,7 +604,14 @@ func flushPendingSend(bc *backend.Client, ps *pendingComposeSend) bool {
 		strings.Join(req.To, ","), strings.Join(req.CC, ","), strings.Join(req.BCC, ","),
 		req.Subject, req.Body, req.BodyHTML, req.ReplyToMessageID, req.ReplyType, req.Sign,
 		strings.Join(req.Attachments, ","), strings.Join(srcAttKeys, ","))
-	c, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	if oq != nil {
+		_, err := oq.QueueComposeOutbox(context.Background(), req)
+		return err == nil
+	}
+	if bc == nil {
+		return false
+	}
+	c, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	_, err := bc.ComposeSend(c, req)
 	cancel()
 	if err != nil {
@@ -572,7 +619,6 @@ func flushPendingSend(bc *backend.Client, ps *pendingComposeSend) bool {
 		if req.Encrypt || ps.Restore.HasDecrypted {
 			return false
 		}
-		// A fresh deadline: a send that timed out must not leave the draft no time.
 		dc, dcancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer dcancel()
 		req.IdempotencyKey = backend.NewIdempotencyKey()
@@ -580,6 +626,90 @@ func flushPendingSend(bc *backend.Client, ps *pendingComposeSend) bool {
 		return false
 	}
 	return true
+}
+
+func (a *App) composeIsSensitive() bool {
+	return a.composeEncrypt || a.composeHasDecrypted || a.composeReplyEncrypted
+}
+
+func (a *App) composeIsDirty() bool {
+	if !a.composeOpen || a.readOnly {
+		return false
+	}
+	hasContent := strings.TrimSpace(a.composeTo) != "" ||
+		strings.TrimSpace(a.composeSubject) != "" ||
+		len(a.composeAttachments) > 0 ||
+		len(a.composeSourceAttachments) > 0 ||
+		extractComposeUserTextOnly(a.composeBody) != "" ||
+		(a.composeUsingWYSIWYG() && a.composeEditorDirty)
+	if !hasContent {
+		return false
+	}
+	snap := a.composeSnapshot()
+	if snap == a.composeBaseline || snap == a.composeAutoSaveSnap {
+		return false
+	}
+	return true
+}
+
+// FlushComposeDraftOnQuit synchronously saves an open, non-encrypted dirty compose session
+// with a bounded timeout before desktop exit. Encrypted/decrypted sessions are never silently
+// saved unencrypted (desktop OnBeforeQuit prompts the user instead).
+func (a *App) FlushComposeDraftOnQuit() bool {
+	if !a.composeOpen || a.readOnly || a.composeBusy || !a.composeIsDirty() || a.composeIsSensitive() {
+		return false
+	}
+	bc, err := a.client()
+	if err != nil {
+		return false
+	}
+	a.stopComposeAutoSaveTicker()
+	a.cancelComposeAutoSave()
+	snap := a.composeSnapshot()
+	req := a.buildComposeReq(false)
+	req.IdempotencyKey = backend.NewIdempotencyKey()
+	fwdMsgID := a.composeForwardMsgID
+	fwdHTML := a.composeForwardHTML
+	keepHTML := a.composeKeepHTML
+	fwdTitle := a.tr("Weitergeleitete Nachricht", "Forwarded message")
+	fwdFrom, fwdDate, fwdSubj, fwdSep := a.composeForwardFrom, a.composeForwardDate, a.composeForwardSubj, a.composeForwardSep
+	dc := a.opts.Direct
+
+	c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if keepHTML && fwdHTML != "" && req.BodyHTML == "" {
+		var inlineImgs map[string]mailengine.InlineImage
+		if dc != nil && fwdMsgID != "" {
+			inlineImgs, _ = dc.ReadAllInlineImages(c, fwdMsgID)
+		}
+		req.BodyHTML = BuildForwardHTML(extractUserTopText(req.Body, fwdSep), fwdTitle, fwdFrom, fwdDate, fwdSubj, fwdHTML, inlineImgs)
+	}
+	raw, err := bc.ComposeDraft(c, req)
+	if err != nil {
+		return false
+	}
+	res := backend.ParseComposeResult(raw)
+	if res.DraftID != "" {
+		a.composeDraftID = res.DraftID
+	}
+	a.composeAutoSaveSnap = snap
+	a.composeBaseline = snap
+	a.composeAutoSaveLast = time.Now()
+	return true
+}
+
+// FlushComposeDraftOnSuspend forces an immediate draft auto-save (off the UI thread) when the
+// app is suspended on mobile. Encrypted/decrypted compose sessions are kept in memory only and
+// never uploaded unencrypted.
+func (a *App) FlushComposeDraftOnSuspend() {
+	if !a.composeOpen || a.readOnly || a.composeBusy || a.composeAutoSaveBusy || !a.composeIsDirty() {
+		return
+	}
+	if a.composeIsSensitive() {
+		log.Printf("mailcove: skipping draft auto-save on suspend for encrypted/decrypted compose session")
+		return
+	}
+	a.autoSaveDraft(context.Background(), a.composeSnapshot())
 }
 
 func (a *App) stopComposeAutoSaveTicker() {
@@ -597,6 +727,7 @@ func (a *App) startComposeAutoSaveTicker(sessSeq uint64) {
 	stopCh := make(chan struct{})
 	a.composeAutoSaveStop = stopCh
 	go func() {
+		defer safe.Recover("ui.composeAutoSaveTicker")
 		var stop atomic.Bool
 		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()
@@ -677,8 +808,12 @@ func (a *App) autoSaveDraft(ctx context.Context, snapAtStart string) {
 	fwdFrom, fwdDate, fwdSubj, fwdSep := a.composeForwardFrom, a.composeForwardDate, a.composeForwardSubj, a.composeForwardSep
 	dc := a.opts.Direct
 
+	a.cancelComposeAutoSave()
+	c, cancel := context.WithTimeout(ctx, 18*time.Second)
+	a.composeAutoSaveCancel = cancel
+
 	go func() {
-		c, cancel := context.WithTimeout(ctx, 18*time.Second)
+		defer safe.Recover("ui.composeAutoSave")
 		defer cancel()
 		if usingWYSIWYG {
 			if htmlOut, textOut, ok := ed.ReadContent(c); ok {
@@ -704,8 +839,10 @@ func (a *App) autoSaveDraft(ctx context.Context, snapAtStart string) {
 			res := backend.ParseComposeResult(raw)
 			// Guard against stale in-flight auto-saves from a previous/closed compose session.
 			if !a.composeOpen || a.composeSessionSeq != sessSeq {
-				// Discarded while this save ran: its draft must not stay behind.
-				if sessSeq == a.composeDiscardedSeq && !resumedDraft && res.DraftID != "" {
+				// Discarded or sent while this save ran: delete the orphan draft so it does not stay behind.
+				sentWhileSaving := a.composeSentSeqs != nil && a.composeSentSeqs[sessSeq]
+				discardedWhileSaving := sessSeq == a.composeDiscardedSeq && !resumedDraft
+				if (sentWhileSaving || discardedWhileSaving) && res.DraftID != "" {
 					a.deleteDiscardedDraft(req.AccountID, res.DraftID)
 				}
 				a.notifyUI()
@@ -820,21 +957,19 @@ func (a *App) saveNewComposeTemplate(name, subject, body string) bool {
 		a.toast(a.tr("Bitte Namen und Vorlagentext angeben.", "Please provide template name and text."), "warning")
 		return false
 	}
-	cfg, err := a.opts.ConfigLoader()
-	if err != nil {
-		cfg = a.cfg
-	}
-	cfg.App.ComposeTemplates = append(cfg.App.ComposeTemplates, config.ComposeTemplate{
+	tpl := config.ComposeTemplate{
 		ID:      fmt.Sprintf("tpl-%d", time.Now().UnixNano()),
 		Name:    name,
 		Subject: strings.TrimSpace(subject),
 		Body:    body,
+	}
+	cfg, err := a.updateConfig(func(c *config.Config) error {
+		c.App.ComposeTemplates = append(c.App.ComposeTemplates, tpl)
+		return nil
 	})
-	if a.opts.ConfigSaver != nil {
-		if serr := a.opts.ConfigSaver(cfg); serr != nil {
-			a.toast(a.tr("Vorlage nicht gespeichert: ", "Template not saved: ")+serr.Error(), "error")
-			return false
-		}
+	if err != nil {
+		a.toast(a.tr("Vorlage nicht gespeichert: ", "Template not saved: ")+err.Error(), "error")
+		return false
 	}
 	a.applyConfig(cfg)
 	a.toast(a.trf("Vorlage „%s“ gespeichert", "Template “%s” saved", name), "success")
@@ -842,16 +977,14 @@ func (a *App) saveNewComposeTemplate(name, subject, body string) bool {
 }
 
 func (a *App) deleteComposeTemplate(id string) {
-	cfg, err := a.opts.ConfigLoader()
-	if err != nil {
-		cfg = a.cfg
-	}
-	next := slices.DeleteFunc(append([]config.ComposeTemplate(nil), cfg.App.ComposeTemplates...), func(t config.ComposeTemplate) bool {
-		return t.ID == id
+	cfg, err := a.updateConfig(func(c *config.Config) error {
+		c.App.ComposeTemplates = slices.DeleteFunc(append([]config.ComposeTemplate(nil), c.App.ComposeTemplates...), func(t config.ComposeTemplate) bool {
+			return t.ID == id
+		})
+		return nil
 	})
-	cfg.App.ComposeTemplates = next
-	if a.opts.ConfigSaver != nil {
-		_ = a.opts.ConfigSaver(cfg)
+	if err != nil {
+		return
 	}
 	a.applyConfig(cfg)
 }

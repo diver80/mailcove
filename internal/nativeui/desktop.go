@@ -78,6 +78,7 @@ func Run(ctx context.Context, opts Options) error {
 	}
 
 	app := NewApp(opts)
+	app.onConfirmQuit = mygo.App.Quit
 	s := &desktopShell{
 		app:      app,
 		ctx:      ctx,
@@ -89,9 +90,17 @@ func Run(ctx context.Context, opts Options) error {
 	if !isMobile {
 		mygo.App.SetMenu(s.appMenu())
 	}
-	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
+	mygo.App.OnBeforeQuit(func(ev *mygo.QuitEvent) {
+		if ev != nil && !ev.SessionEnding && !app.composeQuitConfirmed && app.HasDirtyEncryptedCompose() {
+			ev.PreventDefault()
+			app.composeQuitAsk = true
+			s.showMain()
+			app.notifyUI()
+			return
+		}
 		s.quitting = true
 		app.FlushPendingSendsOnQuit()
+		app.FlushComposeDraftOnQuit()
 	})
 	// With a tray the app keeps running in the menu bar; without one (--no-tray or tray
 	// creation failed) closing the last window must quit instead of leaving an invisible process.
@@ -160,6 +169,7 @@ func Run(ctx context.Context, opts Options) error {
 		mygo.RunOnMain(func() {
 			s.quitting = true
 			app.FlushPendingSendsOnQuit()
+			app.FlushComposeDraftOnQuit()
 			if s.tray != nil {
 				s.tray.Destroy()
 			}

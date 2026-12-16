@@ -572,26 +572,30 @@ func (a *App) ReorderAccounts(fromID, targetID string) {
 
 	// Non-direct / unit-test fallback via ConfigLoader + ConfigSaver.
 	if a.opts.ConfigLoader != nil && a.opts.ConfigSaver != nil {
-		if cfg, err := a.opts.ConfigLoader(); err == nil && len(cfg.Direct.Accounts) > 0 {
-			byID := make(map[string]int, len(cfg.Direct.Accounts))
-			for i, acc := range cfg.Direct.Accounts {
+		if cfg, err := a.updateConfig(func(c *config.Config) error {
+			if len(c.Direct.Accounts) == 0 {
+				return nil
+			}
+			byID := make(map[string]int, len(c.Direct.Accounts))
+			for i, acc := range c.Direct.Accounts {
 				byID[acc.ID] = i
 			}
-			next := make([]config.DirectAccount, 0, len(cfg.Direct.Accounts))
+			next := make([]config.DirectAccount, 0, len(c.Direct.Accounts))
 			seen := make(map[string]bool, len(orderedIDs))
 			for _, id := range orderedIDs {
 				if idx, ok := byID[id]; ok && !seen[id] {
 					seen[id] = true
-					next = append(next, cfg.Direct.Accounts[idx])
+					next = append(next, c.Direct.Accounts[idx])
 				}
 			}
-			for _, acc := range cfg.Direct.Accounts {
+			for _, acc := range c.Direct.Accounts {
 				if !seen[acc.ID] {
 					next = append(next, acc)
 				}
 			}
-			cfg.Direct.Accounts = next
-			_ = a.opts.ConfigSaver(cfg)
+			c.Direct.Accounts = next
+			return nil
+		}); err == nil {
 			a.applyConfig(cfg)
 		}
 	}
@@ -647,19 +651,15 @@ func (a *App) persistExpandedFoldersForAccount(accID string) {
 	if a.opts.ConfigSaver == nil {
 		return
 	}
-	cfg := a.cfg
-	if a.opts.ConfigLoader != nil {
-		if loaded, err := a.opts.ConfigLoader(); err == nil {
-			cfg = loaded
+	if cfg, err := a.updateConfig(func(c *config.Config) error {
+		if c.App.ExpandedFolders == nil {
+			c.App.ExpandedFolders = make(map[string][]string)
 		}
+		c.App.ExpandedFolders[accID] = paths
+		return nil
+	}); err == nil {
+		a.cfg = cfg
 	}
-	if cfg.App.ExpandedFolders == nil {
-		cfg.App.ExpandedFolders = make(map[string][]string)
-	}
-	cfg.App.ExpandedFolders[accID] = paths
-	cfg = config.Normalize(cfg)
-	_ = a.opts.ConfigSaver(cfg)
-	a.cfg = cfg
 }
 
 func (a *App) persistCollapsedAccounts() {
@@ -674,16 +674,12 @@ func (a *App) persistCollapsedAccounts() {
 	if a.opts.ConfigSaver == nil {
 		return
 	}
-	cfg := a.cfg
-	if a.opts.ConfigLoader != nil {
-		if loaded, err := a.opts.ConfigLoader(); err == nil {
-			cfg = loaded
-		}
+	if cfg, err := a.updateConfig(func(c *config.Config) error {
+		c.App.CollapsedAccounts = collapsed
+		return nil
+	}); err == nil {
+		a.cfg = cfg
 	}
-	cfg.App.CollapsedAccounts = collapsed
-	cfg = config.Normalize(cfg)
-	_ = a.opts.ConfigSaver(cfg)
-	a.cfg = cfg
 }
 
 // accountSectionOpen returns the stable open flag of an account's sidebar section.

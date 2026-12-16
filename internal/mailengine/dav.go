@@ -210,19 +210,17 @@ func (e *Engine) AddCalDAVAccount(ctx context.Context, name, rawURL, username, p
 			return 0, serr
 		}
 	}
-	cfg, err := e.loadCfg()
-	if err != nil {
-		cfg = config.Default()
-	}
-	cfg.Direct.CalDAVAccounts = append(cfg.Direct.CalDAVAccounts, config.DAVAccountConfig{
-		ID:       id,
-		Name:     name,
-		URL:      safeURL,
-		Username: strings.TrimSpace(username),
-		Color:    "#9d1140",
-		Enabled:  true,
-	})
-	if err := e.saveCfg(config.Normalize(cfg)); err != nil {
+	if _, err := e.updateConfig(func(cfg *config.Config) error {
+		cfg.Direct.CalDAVAccounts = append(cfg.Direct.CalDAVAccounts, config.DAVAccountConfig{
+			ID:       id,
+			Name:     name,
+			URL:      safeURL,
+			Username: strings.TrimSpace(username),
+			Color:    "#9d1140",
+			Enabled:  true,
+		})
+		return nil
+	}); err != nil {
 		return 0, err
 	}
 	_ = e.store.UpsertCalendar(ctx, StoredCalendar{
@@ -263,18 +261,16 @@ func (e *Engine) AddCardDAVAccount(ctx context.Context, name, rawURL, username, 
 			return 0, serr
 		}
 	}
-	cfg, err := e.loadCfg()
-	if err != nil {
-		cfg = config.Default()
-	}
-	cfg.Direct.CardDAVAccounts = append(cfg.Direct.CardDAVAccounts, config.DAVAccountConfig{
-		ID:       id,
-		Name:     name,
-		URL:      safeURL,
-		Username: strings.TrimSpace(username),
-		Enabled:  true,
-	})
-	if err := e.saveCfg(config.Normalize(cfg)); err != nil {
+	if _, err := e.updateConfig(func(cfg *config.Config) error {
+		cfg.Direct.CardDAVAccounts = append(cfg.Direct.CardDAVAccounts, config.DAVAccountConfig{
+			ID:       id,
+			Name:     name,
+			URL:      safeURL,
+			Username: strings.TrimSpace(username),
+			Enabled:  true,
+		})
+		return nil
+	}); err != nil {
 		return 0, err
 	}
 	imported := 0
@@ -293,18 +289,16 @@ func (e *Engine) DeleteCalDAVAccount(ctx context.Context, id string) error {
 	if id == "" {
 		return nil
 	}
-	e.cfgMu.Lock()
-	cfg := e.loadConfig()
-	kept := cfg.Direct.CalDAVAccounts[:0]
-	for _, a := range cfg.Direct.CalDAVAccounts {
-		if a.ID != id {
-			kept = append(kept, a)
+	if _, err := e.updateConfig(func(cfg *config.Config) error {
+		kept := cfg.Direct.CalDAVAccounts[:0]
+		for _, a := range cfg.Direct.CalDAVAccounts {
+			if a.ID != id {
+				kept = append(kept, a)
+			}
 		}
-	}
-	cfg.Direct.CalDAVAccounts = kept
-	err := e.saveConfig(cfg)
-	e.cfgMu.Unlock()
-	if err != nil {
+		cfg.Direct.CalDAVAccounts = kept
+		return nil
+	}); err != nil {
 		return err
 	}
 	_ = e.secrets.Delete(davPasswordKey(id))
@@ -320,18 +314,16 @@ func (e *Engine) DeleteCardDAVAccount(ctx context.Context, id string) error {
 		return nil
 	}
 	_ = e.store.DeleteContactsByAddressBook(ctx, "carddav:"+id)
-	e.cfgMu.Lock()
-	cfg := e.loadConfig()
-	kept := cfg.Direct.CardDAVAccounts[:0]
-	for _, a := range cfg.Direct.CardDAVAccounts {
-		if a.ID != id {
-			kept = append(kept, a)
+	if _, err := e.updateConfig(func(cfg *config.Config) error {
+		kept := cfg.Direct.CardDAVAccounts[:0]
+		for _, a := range cfg.Direct.CardDAVAccounts {
+			if a.ID != id {
+				kept = append(kept, a)
+			}
 		}
-	}
-	cfg.Direct.CardDAVAccounts = kept
-	err := e.saveConfig(cfg)
-	e.cfgMu.Unlock()
-	if err != nil {
+		cfg.Direct.CardDAVAccounts = kept
+		return nil
+	}); err != nil {
 		return err
 	}
 	_ = e.secrets.Delete(davPasswordKey(id))

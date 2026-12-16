@@ -2,7 +2,6 @@ package config
 
 import (
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -486,34 +485,11 @@ func ConfigPath() (string, error) {
 }
 
 func Load() (Config, error) {
-	cfg := Default()
 	path, err := ConfigPath()
 	if err != nil {
-		return cfg, err
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			for _, legacyDir := range LegacyConfigDirs() {
-				if ldata, rerr := os.ReadFile(filepath.Join(legacyDir, "config.json")); rerr == nil {
-					// Reset slice defaults before Unmarshal so encoding/json allocates fresh elements
-					// instead of mutating DefaultLinkPreviewRules() entries in-place.
-					cfg.App.LinkPreview.Rules = nil
-					if uerr := json.Unmarshal(ldata, &cfg); uerr != nil {
-						return Default(), uerr
-					}
-					return Normalize(cfg), nil
-				}
-			}
-			return cfg, nil
-		}
-		return cfg, err
-	}
-	cfg.App.LinkPreview.Rules = nil
-	if err := json.Unmarshal(data, &cfg); err != nil {
 		return Default(), err
 	}
-	return Normalize(cfg), nil
+	return loadAtUnlocked(path, true)
 }
 
 // Normalize fills empty or out-of-range values with safe defaults.
@@ -699,41 +675,5 @@ func Save(cfg Config) error {
 	if err != nil {
 		return err
 	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".config-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if _, err := tmp.Write(append(data, '\n')); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	return nil
+	return SaveAt(path, cfg)
 }

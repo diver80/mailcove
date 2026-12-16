@@ -104,6 +104,16 @@ func (e *Engine) Call(ctx context.Context, method string, params any) (json.RawM
 			return nil, err
 		}
 		return marshalJSON(map[string]any{"ok": true})
+	case "compose.queueOutbox":
+		var req backend.ComposeRequest
+		if err := decodeParams(params, &req); err != nil {
+			return nil, err
+		}
+		obID, err := e.QueueComposeOutbox(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		return marshalJSON(map[string]any{"ok": true, "queued": true, "outboxId": obID})
 	case "messages.list":
 		return e.rpcMessagesList(ctx, params)
 	case "messages.get":
@@ -688,7 +698,7 @@ func (e *Engine) rpcMessagesActions(ctx context.Context, params any) (json.RawMe
 		Archive           bool   `json:"archive"`
 	}
 	_ = decodeParams(params, &p)
-	m, err := e.store.GetMessage(ctx, p.ID)
+	m, err := e.store.GetMessageHeader(ctx, p.ID)
 	if err != nil {
 		return nil, fmt.Errorf("not_found: message %q", p.ID)
 	}
@@ -830,7 +840,7 @@ func (e *Engine) rpcMessagesBatchActions(ctx context.Context, params any) (json.
 	defer func() { e.logActivity(ctx, acts...) }()
 
 	for _, item := range req.Items {
-		m, err := e.store.GetMessage(ctx, item.ID)
+		m, err := e.store.GetMessageHeader(ctx, item.ID)
 		if err != nil {
 			recordErr(fmt.Errorf("not_found: message %q", item.ID))
 			continue
@@ -2017,20 +2027,22 @@ func (e *Engine) rpcComposeSend(ctx context.Context, params any) (json.RawMessag
 	if err := SendSMTP(ctx, acc, pass, fromEmail, recipients, raw); err != nil {
 		if isTransientNetworkError(err) {
 			obID := "ob-" + randomHex(8)
-			if qerr := e.store.EnqueueOutbox(ctx, OutboxItem{
+			qCtx, qCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer qCancel()
+			if qerr := e.store.EnqueueOutbox(qCtx, OutboxItem{
 				ID:             obID,
 				AccountID:      acc.ID,
 				FromEmail:      fromEmail,
 				Recipients:     recipients,
 				Subject:        req.Subject,
 				DraftMessageID: req.DraftMessageID,
-				Status:         "queued",
+				Status:         OutboxStatusQueued,
 				RawEML:         raw,
 				LastError:      err.Error(),
 			}); qerr == nil {
 				a := sendAct
 				a.Target = "outbox"
-				e.logActivity(ctx, a)
+				e.logActivity(qCtx, a)
 				e.emitOutboxChanged()
 				resPayload := map[string]any{"ok": true, "queued": true, "outboxId": obID, "messageId": msgID}
 				if compSec != nil {
@@ -2038,7 +2050,7 @@ func (e *Engine) rpcComposeSend(ctx context.Context, params any) (json.RawMessag
 				}
 				res, _ := marshalJSON(resPayload)
 				if idemKey != "" {
-					e.store.PutIdempotency(ctx, idemKey, res)
+					e.store.PutIdempotency(qCtx, idemKey, res)
 				}
 				return res, nil
 			}

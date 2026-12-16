@@ -103,23 +103,20 @@ func calendarViewNameFromMode(mode int) string {
 }
 
 func (a *App) persistCalendarView() {
+	view := calendarViewNameFromMode(a.calViewMode)
+	a.cfg.App.CalendarView = view
 	if a.opts.ConfigSaver == nil {
 		return
 	}
-	cfg, err := a.opts.ConfigLoader()
-	if err != nil {
-		cfg = a.cfg
+	if cfg, err := a.updateConfig(func(c *config.Config) error {
+		c.App.CalendarView = view
+		return nil
+	}); err == nil {
+		a.cfg = cfg
 	}
-	cfg.App.CalendarView = calendarViewNameFromMode(a.calViewMode)
-	cfg = config.Normalize(cfg)
-	_ = a.opts.ConfigSaver(cfg)
-	a.cfg = cfg
 }
 
 func (a *App) persistHiddenCalendars() {
-	if a.opts.ConfigSaver == nil {
-		return
-	}
 	var hidden []string
 	for id, off := range a.hiddenCalendars {
 		if off && id != "" {
@@ -127,14 +124,16 @@ func (a *App) persistHiddenCalendars() {
 		}
 	}
 	sort.Strings(hidden)
-	cfg, err := a.opts.ConfigLoader()
-	if err != nil {
-		cfg = a.cfg
+	a.cfg.App.HiddenCalendars = hidden
+	if a.opts.ConfigSaver == nil {
+		return
 	}
-	cfg.App.HiddenCalendars = hidden
-	cfg = config.Normalize(cfg)
-	_ = a.opts.ConfigSaver(cfg)
-	a.cfg = cfg
+	if cfg, err := a.updateConfig(func(c *config.Config) error {
+		c.App.HiddenCalendars = hidden
+		return nil
+	}); err == nil {
+		a.cfg = cfg
+	}
 }
 
 func (a *App) visibleCalendarCount() (visible, total int) {

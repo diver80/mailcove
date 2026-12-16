@@ -283,14 +283,13 @@ func (a *App) persistComposePrefs() {
 	if a.opts.ConfigSaver == nil || a.opts.ConfigLoader == nil {
 		return
 	}
-	cfg, err := a.opts.ConfigLoader()
-	if err != nil {
-		cfg = a.cfg
+	if cfg, err := a.updateConfig(func(c *config.Config) error {
+		mdCopy, barCopy := md, bar
+		c.App.ComposeMarkdown, c.App.ComposeFormatBar = &mdCopy, &barCopy
+		return nil
+	}); err == nil {
+		a.cfg = cfg
 	}
-	cfg.App.ComposeMarkdown, cfg.App.ComposeFormatBar = &md, &bar
-	cfg = config.Normalize(cfg)
-	_ = a.opts.ConfigSaver(cfg)
-	a.cfg = cfg
 }
 
 // composePreviewMarkdown makes the reading view's Markdown show compose Markdown as it is sent:

@@ -116,6 +116,7 @@ func (a *App) renderMainColumn(sz ui.Size) {
 	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill)).Children(func() {
 		a.renderToolbar()
 		ui.Divider()
+		a.renderConfigErrorBanner()
 
 		ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 			if !a.sidebarHidden() && isMailNav(a.navID) {
@@ -230,6 +231,7 @@ func (a *App) renderComposeContactPicker() {
 
 // renderDialogs shows the dialogs over the main window (desktop and phone).
 func (a *App) renderDialogs() {
+	a.renderQuitEncryptedComposeModal()
 	a.renderEventModal()
 	a.renderEventDetailModal()
 	a.renderQuickRuleModal()
@@ -2551,9 +2553,16 @@ func (a *App) renderOutboxModal() {
 									ui.Text(subj).Style(style.FontSize(13), style.FontWeight(style.Bold), style.Grow(1), style.SingleLine(true))
 									statusLbl := a.tr("Wartend", "Queued")
 									statusCol := style.Palette.Warning
-									if item.Status == "failed" {
+									switch item.Status {
+									case mailengine.OutboxStatusFailed:
 										statusLbl = a.tr("Fehlgeschlagen", "Failed")
 										statusCol = style.Palette.Danger
+									case mailengine.OutboxStatusOutcomeUnknown:
+										statusLbl = a.tr("Status unbekannt", "Outcome unknown")
+										statusCol = style.Palette.Danger
+									case mailengine.OutboxStatusSending:
+										statusLbl = a.tr("Wird gesendet…", "Sending…")
+										statusCol = style.Palette.Accent
 									}
 									if outboxScheduled(item, time.Now()) {
 										ui.Text(a.tr("Geplant: ", "Scheduled: ")+a.formatSendAt(time.Unix(item.ScheduledAt, 0))).Style(style.FontSize(11), style.TextColor(style.Palette.Accent), style.FontWeight(style.Bold), style.NoShrink(true))
@@ -2561,23 +2570,34 @@ func (a *App) renderOutboxModal() {
 										ui.Textf("%s · %dx", statusLbl, item.Attempts).Style(style.FontSize(11), style.TextColor(statusCol), style.FontWeight(style.Bold), style.NoShrink(true))
 									}
 								})
+								if item.Status == mailengine.OutboxStatusOutcomeUnknown {
+									ui.Text(a.tr(
+										"Die Verbindung wurde während der Übertragung unterbrochen. Bitte prüfe zuerst den Ordner „Gesendet“, bevor du erneut sendest, um doppelte E-Mails zu vermeiden.",
+										"The connection was interrupted during transmission. Please check your Sent folder before retrying to avoid duplicate emails.",
+									)).Style(style.FontSize(11.5), style.TextColor(style.Palette.Warning))
+								}
 								ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 									ui.Spacer()
 									if a.readOnly {
 										return
 									}
-									if item.ScheduledAt > 0 {
+									sending := item.Status == mailengine.OutboxStatusSending
+									if item.ScheduledAt > 0 && item.Status != mailengine.OutboxStatusOutcomeUnknown {
 										// A "send later" mail: back into the drafts rather than lost.
-										ui.Button(a.tr("Zurück zu Entwürfen", "Back to Drafts")).Key("ob-drafts-" + item.ID).Style(style.Padding(3, 8)).Disabled(a.outboxBusy).OnClick(func() {
+										ui.Button(a.tr("Zurück zu Entwürfen", "Back to Drafts")).Key("ob-drafts-" + item.ID).Style(style.Padding(3, 8)).Disabled(a.outboxBusy || sending).OnClick(func() {
 											defer a.notifyUI()
 											a.OutboxToDrafts(context.Background(), item.ID)
 										})
 									} else {
-										ui.Button(a.tr("Verwerfen", "Discard")).Key("ob-del-"+item.ID).Style(style.Padding(3, 8), style.TextColor(style.Palette.Danger)).OnClick(func() {
+										ui.Button(a.tr("Verwerfen", "Discard")).Key("ob-del-"+item.ID).Style(style.Padding(3, 8), style.TextColor(style.Palette.Danger)).Disabled(a.outboxBusy || sending).OnClick(func() {
 											a.DeleteOutboxItem(context.Background(), item.ID)
 										})
 									}
-									ui.Button(a.tr("Jetzt senden", "Send now")).Key("ob-now-" + item.ID).Style(style.Padding(3, 8)).Disabled(a.outboxBusy).OnClick(func() {
+									sendLbl := a.tr("Jetzt senden", "Send now")
+									if item.Status == mailengine.OutboxStatusOutcomeUnknown || item.Status == mailengine.OutboxStatusFailed {
+										sendLbl = a.tr("Erneut senden", "Retry")
+									}
+									ui.Button(sendLbl).Key("ob-now-" + item.ID).Style(style.Padding(3, 8)).Disabled(a.outboxBusy || sending).OnClick(func() {
 										defer a.notifyUI()
 										a.OutboxSendNow(context.Background(), item.ID)
 									})
@@ -2597,7 +2617,15 @@ func (a *App) renderOutboxModal() {
 					a.notifyUI()
 				})
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if _, onlyLater := a.outboxLabel(); len(a.outboxItems) > 0 && !onlyLater && !a.readOnly {
+				hasAutoSendable := false
+				now := time.Now()
+				for _, it := range a.outboxItems {
+					if !outboxScheduled(it, now) && it.Status != mailengine.OutboxStatusOutcomeUnknown && it.Status != mailengine.OutboxStatusSending {
+						hasAutoSendable = true
+						break
+					}
+				}
+				if hasAutoSendable && !a.readOnly {
 					lbl := a.tr("Alle jetzt senden", "Send All Now")
 					if a.outboxBusy {
 						lbl = a.tr("Sende…", "Sending…")

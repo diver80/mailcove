@@ -10,6 +10,15 @@ import (
 	"time"
 
 	"github.com/emersion/go-imap/v2"
+
+	"github.com/diver80/mailcove/internal/backend"
+)
+
+const (
+	OutboxStatusQueued         = "queued"
+	OutboxStatusSending        = "sending"
+	OutboxStatusFailed         = "failed"
+	OutboxStatusOutcomeUnknown = "outcome_unknown"
 )
 
 // OutboxItem represents an email queued locally while offline or during transient SMTP outages.
@@ -20,7 +29,7 @@ type OutboxItem struct {
 	Recipients     []string `json:"recipients"`
 	Subject        string   `json:"subject"`
 	DraftMessageID string   `json:"draftMessageId,omitempty"`
-	Status         string   `json:"status"` // "queued" | "failed"
+	Status         string   `json:"status"` // "queued" | "sending" | "failed" | "outcome_unknown"
 	RawEML         []byte   `json:"-"`
 	Attempts       int      `json:"attempts"`
 	LastError      string   `json:"lastError,omitempty"`
@@ -150,16 +159,64 @@ func (s *Store) UpdateOutboxStatus(ctx context.Context, id string, attempts int,
 		return err
 	}
 	if status == "" {
-		status = "queued"
+		status = OutboxStatusQueued
 	}
 	_, err := s.db.ExecContext(ctx, `UPDATE outbox SET attempts = ?, status = ?, last_error = ?, next_retry_at = ? WHERE id = ?`, attempts, status, lastErr, nextRetryAt, id)
 	return err
 }
 
+// ClaimOutboxItem atomically transitions an outbox row from one of allowedStatuses to 'sending'
+// and returns true only if this caller won the claim (RowsAffected == 1).
+func (s *Store) ClaimOutboxItem(ctx context.Context, id string, allowedStatuses ...string) (bool, error) {
+	if err := s.ensureOutboxTable(); err != nil {
+		return false, err
+	}
+	if len(allowedStatuses) == 0 {
+		allowedStatuses = []string{OutboxStatusQueued}
+	}
+	placeholders := make([]string, len(allowedStatuses))
+	args := make([]any, 0, len(allowedStatuses)+2)
+	args = append(args, OutboxStatusSending, id)
+	for i, st := range allowedStatuses {
+		placeholders[i] = "?"
+		args = append(args, st)
+	}
+	query := fmt.Sprintf(`UPDATE outbox SET status = ? WHERE id = ? AND status IN (%s)`, strings.Join(placeholders, ","))
+	res, err := s.db.ExecContext(ctx, query, args...)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n == 1, nil
+}
+
+// RecoverInterruptedOutbox marks any rows left in 'sending' from a previous interrupted run as
+// 'outcome_unknown' so they are never automatically resent after restart.
+func (s *Store) RecoverInterruptedOutbox(ctx context.Context) (int64, error) {
+	if err := s.ensureOutboxTable(); err != nil {
+		return 0, err
+	}
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE outbox
+		SET status = ?,
+		    last_error = CASE WHEN last_error = '' THEN 'delivery outcome unknown after restart' ELSE last_error END
+		WHERE status = ?`,
+		OutboxStatusOutcomeUnknown, OutboxStatusSending,
+	)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
 // isTransientNetworkError distinguishes offline/DNS/timeout dial errors (safe to queue in Outbox)
-// from permanent auth/recipient rejections (which must be surfaced immediately).
+// from permanent auth/recipient rejections and DATA-phase outcome-unknown errors.
 func isTransientNetworkError(err error) bool {
-	if err == nil {
+	if err == nil || IsSMTPOutcomeUnknown(err) {
 		return false
 	}
 	var netErr net.Error
@@ -268,14 +325,18 @@ func (e *Engine) UnscheduleOutbox(ctx context.Context, id string) error {
 }
 
 // outboxDue reports whether flushing (force: "send all now") tries item now.
+// Rows in 'sending' or 'outcome_unknown' are never eligible for automatic or bulk sends.
 func outboxDue(it OutboxItem, now int64, force bool) bool {
 	if it.ScheduledAt > now {
 		return false // "send later" waits for its time
 	}
+	if it.Status == OutboxStatusSending || it.Status == OutboxStatusOutcomeUnknown {
+		return false
+	}
 	if force {
 		return true
 	}
-	return it.Status != "failed" && (it.NextRetryAt <= now || it.Attempts == 0)
+	return it.Status != OutboxStatusFailed && (it.NextRetryAt <= now || it.Attempts == 0)
 }
 
 // withDateHeader sets the Date header of raw to t: a mail sent later carries the time it went
@@ -373,47 +434,86 @@ func (e *Engine) flushOutbox(ctx context.Context, force bool, only string) (sent
 	now := time.Now().Unix()
 	changed := false
 	for _, it := range items {
-		if only != "" && it.ID != only {
-			continue
-		}
-		if !outboxDue(it, now, force) {
+		if ctx.Err() != nil {
 			remaining++
 			continue
 		}
+		if only != "" && it.ID != only {
+			continue
+		}
+		if only == "" {
+			if !outboxDue(it, now, force) {
+				remaining++
+				continue
+			}
+		} else {
+			// Explicit per-item SendOutboxNow can retry 'queued', 'failed', or 'outcome_unknown',
+			// but never an item actively in 'sending'.
+			if it.Status == OutboxStatusSending || it.ScheduledAt > now {
+				remaining++
+				continue
+			}
+		}
+
+		allowed := []string{OutboxStatusQueued}
+		if only != "" {
+			allowed = []string{OutboxStatusQueued, OutboxStatusFailed, OutboxStatusOutcomeUnknown}
+		} else if force {
+			allowed = []string{OutboxStatusQueued, OutboxStatusFailed}
+		}
+		claimed, cerr := e.store.ClaimOutboxItem(ctx, it.ID, allowed...)
+		if cerr != nil || !claimed {
+			remaining++
+			continue
+		}
+
 		if it.ScheduledAt > 0 {
 			it.RawEML = withDateHeader(it.RawEML, time.Now())
 		}
 		acc, ok := e.findAccount(it.AccountID)
 		if !ok {
-			_ = e.store.UpdateOutboxStatus(ctx, it.ID, it.Attempts+1, "failed", "Konto nicht mehr vorhanden", now+3600)
+			postCtx, postCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			_ = e.store.UpdateOutboxStatus(postCtx, it.ID, it.Attempts+1, OutboxStatusFailed, "Konto nicht mehr vorhanden", now+3600)
+			postCancel()
 			changed = true
 			remaining++
 			continue
 		}
-		pass, perr := e.accountPassword(acc.ID)
+		pass, perr := e.accountPasswordCtx(ctx, acc.ID)
 		if perr != nil {
-			_ = e.store.UpdateOutboxStatus(ctx, it.ID, it.Attempts+1, "failed", fmt.Sprintf("Kein Passwort für %s", acc.Email), now+3600)
+			postCtx, postCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			_ = e.store.UpdateOutboxStatus(postCtx, it.ID, it.Attempts+1, OutboxStatusFailed, fmt.Sprintf("Kein Passwort für %s", acc.Email), now+3600)
+			postCancel()
 			changed = true
 			remaining++
 			continue
 		}
 		if serr := SendSMTP(ctx, acc, pass, it.FromEmail, it.Recipients, it.RawEML); serr != nil {
 			attempts := it.Attempts + 1
-			status := "queued"
-			if isPermanentSMTPError(serr) || attempts >= 8 {
-				status = "failed"
+			status := OutboxStatusQueued
+			if IsSMTPOutcomeUnknown(serr) {
+				status = OutboxStatusOutcomeUnknown
+			} else if isPermanentSMTPError(serr) || attempts >= 8 {
+				status = OutboxStatusFailed
 			}
 			backoff := int64(min(3600, 30*(1<<min(attempts, 7))))
-			_ = e.store.UpdateOutboxStatus(ctx, it.ID, attempts, status, serr.Error(), now+backoff)
+			postCtx, postCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			_ = e.store.UpdateOutboxStatus(postCtx, it.ID, attempts, status, serr.Error(), now+backoff)
+			postCancel()
 			changed = true
 			remaining++
 			continue
 		}
-		_ = e.appendToSentFolder(ctx, acc, it.RawEML, "")
+		// Post-SMTP bookkeeping runs on a detached short-timeout context so app quit,
+		// SIGTERM, or a background task deadline right after SMTP 250 OK cannot leave
+		// the outbox row behind and cause duplicate deliveries.
+		postCtx, postCancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		_ = e.appendToSentFolder(postCtx, acc, it.RawEML, "")
 		if it.DraftMessageID != "" {
-			e.deleteDraftIfExists(ctx, acc.ID, it.DraftMessageID)
+			e.deleteDraftIfExists(postCtx, acc.ID, it.DraftMessageID)
 		}
-		_ = e.store.DeleteOutbox(ctx, it.ID)
+		_ = e.store.DeleteOutbox(postCtx, it.ID)
+		postCancel()
 		sent++
 		changed = true
 		e.emitMailSync(acc.ID)
@@ -422,4 +522,73 @@ func (e *Engine) flushOutbox(ctx context.Context, force bool, only string) (sent
 		e.emitOutboxChanged()
 	}
 	return sent, remaining
+}
+
+// QueueComposeOutbox builds (and signs/encrypts when requested) a compose message locally and
+// persists it into the local SQLite outbox using a detached context, without attempting SMTP.
+// Used on app quit and mobile suspend so pending Undo-Send mails (including encrypted ones) are
+// never lost or uploaded as unencrypted IMAP drafts.
+func (e *Engine) QueueComposeOutbox(ctx context.Context, req backend.ComposeRequest) (string, error) {
+	qCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+
+	idemKey := ""
+	if strings.TrimSpace(req.IdempotencyKey) != "" {
+		idemKey = "send:" + strings.TrimSpace(req.IdempotencyKey)
+		if prev, ok := e.store.GetIdempotency(qCtx, idemKey); ok {
+			res := backend.ParseComposeResult(prev)
+			return res.OutboxID, nil
+		}
+	}
+	acc, err := e.pickOutgoingAccount(req.AccountID)
+	if err != nil {
+		return "", err
+	}
+	if bad := InvalidAddresses(req.To, req.CC, req.BCC); len(bad) > 0 {
+		return "", fmt.Errorf("invalid_argument: keine gültige E-Mail-Adresse: %s", strings.Join(bad, ", "))
+	}
+	recipients := ExtractAddresses(req.To, req.CC, req.BCC)
+	if len(recipients) == 0 {
+		return "", fmt.Errorf("invalid_argument: bitte mindestens einen Empfänger angeben")
+	}
+	fromEmail, msgID, raw, compSec, err := e.buildComposeRaw(qCtx, acc, req, false)
+	if err != nil {
+		return "", err
+	}
+	obID := "ob-" + randomHex(8)
+	now := time.Now().Unix()
+	if err := e.store.EnqueueOutbox(qCtx, OutboxItem{
+		ID:             obID,
+		AccountID:      acc.ID,
+		FromEmail:      fromEmail,
+		Recipients:     recipients,
+		Subject:        req.Subject,
+		DraftMessageID: req.DraftMessageID,
+		Status:         OutboxStatusQueued,
+		RawEML:         raw,
+		CreatedAt:      now,
+		NextRetryAt:    now,
+	}); err != nil {
+		return "", err
+	}
+	act := ActivityEntry{
+		Kind:      ActivitySend,
+		AccountID: acc.ID,
+		MessageID: msgID,
+		Subject:   req.Subject,
+		Peer:      strings.Join(req.To, ", "),
+		Target:    "outbox",
+	}
+	e.logActivity(qCtx, act)
+	e.emitOutboxChanged()
+	if idemKey != "" {
+		resPayload := map[string]any{"ok": true, "queued": true, "outboxId": obID, "messageId": msgID}
+		if compSec != nil {
+			resPayload["security"] = compSec
+		}
+		if res, merr := marshalJSON(resPayload); merr == nil {
+			e.store.PutIdempotency(qCtx, idemKey, res)
+		}
+	}
+	return obID, nil
 }
