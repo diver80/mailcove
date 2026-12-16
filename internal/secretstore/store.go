@@ -111,7 +111,8 @@ type fallbackStore struct {
 }
 
 func (s *fallbackStore) Get(key string) (string, error) {
-	if v, err := s.primary.Get(key); err == nil {
+	v, primaryErr := s.primary.Get(key)
+	if primaryErr == nil {
 		return v, nil
 	}
 	for _, l := range s.legacies {
@@ -125,6 +126,9 @@ func (s *fallbackStore) Get(key string) (string, error) {
 		if v, err := s.legacy.Get(key); err == nil {
 			return v, nil
 		}
+	}
+	if primaryErr != nil && !errors.Is(primaryErr, ErrNotFound) {
+		return "", primaryErr
 	}
 	return "", ErrNotFound
 }
@@ -188,6 +192,9 @@ type FileStore struct {
 	mu   sync.Mutex
 	// seal and unseal, when set, encrypt the file's content (SealedFileStore).
 	seal, unseal func([]byte) ([]byte, error)
+	// needsReseal is set by unseal when a fallback key decrypted the file while the primary key
+	// is available, so loadLocked re-seals it under the primary key once JSON unmarshals cleanly.
+	needsReseal bool
 }
 
 func NewFileStore(path string) *FileStore {
@@ -206,6 +213,7 @@ func (f *FileStore) loadLocked() (map[string]string, error) {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return out, nil
 	}
+	f.needsReseal = false
 	if f.unseal != nil {
 		if data, err = f.unseal(data); err != nil {
 			return nil, err
@@ -213,6 +221,10 @@ func (f *FileStore) loadLocked() (map[string]string, error) {
 	}
 	if err := json.Unmarshal(data, &out); err != nil {
 		return nil, err
+	}
+	if f.needsReseal {
+		f.needsReseal = false
+		_ = f.saveLocked(out)
 	}
 	return out, nil
 }

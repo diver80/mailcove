@@ -10,6 +10,7 @@ pkgbase = mailcove-bin
 	depends = libsecret
 	depends = libnotify
 	optdepends = webkitgtk-6.0: rich HTML compose editor and inline split-panel browser preview
+	optdepends = gnome-keyring: Secret Service that keeps the master key of the stored passwords (or KWallet, KeePassXC)
 	optdepends = ollama: local private AI assistant
 	provides = mailcove
 	conflicts = mailcove
