@@ -281,6 +281,9 @@ func (s *desktopShell) ready(opts Options) {
 	)
 	if runtime.GOOS == "darwin" && !isMobile && mygo.NotificationsSupported() {
 		s.app.SetSystemNotifyProbe(macNotifyStatus, openMacNotifySettings)
+	} else if runtime.GOOS == "android" {
+		s.app.SetSystemNotifyProbe(androidNotifyStatus, openAndroidNotifySettings)
+		s.app.askSystemNotifyPermissionAtStart()
 	}
 	if !isMobile {
 		s.app.SetAuxWindowHook(func() {

@@ -3,7 +3,9 @@ package nativeui
 import (
 	"fmt"
 	"net/mail"
+	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -151,8 +153,22 @@ func (a *App) pillTabs(key string, selected *int, labels []string, fillWidth, wr
 	})
 }
 
+// phoneLayoutShown is set while the app shows its phone layout (App.isPhone), for the shared
+// controls that are drawn without the App: their touch targets grow to 44 points then.
+var phoneLayoutShown atomic.Bool
+
+func phoneTouchTargets() bool {
+	return runtime.GOOS == "android" || phoneLayoutShown.Load()
+}
+
 func iconBtn(key string, svg *ui.SVG, tooltip string, fg style.Color, active bool) ui.Element {
-	btnAttrs := []style.Attr{style.Padding(6, 7), style.Align(style.Center), style.Justify(style.Center)}
+	phone := phoneTouchTargets()
+	btnAttrs := []style.Attr{style.Align(style.Center), style.Justify(style.Center)}
+	if phone {
+		btnAttrs = append(btnAttrs, style.MinWidth(44), style.MinHeight(44), style.Padding(10))
+	} else {
+		btnAttrs = append(btnAttrs, style.Padding(6, 7))
+	}
 	if active {
 		btnAttrs = append(btnAttrs, style.Background(withAlpha(style.Palette.Accent, 0.16)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Accent, 0.45)))
 		if !fg.IsSet() {
@@ -167,7 +183,11 @@ func iconBtn(key string, svg *ui.SVG, tooltip string, fg style.Color, active boo
 		b.Tooltip(tooltip)
 	}
 	b.Children(func() {
-		icAttrs := []style.Attr{style.Width(15), style.Height(15)}
+		iconSz := float32(15)
+		if phone {
+			iconSz = 18
+		}
+		icAttrs := []style.Attr{style.Width(iconSz), style.Height(iconSz)}
 		if fg.IsSet() {
 			icAttrs = append(icAttrs, style.TextColor(fg))
 		}

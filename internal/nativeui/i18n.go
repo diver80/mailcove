@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/egoist/mygo"
 )
 
 type langChoiceItem struct {
@@ -24,45 +26,94 @@ var uiLangChoices = []langChoiceItem{
 var (
 	sysLangOnce   sync.Once
 	cachedSysLang string
+
+	// preferredLanguagesFn returns the system's languages, most preferred first, where no
+	// environment variable tells them: Android and Windows (mygo). Tests replace it.
+	preferredLanguagesFn = func() (langs []string) {
+		if runtime.GOOS != "android" && runtime.GOOS != "windows" {
+			return nil
+		}
+		defer func() {
+			if recover() != nil {
+				langs = nil
+			}
+		}()
+		return mygo.App.PreferredLanguages()
+	}
 )
 
-func detectSystemLang() string {
-	sysLangOnce.Do(func() {
-		for _, env := range []string{"MAILCOVE_LANG", "MAILDIVER_LANG", "OMATHUNDER_LANG", "LC_ALL", "LC_MESSAGES", "LANG"} {
-			v := strings.ToLower(strings.TrimSpace(os.Getenv(env)))
-			if v == "" || v == "c" || strings.HasPrefix(v, "c.") || v == "posix" {
-				continue
-			}
-			if strings.HasPrefix(v, "de") {
-				cachedSysLang = "de"
-				return
-			}
-			if strings.HasPrefix(v, "en") {
-				cachedSysLang = "en"
-				return
+func matchSupportedLang(tag string) string {
+	v := strings.ToLower(strings.TrimSpace(tag))
+	if v == "" || v == "c" || strings.HasPrefix(v, "c.") || v == "posix" {
+		return ""
+	}
+	if v == "de" || strings.HasPrefix(v, "de-") || strings.HasPrefix(v, "de_") {
+		return "de"
+	}
+	if v == "en" || strings.HasPrefix(v, "en-") || strings.HasPrefix(v, "en_") {
+		return "en"
+	}
+	return ""
+}
+
+func macAppleLanguages() []string {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	out, err := exec.Command("defaults", "read", "-g", "AppleLanguages").Output()
+	if err != nil {
+		return nil
+	}
+	var langs []string
+	for _, line := range strings.Split(string(out), "\n") {
+		trimmed := strings.Trim(strings.TrimSpace(line), `(", `)
+		if trimmed == "" || trimmed == ")" {
+			continue
+		}
+		langs = append(langs, trimmed)
+	}
+	return langs
+}
+
+// detectSystemLangFrom picks the UI language: the first of the environment variables that names
+// German or English, else the first of them among the system's preferred languages (Android,
+// Windows: preferred; macOS: macDefaults), else English.
+func detectSystemLangFrom(getenv func(string) string, preferred func() []string, macDefaults func() []string) string {
+	for _, env := range []string{"MAILCOVE_LANG", "MAILDIVER_LANG", "OMATHUNDER_LANG", "LC_ALL", "LC_MESSAGES", "LANG"} {
+		if lang := matchSupportedLang(getenv(env)); lang != "" {
+			return lang
+		}
+	}
+	if raw := strings.TrimSpace(getenv("LANGUAGE")); raw != "" {
+		for _, part := range strings.Split(raw, ":") {
+			if lang := matchSupportedLang(part); lang != "" {
+				return lang
 			}
 		}
-		if runtime.GOOS == "darwin" {
-			if out, err := exec.Command("defaults", "read", "-g", "AppleLanguages").Output(); err == nil {
-				s := strings.ToLower(string(out))
-				for _, line := range strings.Split(s, "\n") {
-					trimmed := strings.Trim(strings.TrimSpace(line), `(", `)
-					if trimmed == "" || trimmed == ")" {
-						continue
-					}
-					if strings.HasPrefix(trimmed, "de") {
-						cachedSysLang = "de"
-						return
-					}
-					if strings.HasPrefix(trimmed, "en") {
-						cachedSysLang = "en"
-						return
-					}
-					break
+	}
+	for _, list := range []func() []string{preferred, macDefaults} {
+		if list == nil {
+			continue
+		}
+		if tags := list(); len(tags) > 0 {
+			// As the systems pick an app's language: the first preferred one it has (a French
+			// system listing German second shows German), else English.
+			for _, tag := range tags {
+				if lang := matchSupportedLang(tag); lang != "" {
+					return lang
 				}
 			}
+			return "en"
 		}
-		cachedSysLang = "en"
+	}
+	return "en"
+}
+
+// detectSystemLang returns the system's UI language, worked out once. Run calls it on the main
+// goroutine before the app runs, as mygo answers PreferredLanguages on the main thread then.
+func detectSystemLang() string {
+	sysLangOnce.Do(func() {
+		cachedSysLang = detectSystemLangFrom(os.Getenv, preferredLanguagesFn, macAppleLanguages)
 	})
 	return cachedSysLang
 }

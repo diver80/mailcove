@@ -75,14 +75,22 @@ type phoneUI struct {
 
 // isPhone reports whether the window shows the phone layout.
 func (a *App) isPhone() bool {
-	return runtime.GOOS == "android" || (a.winW > 0 && a.winW < phoneMaxWidth)
+	phone := runtime.GOOS == "android" || (a.winW > 0 && a.winW < phoneMaxWidth)
+	if phoneLayoutShown.Load() != phone {
+		phoneLayoutShown.Store(phone) // for iconBtn's touch targets
+	}
+	return phone
 }
 
-// modalW is a dialog's width: w on desktops, the screen's full width on phones, whose dialogs
+// modalW is a dialog's width: w on desktops, the screen's safe width on phones, whose dialogs
 // (App.modal) have no margins of their own – the panel's padding keeps the content off the edges.
 func (a *App) modalW(w float32) float32 {
 	if a.isPhone() && a.winW > 0 {
-		return max(a.winW, 200)
+		var sa ui.Insets
+		if c := ui.Current(); c != nil {
+			sa = c.SafeArea().Peek()
+		}
+		return max(a.winW-sa.Left-sa.Right, 200)
 	}
 	if a.winW > 0 && a.winW-80 < w {
 		return max(a.winW-80, 200)
@@ -91,14 +99,14 @@ func (a *App) modalW(w float32) float32 {
 }
 
 // modalH is a dialog's greatest height: h on desktops, at most the screen within the system
-// bars on phones.
+// bars and keyboard on phones.
 func (a *App) modalH(h float32) float32 {
 	c := ui.Current()
 	if !a.isPhone() || a.winH <= 0 {
 		return h
 	}
 	sa := c.SafeArea().Peek()
-	return max(min(h, a.winH-sa.Top-sa.Bottom), 200)
+	return max(min(h, a.winH-sa.Top-sa.Bottom), 120)
 }
 
 // modal shows a dialog centered over a dimmed backdrop. Every caller renders its own styled
@@ -136,10 +144,26 @@ func (a *App) modal(open *bool, fn func(), onClose ...func()) {
 		return
 	}
 	ui.DialogBase(openSig, func(back, panel ui.Element) {
-		sa := c.SafeArea().Peek()
-		sz := c.Size().Peek()
-		back.Style(s.Background(s.RGBA(0, 0, 0, 0.4)), s.Padding(sa.Top, 0, sa.Bottom, 0))
-		panel.Style(s.MaxWidth(a.winW), s.MaxHeight(max(sz.Height-sa.Top-sa.Bottom, 200)))
+		safe := c.SafeArea()
+		size := c.Size()
+		// SafeArea reactively includes Android/iOS system bars, display cutouts (left/right in
+		// landscape) and the soft keyboard (IME) bottom inset. Keeping backdrop padding and panel
+		// bounds reactive with Overflow(Scroll) lets mygo's setInsets revealFocus scroll focused
+		// inputs into view above the keyboard even in modals without an inner ScrollView.
+		back.Style(s.Dynamic(func() s.Attr {
+			sa := safe.Get()
+			return s.Of(
+				s.Background(s.RGBA(0, 0, 0, 0.4)),
+				s.Padding(sa.Top, sa.Right, sa.Bottom, sa.Left),
+			)
+		}))
+		panel.Style(s.Dynamic(func() s.Attr {
+			sa := safe.Get()
+			sz := size.Get()
+			maxW := max(sz.Width-sa.Left-sa.Right, 200)
+			maxH := max(sz.Height-sa.Top-sa.Bottom, 120)
+			return s.Of(s.MaxWidth(maxW), s.MaxHeight(maxH), s.Overflow(s.Scroll))
+		}))
 		fn()
 	})
 }
@@ -254,7 +278,7 @@ func (a *App) renderPhoneUndoBars() {
 					a.PerformUndo(context.Background())
 				}
 			})
-			iconBtn("ph-undo-x", iconX, a.tr("Schließen", "Close"), s.Palette.TextMuted, false).Style(s.Padding(4, 6)).OnClick(func() {
+			phoneIconButton(iconX, a.tr("Schließen", "Close"), s.Palette.TextMuted).Key("ph-undo-x").OnClick(func() {
 				a.undo = nil
 				a.notifyUI()
 			})
@@ -270,7 +294,7 @@ func (a *App) phoneBar(title string, back bool, trailing func()) {
 		Background: s.Palette.Surface,
 		Leading: func() {
 			if back {
-				b := ui.ButtonBase().Key("ph-back").Style(s.Padding(10), s.Radius(20)).Label(a.tr("Zurück", "Back"))
+				b := ui.ButtonBase().Key("ph-back").Style(s.MinWidth(44), s.MinHeight(44), s.Padding(10), s.Radius(22), s.Align(s.Center), s.Justify(s.Center)).Label(a.tr("Zurück", "Back"))
 				b.Children(func() { ui.Icon(iconChevronLt).Style(s.Width(22), s.Height(22)) })
 				b.OnClick(func() {
 					a.phoneRouter().Back()
@@ -283,9 +307,9 @@ func (a *App) phoneBar(title string, back bool, trailing func()) {
 	ui.Divider()
 }
 
-// phoneIconButton is an icon a finger can tap (44 points).
+// phoneIconButton is an icon a finger can tap (at least 44×44 points).
 func phoneIconButton(svg *ui.SVG, label string, fg s.Color) ui.Element {
-	b := ui.ButtonBase().Style(s.Padding(11), s.Radius(22)).Label(label)
+	b := ui.ButtonBase().Style(s.MinWidth(44), s.MinHeight(44), s.Padding(11), s.Radius(22), s.Align(s.Center), s.Justify(s.Center)).Label(label)
 	b.Children(func() {
 		ic := ui.Icon(svg).Style(s.Width(21), s.Height(21))
 		if fg.IsSet() {
