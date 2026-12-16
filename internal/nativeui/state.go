@@ -3712,10 +3712,20 @@ func (a *App) OpenComposeFromDraft(msg *backend.MessageDetail) {
 	blockRemote := !a.readerRemoteImagesAllowedForMsg(msg)
 	if strings.TrimSpace(msg.BodyHtml) != "" {
 		a.composeBodyHTML = SanitizeEmailHTML(msg.BodyHtml, nil, blockRemote)
+		if !a.composeWYSIWYGAvailable() {
+			// Without the HTML editor (phone, Linux without WebKitGTK 6.0) the text area would
+			// save and send BodyText alone, losing formatting and images: an HTML draft opens in
+			// Markdown mode, whose text keeps the formatting and references the images, and
+			// whose signature, quote and forwarded mail stay HTML.
+			a.composeMD = true
+		}
 	} else {
 		a.composeBodyHTML = buildComposeEditorInitialHTML(body, "", "", "", nil, "")
 	}
 	a.composeEditorGen++
+	if a.composeMD {
+		a.syncComposeMarkdownSession()
+	}
 	if strings.Contains(strings.ToLower(msg.BodyHtml), "cid:") {
 		a.loadInlineImagesForCompose(msg.ID, msg.BodyHtml, "", "", false, blockRemote, a.composeEditorGen)
 	}
@@ -4084,9 +4094,13 @@ func (a *App) loadInlineImagesForCompose(msgID, rawHTML, fwdMeta, sigBlock strin
 				return
 			}
 			a.syncComposeMarkdownSession() // the opener's text first, then keep it
+			// A draft in Markdown mode whose text is still the draft's own: made again from the
+			// HTML with its images, so they become ![…](inline:N) references and go out.
+			userHTML, _ := splitComposeEditorHTML(a.composeBodyHTML)
+			redo := a.composeMD && fwdMeta == "" && a.composeBody == editorHTMLToComposeMarkdown(userHTML)
 			a.composeBodyHTML = updatedHTML
 			a.composeEditorGen++
-			if a.composeMD {
+			if a.composeMD && !redo {
 				// Only the forwarded tail gained its images: keep the Markdown typed meanwhile.
 				a.markComposeMarkdownSynced()
 			}

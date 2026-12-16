@@ -286,7 +286,7 @@ func (a *App) restoreComposeFromBackup(b composeDraftBackup) {
 	a.composeCryptoTech = b.CryptoTech
 	a.composeReplyEncrypted = b.ReplyEncrypted
 	a.composeHasDecrypted = b.HasDecrypted
-	a.composeMD = b.Markdown && a.composeWYSIWYGAvailable()
+	a.composeMD = b.Markdown // also without the editor: an HTML draft edited as Markdown (OpenComposeFromDraft)
 	a.composeEditorDirty = true
 	a.composeDirtyAt = time.Now()
 	// Mark baseline distinct from current snapshot so closing asks before discarding unsent mail.
