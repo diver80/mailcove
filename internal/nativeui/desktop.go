@@ -36,6 +36,11 @@ type desktopShell struct {
 	appIcon         []byte
 	flyBlurAt       time.Time
 	mu              sync.Mutex
+	// lastLaunchURL and lastLaunchAt drop a link that reaches the app twice: a second instance's
+	// command line comes to OnSecondInstance, and its links of a registered scheme to OnOpenURL
+	// too (main thread).
+	lastLaunchURL string
+	lastLaunchAt  time.Time
 }
 
 // linuxUsesWayland reports whether GTK will pick its Wayland backend given the environment.
@@ -53,10 +58,12 @@ func configureLinuxRuntimeEnv(goos string, getenv func(string) string, setenv fu
 	if goos != "linux" {
 		return
 	}
-	// GTK 3's GtkGLArea on Wayland compositors (e.g. Hyprland/Omarchy) can render a pitch-black
-	// surface even when OpenGL draws without errors. Defaulting to mygo's incremental Cairo
-	// renderer keeps crisp native Wayland scaling & input; users can opt in with MYGO_GPU=1
-	// or run under XWayland via GDK_BACKEND=x11.
+	// mygo 1.0 (beta.13) runs on GTK 4 and loads WebKitGTK 6.0 only for web views. On Wayland
+	// compositors (e.g. Hyprland/Omarchy) MailCove keeps to the CPU by default: MYGO_GPU=0 has
+	// mygo's native UI draw without its Vulkan renderer and GTK 4 use GSK's Cairo renderer with
+	// GL and Vulkan off (mygo internal/linux/gpu.go), which draws what changed and avoids the GPU
+	// drivers' compositing differences between compositors. MYGO_GPU=1 opts into the GPU,
+	// GDK_BACKEND=x11 into XWayland; a renderer chosen with GSK_RENDERER is kept.
 	if getenv("MYGO_GPU") == "" && linuxUsesWayland(getenv) {
 		_ = setenv("MYGO_GPU", "0")
 	}
@@ -66,6 +73,61 @@ func configureLinuxRuntimeEnv(goos string, getenv func(string) string, setenv fu
 	}
 }
 
+// launchURLRepeated reports whether rawURL is the link handled just before (main thread).
+func (s *desktopShell) launchURLRepeated(rawURL string, now time.Time) bool {
+	if rawURL == s.lastLaunchURL && now.Sub(s.lastLaunchAt) < 3*time.Second {
+		return true
+	}
+	s.lastLaunchURL, s.lastLaunchAt = rawURL, now
+	return false
+}
+
+// handleLaunchURL opens a mailcove-pair:// or mailto: link from OnOpenURL or a second instance's
+// command line, keeping it for the main window when that does not exist yet. It reports whether
+// rawURL is such a link.
+func (s *desktopShell) handleLaunchURL(rawURL string) bool {
+	pairing := isPairingLink(rawURL)
+	if !pairing && !(len(rawURL) >= 7 && strings.EqualFold(rawURL[:7], "mailto:")) {
+		return false
+	}
+	if s.launchURLRepeated(rawURL, time.Now()) {
+		return true
+	}
+	u := rawURL
+	if pairing {
+		// A transfer link tapped on the phone: ask before importing anything.
+		if s.mainWin == nil {
+			s.app.pairLinkURI = u
+			return true
+		}
+		s.app.emitUpdate(func() {
+			s.showMain()
+			s.app.OfferPairingLink(u)
+		})
+		return true
+	}
+	if s.mainWin == nil {
+		s.app.pendingMailto = u
+		return true
+	}
+	s.app.emitUpdate(func() {
+		s.showMain()
+		s.app.OpenComposeFromMailto(u)
+	})
+	return true
+}
+
+// handleSecondInstanceArgs takes the command line of a later launch (desktops): its first
+// mailto: or mailcove-pair:// link opens, else the main window comes to the front.
+func (s *desktopShell) handleSecondInstanceArgs(args []string) {
+	for _, arg := range args {
+		if s.handleLaunchURL(arg) {
+			return
+		}
+	}
+	s.app.emitUpdate(func() { s.showMain() })
+}
+
 // Run starts the native mygo desktop UI (main window, menu bar status widget, and native notifications).
 func Run(ctx context.Context, opts Options) error {
 	configureLinuxRuntimeEnv(runtime.GOOS, os.Getenv, os.Setenv)
@@ -73,9 +135,14 @@ func Run(ctx context.Context, opts Options) error {
 	if isMobileOS() {
 		mailengine.BrowserOpener = mygo.Shell.OpenExternal
 	}
-	if runtime.GOOS == "linux" {
-		_ = mygo.App.RequestSingleInstanceLock()
+	// Normally taken already, before the engine started (SetupPlatformSecrets); asking again is
+	// cheap and covers callers that start here.
+	if !ensureSingleInstance(runtime.GOOS, requestSingleInstanceLock, nil) {
+		return nil
 	}
+	// The system language first, here on the main goroutine before the app runs: later, off the
+	// main thread, asking mygo would wait for the main thread.
+	detectSystemLang()
 
 	app := NewApp(opts)
 	app.onConfirmQuit = mygo.App.Quit
@@ -122,41 +189,10 @@ func Run(ctx context.Context, opts Options) error {
 		})
 	})
 	mygo.App.OnOpenURL(func(rawURL string) {
-		if isPairingLink(rawURL) {
-			// A transfer link tapped on the phone: ask before importing anything.
-			if s.mainWin == nil {
-				app.pairLinkURI = rawURL
-				return
-			}
-			app.emitUpdate(func() {
-				s.showMain()
-				app.OfferPairingLink(rawURL)
-			})
-			return
-		}
-		if len(rawURL) >= 7 && strings.EqualFold(rawURL[:7], "mailto:") {
-			if s.mainWin == nil {
-				app.pendingMailto = rawURL
-				return
-			}
-			app.emitUpdate(func() {
-				s.showMain()
-				app.OpenComposeFromMailto(rawURL)
-			})
-		}
+		s.handleLaunchURL(rawURL)
 	})
 	mygo.App.OnSecondInstance(func(args []string, _ string) {
-		for _, arg := range args {
-			if len(arg) >= 7 && strings.EqualFold(arg[:7], "mailto:") {
-				u := arg
-				app.emitUpdate(func() {
-					s.showMain()
-					app.OpenComposeFromMailto(u)
-				})
-				return
-			}
-		}
-		app.emitUpdate(func() { s.showMain() })
+		s.handleSecondInstanceArgs(args)
 	})
 
 	mygo.App.WhenReady(func() {
@@ -245,6 +281,9 @@ func (s *desktopShell) ready(opts Options) {
 	)
 	if runtime.GOOS == "darwin" && !isMobile && mygo.NotificationsSupported() {
 		s.app.SetSystemNotifyProbe(macNotifyStatus, openMacNotifySettings)
+	} else if runtime.GOOS == "android" {
+		s.app.SetSystemNotifyProbe(androidNotifyStatus, openAndroidNotifySettings)
+		s.app.askSystemNotifyPermissionAtStart()
 	}
 	if !isMobile {
 		s.app.SetAuxWindowHook(func() {
@@ -287,8 +326,8 @@ func (s *desktopShell) ready(opts Options) {
 		s.printHTMLDocument(title, htmlDoc)
 	})
 	// On Linux, avoid calling mygo.WebViewAvailable() eagerly at startup because it dlopens
-	// WebKitGTK/JavaScriptCore (~75 shared libraries) before any WebView is opened. Hosts probe
-	// availability lazily on first use and fall back cleanly when webkit2gtk-4.1 is absent.
+	// WebKitGTK 6.0 / JavaScriptCore (~75 shared libraries) before any WebView is opened. Hosts
+	// probe availability lazily on first use and fall back cleanly when webkitgtk-6.0 is absent.
 	if !isMobile && (runtime.GOOS == "linux" || mygo.WebViewAvailable()) {
 		previewHost := newMygoPreviewHost(s.mainWin, s.app)
 		s.app.SetWebPreviewHost(previewHost)
@@ -1135,6 +1174,38 @@ func newMygoComposeHost(winFn func() *mygo.Window, app *App) *mygoComposeHost {
 	return &mygoComposeHost{winFn: winFn, app: app}
 }
 
+// webViewAvailable is mygo.WebViewAvailable (tests replace it).
+var webViewAvailable = mygo.WebViewAvailable
+
+// Available reports whether the host can show the editor: false once a WebView could not be made
+// (on Linux, where WebKitGTK 6.0 is optional, the first call probes for it), so compose offers no
+// HTML/Markdown switch there and keeps the typed text in its text area.
+func (h *mygoComposeHost) Available() bool {
+	if h == nil {
+		return false
+	}
+	h.mu.Lock()
+	unavailable, hasWV := h.unavailable, h.wv != nil && !h.wv.IsDestroyed()
+	h.mu.Unlock()
+	if unavailable {
+		return false
+	}
+	if hasWV {
+		return true
+	}
+	if !webViewAvailable() {
+		h.markUnavailable()
+		return false
+	}
+	return true
+}
+
+func (h *mygoComposeHost) markUnavailable() {
+	h.mu.Lock()
+	h.unavailable = true
+	h.mu.Unlock()
+}
+
 func (h *mygoComposeHost) Ensure() error {
 	targetWin := h.winFn()
 	if targetWin == nil || targetWin.IsDestroyed() {
@@ -1158,15 +1229,14 @@ func (h *mygoComposeHost) Ensure() error {
 		oldWV.Destroy()
 	}
 
-	if !mygo.WebViewAvailable() {
-		h.mu.Lock()
-		h.unavailable = true
-		h.mu.Unlock()
+	if !webViewAvailable() {
+		h.markUnavailable()
 		return fmt.Errorf("webview unavailable")
 	}
 
 	wv, err := h.newEditorWebView(targetWin)
 	if err != nil {
+		h.markUnavailable()
 		return err
 	}
 
@@ -1201,16 +1271,15 @@ func (h *mygoComposeHost) Prewarm(win *mygo.Window, doc, bg string) error {
 	if oldWV != nil && !oldWV.IsDestroyed() {
 		oldWV.Destroy()
 	}
-	if !mygo.WebViewAvailable() {
-		h.mu.Lock()
-		h.unavailable = true
-		h.mu.Unlock()
+	if !webViewAvailable() {
+		h.markUnavailable()
 		return fmt.Errorf("webview unavailable")
 	}
 	wv, err := h.newEditorWebView(win)
 	if err != nil {
 		h.mu.Lock()
 		h.win = nil
+		h.unavailable = true
 		h.mu.Unlock()
 		return err
 	}

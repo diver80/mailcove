@@ -3,12 +3,8 @@
 package secretstore
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
-	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -70,28 +66,8 @@ func dpapiUnprotect(cipher []byte) ([]byte, error) {
 // AES-256-GCM sealed store so stored secrets are bound to the Windows user login.
 func newPlatformSecretStore(_ string, sealedPath, plainPath string) Store {
 	keyPath := filepath.Join(filepath.Dir(sealedPath), "master.dpapi")
-	return NewSealedFileStore(sealedPath, func() ([]byte, error) {
-		if raw, err := os.ReadFile(keyPath); err == nil {
-			if plain, derr := dpapiUnprotect(raw); derr == nil {
-				if k, herr := hex.DecodeString(strings.TrimSpace(string(plain))); herr == nil && len(k) == 32 {
-					return k, nil
-				}
-			}
-		}
-		key := make([]byte, 32)
-		if _, err := rand.Read(key); err != nil {
-			return nil, err
-		}
-		enc, err := dpapiProtect([]byte(hex.EncodeToString(key)))
-		if err != nil {
-			return nil, err
-		}
-		if err := os.MkdirAll(filepath.Dir(keyPath), 0o700); err != nil {
-			return nil, err
-		}
-		if err := os.WriteFile(keyPath, enc, 0o600); err != nil {
-			return nil, err
-		}
-		return key, nil
-	}, plainPath)
+	return newWindowsSecretStoreWithDPAPI(keyPath, sealedPath, plainPath, dpapiOps{
+		Protect:   dpapiProtect,
+		Unprotect: dpapiUnprotect,
+	})
 }
