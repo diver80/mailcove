@@ -243,8 +243,8 @@ func (a *App) renderPairLinkModal() {
 				ui.Text(a.tr("Konten vom Computer übernehmen?", "Transfer accounts from computer?")).Style(style.FontSize(15), style.FontWeight(style.Bold), style.Grow(1))
 			})
 			ui.Text(a.tr(
-				"Dieser Link holt Konten, Passwörter und Einstellungen verschlüsselt von einem Computer im selben WLAN. Bestätige nur, wenn du die Übertragung gerade selbst gestartet hast.",
-				"This link fetches accounts, passwords and settings, encrypted, from a computer on the same Wi-Fi. Only confirm if you just started the transfer yourself.",
+				"Dieser Link fügt neue Konten, Zugangsdaten und Einstellungen verschlüsselt von einem Computer im selben WLAN hinzu. Bestehende Konten, Passwörter, S/MIME-/PGP-Schlüssel und lokale KI-Konfigurationen werden nicht überschrieben. Bestätige nur, wenn du die Übertragung gerade selbst gestartet hast.",
+				"This link adds new accounts, credentials, and settings, encrypted, from a computer on the same Wi-Fi. Existing accounts, passwords, S/MIME/PGP keys, and local AI configurations are never overwritten. Only confirm if you just started the transfer yourself.",
 			)).Style(style.FontSize(12.5))
 			if host != "" {
 				ui.Text(a.tr("Computer: ", "Computer: ")+host).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))

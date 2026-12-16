@@ -2271,9 +2271,10 @@ func (a *App) renderDirectRulesTab() {
 
 // --- Everyday Mail Actions (Attachments, .ics Invites, Spam, Folders, Empty Trash) ---
 
-// DownloadAndOpenAttachment extracts an attachment into ~/Downloads and opens safe file types with the OS default handler.
-// Executable/script/active web attachments are saved to ~/Downloads only without auto-launching them.
-// On phones the engine's copy lies in the app's private cache: safe types open from there, risky
+// DownloadAndOpenAttachment extracts an attachment into ~/Downloads and opens allowlisted safe
+// file types with the OS default handler. All other types are saved to ~/Downloads and revealed in
+// the file manager without auto-launching them.
+// On phones the engine's copy lies in the app's private cache: safe types open from there, non-allowlisted
 // ones (and those no app opens) go where the user picks in the system's save dialog.
 func (a *App) DownloadAndOpenAttachment(ctx context.Context, msgID, partName, filename string) {
 	dc := a.opts.Direct
@@ -2288,10 +2289,14 @@ func (a *App) DownloadAndOpenAttachment(ctx context.Context, msgID, partName, fi
 		savedPath, err := dc.SaveAttachmentToDownloads(c, msgID, partName, filename)
 		risky := false
 		var openErr error
+		var revealErr error
 		if err == nil {
+			// Decide risk strictly on the final sanitized filename written to disk.
 			risky = isRiskyAttachmentExt(savedPath)
 			if !risky {
-				openErr = openLocalFile(savedPath)
+				openErr = openLocalFileFn(savedPath)
+			} else if saveCopy == nil && !isMobileOS() {
+				revealErr = revealLocalFileFn(savedPath)
 			}
 		}
 		if err == nil && saveCopy != nil && (risky || openErr != nil) {
@@ -2305,7 +2310,11 @@ func (a *App) DownloadAndOpenAttachment(ctx context.Context, msgID, partName, fi
 				return
 			}
 			if risky {
-				a.toast(a.trf("Nur in Downloads gespeichert (nicht automatisch gestartet): %s", "Saved to Downloads only (not auto-opened for safety): %s", filepath.Base(savedPath)), "warning")
+				if revealErr == nil {
+					a.toast(a.trf("In Downloads gespeichert & angezeigt (nicht automatisch geöffnet): %s", "Saved & revealed in Downloads (not auto-opened for safety): %s", filepath.Base(savedPath)), "warning")
+				} else {
+					a.toast(a.trf("Nur in Downloads gespeichert (nicht automatisch geöffnet): %s", "Saved to Downloads only (not auto-opened for safety): %s", filepath.Base(savedPath)), "warning")
+				}
 				return
 			}
 			if openErr != nil {
@@ -2322,7 +2331,7 @@ func (a *App) DownloadAndOpenAttachment(ctx context.Context, msgID, partName, fi
 }
 
 // SaveAttachmentCopy lets the user pick where an attachment goes (phones; UI thread). Desktops
-// save into ~/Downloads and open it, as DownloadAndOpenAttachment does.
+// save into ~/Downloads and open safe types (or reveal others), as DownloadAndOpenAttachment does.
 func (a *App) SaveAttachmentCopy(ctx context.Context, msgID, partName, filename string) {
 	dc := a.opts.Direct
 	saveCopy := a.onSaveCopy
@@ -2346,12 +2355,15 @@ func (a *App) SaveAttachmentCopy(ctx context.Context, msgID, partName, filename 
 	}()
 }
 
-// savedName is the file name the save dialog suggests.
+// savedName is the sanitized file name the save dialog suggests.
 func savedName(filename, savedPath string) string {
+	if n := filepath.Base(strings.TrimSpace(savedPath)); n != "" && n != "." && n != string(filepath.Separator) {
+		return n
+	}
 	if n := filepath.Base(strings.TrimSpace(filename)); n != "" && n != "." && n != string(filepath.Separator) {
 		return n
 	}
-	return filepath.Base(savedPath)
+	return "attachment.bin"
 }
 
 // toastSavedCopy reports the result of the system's save dialog (UI thread).
@@ -2397,17 +2409,43 @@ func (a *App) SaveSelectedMessageEML(ctx context.Context) {
 	}()
 }
 
-// isRiskyAttachmentExt returns true for executable, script, installer, or active HTML/SVG attachments
-// that should never be auto-launched directly upon download.
+// safeAutoOpenAttachmentExts is the strict allowlist of passive document, image, text, and
+// media extensions that may be auto-opened with the OS default handler upon download.
+// Every other file type (executables, scripts, installers, disk images, archives, shortcuts,
+// macro-enabled office files, active HTML/SVG, etc.) is saved and revealed in the file manager only.
+var safeAutoOpenAttachmentExts = map[string]bool{
+	// Documents & plain text
+	".pdf": true,
+	".txt": true, ".csv": true, ".md": true, ".rtf": true,
+	// Calendar, contacts, email
+	".ics": true, ".vcf": true, ".eml": true,
+	// Macro-free office formats
+	".docx": true, ".xlsx": true, ".pptx": true,
+	".odt": true, ".ods": true, ".odp": true,
+	// Common raster images (SVG intentionally excluded)
+	".png": true, ".jpg": true, ".jpeg": true, ".gif": true,
+	".webp": true, ".bmp": true, ".tif": true, ".tiff": true,
+	".heic": true, ".avif": true,
+	// Common audio & video
+	".mp3": true, ".m4a": true, ".wav": true, ".ogg": true,
+	".mp4": true, ".mov": true, ".webm": true,
+}
+
+// isRiskyAttachmentExt returns true for any attachment not on the strict safe-to-auto-open allowlist.
 func isRiskyAttachmentExt(path string) bool {
-	ext := strings.ToLower(filepath.Ext(strings.TrimSpace(path)))
-	switch ext {
-	case ".exe", ".bat", ".cmd", ".com", ".msi", ".ps1", ".psm1", ".sh", ".command",
-		".app", ".pkg", ".dmg", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta",
-		".scr", ".pif", ".jar", ".lnk", ".reg", ".html", ".htm", ".svg", ".xhtml":
+	if path == "" {
 		return true
 	}
-	return false
+	// Reject trailing dots or spaces (Windows silently strips them on open/execute).
+	if strings.HasSuffix(path, ".") || strings.HasSuffix(path, " ") {
+		return true
+	}
+	base := filepath.Base(strings.ReplaceAll(path, "\\", "/"))
+	if base == "" || base == "." || base == ".." || strings.HasSuffix(base, ".") || strings.HasSuffix(base, " ") {
+		return true
+	}
+	ext := strings.ToLower(filepath.Ext(base))
+	return !safeAutoOpenAttachmentExts[ext]
 }
 
 // ImportMailICS imports an .ics calendar invitation embedded in a message into calendarID
@@ -2700,6 +2738,13 @@ func (a *App) EmptyAccountSpam(ctx context.Context, accountID string) {
 	}()
 }
 
+// openLocalFileFn and revealLocalFileFn are replaceable in tests to assert OS file actions
+// without spawning Finder/Explorer/xdg-open.
+var (
+	openLocalFileFn   = openLocalFile
+	revealLocalFileFn = revealLocalFile
+)
+
 func openLocalFile(path string) error {
 	if isMobileOS() {
 		return mygo.Shell.OpenPath(path)
@@ -2712,6 +2757,27 @@ func openLocalFile(path string) error {
 		cmd = exec.Command("rundll32", "shell32.dll,ShellExec_RunDLL", path)
 	default:
 		cmd = exec.Command("xdg-open", path)
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
+}
+
+// revealLocalFile shows path in the system file manager without executing or opening it.
+func revealLocalFile(path string) error {
+	if isMobileOS() {
+		return nil
+	}
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", "-R", path)
+	case "windows":
+		cmd = exec.Command("explorer.exe", "/select,"+path)
+	default:
+		cmd = exec.Command("xdg-open", filepath.Dir(path))
 	}
 	if err := cmd.Start(); err != nil {
 		return err
