@@ -152,6 +152,10 @@ func (a *parityApp) phoneTester() *ui.Tester {
 			a.winW, a.winH = 380, 760
 			a.renderPhone()
 		})
+		// As renderPhoneShell: the app's dialogs sit over the phone screens.
+		ui.DynamicOn(func() uint64 { return a.revSignal().Get() }, func(_ uint64) {
+			a.renderDialogs()
+		})
 	}, 380, 760)
 }
 
@@ -291,6 +295,7 @@ func TestPhoneAssistantAndBriefing(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "test-key")
 	app := newParityApp(t, nil, func(cfg *config.Config) {
 		cfg.AI.Agent = config.ProviderConfig{Backend: "openai", Model: "gpt-4o-mini", Endpoint: srv.URL + "/v1"}
+		cfg.AI.CloudConsentProviders = []string{"openai"}
 	})
 	app.engineReady = true
 	tt := app.phoneTester()
@@ -401,6 +406,9 @@ func TestPhoneFolderLongPressRenamesAndDeletes(t *testing.T) {
 	}
 	if !tt.HasText("Ordner „Projekte“ löschen?") {
 		t.Fatalf("no confirmation: %v", tt.Texts())
+	}
+	if !tt.HasText("endgültig gelöscht") {
+		t.Fatalf("the dialog must say the deletion is permanent: %v", tt.Texts())
 	}
 	mustClick(t, tt, "Ordner löschen")
 	app.waitFor(t, "delete", func() bool { _, n := fd.counts(); return n == 1 })

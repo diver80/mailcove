@@ -2016,6 +2016,9 @@ func (a *App) RunInspectorAI(ctx context.Context, mode string) {
 		)
 		return
 	}
+	if !a.aiGate(a.agentBackend, func() { a.RunInspectorAI(ctx, mode) }) {
+		return
+	}
 	lang := a.uiLang()
 	aiBackend, model := a.agentBackend, a.agentModel
 	selectedBook := a.selectedContactBook

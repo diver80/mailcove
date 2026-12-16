@@ -70,7 +70,6 @@ type phoneUI struct {
 	bulkMore      bool // the selection bar's "More" sheet
 	folderRename  bool
 	folderNewName string
-	folderDelete  bool
 }
 
 // isPhone reports whether the window shows the phone layout.
@@ -431,6 +430,7 @@ func (a *App) renderPhoneMailboxes() {
 			ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.renderDirectOnboarding() })
 			return
 		}
+		a.renderAccountBanners(true)
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.networkOffline {
 			ui.Row().Key("ph-offline-bar").Style(s.Width(s.Fill), s.Padding(9, 16), s.Gap(8), s.Align(s.Center), s.Background(withAlpha(s.Palette.Warning, 0.14))).Children(func() {
@@ -591,15 +591,17 @@ func (a *App) renderPhoneMailboxes() {
 						}
 					})
 				}
-				mobile.Section(a.tr("KI", "AI"), func() {
-					a.phoneToolRow("ph-ai-chat", iconSparkles, s.Palette.Accent, a.tr("KI-Assistent", "AI Assistant"), func() {
-						a.phoneRouter().Push(phoneRouteAssistant)
+				if a.aiActionsVisible() {
+					mobile.Section(a.tr("KI", "AI"), func() {
+						a.phoneToolRow("ph-ai-chat", iconSparkles, s.Palette.Accent, a.tr("KI-Assistent", "AI Assistant"), func() {
+							a.phoneRouter().Push(phoneRouteAssistant)
+						})
+						a.phoneToolRow("ph-ai-brief", iconBookOpen, s.Palette.Accent, a.tr("Tagesbriefing", "Daily briefing"), func() {
+							a.OpenDayBriefing(context.Background())
+							a.phoneRouter().Push(phoneRouteAssistant)
+						})
 					})
-					a.phoneToolRow("ph-ai-brief", iconBookOpen, s.Palette.Accent, a.tr("Tagesbriefing", "Daily briefing"), func() {
-						a.OpenDayBriefing(context.Background())
-						a.phoneRouter().Push(phoneRouteAssistant)
-					})
-				})
+				}
 				mobile.Section(a.tr("Werkzeuge", "Tools"), func() {
 					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if a.cfg.Features.Triage {
@@ -690,17 +692,12 @@ func (a *App) renderPhoneFolderSheets() {
 			a.notifyUI()
 		}},
 		mobile.Action{Label: a.tr("Löschen…", "Delete…"), Destructive: true, OnTap: func() {
-			a.phone.folderDelete = true
+			// The same dialog as on the desktop: it names the number of mails that go with it.
+			a.phone.folderSheet = false
+			a.OpenDeleteFolderDialog(f)
 			a.notifyUI()
 		}},
 	)
-	mobile.ActionSheet(a.watchedBoolSig(&a.phone.folderDelete, true), mobile.ActionSheetOptions{
-		Title:   a.trf("Ordner „%s“ löschen?", "Delete folder “%s”?", name),
-		Message: a.tr("Der Ordner wird samt den Mails darin auf dem Server gelöscht.", "The folder and the emails in it are deleted on the server."),
-		Cancel:  a.tr("Abbrechen", "Cancel"),
-	}, mobile.Action{Label: a.tr("Ordner löschen", "Delete folder"), Destructive: true, OnTap: func() {
-		a.DeleteIMAPFolder(context.Background(), f.AccountID, f.ID)
-	}})
 	a.modal(&a.phone.folderRename, func() {
 		ui.Column().Key("ph-fold-rename").Style(s.Width(a.modalW(360)), s.Padding(18), s.Radius(12), s.Background(s.Palette.Surface), s.Gap(12)).Children(func() {
 			ui.Text(a.tr("Ordner umbenennen", "Rename folder")).Style(s.FontSize(16), s.FontWeight(s.Bold))
@@ -854,31 +851,17 @@ func (a *App) renderPhoneList() {
 						})
 					}
 					if trashAcc := a.currentTrashAccountID(); trashAcc != "" && !a.searchActive() && a.isDirectMode() && len(a.messages) > 0 && !a.readOnly {
-						// TODO(mygo 1.0): this handler changes a.direct.emptyTrashArmID, a.direct.emptyTrashArmAt, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 						// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
 						phoneIconButton(iconTrash, a.tr("Papierkorb leeren", "Empty Trash"), s.Palette.Danger).OnClick(func() {
 							defer a.notifyUI()
-							if a.direct.emptyTrashArmID == trashAcc && time.Since(a.direct.emptyTrashArmAt) < 5*time.Second {
-								a.EmptyAccountTrash(context.Background(), trashAcc)
-							} else {
-								a.direct.emptyTrashArmID = trashAcc
-								a.direct.emptyTrashArmAt = time.Now()
-								a.toast(a.tr("Nochmal tippen zum endgültigen Leeren", "Tap again to empty Trash"), "warning")
-							}
+							a.OpenEmptyFolderDialog(trashAcc, "trash")
 						})
 					}
 					if spamAcc := a.currentSpamAccountID(); spamAcc != "" && !a.searchActive() && a.isDirectMode() && len(a.messages) > 0 && !a.readOnly {
-						// TODO(mygo 1.0): this handler changes a.direct.emptySpamArmID, a.direct.emptySpamArmAt, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 						// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
 						phoneIconButton(iconTrash, a.tr("Spam leeren", "Empty Spam"), s.Palette.Danger).OnClick(func() {
 							defer a.notifyUI()
-							if a.direct.emptySpamArmID == spamAcc && time.Since(a.direct.emptySpamArmAt) < 5*time.Second {
-								a.EmptyAccountSpam(context.Background(), spamAcc)
-							} else {
-								a.direct.emptySpamArmID = spamAcc
-								a.direct.emptySpamArmAt = time.Now()
-								a.toast(a.tr("Nochmal tippen zum endgültigen Spam-Leeren", "Tap again to empty Spam"), "warning")
-							}
+							a.OpenEmptyFolderDialog(spamAcc, "spam")
 						})
 					}
 					phoneIconButton(iconSearch, a.tr("Suchen", "Search"), s.Color{}).OnClick(func() {
@@ -1326,11 +1309,13 @@ func (a *App) renderPhoneMail() {
 			}
 			// ✦ asks the AI Assistant about this mail (its context chip shows it), as the
 			// desktop's ✦ AI toggle.
-			phoneIconButton(iconSparkles, a.tr("KI-Assistent zu dieser Mail", "AI Assistant about this email"), s.Palette.Accent).OnClick(func() {
-				a.copilotDetachedID = ""
-				a.phoneRouter().Push(phoneRouteAssistant)
-				a.notifyUI()
-			})
+			if a.aiActionsVisible() {
+				phoneIconButton(iconSparkles, a.tr("KI-Assistent zu dieser Mail", "AI Assistant about this email"), s.Palette.Accent).OnClick(func() {
+					a.copilotDetachedID = ""
+					a.phoneRouter().Push(phoneRouteAssistant)
+					a.notifyUI()
+				})
+			}
 			phoneIconButton(iconDots, a.tr("Weitere Aktionen", "More actions"), s.Color{}).OnClick(func() {
 				a.phone.more = true
 				a.notifyUI()
@@ -1651,12 +1636,16 @@ func (a *App) renderPhoneMoreSheet(msg *backend.MessageDetail) {
 		mobile.Action{Label: a.tr("Unterhaltung teilen… (Claude, …)", "Share conversation… (Claude, …)"), OnTap: func() {
 			a.OpenConversationIn(context.Background(), msg, handoffShare)
 		}},
-		mobile.Action{Label: a.tr("KI: Zusammenfassen", "AI: Summarize"), OnTap: func() { a.RunInspectorAI(context.Background(), "summarize") }},
-		mobile.Action{Label: a.tr("KI: Übersetzen", "AI: Translate"), OnTap: func() { a.RunInspectorAI(context.Background(), "translate") }},
-		mobile.Action{Label: a.tr("KI: Antwort entwerfen", "AI: Draft reply"), OnTap: func() { a.RunInspectorAI(context.Background(), "draft_reply") }},
-		mobile.Action{Label: a.tr("KI: Termin erkennen", "AI: Find event"), OnTap: func() { a.RunInspectorAI(context.Background(), "extract_events") }},
-		mobile.Action{Label: a.tr("KI: Kontakte extrahieren", "AI: Extract contacts"), OnTap: func() { a.RunInspectorAI(context.Background(), "extract_contacts") }},
 	)
+	if a.aiActionsVisible() {
+		actions = append(actions,
+			mobile.Action{Label: a.tr("KI: Zusammenfassen", "AI: Summarize"), OnTap: func() { a.RunInspectorAI(context.Background(), "summarize") }},
+			mobile.Action{Label: a.tr("KI: Übersetzen", "AI: Translate"), OnTap: func() { a.RunInspectorAI(context.Background(), "translate") }},
+			mobile.Action{Label: a.tr("KI: Antwort entwerfen", "AI: Draft reply"), OnTap: func() { a.RunInspectorAI(context.Background(), "draft_reply") }},
+			mobile.Action{Label: a.tr("KI: Termin erkennen", "AI: Find event"), OnTap: func() { a.RunInspectorAI(context.Background(), "extract_events") }},
+			mobile.Action{Label: a.tr("KI: Kontakte extrahieren", "AI: Extract contacts"), OnTap: func() { a.RunInspectorAI(context.Background(), "extract_contacts") }},
+		)
+	}
 	actions = append(actions, views...)
 	mobile.ActionSheet(a.watchedBoolSig(&a.phone.more, true), mobile.ActionSheetOptions{Title: msg.Subject, Cancel: a.tr("Abbrechen", "Cancel")}, actions...)
 }

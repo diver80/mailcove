@@ -40,6 +40,9 @@ func (a *App) enrichContactWithAI(ctx context.Context) {
 		ct.statusMsg, ct.statusErr = a.tr("Der Kontakt hat keine E-Mail-Adresse, deren Mails gelesen werden könnten.", "The contact has no email address whose mails could be read."), true
 		return
 	}
+	if !a.aiGate(a.agentBackend, func() { a.enrichContactWithAI(ctx) }) {
+		return
+	}
 	id, name := ct.selectedID, strings.TrimSpace(ct.editDisplay)
 	lang := a.uiLang()
 	aiBackend, model := a.agentBackend, a.agentModel
