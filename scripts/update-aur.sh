@@ -43,6 +43,7 @@ conflicts=('mailcove' 'mailcove-git')
 depends=('gtk4' 'libsecret' 'libnotify')
 optdepends=(
   'webkitgtk-6.0: rich HTML compose editor and inline split-panel browser preview'
+  'gnome-keyring: Secret Service that keeps the master key of the stored passwords (or KWallet, KeePassXC)'
   'ollama: local private AI assistant'
 )
 options=('!strip' '!debug')
@@ -95,6 +96,7 @@ pkgbase = mailcove-bin
 	depends = libsecret
 	depends = libnotify
 	optdepends = webkitgtk-6.0: rich HTML compose editor and inline split-panel browser preview
+	optdepends = gnome-keyring: Secret Service that keeps the master key of the stored passwords (or KWallet, KeePassXC)
 	optdepends = ollama: local private AI assistant
 	provides = mailcove
 	conflicts = mailcove
