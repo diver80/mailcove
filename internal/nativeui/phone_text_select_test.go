@@ -41,11 +41,14 @@ func TestPhoneSelectableMarkdownKeepsLinkTapsAndOffersCopy(t *testing.T) {
 		tt.Advance(100 * time.Millisecond)
 		tt.Frame()
 	}
-	if menu := tt.Menu(); !slices.Contains(menu, "Copy") {
-		t.Fatalf("long press on selectable mail text should offer Copy, menu=%v", menu)
+	if menu, _ := tt.EditMenu(); !slices.Contains(menu, "copy") {
+		t.Fatalf("long press on selectable mail text should offer Copy, edit menu=%v", menu)
 	}
 	tt.FingerUp(word)
 	tt.Frame()
+	if !tt.Command("copy") || tt.Clipboard() != "Frank" {
+		t.Fatalf("held on a word, copied %q", tt.Clipboard())
+	}
 }
 
 func TestPhoneSelectableBodyTextPrefersPlainPart(t *testing.T) {
