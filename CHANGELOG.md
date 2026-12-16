@@ -1,5 +1,59 @@
 # Changelog
 
+## 0.10.20 (2026-12-16)
+
+A release built from a multi-perspective review (power user, everyday user, security, platforms, reliability).
+
+### Data safety
+- **Compose is never wiped by accident:** opening a new mail, reply, forward or draft (or a new event) while one with unsaved edits is open brings it to the front and asks Save as draft / Discard / Keep writing; the new one opens only afterwards.
+- **A broken `config.json` no longer costs your accounts:** an unreadable config is kept as a quarantine copy, shown as an error, and never overwritten with defaults. Concurrent saves (app, background sync, MCP) no longer overwrite each other.
+- **No double sends:** a mail accepted by the server is never sent again after a quit, crash or timeout; mails whose outcome is unknown wait in the Outbox for a manual Retry/Discard. Large mails get enough time on slow connections, and pending undo-send mails go to the Outbox on quit instead of being lost.
+- **Unsaved compose text survives quit and suspend:** drafts are saved when the app quits or goes to the background (encrypted drafts ask before quitting).
+- **One MailCove at a time:** starting MailCove again (or opening a `mailto:` or pairing link) hands the request to the running window and quits, before a second instance can touch the mail database.
+- **Saved passwords survive a locked keyring (Linux, Windows):** MailCove no longer creates a new master key when the system keyring is locked or unreachable, and never overwrites `master.dpapi`; secrets sealed with an older key are opened and moved to the current one. Linux packages now depend on libsecret's `secret-tool`.
+- **Crash protection:** malformed calendar data can no longer crash the app at start, and background jobs recover from unexpected errors instead of taking the app down.
+
+### Calendar & contacts
+- **CalDAV edits keep the whole series:** editing or deleting one occurrence only changes that occurrence; time zones, exceptions and other properties are kept, and changes made elsewhere are detected (ETag) instead of overwritten.
+- **CardDAV contacts keep their identity:** contacts are matched by their server UID, remote edits arrive, local contacts are never merged into an address book, and removing a CardDAV account only removes its own contacts.
+- **Google Calendar recurring exceptions:** moved occurrences no longer show twice, cancelled ones disappear, and edits keep exceptions and the time zone.
+- **Recurring invitations:** the invitation card names the repetition ("Weekly on Wed"), shows the next meeting and since when, and checks conflicts against that next meeting without counting the series itself or a forwarded copy.
+
+### Security & privacy
+- **Attachments:** only harmless types (PDF, images, text, calendar/contact files, macro-free documents) open directly; everything else is saved and revealed. Downloads carry the system's "from the internet" mark (macOS quarantine, Windows zone), and tricky names like `invoice.exe.` are neutralised. Opened attachments on Android are cleaned up.
+- **LAN pairing only adds:** importing a pairing bundle never overwrites existing passwords, keys or AI settings and never enables unrestricted AI CLIs.
+- **Encrypted mail stays away from AI:** "Open conversation in…" is unavailable for encrypted mails.
+- **No tracking pixels when forwarding:** remote images stay blocked in the compose editor, which also runs under a strict Content Security Policy.
+- **Web preview:** automatic previews only load for the real sender and link host of a rule.
+- **Private temp folders** for printing and AI CLIs; AI CLIs installed via npm now work when MailCove is started from Finder or the Dock.
+
+### Everyday use
+- **Account setup detects your provider:** type your email address and MailCove fills in the servers from its built-in list, the domain's autoconfig file or the Thunderbird provider database (HTTPS only), with tips for Gmail/iCloud app passwords and GMX/WEB.DE IMAP access. New presets: T-Online, Yahoo, Posteo, mailbox.org, freenet.
+- **Sign-in is tested before saving:** "Save & Sync" checks the servers first and keeps the form open with a plain explanation and a "Save anyway" option.
+- **Clearer errors:** sign-in, TLS, network and sync errors are shown in plain German/English with next steps; the desktop shows a sync-problem banner above the mail list.
+- **Safer deletes:** deleting a folder and emptying Trash/Spam ask in a dialog that names the number of mails and that they are deleted permanently; removing an account explains what stays on the server.
+- **Thunderbird import:** imported accounts show "Password needed" with an inline password field and a banner in the main view.
+- **AI consent and setup:** Settings → AI gets switches for AI features and triage. Before the first use of a cloud AI provider MailCove asks once and names the provider (local models need no consent); a missing CLI, key or endpoint opens a setup hint.
+- **Compose checks recipients:** invalid or missing To/Cc/Bcc addresses are named before the mail is sent.
+- **Unsaved settings:** closing Settings with changes asks "Save changes?".
+- **Readability:** light themes meet WCAG AA contrast, small text is larger, and a new Text size setting (Normal / Large / Extra large) applies on desktop and phone.
+- **Friendlier labels** for provider presets, sign-in and encryption options and connection status, in both languages.
+
+### Keyboard & power users
+- **One Escape, one step:** Escape in a text field only leaves the field; Enter in search or sending a quick reply hands the keys back to the list.
+- **Precise undo:** undoing bulk read/star only reverts the mails that changed; ⌘Z during a running action says it is still running, and ⌘Z first takes back a mail still waiting to be sent. The two-step ⌘↩ send confirmation expires after 4 seconds.
+- **Browsing without side effects:** j/k don't mark mails read while mails are checked, and r/a/f wait for a mail that is still loading.
+- **More keyboard paths:** ⌘1–⌘7 switch views, b snoozes, g/⇧G jump to a folder/account, ⌘⇧F cycles the search scope, the calendar gets j/k/t/d/w/m, and ↑/↓ pick recipient suggestions – all listed in the help and the command palette, which now acts on the checked mails.
+- **Search syntax:** `is:unread`, `is:starred`, `has:attachment`, `before:`/`after:`, `-exclude` and `"exact phrases"`; the Unread / ★ / Attachments chips search the whole mailbox and stay available while searching.
+- **Lists keep their place** after actions (no more cut-off at 1000 mails); the move picker skips the current folder, keeps the highlight visible and offers recent targets.
+- **Snappier typing:** filter fields no longer redraw the whole window on each keystroke.
+
+### Platforms & phone
+- **Writing without WebKitGTK:** if no HTML editor can be created (Linux without WebKitGTK 6.0, phone), compose stays in Markdown and HTML drafts keep their text and images.
+- **Phone dialogs make room for the keyboard** and follow the safe area; touch targets are at least 44 pt.
+- **Android notifications:** MailCove asks for the permission on Android 13+ and shows its status in Settings.
+- **Language on Android and Windows** follows the system's preferred languages.
+
 ## 0.10.19 (2026-12-16)
 
 ### Changes
