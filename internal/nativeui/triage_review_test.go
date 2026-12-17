@@ -196,3 +196,48 @@ func TestTriageJobSettingsPresets(t *testing.T) {
 		t.Fatal("bad date accepted")
 	}
 }
+
+// "Check now" in the settings saves pending edits, closes Settings and opens the review dialog,
+// so a run can be started without waiting for the schedule.
+func TestTriageSettingsCheckNow(t *testing.T) {
+	app := newParityApp(t, nil, nil)
+	app.OpenSettings()
+	app.settings.tab = settingsTabAI
+	app.settings.triageOn = true
+	app.settings.job.on = true
+	app.settings.job.backend = "ollama"
+	tt := ui.NewTester(app.RenderMain, 1380, 900)
+	tt.Frame()
+	if !tt.HasText("Speichern & jetzt prüfen") {
+		t.Fatal("button missing")
+	}
+	app.runTriageJobFromSettings()
+	if app.settings.open {
+		t.Fatalf("settings still open: %q consent=%v", app.settings.err, app.direct.ux.consentOpen)
+	}
+	if !app.triageRev.open {
+		t.Fatal("review dialog not open")
+	}
+	cfg, _ := app.box.load()
+	if len(cfg.Mailbox.TriageJobs) != 1 || !cfg.Mailbox.TriageJobs[0].Enabled || !cfg.Features.Triage {
+		t.Fatalf("job not saved: %+v", cfg.Mailbox.TriageJobs)
+	}
+
+	// Without edits the button only starts the run.
+	app.triageRev.open = false
+	app.triageRev.running = false
+	app.OpenSettings()
+	app.settings.tab = settingsTabAI
+	app.NotifyUI()
+	tt.Frame()
+	if tt.HasText("Speichern & jetzt prüfen") {
+		t.Fatal("unchanged settings must not offer saving")
+	}
+	if !tt.HasText("Jetzt prüfen") {
+		t.Fatal("button missing")
+	}
+	app.runTriageJobFromSettings()
+	if app.settings.open || !app.triageRev.open {
+		t.Fatalf("settings open=%v review open=%v", app.settings.open, app.triageRev.open)
+	}
+}

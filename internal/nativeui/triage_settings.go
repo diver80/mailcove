@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strconv"
@@ -212,6 +213,7 @@ func (a *App) renderTriageJobSettings(field func(key, label string, body func())
 		}
 		note(a.tr("Nächste Läufe: ", "Next runs: ")+strings.Join(parts, " · "), style.Palette.TextMuted)
 	}
+	a.renderTriageRunNow()
 	note(a.tr("Empfehlung: eine lokale KI (z. B. Ollama oder llama.cpp). Dann verlassen deine Mails den Rechner nicht und die Läufe kosten nichts. Bei einer Cloud-KI gehen Absender, Betreff und Textanfang der Mails an den Anbieter.",
 		"Recommended: a local AI (e.g. Ollama or llama.cpp). Your mails then never leave the computer and runs cost nothing. With a cloud AI, sender, subject and the start of each mail go to the provider."), style.Palette.Accent)
 	provOpts := append([]string{""}, s.providers...)
@@ -273,4 +275,50 @@ func (a *App) renderTriageJobSettings(field func(key, label string, body func())
 		a.textInput(&j.awayUntil).Placeholder(a.tr("JJJJ-MM-TT (optional)", "YYYY-MM-DD (optional)")).Key("set-tj-away-i").Style(style.Width(170))
 	})
 	note(a.tr("Danach nur noch Vorschläge. Das Datum ist auch das Ziel für „Zurückstellen bis nach dem Urlaub“.", "After that only suggestions. The date is also the target of “snooze until after the holidays”."), style.Palette.TextMuted)
+}
+
+// renderTriageRunNow is the "check now" button of the settings section: it starts one run right
+// away, independent of the schedule. Unsaved edits are saved first, so the run uses what the
+// form shows.
+func (a *App) renderTriageRunNow() {
+	running := a.triageRev.running
+	dirty := a.settingsDirty()
+	label := a.tr("Jetzt prüfen", "Check now")
+	if dirty {
+		label = a.tr("Speichern & jetzt prüfen", "Save & check now")
+	}
+	ui.Row().Key("set-tj-run").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+		b := iconLabelBtn("set-tj-run-b", iconRefresh, label, false, a.tr("Einen Lauf sofort starten, unabhängig vom Zeitplan", "Start one run right away, regardless of the schedule"))
+		if running {
+			b.Disabled(true)
+		}
+		b.OnClick(func() { a.runTriageJobFromSettings() })
+		if running {
+			ui.Spinner()
+			ui.Text(a.tr("Läuft…", "Running…")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		} else {
+			ui.Text(a.tr("Ergebnis unter „KI-Triage“", "Results under “AI triage”")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		}
+	})
+}
+
+// runTriageJobFromSettings saves pending edits, closes Settings and starts the job with the review
+// dialog open, so the run and its suggestions are visible (UI thread).
+func (a *App) runTriageJobFromSettings() {
+	if a.triageRev.running {
+		return
+	}
+	if a.settingsDirty() {
+		if !a.SaveSettings() {
+			a.notifyUI()
+			return
+		}
+	} else {
+		a.stopLANQRSession()
+		a.settings.open = false
+	}
+	ctx := context.Background()
+	a.OpenTriageReview(ctx)
+	a.StartTriageJobNow(ctx)
+	a.notifyUI()
 }
