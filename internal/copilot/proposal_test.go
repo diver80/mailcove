@@ -299,9 +299,9 @@ func TestCopilotReadOnlyOffersNoWriteTools(t *testing.T) {
 
 func TestCopilotMoveFlagProposalsAndCustomInstructions(t *testing.T) {
 	cfg := config.Default()
-	cfg.AI.CustomInstructions = "Ich heiße Frank (Avono AG), Kollegen duzen, Kunden siezen."
+	cfg.AI.CustomInstructions = "Ich heiße Alex (Acme GmbH), Kollegen duzen, Kunden siezen."
 	prompt := BuildSystemPrompt("de", cfg, true, "acc1", "m1")
-	if !strings.Contains(prompt, "<user_instructions>") || !strings.Contains(prompt, "Avono AG") {
+	if !strings.Contains(prompt, "<user_instructions>") || !strings.Contains(prompt, "Acme GmbH") {
 		t.Fatalf("expected custom instructions in system prompt, got: %q", prompt)
 	}
 

@@ -63,10 +63,10 @@ func TestImportSMIMECertPathsBulkFolderAndZip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	der1, _ := makeSelfSignedEmailCert(t, "Alice", "alice@avono.de")
-	_, pem2 := makeSelfSignedEmailCert(t, "Bob", "bob@avono.de")
-	_, pem3 := makeSelfSignedEmailCert(t, "Carol", "carol@avono.de")
-	_, pem4 := makeSelfSignedEmailCert(t, "Dave", "dave@avono.de")
+	der1, _ := makeSelfSignedEmailCert(t, "Alice", "alice@acme.example")
+	_, pem2 := makeSelfSignedEmailCert(t, "Bob", "bob@acme.example")
+	_, pem3 := makeSelfSignedEmailCert(t, "Carol", "carol@acme.example")
+	_, pem4 := makeSelfSignedEmailCert(t, "Dave", "dave@acme.example")
 
 	// 1. DER .cer file + multi-PEM .pem bundle + non-cert README + .zip containing another cert
 	if err := os.WriteFile(filepath.Join(certsDir, "alice.cer"), der1, 0o644); err != nil {
@@ -133,8 +133,8 @@ func TestEncryptedSMIMEInviteAndAttachmentExtract(t *testing.T) {
 	}
 	tmpl := &x509.Certificate{
 		SerialNumber:   big.NewInt(12345),
-		Subject:        pkix.Name{CommonName: "Frank Hess"},
-		EmailAddresses: []string{"frank.hess@avono.de"},
+		Subject:        pkix.Name{CommonName: "Alex Muster"},
+		EmailAddresses: []string{"alex@acme.example"},
 		NotBefore:      time.Now().Add(-time.Hour),
 		NotAfter:       time.Now().Add(365 * 24 * time.Hour),
 		KeyUsage:       x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
@@ -156,8 +156,8 @@ func TestEncryptedSMIMEInviteAndAttachmentExtract(t *testing.T) {
 	}
 
 	// Build an inner multipart email containing an .ics invitation, then S/MIME-encrypt it.
-	inner := "From: Axel <axel@avono.de>\r\n" +
-		"To: Frank <frank.hess@avono.de>\r\n" +
+	inner := "From: Axel <axel@acme.example>\r\n" +
+		"To: Alex <alex@acme.example>\r\n" +
 		"Subject: Fwd: Kickoff\r\n" +
 		"MIME-Version: 1.0\r\n" +
 		"Content-Type: multipart/mixed; boundary=\"bnd123\"\r\n\r\n" +
@@ -165,8 +165,8 @@ func TestEncryptedSMIMEInviteAndAttachmentExtract(t *testing.T) {
 		"--bnd123\r\nContent-Type: text/calendar; charset=utf-8; method=REQUEST; name=\"invite.ics\"\r\n" +
 		"Content-Disposition: attachment; filename=\"invite.ics\"\r\n\r\n" +
 		"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\n" +
-		"UID:enc-kickoff-1@avono.de\r\nDTSTART:20261125T100000Z\r\nDTEND:20261125T110000Z\r\n" +
-		"SUMMARY:Kickoff Avono\r\nORGANIZER:mailto:oscar@example.ch\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n" +
+		"UID:enc-kickoff-1@acme.example\r\nDTSTART:20261125T100000Z\r\nDTEND:20261125T110000Z\r\n" +
+		"SUMMARY:Kickoff Acme\r\nORGANIZER:mailto:oscar@example.ch\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n" +
 		"--bnd123--\r\n"
 
 	encEML, err := smime.EncryptMIME([]byte(inner), []*x509.Certificate{cert})
@@ -183,7 +183,7 @@ func TestEncryptedSMIMEInviteAndAttachmentExtract(t *testing.T) {
 		FolderPath:  "INBOX",
 		UID:         10,
 		Subject:     "Fwd: Kickoff",
-		From:        "Axel <axel@avono.de>",
+		From:        "Axel <axel@acme.example>",
 		DateISO:     time.Now().UTC().Format(time.RFC3339),
 		DateUnix:    time.Now().Unix(),
 		BodyFetched: true,
@@ -206,7 +206,7 @@ func TestEncryptedSMIMEInviteAndAttachmentExtract(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadAttachmentPreview on encrypted S/MIME mail: %v", err)
 	}
-	if !strings.Contains(string(att.Data), "SUMMARY:Kickoff Avono") {
+	if !strings.Contains(string(att.Data), "SUMMARY:Kickoff Acme") {
 		t.Fatalf("unexpected decrypted attachment bytes: %q", string(att.Data))
 	}
 }

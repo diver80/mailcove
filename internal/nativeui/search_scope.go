@@ -72,7 +72,7 @@ func (a *App) searchScopeName(scope int) string {
 	return a.tr("Überall", "Everywhere")
 }
 
-// searchScopeIn says where the search looks, for the list header ("überall", "in avono").
+// searchScopeIn says where the search looks, for the list header ("überall", "in acme").
 func (a *App) searchScopeIn() string {
 	scope := a.effectiveSearchScope()
 	if scope == searchEverywhere {

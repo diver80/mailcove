@@ -708,7 +708,7 @@ func TestFindFolderByTypePrefersSpecialUseAndSentCache(t *testing.T) {
 	}
 	defer func() { _ = store.Close() }()
 
-	// Scenario 1: avono-like mailbox with legacy "Gesendet" (alphabetically first, no SpecialUse)
+	// Scenario 1: a typical mailbox with legacy "Gesendet" (alphabetically first, no SpecialUse)
 	// and official server-declared "Sent" (SpecialUse=["sent"]).
 	for _, f := range []StoredFolder{
 		{ID: FolderID("acc1", "Gesendet"), AccountID: "acc1", Name: "Gesendet", Path: "Gesendet", Type: "sent"},

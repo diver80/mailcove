@@ -11,7 +11,7 @@ import (
 	"github.com/diver80/mailcove/internal/mailengine"
 )
 
-const testSigPlain = "Hallo Emre,\n\nanbei die Infos.\n\nViele Grüße\nFrank\n\n-- \nFrank Hess\navono AG\nTheodor-Heuss-Straße 25 · 70174 Stuttgart · Germany\nT +49 711 28 07 57 194\nM +49 179 11 14 50 9\nE frank.hess@example.com\nW avono.de\n\nSitz: Stuttgart · HRB 264862\nVorstand: A. B."
+const testSigPlain = "Hallo Deniz,\n\nanbei die Infos.\n\nViele Grüße\nAlex\n\n-- \nAlex Muster\nAcme GmbH\nMusterstraße 1 · 10115 Berlin · Germany\nT +49 30 1234567\nM +49 170 1234567\nE alex@example.com\nW example.com\n\nSitz: Berlin · HRB 999999\nVorstand: A. B."
 
 // MailCove's own styled mails mark the signature, so the reading view shows it apart (smaller,
 // muted) instead of as one paragraph per line under the message.
@@ -22,20 +22,20 @@ func TestReaderSplitsOwnStyledSignature(t *testing.T) {
 	if !sp.ok() {
 		t.Fatalf("signature not recognized:\n%s", rb.Markdown)
 	}
-	if !strings.Contains(sp.Before, "Viele Grüße") || strings.Contains(sp.Before, "Frank Hess") {
+	if !strings.Contains(sp.Before, "Viele Grüße") || strings.Contains(sp.Before, "Alex Muster") {
 		t.Fatalf("text before the signature is wrong:\n%s", sp.Before)
 	}
-	for _, want := range []string{"Frank Hess", "avono AG", "frank.hess@example.com", "HRB 264862"} {
+	for _, want := range []string{"Alex Muster", "Acme GmbH", "alex@example.com", "HRB 999999"} {
 		if !strings.Contains(sp.Sig, want) {
 			t.Fatalf("signature misses %q:\n%s", want, sp.Sig)
 		}
 	}
 	// The whole Markdown (copy, AI, conversation) is unchanged and complete.
-	if !strings.Contains(rb.Markdown, "Viele Grüße") || !strings.Contains(rb.Markdown, "Frank Hess") {
+	if !strings.Contains(rb.Markdown, "Viele Grüße") || !strings.Contains(rb.Markdown, "Alex Muster") {
 		t.Fatalf("full Markdown lost text:\n%s", rb.Markdown)
 	}
 	// The text version cuts at the "-- " delimiter.
-	if ps := rb.PlainSig; !ps.ok() || !strings.Contains(ps.Sig, "Frank Hess") || strings.Contains(ps.Before, "Frank Hess") {
+	if ps := rb.PlainSig; !ps.ok() || !strings.Contains(ps.Sig, "Alex Muster") || strings.Contains(ps.Before, "Alex Muster") {
 		t.Fatalf("plain signature split wrong: %+v", ps)
 	}
 }
@@ -90,7 +90,7 @@ func TestReaderRendersSignatureBlock(t *testing.T) {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { app.renderBodyMarkdown("mail-body-x", rb.Markdown, rb.MarkdownSig) })
 	}, 900, 700)
 	tt.Frame()
-	for _, want := range []string{"Viele Grüße", "Frank Hess", "avono AG"} {
+	for _, want := range []string{"Viele Grüße", "Alex Muster", "Acme GmbH"} {
 		if !tt.HasText(want) {
 			t.Fatalf("reading view misses %q", want)
 		}

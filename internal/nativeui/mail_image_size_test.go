@@ -27,7 +27,7 @@ func TestMailInlineImagesKeepAspect(t *testing.T) {
 	opts := &markdown.Options{Block: app.renderMailMarkdownBlock}
 	tt := ui.NewTester(func() {
 		ui.Column().Style(style.Width(style.Fill)).Children(func() {
-			markdown.View("Hi Wolfgang,\n\n![Shot A](cid:a) ![Shot B](cid:b)\n", opts)
+			markdown.View("Hi Jonas,\n\n![Shot A](cid:a) ![Shot B](cid:b)\n", opts)
 		})
 	}, 700, 2000)
 	tt.Frame()

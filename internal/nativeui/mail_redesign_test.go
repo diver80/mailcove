@@ -345,8 +345,8 @@ func TestSnoozeReadOnlyAndUnsubscribeSSRFGuard(t *testing.T) {
 
 func TestCompactLocationTag(t *testing.T) {
 	cases := []struct{ folder, acc, want string }{
-		{"INBOX", "frank.hess", "frank.hess"},
-		{"INBOX/REWE", "frank.hess", "REWE · frank.hess"},
+		{"INBOX", "alex", "alex"},
+		{"INBOX/Partner", "alex", "Partner · alex"},
 		{"INBOX.Atlassian", "", "Atlassian"},
 		{"INBOX", "", "INBOX"},
 		{"Projekte/2026/Q4", "privat", "Q4 · privat"},

@@ -1291,8 +1291,8 @@ func (a *App) renderSettingsBody() {
 		})
 		field("set-ai-inst", a.tr("Persönliche KI-Hinweise", "Custom AI instructions"), func() {
 			a.textArea(&s.customInstructions).
-				Placeholder(a.tr("z. B. Ich heiße Frank (Avono AG). Kollegen (@avono.de) duzen, Kunden siezen, kurz & direkt ohne Floskeln…",
-					"e.g. My name is Frank (Acme Corp). Informal tone for teammates, formal for customers, concise without fluff…")).Key("set-ai-inst-ta").
+				Placeholder(a.tr("z. B. Ich heiße Alex (Acme GmbH). Kollegen (@acme.example) duzen, Kunden siezen, kurz & direkt ohne Floskeln…",
+					"e.g. My name is Alex (Acme Corp). Informal tone for teammates, formal for customers, concise without fluff…")).Key("set-ai-inst-ta").
 				Style(style.Grow(1), style.Height(68))
 		})
 		note(a.tr("Wird bei Entwürfen, Zusammenfassungen, Compose-KI-Hilfe und im KI-Assistenten automatisch berücksichtigt.",

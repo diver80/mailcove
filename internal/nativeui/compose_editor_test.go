@@ -319,7 +319,7 @@ func TestVersionDisplayedInUIAndCSVPreview(t *testing.T) {
 	app.navID = "focus"
 	app.folders = []backend.Folder{
 		{ID: "f1", AccountID: "acc1", Name: "INBOX", Path: "INBOX", Type: "inbox", UnreadCount: 60},
-		{ID: "f2", AccountID: "acc1", Name: "REWE", Path: "INBOX/REWE", UnreadCount: 4},
+		{ID: "f2", AccountID: "acc1", Name: "Partner", Path: "INBOX/Partner", UnreadCount: 4},
 	}
 	app.messages = []backend.MessageHeader{
 		{ID: "m1", Subject: "Starred only", Unread: false, Flagged: true},
@@ -337,12 +337,12 @@ func TestVersionDisplayedInUIAndCSVPreview(t *testing.T) {
 
 func TestComposeAIAssistReplaceUndoAndRender(t *testing.T) {
 	// 1. replaceComposeUserText preserves signature and quoted reply.
-	orig := "Erster Entwurf.\n\n-- \nFrank Hess\n\nAm 23.11. schrieb Alice:\n> Frage?"
+	orig := "Erster Entwurf.\n\n-- \nAlex Muster\n\nAm 23.11. schrieb Alice:\n> Frage?"
 	got := replaceComposeUserText(orig, "Hallo Alice,\n\n15 Uhr passt mir gut!\n\nViele Grüße\nFrank")
 	if !strings.HasPrefix(got, "Hallo Alice,\n\n15 Uhr passt mir gut!") {
 		t.Fatalf("expected replaced top text, got %q", got)
 	}
-	if !strings.Contains(got, "-- \nFrank Hess") || !strings.Contains(got, "> Frage?") {
+	if !strings.Contains(got, "-- \nAlex Muster") || !strings.Contains(got, "> Frage?") {
 		t.Fatalf("signature or reply quote lost during replaceComposeUserText: %q", got)
 	}
 

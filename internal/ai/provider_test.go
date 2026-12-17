@@ -398,21 +398,21 @@ func TestAnalyzeExtractContactsFromFooter(t *testing.T) {
 }
 
 func TestAnalyzeCustomInstructionsAndHeaderFilterSuggestions(t *testing.T) {
-	srv, rec := fakeAnthropic(t, "ant-test", `{"answer":"Jira-Header erkannt.","filterSuggestions":[{"action":"create","name":"Jira WORMS","reason":"Filtert anhand X-Jira-FingerPrint.","headers":[{"name":"X-Jira-FingerPrint","contains":"9f86d081"}],"matchAll":true,"suggestedFolder":"INBOX/atlassian"}]}`)
+	srv, rec := fakeAnthropic(t, "ant-test", `{"answer":"Jira-Header erkannt.","filterSuggestions":[{"action":"create","name":"Jira OPS","reason":"Filtert anhand X-Jira-FingerPrint.","headers":[{"name":"X-Jira-FingerPrint","contains":"9f86d081"}],"matchAll":true,"suggestedFolder":"INBOX/atlassian"}]}`)
 	defer rec.check(t)
 
 	t.Setenv("ANTHROPIC_API_KEY", "ant-test")
 	cfg := config.Default().AI
 	cfg.Agent = config.ProviderConfig{Backend: "claude-api", Model: "claude-sonnet-4-5", Endpoint: srv.URL}
-	cfg.CustomInstructions = "Ich heiße Frank (Avono AG), immer kurz und direkt."
+	cfg.CustomInstructions = "Ich heiße Alex (Acme GmbH), immer kurz und direkt."
 
 	resp, err := Analyze(context.Background(), cfg, AnalyzeRequest{
 		Mode:     "suggest_filter",
 		Language: "de",
 		PrimaryMessage: triage.MessageInput{
 			ID:      "m-hdr",
-			From:    "Jira <jira@atlassian.rewe-group.com>",
-			Subject: "[JIRA] Updates for WORMS-4103",
+			From:    "Jira <jira@acme.atlassian.net>",
+			Subject: "[JIRA] Updates for OPS-4103",
 			Headers: map[string]string{
 				"x-jira-fingerprint": "9f86d081884c7d65",
 				"dkim-signature":     "v=1; a=rsa-sha256; very-long-noise",
@@ -423,7 +423,7 @@ func TestAnalyzeCustomInstructionsAndHeaderFilterSuggestions(t *testing.T) {
 		t.Fatalf("Analyze: %v", err)
 	}
 	reqBody := rec.body(-1)
-	if !strings.Contains(reqBody, "user_instructions") || !strings.Contains(reqBody, "Avono AG") {
+	if !strings.Contains(reqBody, "user_instructions") || !strings.Contains(reqBody, "Acme GmbH") {
 		t.Fatalf("expected custom instructions injected into system prompt, got: %s", reqBody)
 	}
 	if !strings.Contains(reqBody, "9f86d081884c7d65") {

@@ -101,20 +101,20 @@ func TestMatchPreviewLinkRules(t *testing.T) {
 		t.Fatal("normal newsletter must not match default auto-preview rules")
 	}
 
-	// 4. Real Jira Cloud mail: bare project breadcrumb (/browse/WORMS) precedes work item (/browse/WORMS-4103).
+	// 4. Real Jira Cloud mail: bare project breadcrumb (/browse/OPS) precedes work item (/browse/OPS-4103).
 	// Must open the work item directly instead of the project board.
 	jiraCloudMsg := &backend.MessageDetail{
 		ID:      "jira-cloud-1",
-		From:    "David Reif (Jira) <jira@atlassian.rewe-group.com>",
-		Subject: "[JIRA] Updates for WORMS-4103",
-		BodyHtml: `<a href="https://rewe.atlassian.net/browse/WORMS?atlOrigin=abc">Work Management Systems</a>
-		           <a href="https://rewe.atlassian.net/browse/WORMS-4103?atlOrigin=abc">WORMS-4103</a>
-		           <a href="https://rewe.atlassian.net/browse/WORMS-4103">View comment</a>
-		           <a href="https://rewe.atlassian.net/jira/settings/personal/notifications?emailPreferences=true#emailpreferences">Manage Notifications</a>`,
+		From:    "Dana Roth (Jira) <jira@acme.atlassian.net>",
+		Subject: "[JIRA] Updates for OPS-4103",
+		BodyHtml: `<a href="https://acme.atlassian.net/browse/OPS?atlOrigin=abc">Operations</a>
+		           <a href="https://acme.atlassian.net/browse/OPS-4103?atlOrigin=abc">OPS-4103</a>
+		           <a href="https://acme.atlassian.net/browse/OPS-4103">View comment</a>
+		           <a href="https://acme.atlassian.net/jira/settings/personal/notifications?emailPreferences=true#emailpreferences">Manage Notifications</a>`,
 	}
 	u, rule, ok = MatchPreviewLink(jiraCloudMsg, ExtractMessageLinks(jiraCloudMsg), cfg)
-	if !ok || u != "https://rewe.atlassian.net/browse/WORMS-4103?atlOrigin=abc" || rule != "Atlassian Jira" {
-		t.Fatalf("expected direct work item WORMS-4103 over project link, got ok=%v url=%q rule=%q", ok, u, rule)
+	if !ok || u != "https://acme.atlassian.net/browse/OPS-4103?atlOrigin=abc" || rule != "Atlassian Jira" {
+		t.Fatalf("expected direct work item OPS-4103 over project link, got ok=%v url=%q rule=%q", ok, u, rule)
 	}
 
 	// 5. Jira Cloud mention with focusedCommentId should prefer the direct work-item + comment link over bare project link.
@@ -131,29 +131,29 @@ func TestMatchPreviewLinkRules(t *testing.T) {
 		t.Fatalf("expected focused comment work item URL, got ok=%v url=%q rule=%q", ok, u, rule)
 	}
 
-	// 6. Jira Cloud email with bare /browse/WORMS + /jira/software/c/projects/WORMS/issues/WORMS-4103 must pick the work item across rules.
+	// 6. Jira Cloud email with bare /browse/OPS + /jira/software/c/projects/OPS/issues/OPS-4103 must pick the work item across rules.
 	jiraBoardAndIssue := &backend.MessageDetail{
 		ID:      "jira-cross-rule",
-		From:    "Jira <jira@rewe.atlassian.net>",
-		Subject: "[JIRA] Updates for WORMS-4103",
-		BodyHtml: `<a href="https://rewe.atlassian.net/browse/WORMS">Work Management Systems</a>
-		           <a href="https://rewe.atlassian.net/jira/software/c/projects/WORMS/issues/WORMS-4103">WORMS-4103</a>`,
+		From:    "Jira <jira@acme.atlassian.net>",
+		Subject: "[JIRA] Updates for OPS-4103",
+		BodyHtml: `<a href="https://acme.atlassian.net/browse/OPS">Operations</a>
+		           <a href="https://acme.atlassian.net/jira/software/c/projects/OPS/issues/OPS-4103">OPS-4103</a>`,
 	}
 	u, _, ok = MatchPreviewLink(jiraBoardAndIssue, ExtractMessageLinks(jiraBoardAndIssue), cfg)
-	if !ok || u != "https://rewe.atlassian.net/jira/software/c/projects/WORMS/issues/WORMS-4103" {
+	if !ok || u != "https://acme.atlassian.net/jira/software/c/projects/OPS/issues/OPS-4103" {
 		t.Fatalf("expected work item issue URL across rules, got ok=%v url=%q", ok, u)
 	}
 
-	// 7. Bare /browse/WORMS only, while subject names WORMS-4103 -> promote to /browse/WORMS-4103.
+	// 7. Bare /browse/OPS only, while subject names OPS-4103 -> promote to /browse/OPS-4103.
 	jiraBareOnly := &backend.MessageDetail{
 		ID:       "jira-bare-only",
-		From:     "Jira <jira@rewe.atlassian.net>",
-		Subject:  "[JIRA] Updates for WORMS-4103",
-		BodyHtml: `<a href="https://rewe.atlassian.net/browse/WORMS?atlOrigin=abc">Work Management Systems</a>`,
+		From:     "Jira <jira@acme.atlassian.net>",
+		Subject:  "[JIRA] Updates for OPS-4103",
+		BodyHtml: `<a href="https://acme.atlassian.net/browse/OPS?atlOrigin=abc">Operations</a>`,
 	}
 	u, rule, ok = MatchPreviewLink(jiraBareOnly, ExtractMessageLinks(jiraBareOnly), cfg)
-	if !ok || u != "https://rewe.atlassian.net/browse/WORMS-4103?atlOrigin=abc" || rule != "Atlassian Jira" {
-		t.Fatalf("expected promoted /browse/WORMS-4103, got ok=%v url=%q rule=%q", ok, u, rule)
+	if !ok || u != "https://acme.atlassian.net/browse/OPS-4103?atlOrigin=abc" || rule != "Atlassian Jira" {
+		t.Fatalf("expected promoted /browse/OPS-4103, got ok=%v url=%q rule=%q", ok, u, rule)
 	}
 
 	// 8. Manual PickPrimaryLink on non-atlassian.net JSM email must skip root site link and open the portal ticket matching the subject key.

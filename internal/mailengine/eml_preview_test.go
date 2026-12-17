@@ -161,12 +161,12 @@ func TestParseCSVAttachmentRFC2231AndMalformedDisposition(t *testing.T) {
 
 func TestReadMessageSourceAndCustomHeaderFilterMatch(t *testing.T) {
 	rawEML := strings.Join([]string{
-		"Return-Path: <bounce+jira@atlassian.rewe-group.com>",
-		"Received: from mx1.example.net by mail.avono.de; Tue, 24 Nov 2026 09:30:00 +0100",
+		"Return-Path: <bounce+jira@acme.atlassian.net>",
+		"Received: from mx1.example.net by mail.acme.example; Tue, 24 Nov 2026 09:30:00 +0100",
 		"Received: from mx2.example.net by mx1.example.net; Tue, 24 Nov 2026 09:29:59 +0100",
-		"From: =?UTF-8?Q?David_Reif_(Jira)?= <jira@atlassian.rewe-group.com>",
-		"To: Frank Hess <frank.hess@avono.de>",
-		"Subject: [JIRA] Updates for WORMS-4103",
+		"From: =?UTF-8?Q?Dana_Roth_(Jira)?= <jira@acme.atlassian.net>",
+		"To: Alex Muster <alex@acme.example>",
+		"Subject: [JIRA] Updates for OPS-4103",
 		"X-Jira-FingerPrint: 9f86d081884c7d659a2feaa0c55ad015",
 		"X-Custom-Multi: part-one",
 		" part-two",
@@ -188,8 +188,8 @@ func TestReadMessageSourceAndCustomHeaderFilterMatch(t *testing.T) {
 	sm := StoredMessage{
 		ID:          "msg-src-1",
 		AccountID:   "acc-1",
-		Subject:     "[JIRA] Updates for WORMS-4103",
-		From:        "David Reif (Jira) <jira@atlassian.rewe-group.com>",
+		Subject:     "[JIRA] Updates for OPS-4103",
+		From:        "Dana Roth (Jira) <jira@acme.atlassian.net>",
 		BodyFetched: true,
 		RawEML:      []byte(rawEML),
 	}

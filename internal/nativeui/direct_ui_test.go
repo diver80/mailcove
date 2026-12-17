@@ -257,17 +257,17 @@ func TestDirectModeUIEndToEnd(t *testing.T) {
 	}
 
 	// Verify RSVP status badge, target calendar selector, smart default selection, and hidden Import Only.
-	app.accounts = []backend.Account{{ID: "acc-work", Name: "frank.hess@avono.de", Identities: []backend.AccountIdentity{{ID: "id-1", Email: "frank.hess@avono.de"}}}}
+	app.accounts = []backend.Account{{ID: "acc-work", Name: "alex@acme.example", Identities: []backend.AccountIdentity{{ID: "id-1", Email: "alex@acme.example"}}}}
 	app.calendars = []backend.Calendar{
 		{ID: mailengine.LocalCalendarID, Name: "Persönlich"},
-		{ID: "gcal-work", Name: "Frank Hess (avono AG)"},
-		{ID: "gcal-fam", Name: "Frank und Simone"},
+		{ID: "gcal-work", Name: "Alex Muster (Acme GmbH)"},
+		{ID: "gcal-fam", Name: "Alex und Sam"},
 	}
-	app.eventCalLabels = []string{"Persönlich", "Frank Hess (avono AG)", "Frank und Simone"}
+	app.eventCalLabels = []string{"Persönlich", "Alex Muster (Acme GmbH)", "Alex und Sam"}
 	app.eventCalByLabel = map[string]string{
-		"Persönlich":            mailengine.LocalCalendarID,
-		"Frank Hess (avono AG)": "gcal-work",
-		"Frank und Simone":      "gcal-fam",
+		"Persönlich":              mailengine.LocalCalendarID,
+		"Alex Muster (Acme GmbH)": "gcal-work",
+		"Alex und Sam":            "gcal-fam",
 	}
 	app.selectedMsg.AccountID = "acc-work"
 	app.selectedMsg.ICSInvite.ResponseStatus = ""
@@ -275,18 +275,18 @@ func TestDirectModeUIEndToEnd(t *testing.T) {
 	app.icsTargetMsgID = ""
 	app.NotifyUI()
 	tt.Frame()
-	if app.icsTargetCal != "Frank Hess (avono AG)" {
-		t.Fatalf("expected smart default target calendar 'Frank Hess (avono AG)' for frank.hess@avono.de, got %q", app.icsTargetCal)
+	if app.icsTargetCal != "Alex Muster (Acme GmbH)" {
+		t.Fatalf("expected smart default target calendar 'Alex Muster (Acme GmbH)' for alex@acme.example, got %q", app.icsTargetCal)
 	}
 	if _, ok := tt.Find("Kalender:"); !ok {
 		t.Fatalf("expected calendar selector label in .ics banner when multiple writable calendars exist")
 	}
 
 	app.selectedMsg.ICSInvite.ResponseStatus = "accepted"
-	app.selectedMsg.ICSInvite.InCalendarName = "Frank Hess (avono AG)"
+	app.selectedMsg.ICSInvite.InCalendarName = "Alex Muster (Acme GmbH)"
 	app.NotifyUI()
 	tt.Frame()
-	if _, ok := tt.Find("✓ Zugesagt · Frank Hess (avono AG)"); !ok {
+	if _, ok := tt.Find("✓ Zugesagt · Alex Muster (Acme GmbH)"); !ok {
 		t.Fatalf("expected accepted status badge with calendar name in .ics banner")
 	}
 	if _, ok := tt.Find("Zugesagt"); !ok {
@@ -296,7 +296,7 @@ func TestDirectModeUIEndToEnd(t *testing.T) {
 		t.Fatalf("expected Import Only button to be hidden when selected calendar already contains the event")
 	}
 	// Switching target calendar to a different calendar re-enables Import Only.
-	app.icsTargetCal = "Frank und Simone"
+	app.icsTargetCal = "Alex und Sam"
 	app.NotifyUI()
 	tt.Frame()
 	if _, ok := tt.Find("Nur übernehmen"); !ok {

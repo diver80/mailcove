@@ -13,7 +13,7 @@ import (
 
 func markdownTestEditorHTML(userHTML string) string {
 	return `<div data-mdv-user="1">` + userHTML + `</div>` +
-		composeSignatureBlockHTML("Frank Hess\nACME GmbH") +
+		composeSignatureBlockHTML("Alex Muster\nACME GmbH") +
 		`<blockquote data-mdv-quote="1" style="margin:18px 0 0 0;">Am 1.12. schrieb Bob:<br>&gt; Passt Freitag?</blockquote>`
 }
 
@@ -40,7 +40,7 @@ func TestComposeMarkdownSplitAndOutgoing(t *testing.T) {
 	}
 
 	bodyHTML, text := composeMarkdownOutgoing("## Plan\n\nHallo *Erika*\n\n- a\n- b", editor)
-	for _, want := range []string{"<h2 ", "<em>Erika</em>", "<ul ", `data-mdv-sig="1"`, "Frank Hess", `data-mdv-quote="1"`, "Passt Freitag?", `name="color-scheme"`} {
+	for _, want := range []string{"<h2 ", "<em>Erika</em>", "<ul ", `data-mdv-sig="1"`, "Alex Muster", `data-mdv-quote="1"`, "Passt Freitag?", `name="color-scheme"`} {
 		if !strings.Contains(bodyHTML, want) {
 			t.Errorf("HTML misses %q:\n%s", want, bodyHTML)
 		}
@@ -48,13 +48,13 @@ func TestComposeMarkdownSplitAndOutgoing(t *testing.T) {
 	if strings.Index(bodyHTML, "<h2 ") > strings.Index(bodyHTML, "data-mdv-sig") {
 		t.Fatal("the Markdown text must come before the signature")
 	}
-	if !strings.HasPrefix(text, "## Plan\n\nHallo *Erika*") || !strings.Contains(text, "-- \nFrank Hess") || !strings.Contains(text, "Passt Freitag?") {
+	if !strings.HasPrefix(text, "## Plan\n\nHallo *Erika*") || !strings.Contains(text, "-- \nAlex Muster") || !strings.Contains(text, "Passt Freitag?") {
 		t.Fatalf("text alternative = %q", text)
 	}
 
 	// Another identity's signature replaces the old one and keeps its place before the quote.
 	swapped := replaceComposeTailSignature(editor, composeSignatureBlockHTML("Erika Muster"), false)
-	if strings.Contains(swapped, "Frank Hess") || !strings.Contains(swapped, "Erika Muster") ||
+	if strings.Contains(swapped, "Alex Muster") || !strings.Contains(swapped, "Erika Muster") ||
 		strings.Index(swapped, "Erika Muster") > strings.Index(swapped, "Passt Freitag?") {
 		t.Fatalf("signature swap: %s", swapped)
 	}
@@ -110,8 +110,8 @@ func TestComposeMarkdownSwitchRoundTrip(t *testing.T) {
 
 	app.composeBody = "Hallo *Erika*\n\n- eins"
 	req := app.buildComposeReq(false)
-	if !req.IsHTML || !strings.Contains(req.BodyHTML, "<em>Erika</em>") || !strings.Contains(req.BodyHTML, "Frank Hess") ||
-		!strings.Contains(req.Body, "Hallo *Erika*") || !strings.Contains(req.Body, "-- \nFrank Hess") {
+	if !req.IsHTML || !strings.Contains(req.BodyHTML, "<em>Erika</em>") || !strings.Contains(req.BodyHTML, "Alex Muster") ||
+		!strings.Contains(req.Body, "Hallo *Erika*") || !strings.Contains(req.Body, "-- \nAlex Muster") {
 		t.Fatalf("request: html=%v body=%q\n%s", req.IsHTML, req.Body, req.BodyHTML)
 	}
 
@@ -222,11 +222,11 @@ func TestComposeMarkdownSplitShowsQuote(t *testing.T) {
 	app.composeOpen = false
 	app.closeCompose()
 	app.OpenComposeNew()
-	app.composeBodyHTML = buildComposeEditorInitialHTML("", "Frank Hess\nACME GmbH", "", "", nil, "")
+	app.composeBodyHTML = buildComposeEditorInitialHTML("", "Alex Muster\nACME GmbH", "", "", nil, "")
 	app.composeEditorGen++
 	app.notifyUI()
 	tt.Frame()
-	if _, ok := tt.Find("Signature: Frank Hess"); !ok {
+	if _, ok := tt.Find("Signature: Alex Muster"); !ok {
 		t.Fatalf("signature line missing; texts=%v", tt.Texts())
 	}
 	if _, ok := tt.Find("Sent along unchanged"); ok {

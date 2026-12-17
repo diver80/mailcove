@@ -98,7 +98,7 @@ func isNoisePreviewLink(rawURL, label string) bool {
 	return false
 }
 
-// extractWorkItemKeys extracts unique uppercase Jira/Atlassian work item keys (e.g. WORMS-4103) from s.
+// extractWorkItemKeys extracts unique uppercase Jira/Atlassian work item keys (e.g. OPS-4103) from s.
 func extractWorkItemKeys(s string) []string {
 	matches := workItemKeyRe.FindAllStringSubmatch(s, -1)
 	if len(matches) == 0 {
@@ -402,7 +402,7 @@ func matchPreviewURL(rawURL, pattern string) bool {
 // MatchPreviewLink checks msg + links against configured auto-preview rules and returns the
 // best matching URL and rule name. Matching uses parsed sender email domain and parsed URL host
 // (exact or dot-suffix) rather than arbitrary substrings. Noise links are skipped, and direct
-// work-item links (e.g. /browse/WORMS-4103) are prioritized over bare project/board links.
+// work-item links (e.g. /browse/OPS-4103) are prioritized over bare project/board links.
 func MatchPreviewLink(msg *backend.MessageDetail, links []ExtractedLink, cfg config.LinkPreviewConfig) (string, string, bool) {
 	if msg == nil || len(links) == 0 {
 		return "", "", false

@@ -12,17 +12,17 @@ func TestSearchScopeFilters(t *testing.T) {
 	app, _, _ := keymapApp(t)
 	app.cfg.Language = "de"
 	app.accounts = []backend.Account{{ID: "acc1", Name: "ich@example.org"}, {ID: "acc2", Name: "mail@example.org"}}
-	app.folders = []backend.Folder{{ID: "f1", AccountID: "acc1", Name: "avono", Path: "avono"}}
+	app.folders = []backend.Folder{{ID: "f1", AccountID: "acc1", Name: "acme", Path: "acme"}}
 	app.navID = "folder:f1"
-	app.searchQuery = "wolfgang"
+	app.searchQuery = "angebot"
 
-	if f := app.viewLoad().filter; f.AccountID != "" || f.FolderID != "" || f.Query != "wolfgang" {
+	if f := app.viewLoad().filter; f.AccountID != "" || f.FolderID != "" || f.Query != "angebot" {
 		t.Fatalf("default search must look everywhere: %+v", f)
 	}
 	if got := app.searchPlaceholder(false); got != "Alle Postfächer durchsuchen" {
 		t.Fatalf("placeholder: %q", got)
 	}
-	everywhereKey := app.serverSearchScopeKey("wolfgang")
+	everywhereKey := app.serverSearchScopeKey("angebot")
 
 	app.searchScope = searchAccount
 	if f := app.viewLoad().filter; f.AccountID != "acc1" || f.FolderID != "" {
@@ -32,7 +32,7 @@ func TestSearchScopeFilters(t *testing.T) {
 	if f := app.viewLoad().filter; f.AccountID != "acc1" || f.FolderID != "f1" {
 		t.Fatalf("folder scope: %+v", f)
 	}
-	if got := app.searchPlaceholder(false); got != "In avono suchen" || app.serverSearchScopeKey("wolfgang") == everywhereKey {
+	if got := app.searchPlaceholder(false); got != "In acme suchen" || app.serverSearchScopeKey("angebot") == everywhereKey {
 		t.Fatalf("folder scope placeholder %q / key not distinct", got)
 	}
 
@@ -58,19 +58,19 @@ func TestSearchScopeBarRenders(t *testing.T) {
 	app, _, _ := keymapApp(t)
 	app.cfg.Language = "de"
 	app.accounts = []backend.Account{{ID: "acc1", Name: "ich@example.org"}, {ID: "acc2", Name: "mail@example.org"}}
-	app.folders = []backend.Folder{{ID: "f1", AccountID: "acc1", Name: "avono", Path: "avono"}}
+	app.folders = []backend.Folder{{ID: "f1", AccountID: "acc1", Name: "acme", Path: "acme"}}
 	app.navID = "folder:f1"
-	app.searchQuery, app.lastSearchQuery = "wolfgang", "wolfgang"
+	app.searchQuery, app.lastSearchQuery = "angebot", "angebot"
 	tt := ui.NewTester(app.RenderMain, 1380, 900)
 	tt.Frame()
-	for _, want := range []string{"Suchen in:", "Überall", "ich@example.org", "avono", "„wolfgang“ · überall", "Auch auf dem Server suchen"} {
+	for _, want := range []string{"Suchen in:", "Überall", "ich@example.org", "acme", "„angebot“ · überall", "Auch auf dem Server suchen"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q; texts=%v", want, tt.Texts())
 		}
 	}
 	app.setSearchScope(searchFolder)
 	tt.Frame()
-	if !tt.HasText("„wolfgang“ · in avono") {
+	if !tt.HasText("„angebot“ · in acme") {
 		t.Fatalf("header should name the folder; texts=%v", tt.Texts())
 	}
 }

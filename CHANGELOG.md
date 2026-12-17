@@ -411,7 +411,7 @@ A release built from a multi-perspective review (power user, everyday user, secu
 ### Suche: klar, wo gesucht wird
 - **Standard „Überall“:** Die Suche oben durchsucht alle Konten und Ordner – nicht mehr nur den Ordner, der links gerade offen ist.
 - **„Suchen in:“** über den Treffern wechselt mit einem Klick zwischen Überall, dem Konto und dem Ordner auf dem Bildschirm; die Wahl bleibt bis zum Neustart.
-- **Beschriftung:** Das Suchfeld sagt, wo es sucht („Alle Postfächer durchsuchen“, „In avono suchen“), die Liste zeigt „„wolfgang“ · überall“ mit der Zahl der Treffer. Trefferzeilen nennen Ordner und – bei mehreren Konten – das Konto.
+- **Beschriftung:** Das Suchfeld sagt, wo es sucht („Alle Postfächer durchsuchen“, „In acme suchen“), die Liste zeigt „„angebot“ · überall“ mit der Zahl der Treffer. Trefferzeilen nennen Ordner und – bei mehreren Konten – das Konto.
 - **Server-Suche** folgt dem gewählten Bereich: bei „Überall“ alle Ordner aller Konten (ohne Papierkorb und Spam).
 
 ### Kalender
@@ -671,7 +671,7 @@ A release built from a multi-perspective review (power user, everyday user, secu
 
 ### Zielkalender-Auswahl beim Annehmen von `.ics`-Einladungen (inkl. Google Calendar & CalDAV)
 - **Kalender-Auswahl direkt im `.ics`-Einladungsbanner (Desktop & Handy):** Bei mehreren schreibbaren Kalendern zeigt das Einladungsbanner jetzt ein `Kalender:`-Dropdown für *Zusagen*, *Vielleicht* und *Nur übernehmen*.
-- **Intelligente Vorauswahl:** PostDive wählt automatisch den passenden schreibbaren Kalender vor (1. Kalender, in dem der Termin bereits liegt, 2. passender Kalender zur Empfänger-Mail/Domain wie `avono.de` → `Frank Hess (avono AG)`, 3. zuletzt gewählter Kalender, 4. erster externer Kalender statt lokalem `Persönlich`).
+- **Intelligente Vorauswahl:** PostDive wählt automatisch den passenden schreibbaren Kalender vor (1. Kalender, in dem der Termin bereits liegt, 2. passender Kalender zur Empfänger-Mail/Domain wie `avono.de` → `Alex Muster (Acme GmbH)`, 3. zuletzt gewählter Kalender, 4. erster externer Kalender statt lokalem `Persönlich`).
 - **Direkter Sync in Google Calendar & CalDAV:** `ImportICSBytes` und `RespondMessageICS` schreiben Einladungen jetzt direkt in den gewählten Google-Kalender (via `events.import` mit `iCalUID` zur Duplikat-Vermeidung) oder per CalDAV-PUT statt immer nur in den lokalen Kalender `Persönlich`.
 
 ## 0.7.18 (2026-11-23)
@@ -684,7 +684,7 @@ A release built from a multi-perspective review (power user, everyday user, secu
 ## 0.7.17 (2026-11-23)
 
 ### Sichtbarer RSVP-Status bei Termineinladungen & keine doppelten Kalendereinträge
-- **Status-Anzeige im `.ics`-Einladungsbanner (Desktop & Handy):** Einladungen zeigen jetzt direkt ein farbiges Status-Badge (z. B. `✓ Zugesagt · Frank Hess (avono AG)`, `? Vorläufig`, `✕ Abgesagt`, `Antwort offen` oder `✓ Im Kalender`) sowie einen hervorgehobenen aktiven Antwort-Button.
+- **Status-Anzeige im `.ics`-Einladungsbanner (Desktop & Handy):** Einladungen zeigen jetzt direkt ein farbiges Status-Badge (z. B. `✓ Zugesagt · Alex Muster (Acme GmbH)`, `? Vorläufig`, `✕ Abgesagt`, `Antwort offen` oder `✓ Im Kalender`) sowie einen hervorgehobenen aktiven Antwort-Button.
 - **Automatischer Abgleich mit synchronisierten Kalendern:** Der RSVP-Status wird aus Google Calendar (`attendees[].responseStatus`), CalDAV (`PARTSTAT`), direkt in PostDive gegebenen Antworten sowie dem `.ics`-Anhang ermittelt; bei bestehenden Datenbanken wird der Google-Calendar-Sync einmalig zurückgesetzt, um bestehende Einladungs-Antworten nachzuladen.
 - **Keine doppelten Termine mehr in `Persönlich`:** Wenn ein Termin bereits in einem synchronisierten externen Kalender (z. B. Google Calendar) vorhanden ist, dupliziert *Zusagen* / *Vielleicht* ihn nicht mehr zusätzlich in den lokalen Kalender `Persönlich`, und der Button *Nur übernehmen* wird ausgeblendet. Bei *Absagen* wird eine eventuell vorhandene lokale Kopie aus `Persönlich` entfernt.
 

@@ -378,7 +378,7 @@ func TestICSRSVPBuildAndRespond(t *testing.T) {
 	// must NOT create a duplicate in LocalCalendarID.
 	if err := eng.store.UpsertCalendar(ctx, StoredCalendar{
 		ID:     "gcal-work",
-		Name:   "Frank Hess (avono AG)",
+		Name:   "Alex Muster (Acme GmbH)",
 		Source: "google",
 	}); err != nil {
 		t.Fatal(err)
@@ -386,7 +386,7 @@ func TestICSRSVPBuildAndRespond(t *testing.T) {
 	if err := eng.store.UpsertEvent(ctx, StoredEvent{
 		ID:           "gcal-work::ev-1",
 		CalendarID:   "gcal-work",
-		CalendarName: "Frank Hess (avono AG)",
+		CalendarName: "Alex Muster (Acme GmbH)",
 		UID:          "invite-42@acme.de",
 		Title:        "Architektur-Review",
 		StartISO:     "2026-11-25T14:00:00Z",
@@ -401,14 +401,14 @@ func TestICSRSVPBuildAndRespond(t *testing.T) {
 	rawGet3, _ := eng.Call(ctx, "messages.get", json.RawMessage(`{"id":"m-invite"}`))
 	var detail3 backend.MessageDetail
 	_ = json.Unmarshal(rawGet3, &detail3)
-	if detail3.ICSInvite == nil || detail3.ICSInvite.ResponseStatus != "accepted" || detail3.ICSInvite.InCalendarName != "Frank Hess (avono AG)" {
+	if detail3.ICSInvite == nil || detail3.ICSInvite.ResponseStatus != "accepted" || detail3.ICSInvite.InCalendarName != "Alex Muster (Acme GmbH)" {
 		t.Fatalf("expected Google Calendar accepted status + name, got %+v", detail3.ICSInvite)
 	}
 	accRes, err := eng.RespondMessageICS(ctx, "m-invite", LocalCalendarID, "tentative")
 	if err != nil {
 		t.Fatalf("RespondMessageICS tentative with external cal: %v", err)
 	}
-	if accRes.ImportedCount != 0 || accRes.AlreadyInCalendar != "Frank Hess (avono AG)" {
+	if accRes.ImportedCount != 0 || accRes.AlreadyInCalendar != "Alex Muster (Acme GmbH)" {
 		t.Fatalf("expected no local duplicate when external calendar has event, got %+v", accRes)
 	}
 	localEvs2, _ := eng.store.ListRawEvents(ctx, []string{LocalCalendarID})
@@ -463,13 +463,13 @@ func TestICSRSVPBuildAndRespond(t *testing.T) {
 	eng.gcalAPIBase = gcalSrv.URL
 	if err := eng.store.UpsertCalendar(ctx, StoredCalendar{
 		ID:         "gcal-target",
-		ExternalID: "work@avono.de",
-		Name:       "Frank Hess (avono AG)",
+		ExternalID: "work@acme.example",
+		Name:       "Alex Muster (Acme GmbH)",
 		Source:     "google",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	invite2 := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:work-sync-77@avono.de\r\nDTSTART:20261126T143000Z\r\nDTEND:20261126T150000Z\r\nSUMMARY:Quick sync external users\r\nORGANIZER:mailto:boss@avono.de\r\nATTENDEE;CN=Frank:mailto:frank@firma.de\r\nATTENDEE;CN=Kunde:mailto:kunde@external.example\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+	invite2 := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:work-sync-77@acme.example\r\nDTSTART:20261126T143000Z\r\nDTEND:20261126T150000Z\r\nSUMMARY:Quick sync external users\r\nORGANIZER:mailto:boss@acme.example\r\nATTENDEE;CN=Frank:mailto:frank@firma.de\r\nATTENDEE;CN=Kunde:mailto:kunde@external.example\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
 	if err := eng.store.UpsertMessage(ctx, StoredMessage{
 		ID:          "m-invite-gcal",
 		AccountID:   "acc-1",
@@ -477,7 +477,7 @@ func TestICSRSVPBuildAndRespond(t *testing.T) {
 		FolderPath:  "INBOX",
 		UID:         2,
 		Subject:     "Quick sync external users",
-		From:        "Boss <boss@avono.de>",
+		From:        "Boss <boss@acme.example>",
 		DateISO:     time.Now().UTC().Format(time.RFC3339),
 		DateUnix:    time.Now().Unix(),
 		BodyFetched: true,
@@ -490,11 +490,11 @@ func TestICSRSVPBuildAndRespond(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RespondMessageICS into Google Calendar: %v", err)
 	}
-	if gRes.ImportedCount != 1 || gRes.CalendarName != "Frank Hess (avono AG)" {
+	if gRes.ImportedCount != 1 || gRes.CalendarName != "Alex Muster (Acme GmbH)" {
 		t.Fatalf("unexpected Google Calendar RSVP result: %+v", gRes)
 	}
-	if !strings.HasSuffix(importedPath, "/events/import") || importedUID != "work-sync-77@avono.de" {
-		t.Fatalf("expected POST .../events/import with iCalUID=work-sync-77@avono.de, got path=%q uid=%q", importedPath, importedUID)
+	if !strings.HasSuffix(importedPath, "/events/import") || importedUID != "work-sync-77@acme.example" {
+		t.Fatalf("expected POST .../events/import with iCalUID=work-sync-77@acme.example, got path=%q uid=%q", importedPath, importedUID)
 	}
 	if _, hasAtt := importBody["attendees"]; hasAtt {
 		t.Fatalf("Google events/import must NOT send foreign attendees: %+v", importBody)
