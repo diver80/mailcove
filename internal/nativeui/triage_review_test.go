@@ -118,6 +118,7 @@ func TestTriageReviewAcceptAndUndo(t *testing.T) {
 func TestConsentOnceAndJobNeedsLastingConsent(t *testing.T) {
 	app := newParityApp(t, nil, func(cfg *config.Config) {
 		cfg.AI.Agent = config.ProviderConfig{Backend: "claude-api"}
+		cfg.AI.Default = cfg.AI.Agent
 	})
 	ux := &app.direct.ux
 	ux.aiReadyFn = func(config.AIConfig, string) (bool, string) { return true, "" }

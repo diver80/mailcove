@@ -332,6 +332,7 @@ func TestPhoneAssistantAndBriefing(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "test-key")
 	app := newParityApp(t, nil, func(cfg *config.Config) {
 		cfg.AI.Agent = config.ProviderConfig{Backend: "openai", Model: "gpt-4o-mini", Endpoint: srv.URL + "/v1"}
+		cfg.AI.Default = cfg.AI.Agent
 		cfg.AI.CloudConsentProviders = []string{"openai"}
 	})
 	app.engineReady = true

@@ -82,6 +82,10 @@ func (a *App) renderCopilotModelPill(key string) {
 		label = truncateText(m, 28)
 	}
 	tip := a.copilotModelLabel() + " — " + a.tr("KI-Anbieter und Modell wählen", "Choose AI provider and model")
+	if a.copilotSessionOverride() {
+		label += a.tr(" (Sitzung)", " (session)")
+		tip += a.tr(" · gerade nur für diese Sitzung gewählt", " · picked for this session only")
+	}
 	a.sidePanelPill(key, label, tip, a.copilotModelOpen, func() {
 		a.copilotModelOpen = !a.copilotModelOpen
 	})
@@ -134,6 +138,23 @@ func (a *App) renderCopilotModelSettings() {
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.modelsError != "" {
 		ui.Text(a.tr("Modelle nicht ladbar: ", "Could not load models: ")+a.modelsError).Style(s.FontSize(11), s.TextColor(s.Palette.Warning))
+	}
+	if a.copilotSessionOverride() {
+		ui.Text(a.tr("Nur für diese Sitzung: gilt bis zum Neustart für Chat und Schreiben mit KI. Gespeichert ist ", "This session only: applies to chat and writing with AI until restart. Saved is ")+a.providerSummary(a.agentSaved)+".").
+			Style(s.FontSize(11), s.TextColor(s.Palette.Warning))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
+			ui.Button(a.copilotSaveLabel()).Key("cp-prov-save").OnClick(func() {
+				a.saveCopilotProvider()
+				a.notifyUI()
+			})
+			ui.Button(a.tr("Zurücksetzen", "Reset")).Key("cp-prov-reset").OnClick(func() {
+				a.resetCopilotProvider(context.Background())
+				a.notifyUI()
+			})
+		})
+	} else {
+		ui.Text(a.tr("Gespeicherte Auswahl. Ein Wechsel hier gilt nur für diese Sitzung; dauerhaft unter Einstellungen → KI & Sync.", "Saved choice. Switching here applies to this session only; to keep it, use Settings → AI & Sync.")).
+			Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 	}
 }
 

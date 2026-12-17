@@ -451,8 +451,7 @@ func settingsFingerprint(s *settingsUI) string {
 		}
 	}
 	fmt.Fprintf(&b, "%v|%v|%d|%v|%v|", s.linkPreviewEnabled, s.linkPreviewAutoLoad, s.linkPreviewLayout, s.linkPreviewRules, s.allowedImageSenders)
-	fmt.Fprintf(&b, "%s|%s|%s|%v|%s|%s|%s|%s|%v|%s|", s.agentBackend, strings.TrimSpace(s.agentModel), strings.TrimSpace(s.agentEndpoint),
-		s.classifyAI, s.clfBackend, strings.TrimSpace(s.clfModel), strings.TrimSpace(s.clfEndpoint), strings.TrimSpace(s.maxCalls), s.allowCLI, strings.TrimSpace(s.customInstructions))
+	fmt.Fprintf(&b, "%v|%v|%v|%v|%s|%v|%s|", s.std.config(), s.settingsAssistant().config(), s.classifyAI, s.settingsClassifier().config(), strings.TrimSpace(s.maxCalls), s.allowCLI, strings.TrimSpace(s.customInstructions))
 	fmt.Fprintf(&b, "%s|", s.job.fingerprint())
 	fmt.Fprintf(&b, "%v|%s|%s|%v|%s|", s.scanOnNewMail, strings.TrimSpace(s.scanLimit), strings.TrimSpace(s.scanDays), s.triageAccounts, strings.TrimSpace(s.archiveDir))
 	fmt.Fprintf(&b, "%v|%v|%v|%v|", s.assistantOn, s.triageOn, s.readOnlyOn, s.cloudConsents)

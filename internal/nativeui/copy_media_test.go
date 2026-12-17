@@ -306,7 +306,7 @@ func TestSettingsModelProbeWithUnsavedKeyAndEndpoint(t *testing.T) {
 		if fn != nil {
 			fn()
 		}
-		if !app.settings.agentModelsLoading {
+		if !app.settings.std.modelsLoading {
 			select {
 			case done <- struct{}{}:
 			default:
@@ -322,8 +322,8 @@ func TestSettingsModelProbeWithUnsavedKeyAndEndpoint(t *testing.T) {
 		}
 	}
 	wantKey := "openaicompat|" + srv.URL + "/v1"
-	app.settings.agentModelsKey = wantKey
-	app.loadSettingsModels("openaicompat", srv.URL+"/v1", &app.settings.agentModels, &app.settings.agentModelsKey, &app.settings.agentModelsLoading, &app.settings.agentModelsSeq, &app.settings.agentModelsErr, wantKey, true)
+	app.settings.std.modelsKey = wantKey
+	app.loadSettingsModels("openaicompat", srv.URL+"/v1", &app.settings.std.models, &app.settings.std.modelsKey, &app.settings.std.modelsLoading, &app.settings.std.modelsSeq, &app.settings.std.modelsErr, wantKey, true)
 
 	select {
 	case <-done:
@@ -333,11 +333,11 @@ func TestSettingsModelProbeWithUnsavedKeyAndEndpoint(t *testing.T) {
 
 	uiMu.Lock()
 	defer uiMu.Unlock()
-	if app.settings.agentModelsErr != "" {
-		t.Fatalf("unexpected model load error: %s", app.settings.agentModelsErr)
+	if app.settings.std.modelsErr != "" {
+		t.Fatalf("unexpected model load error: %s", app.settings.std.modelsErr)
 	}
-	if len(app.settings.agentModels) != 2 || app.settings.agentModels[0] != "custom-model-1" {
-		t.Fatalf("unexpected models loaded: %v", app.settings.agentModels)
+	if len(app.settings.std.models) != 2 || app.settings.std.models[0] != "custom-model-1" {
+		t.Fatalf("unexpected models loaded: %v", app.settings.std.models)
 	}
 	if gotAuth != "Bearer sk-unsaved-test-key" {
 		t.Fatalf("expected typed unsaved API key in Authorization header, got %q", gotAuth)

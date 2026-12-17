@@ -204,6 +204,11 @@ type ProviderConfig struct {
 }
 
 type AIConfig struct {
+	// Default is the standard AI. The assistant (Agent), sorting (Classifier) and the scheduled
+	// triage jobs use it unless they have a provider of their own. Agent and Classifier always
+	// hold the provider that purpose actually uses: equal to Default when it has none of its own
+	// (Settings keeps them in step).
+	Default         ProviderConfig `json:"default"`
 	Classifier      ProviderConfig `json:"classifier"`
 	Agent           ProviderConfig `json:"agent"`
 	SkipNewsletters bool           `json:"skipNewsletters"`
@@ -353,14 +358,11 @@ func Default() Config {
 			StyleBody: false,
 		},
 		AI: AIConfig{
-			Classifier: ProviderConfig{
-				Backend: "gemini-api",
-				Model:   "gemini-2.5-flash",
-			},
-			Agent: ProviderConfig{
-				Backend: defaultAgentBackendForOS(runtime.GOOS),
-				Model:   "",
-			},
+			// One standard AI for every purpose; Agent and Classifier follow it until a purpose
+			// gets its own provider in Settings.
+			Default:    ProviderConfig{Backend: defaultAgentBackendForOS(runtime.GOOS)},
+			Classifier: ProviderConfig{Backend: defaultAgentBackendForOS(runtime.GOOS)},
+			Agent:      ProviderConfig{Backend: defaultAgentBackendForOS(runtime.GOOS)},
 			// Scans cost no tokens until the user switches AI classification on.
 			ClassifyWithAI:    false,
 			MaxAICallsPerScan: defaultMaxAICalls,
@@ -626,7 +628,16 @@ func Normalize(cfg Config) Config {
 	if cfg.AI.MaxAICallsPerScan > maxMaxAICalls {
 		cfg.AI.MaxAICallsPerScan = maxMaxAICalls
 	}
+	legacyAI := strings.TrimSpace(cfg.AI.Default.Backend) == ""
 	cfg.AI = normalizeAI(cfg.AI)
+	if legacyAI && cfg.AI.Classifier != cfg.AI.Default {
+		// Jobs without a provider used the classifier's; they now follow the standard AI.
+		for i := range cfg.Mailbox.TriageJobs {
+			if strings.TrimSpace(cfg.Mailbox.TriageJobs[i].Provider.Backend) == "" {
+				cfg.Mailbox.TriageJobs[i].Provider = cfg.AI.Classifier
+			}
+		}
+	}
 	if cfg.Mailbox.TriageAccountIDs == nil {
 		cfg.Mailbox.TriageAccountIDs = []string{}
 	}

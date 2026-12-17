@@ -27,7 +27,7 @@ On the first run, MTPLX downloads the model (~17 GB) and starts an OpenAI-compat
 
 ### 3. Configure MailCove
 
-Open **Settings (`⌘,`) → AI & Sync**:
+Open **Settings (`⌘,`) → AI & Sync → Standard AI** (the assistant, writing with AI, sorting and the scheduled triage all use it unless you give one of them its own provider):
 
 - **Provider:** `openaicompat` *(on a localhost endpoint it gets the 300 s local timeout & the "Local (0 Cloud Tokens)" badge)*
 - **Endpoint:** `http://127.0.0.1:8000/v1`
@@ -54,7 +54,7 @@ mtplx connect opencode
    ollama pull qwen3:4b
    # or a larger model like qwen2.5:14b
    ```
-2. In MailCove open **Settings (`⌘,`) → AI & Sync**:
+2. In MailCove open **Settings (`⌘,`) → AI & Sync → Standard AI**:
    - **Provider:** `ollama`
    - **Endpoint:** `http://127.0.0.1:11434` *(default)*
    - **Model:** pick any installed model from the dropdown
@@ -70,13 +70,17 @@ Any local server exposing `/v1/chat/completions` and `/v1/models` (llama-server,
 - **Endpoint:** `http://127.0.0.1:<port>/v1`
 - **API Key:** leave blank for localhost
 
+## One Standard AI, Overrides Only Where Needed
+
+Settings → AI & Sync starts with the **Standard AI**. *AI assistant & writing*, *sorting* (triage scan) and the *scheduled AI triage* use it until you tick *Own AI for …* in their section. The provider switch in the AI panel only applies to the current session; the panel marks it and offers *Save as standard* or *Reset*.
+
 ## Scheduled AI Triage: Prefer a Local Model
 
 The scheduled AI triage (Settings → AI & Sync → **Scheduled AI triage**) sends batches of 25 mails (sender, subject, a 400-character snippet) to the chosen provider several times a day. That is the feature where a local model pays off most: no mail content leaves your machine and there is no token bill. The settings section shows whether the job runs locally (`✓`) or on a cloud service (`⚠`).
 
 Recommended start:
 
-- **Provider:** the local MTPLX/Ollama/llama.cpp backend from above.
+- **Provider:** the standard AI, set to the local MTPLX/Ollama/llama.cpp backend from above (or tick *Own AI for the scheduled triage* to use a different one only here).
 - **Schedule:** 3× daily (`0 7,12,17 * * *`).
 - **Autonomy:** *Label & mark as read* — star, to-do and mark-as-read run automatically; archive, snooze and trash wait for the review dialog.
 - **Minimum confidence:** 90 %.

@@ -96,6 +96,15 @@ func normalizeProvider(p ProviderConfig) ProviderConfig {
 func normalizeAI(a AIConfig) AIConfig {
 	a.Classifier = normalizeProvider(a.Classifier)
 	a.Agent = normalizeProvider(a.Agent)
+	a.Default = normalizeProvider(a.Default)
+	if a.Default.Backend == "" && a.Agent.Backend != "" {
+		// Before the standard AI existed: the assistant's provider becomes it, and sorting follows
+		// unless it is switched on with a provider of its own.
+		a.Default = a.Agent
+		if !a.ClassifyWithAI || a.Classifier.Backend == "" || FollowsProvider(a.Classifier, a.Agent) {
+			a.Classifier = a.Agent
+		}
+	}
 	if len(a.Endpoints) > 0 {
 		eps := make(map[string]string, len(a.Endpoints))
 		for k, v := range a.Endpoints {
@@ -111,4 +120,11 @@ func normalizeAI(a AIConfig) AIConfig {
 		a.Endpoints = nil
 	}
 	return a
+}
+
+// FollowsProvider reports whether p is what a purpose without its own provider gets from def:
+// the same backend, and the same model and endpoint where p sets them.
+func FollowsProvider(p, def ProviderConfig) bool {
+	p, def = normalizeProvider(p), normalizeProvider(def)
+	return p.Backend == def.Backend && (p.Model == "" || p.Model == def.Model) && (p.Endpoint == "" || p.Endpoint == def.Endpoint)
 }

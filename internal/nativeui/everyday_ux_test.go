@@ -277,6 +277,7 @@ func TestEmptyTrashDialogNamesCount(t *testing.T) {
 func TestAIGateConsentAndSetup(t *testing.T) {
 	app := newParityApp(t, nil, func(cfg *config.Config) {
 		cfg.AI.Agent = config.ProviderConfig{Backend: "claude-api"}
+		cfg.AI.Default = cfg.AI.Agent
 	})
 	ux := &app.direct.ux
 	ready := true

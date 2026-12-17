@@ -98,11 +98,14 @@ func suggestJSONSchema() *anyllm.JSONSchema {
 	}
 }
 
-// SuggestProvider is the provider a job uses: its own, else the classifier's, with the cheap
-// classifier model when none is set.
+// SuggestProvider is the provider a job uses: its own, else the standard AI (with its model), with
+// the cheap classifier model when none is set.
 func SuggestProvider(aiCfg config.AIConfig, p config.ProviderConfig) config.ProviderConfig {
 	if strings.TrimSpace(p.Backend) == "" {
-		p = aiCfg.Classifier
+		p = aiCfg.Default
+		if strings.TrimSpace(p.Backend) == "" {
+			p = aiCfg.Classifier
+		}
 	}
 	p.Model = classifierModel(p)
 	return p

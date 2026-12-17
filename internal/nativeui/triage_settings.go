@@ -26,7 +26,7 @@ type triageJobSettings struct {
 	on          bool
 	schedPreset string // label of triageSchedulePresets, or the custom label
 	schedCustom string
-	backend     string // "" = the classifier's
+	backend     string // "" = the standard AI
 	level       string // label of the autonomy presets (derived from the switches)
 	autoStar    bool
 	autoTodo    bool
@@ -216,12 +216,22 @@ func (a *App) renderTriageJobSettings(field func(key, label string, body func())
 	a.renderTriageRunNow()
 	note(a.tr("Empfehlung: eine lokale KI (z. B. Ollama oder llama.cpp). Dann verlassen deine Mails den Rechner nicht und die Läufe kosten nichts. Bei einer Cloud-KI gehen Absender, Betreff und Textanfang der Mails an den Anbieter.",
 		"Recommended: a local AI (e.g. Ollama or llama.cpp). Your mails then never leave the computer and runs cost nothing. With a cloud AI, sender, subject and the start of each mail go to the provider."), style.Palette.Accent)
-	provOpts := append([]string{""}, s.providers...)
-	field("set-tj-prov", a.tr("KI-Anbieter", "AI provider"), func() {
-		a.selectBox(&j.backend, provOpts).Key("set-tj-prov-s").Style(style.Grow(1))
-	})
-	aiCfg := a.cfg.AI
-	aiCfg.Classifier = config.ProviderConfig{Backend: s.clfBackend, Endpoint: strings.TrimSpace(s.clfEndpoint)}
+	jobOwn := j.backend != ""
+	a.checkbox(&jobOwn, a.tr("Eigene KI für die geplante Triage", "Own AI for the scheduled triage"), func(on bool) {
+		j.backend = ""
+		if on {
+			j.backend = s.std.backend
+		}
+	}).Key("set-tj-own")
+	if j.backend != "" {
+		field("set-tj-prov", a.tr("KI-Anbieter", "AI provider"), func() {
+			a.selectBox(&j.backend, s.providers).Key("set-tj-prov-s").Style(style.Grow(1))
+		})
+		note(a.tr("Mit dem günstigen Standardmodell des Anbieters.", "With the provider's cheap default model."), style.Palette.TextMuted)
+	} else {
+		note(a.tr("Nutzt die Standard-KI: ", "Uses the standard AI: ")+a.providerSummary(s.std.config()), style.Palette.TextMuted)
+	}
+	aiCfg := a.settingsAIConfig()
 	if eff := ai.SuggestProvider(aiCfg, config.ProviderConfig{Backend: j.backend}); eff.Backend != "" {
 		if ai.IsLocalBackend(aiCfg, eff.Backend) {
 			note("✓ "+a.tr("Läuft lokal – keine Mail verlässt den Rechner.", "Runs locally – no mail leaves the computer."), style.Palette.Success)
@@ -229,13 +239,7 @@ func (a *App) renderTriageJobSettings(field func(key, label string, body func())
 			note("⚠ "+a.tr("Cloud-KI: ", "Cloud AI: ")+ai.CloudServiceName(eff.Backend), style.Palette.Warning)
 		}
 	}
-	if j.backend == "" {
-		clf := s.clfBackend
-		if clf == "" {
-			clf = "–"
-		}
-		note(a.tr("Leer = wie die KI-Einordnung oben (", "Empty = same as AI sorting above (")+clf+a.tr("), mit dessen günstigem Standardmodell. Mehrere Mails gehen gebündelt in einen Aufruf.", "), with its cheap default model. Several mails go into one call."), style.Palette.TextMuted)
-	}
+	note(a.tr("Mehrere Mails gehen gebündelt in einen Aufruf.", "Several mails go into one call."), style.Palette.TextMuted)
 	j.level = a.levelLabel(j)
 	field("set-tj-level", a.tr("Selbst erledigen", "Do on its own"), func() {
 		a.selectBox(&j.level, a.triageLevelLabels(), func(v string) {

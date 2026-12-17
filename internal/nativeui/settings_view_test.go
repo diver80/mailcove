@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"context"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -49,8 +50,8 @@ func TestSettingsDialogSavesAIAndKeys(t *testing.T) {
 		t.Fatalf("sections missing on AI tab: %v", tt.Texts())
 	}
 
-	app.settings.agentBackend = "claude-api"
-	app.settings.agentModel = "  claude-sonnet  "
+	app.settings.std.backend = "claude-api"
+	app.settings.std.model = "  claude-sonnet  "
 	app.settings.customInstructions = "  Immer kurz und direkt antworten.  "
 	app.settings.classifyAI = true
 	app.settings.maxCalls = "12"
@@ -98,5 +99,92 @@ func TestSettingsDialogSavesAIAndKeys(t *testing.T) {
 	}
 	if !app.SaveSettings() || config.LookupAPIKey("ANTHROPIC_API_KEY") != "" {
 		t.Fatal("key not removed")
+	}
+}
+
+// One standard AI: the assistant, sorting and the scheduled triage follow it unless they get a
+// provider of their own.
+func TestSettingsStandardAIAndOwnProviders(t *testing.T) {
+	app := newParityApp(t, nil, func(cfg *config.Config) {
+		cfg.Language = "en"
+		cfg.AI.Default = config.ProviderConfig{Backend: "ollama", Model: "qwen3"}
+		cfg.AI.Agent, cfg.AI.Classifier = cfg.AI.Default, cfg.AI.Default
+	})
+	app.direct.ux.aiReadyFn = func(config.AIConfig, string) (bool, string) { return true, "" }
+	app.OpenSettings()
+	s := &app.settings
+	if s.asstCustom || s.clfCustom || s.std.backend != "ollama" {
+		t.Fatalf("form: std=%+v asst=%v clf=%v", s.std, s.asstCustom, s.clfCustom)
+	}
+	s.tab = settingsTabAI
+	s.classifyAI = true
+	tt := ui.NewTester(func() {
+		app.winW, app.winH = 1280, 900
+		app.renderSettingsModal()
+	}, 900, 2400)
+	tt.Frame()
+	for _, want := range []string{"Standard AI", "Own AI for assistant & writing", "Own AI for sorting", "Uses the standard AI: ollama · qwen3"} {
+		if !tt.HasText(want) {
+			t.Fatalf("missing %q: %v", want, tt.Texts())
+		}
+	}
+
+	// A new standard AI reaches every purpose without one of its own.
+	s.std = settingsProvider{backend: "llamacpp", model: "gemma"}
+	if !app.SaveSettings() {
+		t.Fatalf("save: %s", s.err)
+	}
+	cfg, _ := app.box.load()
+	want := config.ProviderConfig{Backend: "llamacpp", Model: "gemma"}
+	if cfg.AI.Default != want || cfg.AI.Agent != want || cfg.AI.Classifier != want {
+		t.Fatalf("standard AI not passed on: %+v", cfg.AI)
+	}
+
+	// The assistant gets its own; sorting keeps following the standard AI.
+	app.OpenSettings()
+	s.classifyAI = true
+	s.asstCustom = true
+	s.asst = settingsProvider{backend: "ollama", model: "llama3"}
+	s.std = settingsProvider{backend: "llamacpp", model: "phi"}
+	if !app.SaveSettings() {
+		t.Fatalf("save: %s", s.err)
+	}
+	cfg, _ = app.box.load()
+	if cfg.AI.Agent != (config.ProviderConfig{Backend: "ollama", Model: "llama3"}) || cfg.AI.Classifier != (config.ProviderConfig{Backend: "llamacpp", Model: "phi"}) {
+		t.Fatalf("own assistant: %+v", cfg.AI)
+	}
+	app.OpenSettings()
+	if !s.asstCustom || s.clfCustom || s.asst.backend != "ollama" {
+		t.Fatalf("reopened: asst=%v %+v clf=%v", s.asstCustom, s.asst, s.clfCustom)
+	}
+}
+
+// The panel's provider switch holds for the session, says so and can be saved as the standard AI.
+func TestCopilotSessionProviderSave(t *testing.T) {
+	app := newParityApp(t, nil, func(cfg *config.Config) {
+		cfg.AI.Default = config.ProviderConfig{Backend: "ollama", Model: "qwen3"}
+		cfg.AI.Agent, cfg.AI.Classifier = cfg.AI.Default, cfg.AI.Default
+	})
+	if app.copilotSessionOverride() {
+		t.Fatalf("fresh app: %q %q vs %+v", app.agentBackend, app.agentModel, app.agentSaved)
+	}
+	app.agentModel = "llama3"
+	if !app.copilotSessionOverride() || app.copilotSaveLabel() != "Als Standard speichern" {
+		t.Fatal("session pick not flagged")
+	}
+	app.saveCopilotProvider()
+	cfg, _ := app.box.load()
+	want := config.ProviderConfig{Backend: "ollama", Model: "llama3"}
+	if cfg.AI.Default != want || cfg.AI.Agent != want || cfg.AI.Classifier != want {
+		t.Fatalf("saved: %+v", cfg.AI)
+	}
+	if app.copilotSessionOverride() {
+		t.Fatal("still flagged after saving")
+	}
+	// Reset brings back the saved model.
+	app.agentModel = "mistral"
+	app.resetCopilotProvider(context.Background())
+	if app.agentModel != "llama3" || app.copilotSessionOverride() {
+		t.Fatalf("reset: %q", app.agentModel)
 	}
 }
