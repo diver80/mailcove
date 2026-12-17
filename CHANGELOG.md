@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.10.25 (2026-12-17)
+
+### AI triage folders under Focus
+- **Virtual AI folders per action:** pending AI triage suggestions now appear indented under **Focus** on desktop (and in the icon rail when the sidebar is folded away), on the phone, and in the Command Palette (`⌘K`) — one folder per action (*Trash*, *Archive*, *Mark as read*, *Snooze*, *Important (star)*, *To-do*; empty folders and *Keep* are hidden).
+- **Review mail by mail in the normal reader:** each folder lists only inbox emails that still need the action, with an action bar to apply or dismiss all (or checked / filtered) emails and a button back to the overview & undo dialog. Opening any email with a waiting suggestion shows a suggestion card with reason, confidence and protection badge. Press `o` to apply (double-press confirmation for multiple checked emails) and `⇧O` to dismiss; rapid `o` presses queue cleanly while a previous batch is still applying.
+- **Database-side ID filter:** `messages.list` now filters directly by message IDs (`byIds` / `orFlagged`), fixing totals, paging and search in **Action / Waiting** as well.
+
+### Fixes & hardening
+- **Persistent consent for manual triage runs:** clicking “Check now” now requires lasting cloud-AI consent (no “Just this once” option that previously failed with `ai_consent_missing` inside the background runner). The consent dialog also clarifies that encrypted email bodies and attachments are never sent (AI triage sees sender and subject only).
+- **Modal shortcut isolation:** `modalOpen()` now covers the AI triage review dialog, AI consent/setup prompts, folder-delete/empty confirmations and the unsaved-settings prompt, so background single-key shortcuts (`j`, `k`, `d`, `e`, `o`, `⌘Z`, `⌘P`) stay inactive while they are open.
+- **Accurate partial undo & message guards:** `undoMoveIMAP` and `UndoMoveResponse` return the exact restored `Message-ID`s so partial restores no longer mark the entire triage run as undone; manual suggestion accepts now pass `ExpectedMessageID`, and snooze undos verify the `Message-ID` before clearing.
+- **Panic recovery & batched presence queries:** scheduled triage ticker and job goroutines now recover panics via `internal/safe` (resetting the busy flag and reporting `triage.job.failed`), and `host.triage.present` batches SQLite lookups instead of running N+1 queries.
+- **Consistent counts, settings preservation & polish:** banner, sidebar badges and review dialog share the same filtered counts (respecting the active account filter and keeping last known presence on transient errors); manually handled emails drop stale suggestion tags/cards; saving Settings preserves a migrated triage job's custom `Model`/`Endpoint` when its backend is unchanged; review-dialog buttons disable when busy or nothing is checked; phone triage buttons use ≥44 pt touch targets; and English run summaries use “AI triage: ” (and platform-neutral desktop wording).
+
 ## 0.10.24 (2026-12-17)
 
 ### One standard AI

@@ -62,3 +62,4 @@ version range under “Polish & fixes”. Every detail is in the [CHANGELOG](../
 | 0.10.22 | Dec 17 | *Triage*: “Check now” in the scheduled AI triage settings starts a run right away; refreshed screenshots & tour video |
 | 0.10.23 | Dec 17 | *Fix*: AI triage dialog shows the running job's progress instead of “All done” |
 | 0.10.24 | Dec 17 | *AI settings*: one standard AI for assistant, sorting & scheduled triage with optional per-purpose overrides; AI panel switch is session-only with “Save as standard” |
+| 0.10.25 | Dec 17 | *AI triage folders*: virtual per-action folders under Focus (`o`/`⇧O` with queueing, icon rail & `⌘K`, DB ID filter); fixes for persistent triage consent, modal shortcut isolation, partial undo tracking, panic recovery, batched presence queries & phone touch targets |
