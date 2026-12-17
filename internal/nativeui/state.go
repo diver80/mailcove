@@ -1380,6 +1380,7 @@ func (a *App) finishRefresh(ctx context.Context) {
 	}
 	a.loading = false
 	a.notifyTray()
+	a.refreshTriagePresence(ctx)
 	if a.refreshPending {
 		a.refreshPending = false
 		a.startRefresh(ctx)
@@ -1412,6 +1413,7 @@ func (a *App) refreshBackground(ctx context.Context, snap refreshSnapshot) {
 		if stOK {
 			a.triageState = st
 			a.barSummary = triage.ComputeBarSummary(st)
+			a.onTriageStateChanged(ctx)
 		}
 		if connErr != nil {
 			a.engineReady = false
@@ -1632,11 +1634,12 @@ func (a *App) refreshBackground(ctx context.Context, snap refreshSnapshot) {
 
 // messageLoad is one message-list request, captured on the UI thread.
 type messageLoad struct {
-	seq       uint64
-	navID     string
-	key       string // the view, see App.listKey
-	filter    backend.MessagesFilter
-	actionIDs map[string]bool // triage action/waiting cards for the "action" view
+	seq    uint64
+	navID  string
+	key    string // the view, see App.listKey
+	filter backend.MessagesFilter
+	// triageAction is the suggested action of an AI triage view ("triage:<action>").
+	triageAction string
 	// listFilter is the list chip the load was made with (see App.mailListFilter).
 	listFilter int
 }
@@ -1707,11 +1710,22 @@ func (a *App) viewLoad() messageLoad {
 	case req.navID == "snoozed":
 		req.filter.SnoozedOnly = true
 	case req.navID == "action":
-		req.actionIDs = make(map[string]bool)
+		// The engine filters, so paging and the count cover all action/waiting cards.
+		req.filter.ByIDs, req.filter.OrFlagged = true, true
 		for id, rec := range a.triageState.Classifications {
 			if rec.KanbanColumn == "action" || rec.KanbanColumn == "waiting" {
-				req.actionIDs[id] = true
+				req.filter.IDs = append(req.filter.IDs, id)
 			}
+		}
+		sort.Strings(req.filter.IDs)
+	default:
+		if act, ok := triageNavAction(req.navID); ok {
+			req.triageAction = act
+			req.filter.ByIDs = true
+			req.filter.IDs = a.pendingSuggestionIDs(act)
+			// A view holds at most the stored suggestions: load them in one page, which keep()
+			// can then trim to the mails still in an inbox and still needing the action.
+			req.filter.Limit = maxListReload
 		}
 	}
 	return req
@@ -1757,6 +1771,7 @@ func (a *App) loadMessagesBackground(ctx context.Context, bc *backend.Client, re
 	}
 	msgs := req.keep(page.Messages)
 	total, next := page.Total, page.NextCursor
+	total -= len(page.Messages) - len(msgs)
 	if req.navID == "action" && len(waiting) > 0 {
 		seen := make(map[string]bool, len(msgs))
 		for _, m := range msgs {
@@ -1791,14 +1806,15 @@ func (a *App) loadMessagesBackground(ctx context.Context, bc *backend.Client, re
 	})
 }
 
-// keep filters a page for views the engine cannot filter (the action view).
+// keep trims a page of an AI triage view to the mails the review dialog lists too: still in an
+// inbox and still needing the action (see suggestionStillNeeded).
 func (req messageLoad) keep(msgs []backend.MessageHeader) []backend.MessageHeader {
-	if req.navID != "action" {
+	if req.triageAction == "" {
 		return msgs
 	}
 	filtered := make([]backend.MessageHeader, 0, len(msgs))
 	for _, m := range msgs {
-		if req.actionIDs[m.ID] || m.Flagged {
+		if m.InInbox && suggestionStillNeeded(req.triageAction, m.Unread, m.Flagged, m.SnoozedUntil > clockNow().Unix()) {
 			filtered = append(filtered, m)
 		}
 	}
@@ -1865,8 +1881,9 @@ func (a *App) applyMessageLoad(req messageLoad, msgs []backend.MessageHeader, to
 	if req.navID == "focus" {
 		total = max(total+totalDelta, 0)
 		msgs = a.keepOpenMail(msgs)
-	} else if req.listFilter == 1 {
-		// "Unread" keeps the open mail listed after it was read, as Focus does.
+	} else if req.listFilter == 1 || req.triageAction != "" {
+		// "Unread" and the AI triage views keep the open mail listed after it was read (or no
+		// longer needs the action), as Focus does.
 		msgs = a.keepOpenMail(msgs)
 	}
 	a.setMessages(msgs)

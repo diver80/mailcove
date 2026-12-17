@@ -1360,17 +1360,17 @@ func (e *Engine) searchServerIMAP(ctx context.Context, acc config.DirectAccount,
 
 // undoMoveIMAP restores messages from ToFolderPath back to FromFolderPath on a single IMAP connection,
 // matching them by RFC Message-ID header.
-func (e *Engine) undoMoveIMAP(ctx context.Context, acc config.DirectAccount, items []backend.UndoMoveItem) (int, error) {
+func (e *Engine) undoMoveIMAP(ctx context.Context, acc config.DirectAccount, items []backend.UndoMoveItem) ([]string, error) {
 	if len(items) == 0 {
-		return 0, nil
+		return nil, nil
 	}
 	pass, err := e.accountPassword(acc.ID)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	c, err := dialIMAP(ctx, acc, pass, nil)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	stopWatch := watchIMAPCtx(ctx, c)
 	defer func() {
@@ -1400,11 +1400,11 @@ func (e *Engine) undoMoveIMAP(ctx context.Context, acc config.DirectAccount, ite
 		grouped[k] = append(grouped[k], undoEntry{mid: mid, restoreUnread: it.RestoreUnread})
 	}
 
-	restored := 0
+	var restoredIDs []string
 	var firstErr error
 	for _, k := range order {
 		if ctx.Err() != nil {
-			return restored, ctx.Err()
+			return restoredIDs, ctx.Err()
 		}
 		if _, err := c.Select(k.to, nil).Wait(); err != nil {
 			if firstErr == nil {
@@ -1413,6 +1413,7 @@ func (e *Engine) undoMoveIMAP(ctx context.Context, acc config.DirectAccount, ite
 			continue
 		}
 		var matchedUIDs []imap.UID
+		var matchedMIDs []string
 		var restoreUnreadUIDs []imap.UID
 		seenUID := map[imap.UID]bool{}
 		for _, entry := range grouped[k] {
@@ -1450,6 +1451,7 @@ func (e *Engine) undoMoveIMAP(ctx context.Context, acc config.DirectAccount, ite
 			if newest > 0 && !seenUID[newest] {
 				seenUID[newest] = true
 				matchedUIDs = append(matchedUIDs, newest)
+				matchedMIDs = append(matchedMIDs, mid)
 				if entry.restoreUnread {
 					restoreUnreadUIDs = append(restoreUnreadUIDs, newest)
 				}
@@ -1466,17 +1468,20 @@ func (e *Engine) undoMoveIMAP(ctx context.Context, acc config.DirectAccount, ite
 				Flags:  []imap.Flag{imap.FlagSeen},
 			}, nil).Close()
 		}
-		for _, uidSet := range chunkUIDs(matchedUIDs, imapUIDChunkSize) {
+		for start := 0; start < len(matchedUIDs); start += imapUIDChunkSize {
+			end := min(start+imapUIDChunkSize, len(matchedUIDs))
+			var uidSet imap.UIDSet
+			uidSet.AddNum(matchedUIDs[start:end]...)
 			if err := moveMessagesIMAP(c, uidSet, k.from); err != nil {
-				return restored, err
+				return restoredIDs, err
 			}
+			restoredIDs = append(restoredIDs, matchedMIDs[start:end]...)
 		}
-		restored += len(matchedUIDs)
 	}
-	if restored == 0 && firstErr != nil {
-		return 0, firstErr
+	if len(restoredIDs) == 0 && firstErr != nil {
+		return nil, firstErr
 	}
-	return restored, nil
+	return restoredIDs, nil
 }
 
 // syncSpecificFoldersIMAP quickly re-syncs only the given folder paths of acc on one IMAP connection.

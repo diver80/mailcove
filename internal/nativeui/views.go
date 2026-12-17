@@ -295,6 +295,7 @@ func (a *App) renderSidebar() {
 						ui.Badge(fmt.Sprintf("%d", n))
 					}
 				})
+				a.renderTriageSidebarItems()
 				ui.SidebarItem("recent", iconMails, a.tr("Aktuelle Mails", "Recent Mail")).Children(func() {
 					if a.totalMessages > 0 && a.navID == "recent" {
 						ui.Badge(fmt.Sprintf("%d", a.totalMessages))
@@ -1150,6 +1151,7 @@ func (a *App) renderMessageInspector() {
 						})
 
 						a.renderWaitingFollowUpBanner(msg)
+						a.renderSuggestionCard(msg)
 						a.renderICSBanner(msg)
 						if a.isPhone() || !a.showCopilot {
 							a.renderInspectorAIResult(msg)
@@ -2375,6 +2377,9 @@ func (a *App) currentViewTitle() string {
 	case "activity":
 		return a.tr("Aktivität", "Activity")
 	default:
+		if act, ok := triageNavAction(a.navID); ok {
+			return a.triageViewTitle(act)
+		}
 		if strings.HasPrefix(a.navID, "folder:") {
 			fid := strings.TrimPrefix(a.navID, "folder:")
 			for _, f := range a.folders {

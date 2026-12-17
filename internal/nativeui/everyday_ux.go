@@ -90,6 +90,16 @@ func aiConsentGiven(aiCfg config.AIConfig, backendName string) bool {
 // now. Otherwise it explains why not (assistant off, backend not set up) or asks for consent
 // first; retry runs the action again once the user allows it.
 func (a *App) aiGate(backendName string, retry func()) bool {
+	return a.aiGateWithPersist(backendName, false, retry)
+}
+
+// aiGatePersist is like aiGate, but requires lasting consent stored in config.json (no "just this
+// once" option) because background runners such as triage jobs cannot read session-only consent.
+func (a *App) aiGatePersist(backendName string, retry func()) bool {
+	return a.aiGateWithPersist(backendName, true, retry)
+}
+
+func (a *App) aiGateWithPersist(backendName string, persist bool, retry func()) bool {
 	ux := &a.direct.ux
 	if strings.TrimSpace(backendName) == "" {
 		backendName = a.cfg.AI.Agent.Backend
@@ -102,13 +112,13 @@ func (a *App) aiGate(backendName string, retry func()) bool {
 		ux.aiSetupOpen, ux.aiSetupCode, ux.aiSetupBackend = true, code, backendName
 		return false
 	}
-	if aiConsentGiven(a.cfg.AI, backendName) || ux.sessionConsents[ai.CanonicalBackend(backendName)] {
+	if aiConsentGiven(a.cfg.AI, backendName) || (!persist && ux.sessionConsents[ai.CanonicalBackend(backendName)]) {
 		return true
 	}
 	ux.consentOpen = true
 	ux.consentBackend = ai.CanonicalBackend(backendName)
 	ux.consentRetry = retry
-	ux.consentPersist = false
+	ux.consentPersist = persist
 	return false
 }
 
@@ -205,8 +215,8 @@ func (a *App) renderAIConsentDialog() {
 				"For this feature MailCove sends the content of the selected email(s) – sender, subject and text – to %s. The provider's privacy terms apply there.", service)).
 				Style(style.FontSize(13), style.TextColor(style.Palette.Text))
 			ui.Text(a.tr(
-				"Verschlüsselte Mails werden nie gesendet. Lokale KI (z. B. Ollama) braucht keine Zustimmung.",
-				"Encrypted emails are never sent. Local AI (e.g. Ollama) needs no consent.")).
+				"Inhalte und Anhänge verschlüsselter Mails werden nie gesendet; die KI-Triage sieht nur Absender und Betreff. Lokale KI (z. B. Ollama) braucht keine Zustimmung.",
+				"Encrypted email bodies and attachments are never sent; AI triage sees sender and subject only. Local AI (e.g. Ollama) needs no consent.")).
 				Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			hint := a.tr("„Immer erlauben“ gilt einmal pro Anbieter und lässt sich unter Einstellungen → KI & Sync widerrufen.",
 				"“Always allow” is asked once per provider and can be withdrawn under Settings → AI & Sync.")

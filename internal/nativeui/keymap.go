@@ -54,7 +54,9 @@ func (a *App) modalOpen() bool {
 	}
 	return a.evDetailOpen || a.quickRuleOpen || a.calDelOpen || a.pairLinkOpen || a.helpOpen || a.moveOpen ||
 		a.arch.open || a.settings.open || a.direct.open || a.subs.open || a.outboxOpen ||
-		a.attPreview.open || a.sendLater.open || a.shortcutsOpen || a.cmdPaletteOpen()
+		a.attPreview.open || a.sendLater.open || a.shortcutsOpen || a.cmdPaletteOpen() ||
+		a.triageRev.open || a.direct.ux.consentOpen || a.direct.ux.aiSetupOpen ||
+		a.direct.ux.delFolderOpen || a.direct.ux.emptyOpen || a.direct.ux.settingsConfirmOpen
 }
 
 func (a *App) currentKeyContext() keyContext {
@@ -273,6 +275,15 @@ func (a *App) handleShortcuts() {
 		})
 		singleKey(ui.Shift, ui.KeyG, func() {
 			a.openCommandPaletteWith(a.tr("Konto: ", "Account: "))
+			a.notifyUI()
+		})
+		// o / ⇧O accept / dismiss the AI triage suggestion of the checked or open mails.
+		singleKey(0, ui.KeyO, func() {
+			a.suggestionKey(ctx, true)
+			a.notifyUI()
+		})
+		singleKey(ui.Shift, ui.KeyO, func() {
+			a.suggestionKey(ctx, false)
 			a.notifyUI()
 		})
 		singleKey(0, ui.KeyQ, func() {
@@ -659,6 +670,7 @@ func (a *App) shortcutHelpRows() []keyHint {
 		h("a  ·  shift+r", "Allen antworten", "Reply All"),
 		h("f", "Weiterleiten", "Forward"),
 		h("q", "Quick-Regel aus Auswahl", "Quick rule from selection"),
+		h("o / shift+o", "KI-Triage-Vorschlag übernehmen / verwerfen (markierte oder geöffnete Mail)", "Apply / dismiss the AI triage suggestion (checked or open email)"),
 		h("shift+a", "Geöffnete Mail mit KI zusammenfassen", "Summarize the open email with AI"),
 		h("esc", "Auswahl aufheben / Mail schließen (aus einem Eingabefeld: erst nur das Feld verlassen)", "Clear selection / close email (in a text field: only leaves the field first)"),
 		h("⌘K", "Befehlspalette", "Command Palette"),

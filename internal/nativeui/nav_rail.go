@@ -60,6 +60,20 @@ func (a *App) renderNavRail() {
 				a.navRailItem("rail-box-"+box.id, box.icon, box.label, box.count, a.navID == box.id && !a.searchActive(), func() {
 					a.openNavEntry(box.id)
 				})
+				if box.id == "focus" {
+					counts := a.triageViewCounts()
+					for _, act := range suggestionOrder {
+						nav := triageNavPrefix + act
+						n := counts[act]
+						if n == 0 && a.navID != nav {
+							continue
+						}
+						target := nav
+						a.navRailItem("rail-box-"+target, suggestionIcon(act), a.triageViewTitle(act), n, a.navID == target && !a.searchActive(), func() {
+							a.openNavEntry(target)
+						})
+					}
+				}
 			}
 			ui.Box().Style(s.Width(20), s.Height(1), s.Background(s.Palette.Border), s.Margin(2, 0))
 		}

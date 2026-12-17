@@ -42,14 +42,41 @@ func (e *Engine) rpcHostTriagePresent(ctx context.Context, params any) (json.Raw
 		IDs []string `json:"ids"`
 	}
 	_ = decodeParams(params, &p)
-	now := time.Now().Unix()
 	out := make(map[string]triagePresence, len(p.IDs))
-	for _, id := range p.IDs {
-		m, inInbox := e.triageInboxMessage(ctx, id)
-		if !inInbox {
+	if len(p.IDs) == 0 {
+		return marshalJSON(map[string]any{"present": out})
+	}
+	inboxIDs := map[string]bool{}
+	if folders, err := e.store.ListFolders(ctx, ""); err == nil {
+		for _, f := range folders {
+			if f.Type == "inbox" {
+				inboxIDs[f.ID] = true
+			}
+		}
+	}
+	if len(inboxIDs) == 0 {
+		return marshalJSON(map[string]any{"present": out})
+	}
+	now := time.Now().Unix()
+	for start := 0; start < len(p.IDs); start += 400 {
+		chunk := p.IDs[start:min(start+400, len(p.IDs))]
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			args[i] = id
+		}
+		rows, err := e.store.db.QueryContext(ctx, `SELECT id, folder_id, read, flagged, snoozed_until FROM messages WHERE id IN (?`+strings.Repeat(`,?`, len(chunk)-1)+`)`, args...)
+		if err != nil {
 			continue
 		}
-		out[id] = triagePresence{InInbox: true, Unread: !m.Read, Flagged: m.Flagged, Snoozed: m.SnoozedUntil > now}
+		for rows.Next() {
+			var id, folderID string
+			var read, flagged int
+			var snoozedUntil int64
+			if rows.Scan(&id, &folderID, &read, &flagged, &snoozedUntil) == nil && inboxIDs[folderID] {
+				out[id] = triagePresence{InInbox: true, Unread: read == 0, Flagged: flagged != 0, Snoozed: snoozedUntil > now}
+			}
+		}
+		rows.Close()
 	}
 	return marshalJSON(map[string]any{"present": out})
 }
@@ -244,6 +271,10 @@ func (e *Engine) rpcHostTriageUndo(ctx context.Context, params any) (json.RawMes
 				undone[i] = true
 			}
 		case config.TriageActSnooze:
+			m, err := e.store.GetMessageHeader(ctx, it.LocalID)
+			if err != nil || (it.MessageID != "" && strings.Trim(m.MessageID, "<> ") != strings.Trim(it.MessageID, "<> ")) {
+				continue
+			}
 			if e.SnoozeMessage(ctx, it.LocalID, 0) == nil {
 				undone[i] = true
 			}
@@ -255,9 +286,20 @@ func (e *Engine) rpcHostTriageUndo(ctx context.Context, params any) (json.RawMes
 		raw, err := e.rpcMessagesUndoMove(ctx, backend.UndoMoveRequest{Items: moves})
 		var resp backend.UndoMoveResponse
 		if err == nil && json.Unmarshal(raw, &resp) == nil && resp.Restored > 0 {
-			// undoMoveIMAP restores what it still finds; report the moves as undone together.
-			for _, i := range moveIdx {
-				undone[i] = true
+			if len(resp.RestoredIDs) > 0 {
+				restoredSet := make(map[string]bool, len(resp.RestoredIDs))
+				for _, mid := range resp.RestoredIDs {
+					restoredSet[cleanMsgID(mid)] = true
+				}
+				for k, i := range moveIdx {
+					if restoredSet[cleanMsgID(moves[k].MessageID)] {
+						undone[i] = true
+					}
+				}
+			} else if resp.Restored >= len(moves) {
+				for _, i := range moveIdx {
+					undone[i] = true
+				}
 			}
 		}
 	}

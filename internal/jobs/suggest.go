@@ -10,6 +10,7 @@ import (
 
 	"github.com/diver80/mailcove/internal/ai"
 	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/safe"
 	"github.com/diver80/mailcove/internal/triage"
 )
 
@@ -74,7 +75,13 @@ func (r *Runner) StartJob(jobID, reason string) (string, error) {
 	runID := fmt.Sprintf("run-%d", time.Now().UnixMilli())
 	r.publish("triage.job.started", map[string]any{"runId": runID, "jobId": job.ID, "reason": reason})
 	go func() {
-		run, err := r.RunJob(r.ctx, job, runID, reason)
+		var run triage.Run
+		var err error
+		if panicErr := safe.Run("triage-job", func() {
+			run, err = r.RunJob(r.ctx, job, runID, reason)
+		}); panicErr != nil && err == nil {
+			err = panicErr
+		}
 		r.mu.Lock()
 		r.scanning = false
 		r.mu.Unlock()
@@ -303,7 +310,7 @@ func hasHeader(h map[string]string, name string) bool {
 // newSuggestion builds a pending suggestion, with the reason the job never applies it itself.
 func (r *Runner) newSuggestion(job config.TriageJob, runID string, m triage.MessageInput, action string, conf float64, reason, snooze string, now time.Time) *triage.Suggestion {
 	sg := &triage.Suggestion{Action: action, Confidence: conf, Reason: reason, Decision: triage.DecisionPending,
-		RunID: runID, JobID: job.ID, CreatedAt: now.UTC().Format(time.RFC3339)}
+		RunID: runID, JobID: job.ID, CreatedAt: now.UTC().Format(time.RFC3339), HeaderMessageID: m.HeaderMessageID}
 	switch {
 	case m.Encrypted:
 		sg.Protected = "encrypted"
@@ -473,7 +480,7 @@ func (r *Runner) AcceptSuggestions(ctx context.Context, ids []string) (triage.Ru
 		if j, ok := findJob(cfg, sg.JobID); ok {
 			run.JobID, run.JobName = j.ID, JobName(j)
 		}
-		items = append(items, applyItem{ID: id, Action: sg.Action, SnoozeUntil: snoozeUnix(sg.SnoozeUntil, now)})
+		items = append(items, applyItem{ID: id, ExpectedMessageID: sg.HeaderMessageID, Action: sg.Action, SnoozeUntil: snoozeUnix(sg.SnoozeUntil, now)})
 	}
 	if len(dismiss) > 0 {
 		_, _ = r.store.SetDecision(dismiss, triage.DecisionDismissed, "")

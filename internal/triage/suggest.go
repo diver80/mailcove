@@ -26,6 +26,9 @@ type Suggestion struct {
 	RunID     string `json:"runId,omitempty"`
 	JobID     string `json:"jobId,omitempty"`
 	CreatedAt string `json:"createdAt,omitempty"`
+	// HeaderMessageID is the RFC Message-ID captured when the suggestion was made, so manual accept
+	// guards against resynced local IDs just like automatic runs do.
+	HeaderMessageID string `json:"headerMessageId,omitempty"`
 	// Error is why applying the suggestion failed (Decision "failed").
 	Error string `json:"error,omitempty"`
 }
