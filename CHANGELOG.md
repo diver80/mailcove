@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.22 (2026-12-17)
+
+- **Scheduled AI triage: “Check now” in Settings:** the *Scheduled AI triage* section has a button that starts one run right away, independent of the schedule. Unsaved edits are saved first (“Save & check now”), then Settings closes and the review dialog shows the run and its suggestions.
+- **Docs:** refreshed screenshots and the feature tour video (now with the scheduled AI triage); the custom AI instructions placeholder uses neutral example names.
+
 ## 0.10.21 (2026-12-17)
 
 ### Scheduled AI triage
