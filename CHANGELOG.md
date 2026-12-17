@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.10.21 (2026-12-17)
+
+### Scheduled AI triage
+- **A triage job that works through your inboxes on a schedule:** Settings → AI & Sync → *Scheduled AI triage* runs on any cron schedule (default 07:00, 12:00 and 17:00) over the inboxes of all triage accounts and suggests one action per mail: mark read, star, to-do, archive, snooze, trash or keep. Mails go to the AI in batches of 25 to save tokens; clear newsletters and FYIs are handled by local rules first, at 0 tokens.
+- **Autonomy per action:** presets *Suggest only*, *Label & mark as read* (the default: star, to-do and read run automatically from 90 % confidence), *Autonomous (no trash)* and *Custom*, plus a minimum confidence, a limit per run and *Autonomous until* (last day off; snoozed mail returns the next morning, afterwards the job only suggests again).
+- **Guardrails:** flagged mail gets no suggestion; encrypted mail, invitations, threads you wrote in and known contacts are only ever suggested, never acted on automatically. Encrypted content never reaches the AI. The job only touches inbox mail, never deletes permanently, respects read-only mode and remembers mails whose action you undid. Phones only review; the desktop app runs the schedule.
+- **Review dialog grouped by action:** a banner (“AI triage: N suggestions waiting”), the menu, the command palette and the phone tools open a dialog that accepts or dismisses whole groups or single mails and lists recent runs. Suggested actions also appear as tags in the mail list.
+- **Activity filter and undo per run:** triage actions are logged with the job name, filterable via *AI triage only*, and each run can be undone in one click.
+- **Local AI preferred:** the settings recommend a local model (Ollama, llama.cpp, MTPLX) and show whether the job runs locally or on a cloud service. Cloud providers need a lasting consent for the scheduled job.
+
+### AI consent
+- The AI consent dialog now offers **Always allow / Only this time / Cancel**; “Only this time” lasts until the app quits. Background features (scheduled triage) still require a lasting consent.
+
+### Docs
+- New *Scheduled AI Triage* section with recommended settings on the website, in the README and in `docs/LOCAL_AI.md`.
+
+### Dependencies
+- Added `github.com/robfig/cron/v3` v3.0.1 for cron schedules.
+
 ## 0.10.20 (2026-12-16)
 
 A release built from a multi-perspective review (power user, everyday user, security, platforms, reliability).
