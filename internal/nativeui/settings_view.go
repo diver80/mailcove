@@ -21,6 +21,31 @@ import (
 // The app's settings: reading behavior, embedded Web Preview auto-link rules, AI providers and keys,
 // triage scans, and the archive folder.
 
+// settingsProvider is one provider form in Settings → AI & Sync.
+type settingsProvider struct {
+	backend, model, endpoint string
+	models                   []string
+	modelsKey                string
+	modelsLoading            bool
+	modelsSeq                uint64
+	modelsErr                string
+	modelCustom              bool
+}
+
+func (p *settingsProvider) config() config.ProviderConfig {
+	return config.ProviderConfig{Backend: p.backend, Model: strings.TrimSpace(p.model), Endpoint: strings.TrimSpace(p.endpoint)}
+}
+
+func providerForm(p config.ProviderConfig) settingsProvider {
+	return settingsProvider{backend: ai.CanonicalBackend(p.Backend), model: p.Model, endpoint: p.Endpoint}
+}
+
+// settingsReady is whether a provider can run here (ai.BackendReady), for its status line.
+type settingsReady struct {
+	ok   bool
+	code string
+}
+
 type keyRow struct {
 	backend string
 	envKey  string
@@ -76,34 +101,28 @@ type settingsUI struct {
 	allowedImageSenders []string
 	newImageSender      string
 
-	agentBackend, agentModel, agentEndpoint string
-	agentModels                             []string
-	agentModelsKey                          string
-	agentModelsLoading                      bool
-	agentModelsSeq                          uint64
-	agentModelsErr                          string
-	agentModelCustom                        bool
-	savedEndpoints                          map[string]string
+	// std is the standard AI; asst and clf are the assistant's and sorting's own provider, used
+	// only when asstCustom / clfCustom is on.
+	std            settingsProvider
+	asst           settingsProvider
+	asstCustom     bool
+	clf            settingsProvider
+	clfCustom      bool
+	savedEndpoints map[string]string
+	readyCache     map[string]settingsReady
 
-	classifyAI                        bool
-	clfBackend, clfModel, clfEndpoint string
-	clfModels                         []string
-	clfModelsKey                      string
-	clfModelsLoading                  bool
-	clfModelsSeq                      uint64
-	clfModelsErr                      string
-	clfModelCustom                    bool
-	maxCalls                          string
-	allowCLI                          bool
-	customInstructions                string
-	mcpMode                           int // 0: read-only, 1: +drafts, 2: +writes
-	mcpTargets                        []mcpClientTarget
-	mcpCmd                            string
-	mcpInstalled                      map[string]bool
-	mcpProbing                        bool
-	mcpProbed                         bool
-	mcpBusyID                         string
-	mcpProbeSeq                       uint64
+	classifyAI         bool
+	maxCalls           string
+	allowCLI           bool
+	customInstructions string
+	mcpMode            int // 0: read-only, 1: +drafts, 2: +writes
+	mcpTargets         []mcpClientTarget
+	mcpCmd             string
+	mcpInstalled       map[string]bool
+	mcpProbing         bool
+	mcpProbed          bool
+	mcpBusyID          string
+	mcpProbeSeq        uint64
 
 	scanOnNewMail       bool
 	scanLimit, scanDays string
@@ -120,9 +139,6 @@ type settingsUI struct {
 	readOnlyOn    bool
 	readOnlyWas   bool // written back only when changed: adding an account lifts read-only meanwhile
 	cloudConsents []string
-	// Whether the selected assistant provider can run here (ai.BackendReady), for a status line.
-	agentReadyOK   bool
-	agentReadyCode string
 	// baseline is settingsFingerprint right after OpenSettings: closing asks when it differs.
 	baseline string
 
@@ -163,13 +179,16 @@ func (a *App) OpenSettings() {
 			savedEndpoints[ck] = strings.TrimSpace(v)
 		}
 	}
-	if ck := ai.CanonicalBackend(cfg.AI.Agent.Backend); ck != "" && strings.TrimSpace(cfg.AI.Agent.Endpoint) != "" {
-		savedEndpoints[ck] = strings.TrimSpace(cfg.AI.Agent.Endpoint)
-	}
-	if ck := ai.CanonicalBackend(cfg.AI.Classifier.Backend); ck != "" && strings.TrimSpace(cfg.AI.Classifier.Endpoint) != "" {
-		if _, exists := savedEndpoints[ck]; !exists {
-			savedEndpoints[ck] = strings.TrimSpace(cfg.AI.Classifier.Endpoint)
+	for _, p := range []config.ProviderConfig{cfg.AI.Default, cfg.AI.Agent, cfg.AI.Classifier} {
+		if ck := ai.CanonicalBackend(p.Backend); ck != "" && strings.TrimSpace(p.Endpoint) != "" {
+			if _, exists := savedEndpoints[ck]; !exists {
+				savedEndpoints[ck] = strings.TrimSpace(p.Endpoint)
+			}
 		}
+	}
+	std := cfg.AI.Default
+	if strings.TrimSpace(std.Backend) == "" {
+		std = cfg.AI.Agent
 	}
 	s := settingsUI{
 		open:                true,
@@ -178,14 +197,13 @@ func (a *App) OpenSettings() {
 		linkPreviewLayout:   lpLayout,
 		linkPreviewRules:    lpRules,
 		allowedImageSenders: append([]string(nil), cfg.App.AllowedImageSenders...),
-		agentBackend:        ai.CanonicalBackend(cfg.AI.Agent.Backend),
-		agentModel:          cfg.AI.Agent.Model,
-		agentEndpoint:       cfg.AI.Agent.Endpoint,
+		std:                 providerForm(std),
+		asst:                providerForm(cfg.AI.Agent),
+		asstCustom:          cfg.AI.Agent.Backend != "" && !config.FollowsProvider(cfg.AI.Agent, std),
 		savedEndpoints:      savedEndpoints,
 		classifyAI:          cfg.AI.ClassifyWithAI,
-		clfBackend:          ai.CanonicalBackend(cfg.AI.Classifier.Backend),
-		clfModel:            cfg.AI.Classifier.Model,
-		clfEndpoint:         cfg.AI.Classifier.Endpoint,
+		clf:                 providerForm(cfg.AI.Classifier),
+		clfCustom:           cfg.AI.Classifier.Backend != "" && !config.FollowsProvider(cfg.AI.Classifier, std),
 		maxCalls:            strconv.Itoa(cfg.AI.MaxAICallsPerScan),
 		allowCLI:            cfg.AI.AllowUnrestrictedCLI,
 		customInstructions:  cfg.AI.CustomInstructions,
@@ -233,21 +251,24 @@ func (a *App) OpenSettings() {
 	case config.MarkReadNever:
 		s.markRead = 2
 	}
-	for _, p := range ai.SupportedProviders(cfg.AI.Agent.Backend, cfg.AI.Classifier.Backend) {
+	for _, p := range ai.SupportedProviders(std.Backend, cfg.AI.Agent.Backend, cfg.AI.Classifier.Backend) {
 		s.providers = append(s.providers, p.ID)
 	}
 	s.job = a.loadTriageJobSettings(cfg)
 	if isMobileOS() {
-		if ai.IsCLIBackend(s.agentBackend) {
-			s.agentBackend = ai.PreferredMobileBackend(nil)
-			s.agentModel = ""
-			s.agentEndpoint = s.savedEndpoints[s.agentBackend]
+		for _, p := range []*settingsProvider{&s.std, &s.asst, &s.clf} {
+			if ai.IsCLIBackend(p.backend) {
+				p.backend = ai.PreferredMobileBackend(nil)
+				p.model = ""
+				p.endpoint = s.savedEndpoints[p.backend]
+			}
 		}
-		if ai.IsCLIBackend(s.clfBackend) {
-			s.clfBackend = ai.PreferredMobileBackend(nil)
-			s.clfModel = ""
-			s.clfEndpoint = s.savedEndpoints[s.clfBackend]
-		}
+	}
+	if !s.asstCustom {
+		s.asst = s.std
+	}
+	if !s.clfCustom {
+		s.clf = s.std
 	}
 	for _, k := range ai.APIKeyNames() {
 		s.keys = append(s.keys, keyRow{backend: k.Backend, envKey: k.EnvKey, set: config.LookupAPIKey(k.EnvKey) != ""})
@@ -324,18 +345,60 @@ func (a *App) OpenSettings() {
 	a.direct.ux.settingsConfirmOpen = false
 }
 
-// refreshSettingsAIReadiness checks (locally, no network) whether the selected assistant
-// provider can run, for the status line in Settings → AI & Sync.
+// refreshSettingsAIReadiness drops the cached readiness of the providers in Settings → AI & Sync
+// (after the CLI switch or a key changed).
 func (a *App) refreshSettingsAIReadiness() {
+	a.settings.readyCache = nil
+}
+
+// settingsProviderReady checks (locally, no network) whether a provider of the form can run here,
+// for its status line. Results are cached per backend and endpoint.
+func (a *App) settingsProviderReady(p *settingsProvider) (bool, string) {
+	s := &a.settings
+	key := p.backend + "|" + strings.TrimSpace(p.endpoint)
+	if r, ok := s.readyCache[key]; ok {
+		return r.ok, r.code
+	}
+	aiCfg := a.cfg.AI
+	aiCfg.Agent = p.config()
+	aiCfg.AllowUnrestrictedCLI = s.allowCLI
+	var r settingsReady
+	if fn := a.direct.ux.aiReadyFn; fn != nil {
+		r.ok, r.code = fn(aiCfg, p.backend)
+	} else {
+		r.ok, r.code = ai.BackendReady(aiCfg, p.backend)
+	}
+	if s.readyCache == nil {
+		s.readyCache = map[string]settingsReady{}
+	}
+	s.readyCache[key] = r
+	return r.ok, r.code
+}
+
+// settingsAIConfig is the AI config as the form stands, for consent checks.
+func (a *App) settingsAIConfig() config.AIConfig {
 	s := &a.settings
 	aiCfg := a.cfg.AI
-	aiCfg.Agent = config.ProviderConfig{Backend: s.agentBackend, Model: s.agentModel, Endpoint: strings.TrimSpace(s.agentEndpoint)}
-	aiCfg.AllowUnrestrictedCLI = s.allowCLI
-	if fn := a.direct.ux.aiReadyFn; fn != nil {
-		s.agentReadyOK, s.agentReadyCode = fn(aiCfg, s.agentBackend)
-		return
+	aiCfg.Default = s.std.config()
+	aiCfg.Agent = s.settingsAssistant().config()
+	aiCfg.Classifier = s.settingsClassifier().config()
+	aiCfg.CloudConsentProviders = s.cloudConsents
+	return aiCfg
+}
+
+// settingsAssistant / settingsClassifier are the providers the form gives each purpose.
+func (s *settingsUI) settingsAssistant() *settingsProvider {
+	if s.asstCustom {
+		return &s.asst
 	}
-	s.agentReadyOK, s.agentReadyCode = ai.BackendReady(aiCfg, s.agentBackend)
+	return &s.std
+}
+
+func (s *settingsUI) settingsClassifier() *settingsProvider {
+	if s.clfCustom {
+		return &s.clf
+	}
+	return &s.std
 }
 
 func (a *App) probeMCPClientsBackground() {
@@ -420,12 +483,9 @@ func (a *App) SaveSettings() bool {
 		// The job sends mails to its provider in the background: only a lasting OK helps.
 		jobBackend := s.job.backend
 		if jobBackend == "" {
-			jobBackend = s.clfBackend
+			jobBackend = s.std.backend
 		}
-		aiCfg := a.cfg.AI
-		aiCfg.Agent = config.ProviderConfig{Backend: s.agentBackend, Endpoint: strings.TrimSpace(s.agentEndpoint)}
-		aiCfg.Classifier = config.ProviderConfig{Backend: s.clfBackend, Endpoint: strings.TrimSpace(s.clfEndpoint)}
-		aiCfg.CloudConsentProviders = s.cloudConsents
+		aiCfg := a.settingsAIConfig()
 		if jobBackend != "" && !aiConsentGiven(aiCfg, jobBackend) {
 			ux := &a.direct.ux
 			ux.consentOpen, ux.consentBackend = true, ai.CanonicalBackend(jobBackend)
@@ -436,13 +496,10 @@ func (a *App) SaveSettings() bool {
 	}
 	if s.classifyAI && s.triageOn {
 		// Triage then sends mails to the classifier on its own: ask once before that starts.
-		aiCfg := a.cfg.AI
-		aiCfg.Agent = config.ProviderConfig{Backend: s.agentBackend, Endpoint: strings.TrimSpace(s.agentEndpoint)}
-		aiCfg.Classifier = config.ProviderConfig{Backend: s.clfBackend, Endpoint: strings.TrimSpace(s.clfEndpoint)}
-		aiCfg.CloudConsentProviders = s.cloudConsents
-		if !aiConsentGiven(aiCfg, s.clfBackend) {
+		aiCfg := a.settingsAIConfig()
+		if clf := s.settingsClassifier().backend; !aiConsentGiven(aiCfg, clf) {
 			ux := &a.direct.ux
-			ux.consentOpen, ux.consentBackend = true, ai.CanonicalBackend(s.clfBackend)
+			ux.consentOpen, ux.consentBackend = true, ai.CanonicalBackend(clf)
 			ux.consentRetry = func() { a.SaveSettings() }
 			ux.consentPersist = true
 			return false
@@ -464,23 +521,30 @@ func (a *App) SaveSettings() bool {
 		}
 	}
 	cfg, err := a.updateConfig(func(cfg *config.Config) error {
-		cfg.AI.Agent = config.ProviderConfig{Backend: s.agentBackend, Model: strings.TrimSpace(s.agentModel), Endpoint: strings.TrimSpace(s.agentEndpoint)}
-		cfg.AI.Classifier = config.ProviderConfig{Backend: s.clfBackend, Model: strings.TrimSpace(s.clfModel), Endpoint: strings.TrimSpace(s.clfEndpoint)}
+		// Purposes without a provider of their own get the standard AI's.
+		cfg.AI.Default = s.std.config()
+		cfg.AI.Agent = s.settingsAssistant().config()
+		cfg.AI.Classifier = s.settingsClassifier().config()
 		if s.savedEndpoints == nil {
 			s.savedEndpoints = make(map[string]string)
 		}
-		if s.agentBackend != "" {
-			if ep := strings.TrimSpace(s.agentEndpoint); ep != "" {
-				s.savedEndpoints[s.agentBackend] = ep
-			} else {
-				delete(s.savedEndpoints, s.agentBackend)
-			}
+		forms := []*settingsProvider{&s.std}
+		if s.asstCustom {
+			forms = append(forms, &s.asst)
 		}
-		if s.classifyAI && s.clfBackend != "" {
-			if ep := strings.TrimSpace(s.clfEndpoint); ep != "" {
-				s.savedEndpoints[s.clfBackend] = ep
-			} else if s.clfBackend != s.agentBackend {
-				delete(s.savedEndpoints, s.clfBackend)
+		if s.clfCustom && s.classifyAI {
+			forms = append(forms, &s.clf)
+		}
+		set := map[string]bool{}
+		for _, p := range forms {
+			if p.backend == "" {
+				continue
+			}
+			if ep := strings.TrimSpace(p.endpoint); ep != "" {
+				s.savedEndpoints[p.backend] = ep
+				set[p.backend] = true
+			} else if !set[p.backend] {
+				delete(s.savedEndpoints, p.backend)
 			}
 		}
 		if len(s.savedEndpoints) > 0 {
@@ -1219,49 +1283,10 @@ func (a *App) renderSettingsBody() {
 		})
 
 	case settingsTabAI:
-		a.settingsSection(a.tr("KI-Assistent", "AI assistant"))
-		a.checkbox(&s.assistantOn, a.tr("KI-Funktionen anzeigen (Zusammenfassen, Antwort-Entwürfe, KI-Chat)", "Show AI features (summaries, reply drafts, AI chat)")).Key("set-ai-on")
-		if !s.assistantOn {
-			note(a.tr("Aus: Alle KI-Schaltflächen sind ausgeblendet, es geht nichts an einen KI-Dienst.", "Off: all AI buttons are hidden and nothing is sent to an AI service."), style.Palette.TextMuted)
-		}
-		prevAgentBackend := s.agentBackend
-		field("set-ag-b", a.tr("Anbieter", "Provider"), func() {
-			a.selectBox(&s.agentBackend, s.providers, func(next string) {
-				if next == prevAgentBackend {
-					return
-				}
-				if s.savedEndpoints == nil {
-					s.savedEndpoints = make(map[string]string)
-				}
-				if ep := strings.TrimSpace(s.agentEndpoint); ep != "" {
-					s.savedEndpoints[prevAgentBackend] = ep
-				} else {
-					delete(s.savedEndpoints, prevAgentBackend)
-				}
-				s.agentEndpoint = s.savedEndpoints[next]
-				s.agentModel = ""
-				s.agentModels = nil
-				s.agentModelsKey = ""
-				s.agentModelsLoading = false
-				s.agentModelsSeq++
-				s.agentModelsErr = ""
-				s.agentModelCustom = false
-				a.refreshSettingsAIReadiness()
-			}).Key("set-ag-bs").Style(style.Grow(1))
-		})
-		if s.agentBackend != "" {
-			if s.agentReadyOK {
-				where := a.tr("Cloud-Dienst: ", "Cloud service: ") + ai.CloudServiceName(s.agentBackend)
-				aiCfg := a.cfg.AI
-				aiCfg.Agent = config.ProviderConfig{Backend: s.agentBackend, Endpoint: strings.TrimSpace(s.agentEndpoint)}
-				if ai.IsLocalBackend(aiCfg, s.agentBackend) {
-					where = a.tr("läuft lokal auf diesem Gerät", "runs locally on this device")
-				}
-				note("✓ "+a.tr("Bereit", "Ready")+" · "+where, style.Palette.Success)
-			} else {
-				note("⚠ "+a.aiSetupHint(s.agentReadyCode, s.agentBackend), style.Palette.Warning)
-			}
-		}
+		a.settingsSection(a.tr("Standard-KI", "Standard AI"))
+		note(a.tr("Gilt für den KI-Assistenten, das Schreiben mit KI, die Einordnung und die geplante KI-Triage – außer du wählst dort unten eine eigene.",
+			"Used by the AI assistant, writing with AI, sorting and the scheduled AI triage – unless you pick a different one for them below."), style.Palette.TextMuted)
+		a.renderSettingsProvider(field, note, "set-ag", &s.std, a.tr("leer = Standard des Anbieters", "empty = provider default"))
 		if len(s.cloudConsents) > 0 {
 			field("set-ai-consent", a.tr("Erlaubte Cloud-KI", "Allowed cloud AI"), func() {
 				names := make([]string, 0, len(s.cloudConsents))
@@ -1276,19 +1301,13 @@ func (a *App) renderSettingsBody() {
 			})
 			note(a.tr("Vor der ersten Nutzung eines Cloud-Dienstes fragt MailCove einmal nach. Zurückziehen gilt nach „Speichern“.", "MailCove asks once before a cloud service is first used. Withdrawing applies after “Save”."), style.Palette.TextMuted)
 		}
-		a.renderSettingsModelField(field, "set-ag", s.agentBackend, &s.agentModel, s.agentEndpoint, &s.agentModels, &s.agentModelsKey, &s.agentModelsLoading, &s.agentModelsSeq, &s.agentModelsErr, &s.agentModelCustom, a.tr("leer = Standard des Anbieters", "empty = provider default"))
-		field("set-ag-e", "Endpoint", func() {
-			epIn := a.textInput(&s.agentEndpoint).Placeholder(a.tr("leer = offizielle Adresse", "empty = official URL"))
-			epIn.OnSubmit(func() {
-				if !s.agentModelsLoading {
-					wantKey := s.agentBackend + "|" + strings.TrimSpace(s.agentEndpoint)
-					s.agentModelsKey = wantKey
-					a.loadSettingsModels(s.agentBackend, s.agentEndpoint, &s.agentModels, &s.agentModelsKey, &s.agentModelsLoading, &s.agentModelsSeq, &s.agentModelsErr, wantKey, true)
-					a.notifyUI()
-				}
-			})
-			epIn.Key("set-ag-ei").Style(style.Grow(1))
-		})
+
+		a.settingsSection(a.tr("KI-Assistent & Schreiben", "AI assistant & writing"))
+		a.checkbox(&s.assistantOn, a.tr("KI-Funktionen anzeigen (Zusammenfassen, Antwort-Entwürfe, KI-Chat)", "Show AI features (summaries, reply drafts, AI chat)")).Key("set-ai-on")
+		if !s.assistantOn {
+			note(a.tr("Aus: Alle KI-Schaltflächen sind ausgeblendet, es geht nichts an einen KI-Dienst.", "Off: all AI buttons are hidden and nothing is sent to an AI service."), style.Palette.TextMuted)
+		}
+		a.renderPurposeProvider(field, note, "set-as", &s.asstCustom, &s.asst, a.tr("Eigene KI für Assistent & Schreiben", "Own AI for assistant & writing"), a.tr("leer = Standard des Anbieters", "empty = provider default"))
 		field("set-ai-inst", a.tr("Persönliche KI-Hinweise", "Custom AI instructions"), func() {
 			a.textArea(&s.customInstructions).
 				Placeholder(a.tr("z. B. Ich heiße Alex (Acme GmbH). Kollegen (@acme.example) duzen, Kunden siezen, kurz & direkt ohne Floskeln…",
@@ -1311,43 +1330,7 @@ func (a *App) renderSettingsBody() {
 		}
 		a.checkbox(&s.classifyAI, a.tr("Mails per KI einordnen (sonst lokale Schätzung, 0 Tokens)", "Sort mails with AI (else a local estimate, 0 tokens)")).Key("set-clf")
 		if s.classifyAI {
-			prevClfBackend := s.clfBackend
-			field("set-clf-b", a.tr("Anbieter", "Provider"), func() {
-				a.selectBox(&s.clfBackend, s.providers, func(next string) {
-					if next == prevClfBackend {
-						return
-					}
-					if s.savedEndpoints == nil {
-						s.savedEndpoints = make(map[string]string)
-					}
-					if ep := strings.TrimSpace(s.clfEndpoint); ep != "" {
-						s.savedEndpoints[prevClfBackend] = ep
-					} else {
-						delete(s.savedEndpoints, prevClfBackend)
-					}
-					s.clfEndpoint = s.savedEndpoints[next]
-					s.clfModel = ""
-					s.clfModels = nil
-					s.clfModelsKey = ""
-					s.clfModelsLoading = false
-					s.clfModelsSeq++
-					s.clfModelsErr = ""
-					s.clfModelCustom = false
-				}).Key("set-clf-bs").Style(style.Grow(1))
-			})
-			a.renderSettingsModelField(field, "set-clf", s.clfBackend, &s.clfModel, s.clfEndpoint, &s.clfModels, &s.clfModelsKey, &s.clfModelsLoading, &s.clfModelsSeq, &s.clfModelsErr, &s.clfModelCustom, a.tr("leer = günstiges Standardmodell", "empty = cheap default model"))
-			field("set-clf-e", "Endpoint", func() {
-				epIn := a.textInput(&s.clfEndpoint).Placeholder(a.tr("leer = offizielle Adresse", "empty = official URL"))
-				epIn.OnSubmit(func() {
-					if !s.clfModelsLoading {
-						wantKey := s.clfBackend + "|" + strings.TrimSpace(s.clfEndpoint)
-						s.clfModelsKey = wantKey
-						a.loadSettingsModels(s.clfBackend, s.clfEndpoint, &s.clfModels, &s.clfModelsKey, &s.clfModelsLoading, &s.clfModelsSeq, &s.clfModelsErr, wantKey, true)
-						a.notifyUI()
-					}
-				})
-				epIn.Key("set-clf-ei").Style(style.Grow(1))
-			})
+			a.renderPurposeProvider(field, note, "set-clf", &s.clfCustom, &s.clf, a.tr("Eigene KI für die Einordnung", "Own AI for sorting"), a.tr("leer = günstiges Standardmodell", "empty = cheap default model"))
 			field("set-max", a.tr("KI-Aufrufe pro Scan", "AI calls per scan"), func() {
 				a.textInput(&s.maxCalls).Key("set-max-i").Style(style.Width(90))
 			})
@@ -1493,6 +1476,80 @@ func (a *App) renderSettingsMCPSection() {
 			})
 		}
 	})
+}
+
+// renderSettingsProvider draws one provider form: provider, readiness, model and endpoint.
+func (a *App) renderSettingsProvider(field func(string, string, func()), note func(string, style.Color), key string, p *settingsProvider, modelPH string) {
+	s := &a.settings
+	prev := p.backend
+	field(key+"-b", a.tr("Anbieter", "Provider"), func() {
+		a.selectBox(&p.backend, s.providers, func(next string) {
+			if next == prev {
+				return
+			}
+			if s.savedEndpoints == nil {
+				s.savedEndpoints = make(map[string]string)
+			}
+			if ep := strings.TrimSpace(p.endpoint); ep != "" {
+				s.savedEndpoints[prev] = ep
+			} else {
+				delete(s.savedEndpoints, prev)
+			}
+			*p = settingsProvider{backend: next, endpoint: s.savedEndpoints[next], modelsSeq: p.modelsSeq + 1}
+		}).Key(key + "-bs").Style(style.Grow(1))
+	})
+	if p.backend != "" {
+		if ok, code := a.settingsProviderReady(p); ok {
+			where := a.tr("Cloud-Dienst: ", "Cloud service: ") + ai.CloudServiceName(p.backend)
+			aiCfg := a.cfg.AI
+			aiCfg.Agent = p.config()
+			if ai.IsLocalBackend(aiCfg, p.backend) {
+				where = a.tr("läuft lokal auf diesem Gerät", "runs locally on this device")
+			}
+			note("✓ "+a.tr("Bereit", "Ready")+" · "+where, style.Palette.Success)
+		} else {
+			note("⚠ "+a.aiSetupHint(code, p.backend), style.Palette.Warning)
+		}
+	}
+	a.renderSettingsModelField(field, key, p.backend, &p.model, p.endpoint, &p.models, &p.modelsKey, &p.modelsLoading, &p.modelsSeq, &p.modelsErr, &p.modelCustom, modelPH)
+	field(key+"-e", "Endpoint", func() {
+		epIn := a.textInput(&p.endpoint).Placeholder(a.tr("leer = offizielle Adresse", "empty = official URL"))
+		epIn.OnSubmit(func() {
+			if !p.modelsLoading {
+				wantKey := p.backend + "|" + strings.TrimSpace(p.endpoint)
+				p.modelsKey = wantKey
+				a.loadSettingsModels(p.backend, p.endpoint, &p.models, &p.modelsKey, &p.modelsLoading, &p.modelsSeq, &p.modelsErr, wantKey, true)
+				a.notifyUI()
+			}
+		})
+		epIn.Key(key + "-ei").Style(style.Grow(1))
+	})
+}
+
+// renderPurposeProvider is a purpose's choice: the standard AI, or (switch on) a provider of its own.
+func (a *App) renderPurposeProvider(field func(string, string, func()), note func(string, style.Color), key string, custom *bool, p *settingsProvider, label, modelPH string) {
+	s := &a.settings
+	a.checkbox(custom, label, func(on bool) {
+		if on {
+			*p = settingsProvider{backend: s.std.backend, model: s.std.model, endpoint: s.std.endpoint, modelsSeq: p.modelsSeq + 1}
+		}
+	}).Key(key + "-own")
+	if *custom {
+		a.renderSettingsProvider(field, note, key, p, modelPH)
+		return
+	}
+	note(a.tr("Nutzt die Standard-KI: ", "Uses the standard AI: ")+a.providerSummary(s.std.config()), style.Palette.TextMuted)
+}
+
+// providerSummary is "backend · model" for a provider ("backend" with the provider's default model).
+func (a *App) providerSummary(p config.ProviderConfig) string {
+	if p.Backend == "" {
+		return "–"
+	}
+	if m := strings.TrimSpace(p.Model); m != "" {
+		return p.Backend + " · " + m
+	}
+	return p.Backend
 }
 
 func (a *App) renderSettingsModelField(

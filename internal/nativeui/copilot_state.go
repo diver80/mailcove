@@ -43,10 +43,13 @@ type copilotState struct {
 	providerLabel  string
 	agentBackend   string // canonical backend id; the endpoint always comes from config.json
 	agentModel     string
-	modelChoices   []string
-	modelsLoading  bool
-	modelsError    string
-	modelsSeq      uint64
+	// agentSaved is the assistant's provider and model as config.json has them. The panel may
+	// switch to another one for this session; then it says so and offers to save it.
+	agentSaved    config.ProviderConfig
+	modelChoices  []string
+	modelsLoading bool
+	modelsError   string
+	modelsSeq     uint64
 
 	chatEntries    []ChatEntry
 	chatInput      string
@@ -159,6 +162,9 @@ func (a *App) startModelLoad(ctx context.Context) {
 			}
 			if a.agentModel == "" && len(names) > 0 {
 				a.agentModel = names[0]
+				if a.agentBackend == a.agentSaved.Backend && a.agentSaved.Model == "" {
+					a.agentSaved.Model = names[0] // filled in, not picked for this session
+				}
 			}
 		})
 	}()
@@ -432,4 +438,61 @@ func (a *App) actionBlockedReason() string {
 		return localizeError(backend.ErrOffline, a.uiLang())
 	}
 	return ""
+}
+
+// copilotSessionOverride reports whether the panel uses another provider or model than the saved
+// assistant one (picked for this session only).
+func (a *App) copilotSessionOverride() bool {
+	return ai.CanonicalBackend(a.agentBackend) != ai.CanonicalBackend(a.agentSaved.Backend) ||
+		strings.TrimSpace(a.agentModel) != strings.TrimSpace(a.agentSaved.Model)
+}
+
+// markCopilotProviderSaved records the panel's provider and model as the saved ones (UI thread).
+func (a *App) markCopilotProviderSaved() {
+	a.agentSaved = config.ProviderConfig{Backend: ai.CanonicalBackend(a.agentBackend), Model: strings.TrimSpace(a.agentModel)}
+}
+
+// resetCopilotProvider goes back from a session pick to the saved assistant provider (UI thread).
+func (a *App) resetCopilotProvider(ctx context.Context) {
+	saved := a.agentSaved
+	for lbl, id := range a.backendByLabel {
+		if id == ai.CanonicalBackend(saved.Backend) {
+			a.selectProvider(ctx, lbl)
+		}
+	}
+	a.agentModel = saved.Model
+}
+
+// saveCopilotProvider keeps the panel's session pick: as the standard AI when the assistant has no
+// provider of its own (sorting follows too, where it has none of its own), else as the assistant's
+// own provider (UI thread).
+func (a *App) saveCopilotProvider() {
+	backend, model := ai.CanonicalBackend(a.agentBackend), strings.TrimSpace(a.agentModel)
+	cfg, err := a.updateConfig(func(cfg *config.Config) error {
+		prov := ai.ProviderForBackend(cfg.AI, backend)
+		prov.Model = model
+		if config.FollowsProvider(cfg.AI.Agent, cfg.AI.Default) {
+			if config.FollowsProvider(cfg.AI.Classifier, cfg.AI.Default) {
+				cfg.AI.Classifier = prov
+			}
+			cfg.AI.Default = prov
+		}
+		cfg.AI.Agent = prov
+		return nil
+	})
+	if err != nil {
+		a.toast(a.tr("Nicht gespeichert: ", "Not saved: ")+a.errText(err), "error")
+		return
+	}
+	a.applyConfig(cfg)
+	a.markCopilotProviderSaved()
+	a.toast(a.tr("KI-Anbieter gespeichert", "AI provider saved"), "success")
+}
+
+// copilotSaveLabel names what saving the session pick changes.
+func (a *App) copilotSaveLabel() string {
+	if config.FollowsProvider(a.cfg.AI.Agent, a.cfg.AI.Default) {
+		return a.tr("Als Standard speichern", "Save as standard")
+	}
+	return a.tr("Für den Assistenten speichern", "Save for the assistant")
 }

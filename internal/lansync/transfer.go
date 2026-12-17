@@ -641,6 +641,11 @@ func mergeImportedAI(cur, imported config.AIConfig, envKeys map[string]string, m
 		}
 	}
 
+	impDefault := imported.Default
+	if strings.TrimSpace(impDefault.Backend) == "" {
+		impDefault = imported.Agent // senders before the standard AI
+	}
+	out.Default = applyProvider(cur.Default, impDefault)
 	out.Agent = applyProvider(cur.Agent, imported.Agent)
 	out.Classifier = applyProvider(cur.Classifier, imported.Classifier)
 	if strings.TrimSpace(out.CustomInstructions) == "" {

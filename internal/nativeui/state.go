@@ -667,6 +667,7 @@ func NewApp(opts Options) *App {
 	a.storeLang(resolvedLang)
 	a.quickRuleActionLabel = quickRuleActionLabelLang(a.quickRuleAction, resolvedLang)
 	a.initProvidersFromStatic()
+	a.markCopilotProviderSaved()
 	if strings.TrimSpace(opts.InitialMailto) != "" {
 		a.pendingMailto = strings.TrimSpace(opts.InitialMailto)
 	}
@@ -1016,6 +1017,7 @@ func (a *App) syncCopilotFromConfig(cfg config.Config) {
 	} else if backendChanged {
 		a.agentModel = ""
 	}
+	a.agentSaved = config.ProviderConfig{Backend: want, Model: strings.TrimSpace(cfg.AI.Agent.Model)}
 	a.LoadModelsAsync(context.Background())
 }
 

@@ -341,7 +341,7 @@ func PreferredMobileBackend(envKeys map[string]string) string {
 
 // ProviderForBackend returns the provider settings for backend with endpoint and model taken only
 // from config: the agent's settings when it uses the same canonical backend, else the
-// classifier's, else ai.endpoints[backend] (or the official URL). An empty backend means the agent.
+// classifier's, else the standard AI's, else ai.endpoints[backend] (or the official URL). An empty backend means the agent.
 // The Backend field of the result is canonical. Callers may override Model; never Endpoint.
 func ProviderForBackend(aiCfg config.AIConfig, backend string) config.ProviderConfig {
 	want := CanonicalBackend(backend)
@@ -352,6 +352,8 @@ func ProviderForBackend(aiCfg config.AIConfig, backend string) config.ProviderCo
 		p = agent
 	case want == canonicalProvider(aiCfg.Classifier).Backend:
 		p = canonicalProvider(aiCfg.Classifier)
+	case want == canonicalProvider(aiCfg.Default).Backend:
+		p = canonicalProvider(aiCfg.Default)
 	default:
 		p = config.ProviderConfig{Backend: want}
 	}

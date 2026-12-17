@@ -11,6 +11,7 @@ import (
 	style "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/diver80/mailcove/internal/ai"
 	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/jobs"
 	"github.com/diver80/mailcove/internal/triage"
@@ -378,7 +379,7 @@ func (a *App) StartTriageJobNow(ctx context.Context) {
 	job := a.cfg.Mailbox.TriageJobs[0]
 	prov := job.Provider.Backend
 	if prov == "" {
-		prov = a.cfg.AI.Classifier.Backend
+		prov = ai.SuggestProvider(a.cfg.AI, job.Provider).Backend
 	}
 	if !a.aiGate(prov, func() { a.StartTriageJobNow(ctx) }) {
 		return

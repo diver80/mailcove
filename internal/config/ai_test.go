@@ -55,3 +55,43 @@ func TestApplyPatchReplacesAIEndpoints(t *testing.T) {
 		t.Fatalf("unrelated patch must keep endpoints and canonicalize: %+v", kept.AI)
 	}
 }
+
+// Configs from before the standard AI: the assistant's provider becomes it; sorting follows unless
+// it is on with a provider of its own, and jobs keep the provider they used.
+func TestNormalizeMigratesToStandardAI(t *testing.T) {
+	cfg := Default()
+	cfg.AI.Default = ProviderConfig{}
+	cfg.AI.Agent = ProviderConfig{Backend: "claude-cli", Model: "sonnet"}
+	cfg.AI.Classifier = ProviderConfig{Backend: "gemini-api", Model: "gemini-2.5-flash"}
+	cfg.Mailbox.TriageJobs = []TriageJob{DefaultTriageJob()}
+	got := Normalize(cfg)
+	if got.AI.Default != cfg.AI.Agent || got.AI.Classifier != cfg.AI.Agent {
+		t.Fatalf("unused classifier must follow the standard AI: %+v", got.AI)
+	}
+	if got.Mailbox.TriageJobs[0].Provider.Backend != "" {
+		t.Fatalf("job: %+v", got.Mailbox.TriageJobs[0].Provider)
+	}
+
+	cfg.AI.ClassifyWithAI = true
+	got = Normalize(cfg)
+	if got.AI.Default != cfg.AI.Agent || got.AI.Classifier.Backend != "gemini-api" {
+		t.Fatalf("classifier in use keeps its provider: %+v", got.AI)
+	}
+	if got.Mailbox.TriageJobs[0].Provider.Backend != "gemini-api" {
+		t.Fatalf("job keeps the classifier's provider: %+v", got.Mailbox.TriageJobs[0].Provider)
+	}
+	// Once there, the standard AI stays as saved.
+	again := Normalize(got)
+	if again.AI.Default != got.AI.Default || again.AI.Classifier != got.AI.Classifier {
+		t.Fatalf("second normalize changed: %+v", again.AI)
+	}
+
+	cfg.AI.Classifier = ProviderConfig{Backend: "claude-cli"}
+	if got := Normalize(cfg); got.AI.Classifier != cfg.AI.Agent {
+		t.Fatalf("same backend without own model follows: %+v", got.AI.Classifier)
+	}
+	if !FollowsProvider(ProviderConfig{Backend: "ollama"}, ProviderConfig{Backend: "ollama", Model: "qwen3"}) ||
+		FollowsProvider(ProviderConfig{Backend: "ollama", Model: "llama3"}, ProviderConfig{Backend: "ollama", Model: "qwen3"}) {
+		t.Fatal("FollowsProvider")
+	}
+}

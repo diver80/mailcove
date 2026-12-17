@@ -145,6 +145,7 @@ func TestNativeUIRendersMainAndStatusWidgetHeadlessly(t *testing.T) {
 		Model:    "gpt-4o-mini",
 		Endpoint: aiSrv.URL + "/v1",
 	}
+	cfg.AI.Default = cfg.AI.Agent
 	cfg.AI.CloudConsentProviders = []string{"openai"}
 
 	ctx, cancel := context.WithCancel(context.Background())

@@ -212,6 +212,7 @@ func TestSettingsModelFieldRendersDropdownWhenModelsAvailable(t *testing.T) {
 	cfg.Language = "en"
 	cfg.AI.Agent.Backend = "ollama"
 	cfg.AI.Agent.Model = "example-mini:latest"
+	cfg.AI.Default = cfg.AI.Agent
 	app := NewApp(Options{
 		ConfigLoader: func() (config.Config, error) { return cfg, nil },
 		ConfigSaver:  func(config.Config) error { return nil },
@@ -219,8 +220,8 @@ func TestSettingsModelFieldRendersDropdownWhenModelsAvailable(t *testing.T) {
 	})
 	app.OpenSettings()
 	app.settings.tab = settingsTabAI
-	app.settings.agentModelsKey = "ollama|"
-	app.settings.agentModels = []string{"example-mini:latest", "example-pro:latest"}
+	app.settings.std.modelsKey = "ollama|"
+	app.settings.std.models = []string{"example-mini:latest", "example-pro:latest"}
 
 	tt := ui.NewTester(func() {
 		app.winW = 1280
