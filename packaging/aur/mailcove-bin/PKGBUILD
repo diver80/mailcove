@@ -1,6 +1,6 @@
 # Maintainer: Frank Hess <https://github.com/diver80>
 pkgname=mailcove-bin
-pkgver=0.10.23
+pkgver=0.10.24
 pkgrel=1
 pkgdesc="Native Go + MyGo IMAP/SMTP email, calendar & contacts client with optional local/cloud AI and live Omarchy theme sync"
 arch=('x86_64' 'aarch64')
@@ -36,10 +36,10 @@ sha256sums=(
   'ed875fe1edaaadfe1bbda4bfd77a5b9ff93794f8d83126fc4a6009ed44ad8e3b'
 )
 sha256sums_x86_64=(
-  '3964cbdbde9e33d028a994f313128d9afb036c641443201b875d2a6741f838b2'
+  'f4d3d4383c27f5b74635c0b6f1070d5b35e3164590c1e89abb21b5731aba8f3f'
 )
 sha256sums_aarch64=(
-  '5f5dfa4857c2020357693a3fb260133b95a3e5baee2a37c9e358c9b24d7d6fdb'
+  'c69377c02d5d953ea2e64cd06edef7fb08f27b27781f7ef33e8b5972d5ecb75b'
 )
 
 package() {
