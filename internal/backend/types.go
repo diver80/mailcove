@@ -287,6 +287,8 @@ type BatchActionItem struct {
 type BatchActionsRequest struct {
 	Items  []BatchActionItem     `json:"items"`
 	Action MessageActionsRequest `json:"action"`
+	// Batch groups the activity entries (e.g. a triage run's ID); empty: one for several items.
+	Batch string `json:"batch,omitempty"`
 }
 
 // BatchActionsResponse reports per-item outcomes and resolved target folder paths (for Undo).

@@ -255,6 +255,8 @@ type MailboxPolicy struct {
 	ScanDays int `json:"scanDays"`
 	// ArchiveDir is the local filesystem root for verified .eml backups.
 	ArchiveDir string `json:"archiveDir,omitempty"`
+	// TriageJobs are scheduled triage runs that suggest (and, as allowed, apply) inbox actions.
+	TriageJobs []TriageJob `json:"triageJobs,omitempty"`
 }
 
 // DefaultArchiveDir returns the default local folder for verified .eml backups.
@@ -643,6 +645,7 @@ func Normalize(cfg Config) Config {
 	if cfg.Mailbox.ArchiveDir == "" {
 		cfg.Mailbox.ArchiveDir = DefaultArchiveDir()
 	}
+	cfg.Mailbox.TriageJobs = normalizeTriageJobs(cfg.Mailbox.TriageJobs)
 	cfg.Direct = normalizeDirect(cfg.Direct)
 	return cfg
 }

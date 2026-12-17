@@ -107,6 +107,8 @@ func run() error {
 		runner = jobs.New(ctx, eng, eng.Events(), store, config.Load)
 		// "Bei neuer Mail automatisch scannen": the runner checks the setting on every event.
 		runner.FollowNewMail(eng.Events())
+		// Scheduled triage jobs (mailbox.triageJobs); desktops only.
+		runner.StartScheduler()
 	}
 
 	// The app talks to the engine, the AI layer and the jobs directly, in this process.

@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/diver80/mailcove/internal/config"
@@ -126,4 +127,16 @@ func BackendReady(aiCfg config.AIConfig, backend string) (bool, string) {
 		return false, ReadyKeyMissing
 	}
 	return true, ReadyOK
+}
+
+// ConsentGiven reports whether mail content may go to backend: local backends need no consent,
+// cloud ones the user's stored OK (config ai.cloudConsentProviders).
+func ConsentGiven(aiCfg config.AIConfig, backend string) bool {
+	if strings.TrimSpace(backend) == "" {
+		backend = aiCfg.Agent.Backend
+	}
+	if IsLocalBackend(aiCfg, backend) {
+		return true
+	}
+	return slices.Contains(aiCfg.CloudConsentProviders, CanonicalBackend(backend))
 }

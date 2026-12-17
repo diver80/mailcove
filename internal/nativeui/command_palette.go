@@ -90,6 +90,18 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 		Keywords: "scan triage sort classify ki sortierung",
 	})
 	add(command.Item{
+		ID:       "act:triage-review",
+		Title:    a.tr("KI-Triage: Vorschläge prüfen", "AI triage: review suggestions"),
+		Keywords: "triage vorschläge suggestions agent ki review aufräumen",
+	})
+	if len(a.cfg.Mailbox.TriageJobs) > 0 {
+		add(command.Item{
+			ID:       "act:triage-run",
+			Title:    a.tr("KI-Triage jetzt ausführen", "Run AI triage now"),
+			Keywords: "triage agent ki jetzt run job",
+		})
+	}
+	add(command.Item{
 		ID:       "act:new-event",
 		Title:    a.tr("Neuen Termin erstellen", "Create new calendar event"),
 		Detail:   roDetail,
@@ -407,6 +419,10 @@ func (a *App) dispatchCommandPalette(ctx context.Context, id string) {
 		a.RefreshAll(ctx)
 	case id == "act:triage":
 		a.StartTriageScan(ctx)
+	case id == "act:triage-review":
+		a.OpenTriageReview(ctx)
+	case id == "act:triage-run":
+		a.StartTriageJobNow(ctx)
 	case id == "act:new-event":
 		a.OpenNewEventModal(nil)
 	case id == "act:undo":

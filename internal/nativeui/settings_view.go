@@ -107,6 +107,7 @@ type settingsUI struct {
 
 	scanOnNewMail       bool
 	scanLimit, scanDays string
+	job                 triageJobSettings
 	triageAccounts      []triageAccountRow
 	archiveDir          string
 
@@ -235,6 +236,7 @@ func (a *App) OpenSettings() {
 	for _, p := range ai.SupportedProviders(cfg.AI.Agent.Backend, cfg.AI.Classifier.Backend) {
 		s.providers = append(s.providers, p.ID)
 	}
+	s.job = a.loadTriageJobSettings(cfg)
 	if isMobileOS() {
 		if ai.IsCLIBackend(s.agentBackend) {
 			s.agentBackend = ai.PreferredMobileBackend(nil)
@@ -408,6 +410,30 @@ func (a *App) SaveSettings() bool {
 			"Check the numbers: AI calls 1–1000, emails per folder 1–200, days 1–365.")
 		return false
 	}
+	job, jobErr := a.triageJobFromSettings(&s.job)
+	if jobErr != nil && s.job.on {
+		s.tab = settingsTabAI
+		s.err = jobErr.Error()
+		return false
+	}
+	if s.job.on && s.triageOn {
+		// The job sends mails to its provider in the background: only a lasting OK helps.
+		jobBackend := s.job.backend
+		if jobBackend == "" {
+			jobBackend = s.clfBackend
+		}
+		aiCfg := a.cfg.AI
+		aiCfg.Agent = config.ProviderConfig{Backend: s.agentBackend, Endpoint: strings.TrimSpace(s.agentEndpoint)}
+		aiCfg.Classifier = config.ProviderConfig{Backend: s.clfBackend, Endpoint: strings.TrimSpace(s.clfEndpoint)}
+		aiCfg.CloudConsentProviders = s.cloudConsents
+		if jobBackend != "" && !aiConsentGiven(aiCfg, jobBackend) {
+			ux := &a.direct.ux
+			ux.consentOpen, ux.consentBackend = true, ai.CanonicalBackend(jobBackend)
+			ux.consentRetry = func() { a.SaveSettings() }
+			ux.consentPersist = true
+			return false
+		}
+	}
 	if s.classifyAI && s.triageOn {
 		// Triage then sends mails to the classifier on its own: ask once before that starts.
 		aiCfg := a.cfg.AI
@@ -418,6 +444,7 @@ func (a *App) SaveSettings() bool {
 			ux := &a.direct.ux
 			ux.consentOpen, ux.consentBackend = true, ai.CanonicalBackend(s.clfBackend)
 			ux.consentRetry = func() { a.SaveSettings() }
+			ux.consentPersist = true
 			return false
 		}
 	}
@@ -490,6 +517,17 @@ func (a *App) SaveSettings() bool {
 		}
 		cfg.Mailbox.ScanLimit = limit
 		cfg.Mailbox.ScanDays = days
+		if jobErr == nil {
+			if len(cfg.Mailbox.TriageJobs) == 0 {
+				if job.Enabled {
+					cfg.Mailbox.TriageJobs = []config.TriageJob{job}
+				}
+			} else {
+				cfg.Mailbox.TriageJobs[0] = job
+			}
+		} else if len(cfg.Mailbox.TriageJobs) > 0 {
+			cfg.Mailbox.TriageJobs[0].Enabled = false
+		}
 		cfg.Mailbox.ArchiveDir = strings.TrimSpace(s.archiveDir)
 		cfg.App.MarkRead = [...]string{config.MarkReadOnOpen, config.MarkReadDelay, config.MarkReadNever}[min(max(s.markRead, 0), 2)]
 		undoSec := [...]int{0, 5, 10, 20}[min(max(s.undoSendOpt, 0), 3)]
@@ -1327,6 +1365,8 @@ func (a *App) renderSettingsBody() {
 				note(a.tr("Diese CLIs lassen sich nicht vollständig ohne Werkzeuge starten (agy sperrt MailCove Werkzeug für Werkzeug): Ein präparierter Mailtext könnte sie Werkzeuge benutzen lassen.", "These CLIs cannot be started fully without tools (MailCove locks agy's tools one by one): a crafted email could make them use tools."), style.Palette.Warning)
 			}
 		}
+
+		a.renderTriageJobSettings(field, note)
 
 		a.settingsSection(a.tr("API-Schlüssel", "API keys"))
 		note(a.tr("Gespeichert in ", "Stored in ")+config.EnvFilePath()+a.tr(" (nur für dich lesbar). Neue Schlüssel gelten sofort.", " (readable only by you). New keys apply at once."), style.Palette.TextMuted)

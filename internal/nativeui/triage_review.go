@@ -1,0 +1,660 @@
+package nativeui
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	style "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/jobs"
+	"github.com/diver80/mailcove/internal/triage"
+)
+
+// Scheduled triage jobs (internal/jobs) leave a suggested action on inbox mails. This file shows
+// them: a tag on the mail row, a banner above the list, and the review dialog that groups the
+// suggestions by action for accepting or dismissing them in bulk and lists the recent runs, each
+// of which can be undone as a whole. Desktop and phone share all of it.
+
+// triageReviewUI is the state of the review dialog.
+type triageReviewUI struct {
+	open    bool
+	loading bool
+	seq     int
+	// present: the suggested mails still in an inbox (nil until loaded).
+	present   map[string]jobs.Presence
+	runs      []triage.Run
+	expanded  map[string]bool // action groups shown mail by mail
+	unchecked map[string]bool // mails left out of "accept"
+	busy      bool
+	running   bool // a job run started from here
+	err       string
+}
+
+// suggestionOrder is the order of the dialog's groups: what clears the inbox first.
+var suggestionOrder = []string{config.TriageActTrash, config.TriageActArchive, config.TriageActRead, config.TriageActSnooze, config.TriageActStar, config.TriageActTodo}
+
+func (a *App) suggestionLabel(action string) string {
+	switch action {
+	case config.TriageActTrash:
+		return a.tr("Papierkorb", "Trash")
+	case config.TriageActArchive:
+		return a.tr("Archivieren", "Archive")
+	case config.TriageActRead:
+		return a.tr("Als gelesen markieren", "Mark as read")
+	case config.TriageActSnooze:
+		return a.tr("Zurückstellen", "Snooze")
+	case config.TriageActStar:
+		return a.tr("Wichtig (Stern)", "Important (star)")
+	case config.TriageActTodo:
+		return a.tr("ToDo", "To-do")
+	}
+	return action
+}
+
+func (a *App) suggestionShortLabel(action string) string {
+	switch action {
+	case config.TriageActRead:
+		return a.tr("Gelesen", "Read")
+	case config.TriageActStar:
+		return a.tr("Wichtig", "Important")
+	}
+	return a.suggestionLabel(action)
+}
+
+func suggestionIcon(action string) *ui.SVG {
+	switch action {
+	case config.TriageActTrash:
+		return iconTrash
+	case config.TriageActArchive:
+		return iconArchive
+	case config.TriageActRead:
+		return iconMailOpen
+	case config.TriageActSnooze:
+		return iconClock
+	case config.TriageActStar:
+		return iconStarFilled
+	case config.TriageActTodo:
+		return iconBolt
+	}
+	return iconSparkles
+}
+
+func suggestionColor(action string) style.Color {
+	switch action {
+	case config.TriageActTrash:
+		return style.Palette.Danger
+	case config.TriageActStar, config.TriageActTodo:
+		return style.Palette.Warning
+	case config.TriageActRead, config.TriageActArchive:
+		return style.Palette.TextMuted
+	}
+	return style.Palette.Accent
+}
+
+func (a *App) protectedLabel(code string) string {
+	switch code {
+	case "contact":
+		return a.tr("Kontakt", "Contact")
+	case "own_thread":
+		return a.tr("Eigener Verlauf", "Your thread")
+	case "invite":
+		return a.tr("Einladung", "Invitation")
+	case "encrypted":
+		return a.tr("Verschlüsselt", "Encrypted")
+	}
+	return code
+}
+
+// openSuggestion is the suggestion waiting on mail id (nil if none, or "keep").
+func (a *App) openSuggestion(id string) *triage.Suggestion {
+	c, ok := a.triageState.Classifications[id]
+	if !ok || !c.Suggestion.Open() || c.Suggestion.Action == config.TriageActKeep || c.Suggestion.Action == "" {
+		return nil
+	}
+	return c.Suggestion
+}
+
+// renderSuggestionTag is the row tag of a mail with a waiting suggestion.
+func (a *App) renderSuggestionTag(id string) {
+	sg := a.openSuggestion(id)
+	if sg == nil {
+		return
+	}
+	clr := suggestionColor(sg.Action)
+	miniTag("✦ "+a.suggestionShortLabel(sg.Action), clr, withAlpha(clr, 0.14))
+}
+
+// pendingSuggestions are the mails whose suggestion waits, newest first.
+func (a *App) pendingSuggestions() []triage.Classification {
+	var out []triage.Classification
+	for _, c := range a.triageState.Classifications {
+		if a.openSuggestion(c.MessageID) != nil {
+			out = append(out, c)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Date > out[j].Date })
+	return out
+}
+
+// renderTriageBanner shows above the mail list how many suggestions wait (desktop and phone).
+func (a *App) renderTriageBanner(phone bool) {
+	if !a.cfg.Features.Triage {
+		return
+	}
+	n := triage.PendingSuggestions(a.triageState)
+	if n == 0 {
+		return
+	}
+	msg := a.tr("KI-Triage: 1 Vorschlag wartet", "AI triage: 1 suggestion waiting")
+	if n > 1 {
+		msg = a.trf("KI-Triage: %d Vorschläge warten", "AI triage: %d suggestions waiting", n)
+	}
+	fs := float32(12.5)
+	if phone {
+		fs = 14
+	}
+	b := ui.ButtonBase().Key("banner-triage").Style(style.Width(style.Fill), style.Padding(8, 14), style.Gap(8), style.Align(style.Center),
+		style.Background(withAlpha(style.Palette.Accent, 0.10))).Label(msg)
+	b.Children(func() {
+		ui.Icon(iconSparkles).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.Accent), style.NoShrink(true))
+		ui.Text(msg).Style(style.FontSize(fs), style.FontWeight(style.Bold), style.TextColor(style.Palette.Text), style.Grow(1), style.MinWidth(0))
+		ui.Text(a.tr("Prüfen →", "Review →")).Style(style.FontSize(fs-0.5), style.TextColor(style.Palette.Accent), style.NoShrink(true))
+	})
+	b.OnClick(func() {
+		a.OpenTriageReview(context.Background())
+		a.notifyUI()
+	})
+}
+
+// OpenTriageReview opens the review dialog and loads which suggested mails are still there (UI thread).
+func (a *App) OpenTriageReview(ctx context.Context) {
+	tr := &a.triageRev
+	tr.open = true
+	tr.err = ""
+	if tr.expanded == nil {
+		tr.expanded = map[string]bool{}
+	}
+	tr.unchecked = map[string]bool{}
+	a.loadTriageReview(ctx)
+}
+
+// loadTriageReview reloads the board, the presence of the suggested mails and the runs (UI thread).
+func (a *App) loadTriageReview(ctx context.Context) {
+	tr := &a.triageRev
+	bc, err := a.client()
+	if err != nil {
+		tr.err = a.errText(err)
+		return
+	}
+	tr.seq++
+	seq := tr.seq
+	tr.loading = true
+	store := a.store
+	go func() {
+		var st triage.State
+		stOK := false
+		if store != nil {
+			if s, err := store.Load(); err == nil {
+				st, stOK = s, true
+			}
+		}
+		var ids []string
+		for id, c := range st.Classifications {
+			if c.Suggestion.Open() && c.Suggestion.Action != config.TriageActKeep {
+				ids = append(ids, id)
+			}
+		}
+		c, cancel := context.WithTimeout(ctx, 30*time.Second)
+		present, perr := bc.SuggestionPresence(c, ids)
+		runs, _ := bc.TriageRuns(c)
+		cancel()
+		a.emitUpdate(func() {
+			if seq != tr.seq {
+				return
+			}
+			tr.loading = false
+			if stOK {
+				a.triageState = st
+				a.barSummary = triage.ComputeBarSummary(st)
+			}
+			if perr != nil {
+				tr.err = a.errText(perr)
+				present = nil
+			}
+			tr.present = present
+			tr.runs = runs
+		})
+	}()
+}
+
+// reviewGroups are the dialog's groups: suggestions whose mail is still in an inbox and still
+// needs the action (a mail read meanwhile no longer needs "read").
+func (a *App) reviewGroups() map[string][]triage.Classification {
+	tr := &a.triageRev
+	groups := map[string][]triage.Classification{}
+	for _, c := range a.pendingSuggestions() {
+		if tr.present != nil {
+			p, ok := tr.present[c.MessageID]
+			if !ok {
+				continue
+			}
+			switch c.Suggestion.Action {
+			case config.TriageActRead:
+				if !p.Unread {
+					continue
+				}
+			case config.TriageActStar:
+				if p.Flagged {
+					continue
+				}
+			case config.TriageActSnooze:
+				if p.Snoozed {
+					continue
+				}
+			}
+		}
+		groups[c.Suggestion.Action] = append(groups[c.Suggestion.Action], c)
+	}
+	return groups
+}
+
+// acceptSuggestions applies the suggestions of ids (UI thread).
+func (a *App) acceptSuggestions(ctx context.Context, ids []string) {
+	tr := &a.triageRev
+	if len(ids) == 0 || tr.busy {
+		return
+	}
+	bc, err := a.client()
+	if err != nil {
+		a.toast(a.errText(err), "error")
+		return
+	}
+	tr.busy = true
+	go func() {
+		c, cancel := context.WithTimeout(ctx, 6*time.Minute)
+		run, err := bc.AcceptSuggestions(c, ids)
+		cancel()
+		a.emitUpdate(func() {
+			tr.busy = false
+			if err != nil {
+				a.toast(a.tr("Nicht übernommen: ", "Not applied: ")+a.errText(err), "error")
+			} else {
+				msg := a.trf("%d Vorschläge übernommen", "%d suggestions applied", run.Applied)
+				if run.Failed > 0 {
+					msg += a.trf(" · %d fehlgeschlagen", " · %d failed", run.Failed)
+				}
+				a.toast(msg, "success")
+			}
+			a.loadTriageReview(ctx)
+			a.startRefresh(ctx)
+		})
+	}()
+}
+
+// dismissSuggestions rejects the suggestions of ids (UI thread).
+func (a *App) dismissSuggestions(ctx context.Context, ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	bc, err := a.client()
+	if err != nil {
+		a.toast(a.errText(err), "error")
+		return
+	}
+	go func() {
+		err := bc.DismissSuggestions(ctx, ids)
+		a.emitUpdate(func() {
+			if err != nil {
+				a.toast(a.errText(err), "error")
+			}
+			a.loadTriageReview(ctx)
+		})
+	}()
+}
+
+// undoTriageRun takes back a run (UI thread).
+func (a *App) undoTriageRun(ctx context.Context, runID string) {
+	tr := &a.triageRev
+	if tr.busy {
+		return
+	}
+	bc, err := a.client()
+	if err != nil {
+		a.toast(a.errText(err), "error")
+		return
+	}
+	tr.busy = true
+	go func() {
+		c, cancel := context.WithTimeout(ctx, 6*time.Minute)
+		n, err := bc.UndoTriageRun(c, runID)
+		cancel()
+		a.emitUpdate(func() {
+			tr.busy = false
+			if err != nil {
+				a.toast(a.tr("Rückgängig fehlgeschlagen: ", "Undo failed: ")+a.errText(err), "error")
+			} else {
+				a.toast(a.trf("%d Aktionen rückgängig gemacht", "%d actions undone", n), "success")
+			}
+			a.loadTriageReview(ctx)
+			a.startRefresh(ctx)
+		})
+	}()
+}
+
+// StartTriageJobNow runs the first triage job now (UI thread).
+func (a *App) StartTriageJobNow(ctx context.Context) {
+	if len(a.cfg.Mailbox.TriageJobs) == 0 {
+		a.toast(a.tr("Noch keine geplante KI-Triage eingerichtet (Einstellungen → KI & Sync).", "No scheduled AI triage set up yet (Settings → AI & Sync)."), "error")
+		return
+	}
+	job := a.cfg.Mailbox.TriageJobs[0]
+	prov := job.Provider.Backend
+	if prov == "" {
+		prov = a.cfg.AI.Classifier.Backend
+	}
+	if !a.aiGate(prov, func() { a.StartTriageJobNow(ctx) }) {
+		return
+	}
+	bc, err := a.client()
+	if err != nil {
+		a.toast(a.errText(err), "error")
+		return
+	}
+	a.triageRev.running = true
+	go func() {
+		c, cancel := context.WithTimeout(ctx, 15*time.Second)
+		_, err := bc.StartTriageJob(c, job.ID)
+		cancel()
+		a.emitUpdate(func() {
+			if err != nil {
+				a.triageRev.running = false
+				a.toast(a.tr("KI-Triage nicht gestartet: ", "AI triage not started: ")+a.errText(err), "error")
+				return
+			}
+			a.toast(a.tr("KI-Triage läuft…", "AI triage running…"), "success")
+		})
+	}()
+}
+
+// handleTriageJobEvent reacts to the job events; reports whether name was one. Any goroutine.
+func (a *App) handleTriageJobEvent(ctx context.Context, name string, payload json.RawMessage) bool {
+	switch name {
+	case "triage.job.started":
+		a.emitUpdate(func() { a.triageRev.running = true })
+	case "triage.job.finished":
+		var run triage.Run
+		_ = json.Unmarshal(payload, &run)
+		a.emitUpdate(func() {
+			a.triageRev.running = false
+			if run.Reason != "scheduled" || run.Suggested > 0 || run.Applied > 0 || run.Error != "" {
+				a.toast(a.triageRunSummary(run), map[bool]string{true: "error", false: "success"}[run.Error != "" && run.Suggested == 0])
+			}
+			a.startRefresh(ctx)
+			if a.triageRev.open {
+				a.loadTriageReview(ctx)
+			}
+		})
+	case "triage.job.failed":
+		var f struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(payload, &f)
+		a.emitUpdate(func() {
+			a.triageRev.running = false
+			a.toast(a.tr("KI-Triage fehlgeschlagen: ", "AI triage failed: ")+a.errText(fmt.Errorf("%s", f.Error)), "error")
+		})
+	case "triage.job.applied", "triage.job.undone":
+		a.emitUpdate(func() { a.startRefresh(ctx) })
+	default:
+		return false
+	}
+	return true
+}
+
+// triageRunSummary is one line about a run.
+func (a *App) triageRunSummary(run triage.Run) string {
+	var parts []string
+	if run.Reason == "accept" {
+		parts = append(parts, a.trf("%d übernommen", "%d applied", run.Applied))
+	} else {
+		parts = append(parts, a.trf("%d Mails geprüft", "%d emails checked", run.Scanned), a.trf("%d Vorschläge", "%d suggestions", run.Suggested))
+		if run.Applied > 0 {
+			parts = append(parts, a.trf("%d selbst erledigt", "%d done automatically", run.Applied))
+		}
+		if run.AICalls > 0 {
+			parts = append(parts, a.trf("%d KI-Aufrufe", "%d AI calls", run.AICalls))
+		}
+	}
+	if run.Failed > 0 {
+		parts = append(parts, a.trf("%d fehlgeschlagen", "%d failed", run.Failed))
+	}
+	s := "KI-Triage: " + strings.Join(parts, " · ")
+	if run.Error != "" {
+		s += " – " + a.triageRunError(run.Error)
+	}
+	return s
+}
+
+func (a *App) triageRunError(code string) string {
+	switch {
+	case code == "ai_consent_missing":
+		return a.tr("Zustimmung für den KI-Anbieter fehlt (Einstellungen → KI & Sync)", "consent for the AI provider is missing (Settings → AI & Sync)")
+	case code == "no_ai_provider":
+		return a.tr("kein KI-Anbieter eingerichtet", "no AI provider set up")
+	case strings.HasPrefix(code, "ai_not_ready:"):
+		return a.aiSetupHint(strings.TrimPrefix(code, "ai_not_ready:"), "")
+	case strings.HasPrefix(code, "ai_error: "):
+		return a.tr("KI-Fehler: ", "AI error: ") + strings.TrimPrefix(code, "ai_error: ")
+	}
+	return code
+}
+
+// renderTriageReviewDialog is the review dialog.
+func (a *App) renderTriageReviewDialog() {
+	tr := &a.triageRev
+	a.modal(&tr.open, func() {
+		ui.Column().Key("triage-review").Style(style.Width(a.modalW(640)), style.MaxHeight(a.modalH(720)), style.Padding(16), style.Radius(12),
+			style.Background(style.Palette.Surface), style.Gap(10)).Children(func() {
+			groups := a.reviewGroups()
+			total := 0
+			for _, g := range groups {
+				total += len(g)
+			}
+			sub := a.tr("Keine offenen Vorschläge", "No open suggestions")
+			if total > 0 {
+				sub = a.trf("%d offene Vorschläge", "%d open suggestions", total)
+			}
+			a.modalHeader("triage-review-x", iconSparkles, a.tr("KI-Triage", "AI triage"), sub, func() {
+				if tr.running || tr.loading || tr.busy {
+					ui.Spinner()
+				}
+				if len(a.cfg.Mailbox.TriageJobs) > 0 {
+					b := iconLabelBtn("triage-run-now", iconRefresh, a.tr("Jetzt prüfen", "Check now"), false, a.tr("Posteingänge jetzt durchgehen", "Go through the inboxes now"))
+					b.OnClick(func() {
+						if !tr.running {
+							a.StartTriageJobNow(context.Background())
+						}
+						a.notifyUI()
+					})
+				}
+			}, func() { tr.open = false })
+			if tr.err != "" {
+				ui.Text(tr.err).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+			}
+			if a.readOnly {
+				ui.Text(a.tr("Nur-Lesen-Modus: Vorschläge können nicht übernommen werden.", "Read-only mode: suggestions cannot be applied.")).
+					Style(style.FontSize(12), style.TextColor(style.Palette.Warning))
+			}
+			ui.ScrollView().Key("triage-review-scroll").TrackScroll(a.scrollState("triage-review-scroll")).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+					if total == 0 && !tr.loading {
+						msg := a.tr("Alles erledigt – neue Vorschläge erscheinen nach dem nächsten Lauf.", "All done – new suggestions appear after the next run.")
+						if len(a.cfg.Mailbox.TriageJobs) == 0 {
+							msg = a.tr("Richte die geplante KI-Triage unter Einstellungen → KI & Sync ein.", "Set up the scheduled AI triage under Settings → AI & Sync.")
+						}
+						ui.Text(msg).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted), style.Padding(8, 0))
+					}
+					for _, act := range suggestionOrder {
+						if list := groups[act]; len(list) > 0 {
+							a.renderSuggestionGroup(act, list)
+						}
+					}
+					a.renderTriageRuns()
+				})
+			})
+		})
+	}, func() { tr.seq++ })
+}
+
+func (a *App) renderSuggestionGroup(action string, list []triage.Classification) {
+	tr := &a.triageRev
+	clr := suggestionColor(action)
+	var checked []string
+	for _, c := range list {
+		if !tr.unchecked[c.MessageID] {
+			checked = append(checked, c.MessageID)
+		}
+	}
+	open := tr.expanded[action]
+	ui.Column().Key("tg-"+action).Style(style.Width(style.Fill), style.Radius(10), style.BorderWidth(1), style.BorderColor(withAlpha(clr, 0.35)),
+		style.Background(withAlpha(clr, 0.05)), style.Padding(8, 10), style.Gap(6)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+			head := ui.ButtonBase().Key("tg-head-"+action).Style(style.Grow(1), style.MinWidth(160), style.Gap(8), style.Align(style.Center), style.Justify(style.Start)).Label(a.suggestionLabel(action))
+			head.Children(func() {
+				chev := iconChevronRt
+				if open {
+					chev = iconChevronDn
+				}
+				ui.Icon(chev).Style(style.Width(12), style.Height(12), style.TextColor(style.Palette.TextMuted))
+				ui.Icon(suggestionIcon(action)).Style(style.Width(15), style.Height(15), style.TextColor(clr))
+				ui.Text(a.suggestionLabel(action)).Style(style.FontSize(13.5), style.FontWeight(style.Bold))
+				miniTag(fmt.Sprint(len(list)), clr, withAlpha(clr, 0.16))
+			})
+			head.OnClick(func() {
+				tr.expanded[action] = !open
+				a.notifyUI()
+			})
+			if !a.readOnly {
+				label := a.tr("Übernehmen", "Apply")
+				if len(checked) != len(list) {
+					label = a.trf("%d übernehmen", "Apply %d", len(checked))
+				}
+				ok := ui.PrimaryButton(label).Key("tg-ok-" + action)
+				ok.OnClick(func() {
+					a.acceptSuggestions(context.Background(), checked)
+					a.notifyUI()
+				})
+			}
+			ui.Button(a.tr("Verwerfen", "Dismiss")).Key("tg-no-" + action).OnClick(func() {
+				a.dismissSuggestions(context.Background(), checked)
+				a.notifyUI()
+			})
+		})
+		if !open {
+			return
+		}
+		for _, c := range list {
+			a.renderSuggestionRow(c)
+		}
+	})
+}
+
+func (a *App) renderSuggestionRow(c triage.Classification) {
+	tr := &a.triageRev
+	sg := c.Suggestion
+	id := c.MessageID
+	on := !tr.unchecked[id]
+	ui.Row().Key("ts-"+id).Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Padding(4, 0)).Children(func() {
+		box := ui.ButtonBase().Key("ts-chk-"+id).Style(style.Padding(4), style.NoShrink(true)).Label(a.tr("Auswählen", "Select"))
+		box.Children(func() {
+			if on {
+				ui.Icon(iconCheck).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.Accent))
+			} else {
+				ui.Column().Style(style.Width(14), style.Height(14), style.Radius(3), style.BorderWidth(1), style.BorderColor(style.Palette.TextMuted))
+			}
+		})
+		box.OnClick(func() {
+			tr.unchecked[id] = on
+			a.notifyUI()
+		})
+		body := ui.ButtonBase().Key("ts-open-"+id).Style(style.Grow(1), style.MinWidth(0), style.Gap(2), style.Justify(style.Start)).Label(c.Subject)
+		body.Children(func() {
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
+					ui.Text(shortSender(c.From)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+					if sg.Protected != "" {
+						miniTag(a.protectedLabel(sg.Protected), style.Palette.Warning, withAlpha(style.Palette.Warning, 0.14))
+					}
+					ui.Text(fmt.Sprintf("%d %%", int(sg.Confidence*100+0.5))).Style(style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+				})
+				subj := c.Subject
+				if subj == "" {
+					subj = a.tr("(Kein Betreff)", "(No Subject)")
+				}
+				ui.Text(subj).Style(style.FontSize(13), style.SingleLine(true), style.Width(style.Fill), style.MinWidth(0))
+				why := sg.Reason
+				if sg.Action == config.TriageActSnooze && sg.SnoozeUntil != "" {
+					if t, err := time.Parse(time.RFC3339, sg.SnoozeUntil); err == nil {
+						why = strings.TrimSpace(formatSnoozeWake(t.Unix(), a.uiLang()) + " · " + why)
+					}
+				}
+				if sg.Decision == triage.DecisionFailed && sg.Error != "" {
+					why = a.tr("Fehlgeschlagen: ", "Failed: ") + sg.Error
+				}
+				if why != "" {
+					ui.Text(why).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Width(style.Fill), style.MinWidth(0))
+				}
+			})
+		})
+		body.OnClick(func() {
+			tr.open = false
+			a.SelectMessage(context.Background(), id)
+			a.notifyUI()
+		})
+	})
+}
+
+func (a *App) renderTriageRuns() {
+	tr := &a.triageRev
+	if len(tr.runs) == 0 {
+		return
+	}
+	ui.Text(a.tr("Letzte Läufe", "Recent runs")).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted), style.Padding(8, 0, 0, 0))
+	for i, run := range tr.runs {
+		if i >= 8 {
+			break
+		}
+		ui.Row().Key("tr-run-"+run.ID).Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Padding(2, 0)).Children(func() {
+			when := formatRelTimeLang(run.StartedAt, a.uiLang())
+			kind := a.tr("Lauf", "Run")
+			switch run.Reason {
+			case "accept":
+				kind = a.tr("Übernommen", "Applied")
+			case "scheduled":
+				kind = a.tr("Geplant", "Scheduled")
+			case "manual":
+				kind = a.tr("Manuell", "Manual")
+			}
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+				ui.Text(when+" · "+kind).Style(style.FontSize(12), style.SingleLine(true))
+				ui.Text(strings.TrimPrefix(a.triageRunSummary(run), "KI-Triage: ")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.MaxLines(2))
+			})
+			if run.Undone {
+				miniTag(a.tr("Rückgängig gemacht", "Undone"), style.Palette.TextMuted, withAlpha(style.Palette.TextMuted, 0.14))
+			} else if run.Applied > 0 && !a.readOnly {
+				b := iconLabelBtn("tr-undo-"+run.ID, iconUndo, a.tr("Rückgängig", "Undo"), false, a.tr("Alle Aktionen dieses Laufs zurücknehmen", "Take back every action of this run"))
+				runID := run.ID
+				b.OnClick(func() {
+					a.undoTriageRun(context.Background(), runID)
+					a.notifyUI()
+				})
+			}
+		})
+	}
+}

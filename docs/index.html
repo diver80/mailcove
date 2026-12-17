@@ -243,6 +243,9 @@
     .shot-cap strong { display: block; font-size: 14.5px; margin-bottom: 3px; }
     .shot-cap span { font-size: 13px; color: var(--muted); }
 
+    .tri-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--text); }
+    .tri-note { padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); color: var(--text) !important; }
+
     /* Platforms & Quickstart */
     .split {
       display: grid;
@@ -369,6 +372,7 @@
       </a>
       <div class="nav-links">
         <a class="hide-sm" href="#features" data-i18n="nav.features">Features</a>
+        <a class="hide-sm" href="#triage" data-i18n="nav.triage">AI Triage</a>
         <a class="hide-sm" href="#tour" data-i18n="nav.tour">Video</a>
         <a class="hide-sm" href="#screenshots" data-i18n="nav.screenshots">Screenshots</a>
         <a class="hide-sm" href="#milestones" data-i18n="nav.milestones">Milestones</a>
@@ -482,6 +486,42 @@
               <span class="tag" data-i18n="f6.tag4">Android Parity</span>
             </div>
           </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="triage">
+      <div class="container">
+        <div class="sec-head">
+          <h2 data-i18n="tri.title">Scheduled AI Triage — you stay in control</h2>
+          <p data-i18n="tri.sub">A scheduled job walks the inboxes of all triage accounts and proposes one action per mail: mark read, star, to-do, archive, snooze, trash, or keep. You decide per action what may run automatically; everything else waits for a quick group review.</p>
+        </div>
+        <div class="split">
+          <article class="card">
+            <div class="icon">✦</div>
+            <h3 data-i18n="tri.rec">Recommended settings</h3>
+            <ul class="tri-list">
+              <li data-i18n="tri.r1">Schedule: 3× daily (07:00, 12:00, 17:00) — any cron expression works.</li>
+              <li data-i18n="tri.r2">Autonomy: “Label &amp; mark as read” — star, to-do and mark-as-read run automatically; archive, snooze and trash wait for you.</li>
+              <li data-i18n="tri.r3">Minimum confidence: 90 % — less certain suggestions always wait for you.</li>
+              <li data-i18n="tri.r4">Holidays: set “Autonomous until” to your last day off — afterwards the job falls back to suggestions only, and snoozed mail returns the next morning.</li>
+              <li data-i18n="tri.r5">Archive and trash: confirm them in groups in the review dialog.</li>
+            </ul>
+            <p class="tri-note" data-i18n="tri.local">Prefer local AI: run triage via Ollama, llama.cpp or MTPLX so mail never leaves your machine. Cloud providers need an explicit, lasting consent.</p>
+            <p data-i18n="tri.guard">Guardrails: flagged mail, encrypted mail, invitations, your own threads and known contacts are never touched automatically. Encrypted content never reaches the AI. Each run is filterable in Activity and can be undone in one click.</p>
+            <div class="tags">
+              <span class="tag" data-i18n="tri.t1">Batched = fewer tokens</span>
+              <span class="tag" data-i18n="tri.t2">Undo per run</span>
+              <span class="tag" data-i18n="tri.t3">Local AI preferred</span>
+            </div>
+          </article>
+          <figure class="shot-card" data-full="screenshots/app-triage-review.png">
+            <img src="screenshots/app-triage-review.png" alt="AI triage review dialog grouped by action" loading="lazy" />
+            <figcaption class="shot-cap">
+              <strong data-i18n="tri.shot.t">Review suggestions grouped by action</strong>
+              <span data-i18n="tri.shot.d">Accept or dismiss whole groups, inspect reasons per mail, and undo any run.</span>
+            </figcaption>
+          </figure>
         </div>
       </div>
     </section>
@@ -730,6 +770,22 @@ cd mailcove && ./build.sh && ./install.sh</code></pre>
       en: {
         "nav.features": "Features",
         "nav.tour": "Video",
+        "nav.triage": "AI Triage",
+        "tri.title": "Scheduled AI Triage — you stay in control",
+        "tri.sub": "A scheduled job walks the inboxes of all triage accounts and proposes one action per mail: mark read, star, to-do, archive, snooze, trash, or keep. You decide per action what may run automatically; everything else waits for a quick group review.",
+        "tri.rec": "Recommended settings",
+        "tri.r1": "Schedule: 3× daily (07:00, 12:00, 17:00) — any cron expression works.",
+        "tri.r2": "Autonomy: “Label & mark as read” — star, to-do and mark-as-read run automatically; archive, snooze and trash wait for you.",
+        "tri.r3": "Minimum confidence: 90 % — less certain suggestions always wait for you.",
+        "tri.r4": "Holidays: set “Autonomous until” to your last day off — afterwards the job falls back to suggestions only, and snoozed mail returns the next morning.",
+        "tri.r5": "Archive and trash: confirm them in groups in the review dialog.",
+        "tri.local": "Prefer local AI: run triage via Ollama, llama.cpp or MTPLX so mail never leaves your machine. Cloud providers need an explicit, lasting consent.",
+        "tri.guard": "Guardrails: flagged mail, encrypted mail, invitations, your own threads and known contacts are never touched automatically. Encrypted content never reaches the AI. Each run is filterable in Activity and can be undone in one click.",
+        "tri.t1": "Batched = fewer tokens",
+        "tri.t2": "Undo per run",
+        "tri.t3": "Local AI preferred",
+        "tri.shot.t": "Review suggestions grouped by action",
+        "tri.shot.d": "Accept or dismiss whole groups, inspect reasons per mail, and undo any run.",
         "nav.screenshots": "Screenshots",
         "nav.platforms": "Platforms",
         "hero.badge": "In active development · Daily-driven on macOS · MIT License",
@@ -853,6 +909,22 @@ cd mailcove && ./build.sh && ./install.sh</code></pre>
       },
       de: {
         "nav.features": "Funktionen",
+        "nav.triage": "KI-Triage",
+        "tri.title": "Geplante KI-Triage — du behältst die Kontrolle",
+        "tri.sub": "Ein geplanter Job geht die Posteingänge aller Triage-Konten durch und schlägt pro Mail eine Aktion vor: gelesen, Stern, ToDo, archivieren, zurückstellen, Papierkorb oder behalten. Pro Aktion legst du fest, was automatisch laufen darf; alles andere wartet auf eine kurze Prüfung in Gruppen.",
+        "tri.rec": "Empfohlene Einstellungen",
+        "tri.r1": "Zeitplan: 3× täglich (07:00, 12:00, 17:00) — beliebiger Cron-Ausdruck möglich.",
+        "tri.r2": "Autonomie: „Kennzeichnen & gelesen markieren“ — Stern, ToDo und Als-gelesen-Markieren laufen automatisch; Archivieren, Zurückstellen und Papierkorb warten auf dich.",
+        "tri.r3": "Mindestsicherheit: 90 % — unsicherere Vorschläge warten immer auf dich.",
+        "tri.r4": "Urlaub: „Selbstständig bis“ auf den letzten freien Tag setzen — danach schlägt der Job nur noch vor, und zurückgestellte Mails kommen am nächsten Morgen wieder.",
+        "tri.r5": "Archivieren und Papierkorb: im Prüfdialog gruppenweise bestätigen.",
+        "tri.local": "Lokale KI bevorzugt: Triage über Ollama, llama.cpp oder MTPLX laufen lassen — so verlassen Mails nie deinen Rechner. Cloud-Anbieter brauchen eine ausdrückliche, dauerhafte Zustimmung.",
+        "tri.guard": "Leitplanken: Markierte und verschlüsselte Mails, Einladungen, eigene Threads und bekannte Kontakte werden nie automatisch angefasst. Verschlüsselte Inhalte gehen nie an die KI. Jeder Lauf ist in der Aktivität filterbar und mit einem Klick rückgängig zu machen.",
+        "tri.t1": "Gebündelt = weniger Tokens",
+        "tri.t2": "Rückgängig pro Lauf",
+        "tri.t3": "Lokale KI bevorzugt",
+        "tri.shot.t": "Vorschläge nach Aktion gruppiert prüfen",
+        "tri.shot.d": "Ganze Gruppen übernehmen oder verwerfen, Begründung pro Mail sehen und jeden Lauf rückgängig machen.",
         "nav.screenshots": "Screenshots",
         "nav.platforms": "Plattformen",
         "hero.badge": "Aktiv in Entwicklung · Täglich auf macOS im Einsatz · MIT-Lizenz",

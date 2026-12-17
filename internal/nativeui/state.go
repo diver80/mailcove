@@ -546,6 +546,7 @@ type App struct {
 	direct     directUI
 	contacts   contactsUI
 	activity   activityUI
+	triageRev  triageReviewUI
 	preview    webPreviewState
 	quickReply quickReplyState
 	subs       subsState

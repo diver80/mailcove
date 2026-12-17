@@ -48,8 +48,10 @@ type activityUI struct {
 	search    string
 	lastQuery string
 	expanded  map[string]bool // batches shown entry by entry
-	busyID    int64
-	undoneIDs map[int64]bool
+	// triageOnly shows only what scheduled AI triage did (and the suggestions accepted from it).
+	triageOnly bool
+	busyID     int64
+	undoneIDs  map[int64]bool
 }
 
 func (a *App) activityKinds() []string {
@@ -82,6 +84,9 @@ func (a *App) LoadActivity(ctx context.Context, more bool) {
 		return
 	}
 	q := mailengine.ActivityQuery{Kinds: kinds, Search: strings.TrimSpace(ac.search), Limit: activityPageSize}
+	if ac.triageOnly {
+		q.Source = mailengine.ActivityByTriage
+	}
 	if more && len(ac.list) > 0 {
 		q.Before = ac.list[len(ac.list)-1].ID
 	}
@@ -240,6 +245,11 @@ func (a *App) activitySourceLabel(e mailengine.ActivityEntry) string {
 		return a.tr("Agent (MCP)", "Agent (MCP)")
 	case mailengine.ActivityByAuto:
 		return a.tr("Automatik", "Automation")
+	case mailengine.ActivityByTriage:
+		if e.SourceName != "" {
+			return a.tr("KI-Triage: ", "AI triage: ") + e.SourceName
+		}
+		return a.tr("KI-Triage", "AI triage")
 	}
 	return ""
 }
@@ -331,6 +341,21 @@ func (a *App) renderActivityWorkspace() {
 						a.LoadActivity(context.Background(), false)
 					})
 				}
+				// Only what the AI triage did: to check its work.
+				bg, fg, border := s.Palette.Surface, s.Palette.TextMuted, s.Palette.Border
+				lbl := a.tr("Nur KI-Triage", "AI triage only")
+				if ac.triageOnly {
+					bg, fg, border = withAlpha(s.Palette.Warning, 0.16), s.Palette.Warning, withAlpha(s.Palette.Warning, 0.5)
+					lbl = "✓ " + lbl
+				}
+				tchip := ui.Button(lbl).Key("act-chip-triage").Style(s.Padding(3, 10), s.Radius(999), s.Background(bg), s.BorderWidth(1), s.BorderColor(border), s.TextColor(fg))
+				tchip.OnClick(func() {
+					ac.triageOnly = !ac.triageOnly
+					if ac.triageOnly && ac.off != nil {
+						ac.off["read"] = false // the job mostly marks mails read
+					}
+					a.LoadActivity(context.Background(), false)
+				})
 			})
 		})
 

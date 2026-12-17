@@ -41,6 +41,15 @@ type MessageInput struct {
 	// Encrypted: the mail is encrypted. Unless it was decrypted on an explicit request, BodyText
 	// and Attachments are empty.
 	Encrypted bool `json:"encrypted,omitempty"`
+	// Flagged: the mail is starred.
+	Flagged bool `json:"flagged,omitempty"`
+	// HeaderMessageID is the RFC Message-ID (guards actions against resynced local IDs).
+	HeaderMessageID string `json:"headerMessageId,omitempty"`
+	// Protections a scheduled job reads (the engine fills them only when asked): the sender is a
+	// contact or someone the owner wrote to, the owner wrote in the thread, the mail is an invitation.
+	KnownSender bool `json:"knownSender,omitempty"`
+	OwnThread   bool `json:"ownThread,omitempty"`
+	Invite      bool `json:"invite,omitempty"`
 }
 
 // EncryptedPlaceholder stands in for the body of an encrypted mail that was not decrypted, so a
@@ -77,6 +86,8 @@ type Classification struct {
 	Stage          string   `json:"stage"` // "stage0-rule", "stage1-llm", "stage2-agent"
 	Model          string   `json:"model,omitempty"`
 	NeedsAttention bool     `json:"needsAttention"`
+	// Suggestion is a scheduled triage job's proposed action for the mail (nil: none yet).
+	Suggestion *Suggestion `json:"suggestion,omitempty"`
 }
 
 var (
