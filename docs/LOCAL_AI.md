@@ -82,7 +82,7 @@ Recommended start:
 
 - **Provider:** the standard AI, set to the local MTPLX/Ollama/llama.cpp backend from above (or tick *Own AI for the scheduled triage* to use a different one only here).
 - **Schedule:** 3× daily (`0 7,12,17 * * *`).
-- **Autonomy:** *Label & mark as read* — star, to-do and mark-as-read run automatically; archive, snooze and trash wait for the review dialog.
+- **Autonomy:** *Label & mark as read* — star, to-do and mark-as-read run automatically; archive, snooze and trash wait for you: in the review dialog, or in the AI folders under Focus (one per action), where `o` applies and `⇧O` dismisses the open mail's suggestion.
 - **Minimum confidence:** 90 %.
 - **Autonomous until:** your last day off; afterwards the job only suggests again.
 

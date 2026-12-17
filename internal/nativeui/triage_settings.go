@@ -22,21 +22,24 @@ import (
 
 // triageJobSettings is the section's form state.
 type triageJobSettings struct {
-	id, name    string
-	on          bool
-	schedPreset string // label of triageSchedulePresets, or the custom label
-	schedCustom string
-	backend     string // "" = the standard AI
-	level       string // label of the autonomy presets (derived from the switches)
-	autoStar    bool
-	autoTodo    bool
-	autoRead    bool
-	autoArchive bool
-	autoSnooze  bool
-	autoTrash   bool
-	confidence  string // label
-	awayUntil   string
-	maxActions  string
+	id, name     string
+	on           bool
+	schedPreset  string // label of triageSchedulePresets, or the custom label
+	schedCustom  string
+	backend      string // "" = the standard AI
+	origBackend  string // preserved model/endpoint when the job's own backend stays unchanged
+	origModel    string
+	origEndpoint string
+	level        string // label of the autonomy presets (derived from the switches)
+	autoStar     bool
+	autoTodo     bool
+	autoRead     bool
+	autoArchive  bool
+	autoSnooze   bool
+	autoTrash    bool
+	confidence   string // label
+	awayUntil    string
+	maxActions   string
 }
 
 type schedulePreset struct {
@@ -124,6 +127,7 @@ func (a *App) loadTriageJobSettings(cfg config.Config) triageJobSettings {
 	}
 	j := triageJobSettings{
 		id: job.ID, name: job.Name, on: job.Enabled, backend: ai.CanonicalBackend(job.Provider.Backend),
+		origBackend: ai.CanonicalBackend(job.Provider.Backend), origModel: job.Provider.Model, origEndpoint: job.Provider.Endpoint,
 		awayUntil: job.AwayUntil, maxActions: strconv.Itoa(job.MaxActions), confidence: confidenceLabel(job.MinConfidence),
 	}
 	j.schedPreset = a.customScheduleLabel()
@@ -150,8 +154,12 @@ func (a *App) triageJobSchedule(j *triageJobSettings) string {
 
 // triageJobFromSettings validates the form into a job.
 func (a *App) triageJobFromSettings(j *triageJobSettings) (config.TriageJob, error) {
+	prov := config.ProviderConfig{Backend: j.backend}
+	if j.backend != "" && j.backend == j.origBackend {
+		prov.Model, prov.Endpoint = j.origModel, j.origEndpoint
+	}
 	job := config.TriageJob{ID: j.id, Name: j.name, Enabled: j.on, Schedule: a.triageJobSchedule(j),
-		Provider: config.ProviderConfig{Backend: j.backend}, AutoActions: j.autoList(), AwayUntil: strings.TrimSpace(j.awayUntil)}
+		Provider: prov, AutoActions: j.autoList(), AwayUntil: strings.TrimSpace(j.awayUntil)}
 	if job.ID == "" {
 		job.ID = config.DefaultTriageJob().ID
 	}
@@ -194,7 +202,7 @@ func (a *App) renderTriageJobSettings(field func(key, label string, body func())
 		note(a.tr("Braucht „Triage-Scans“ (oben).", "Needs “Triage scans” (above)."), style.Palette.Warning)
 	}
 	if isMobileOS() {
-		note(a.tr("Auf dem Handy läuft sie nicht nach Zeitplan; hier nur mit „Jetzt prüfen“ und ohne selbstständige Aktionen. Der Zeitplan läuft auf dem Mac.", "On phones it does not run on a schedule; here only via “Check now” and without acting on its own. The schedule runs on the Mac."), style.Palette.TextMuted)
+		note(a.tr("Auf dem Handy läuft sie nicht nach Zeitplan; hier nur mit „Jetzt prüfen“ und ohne selbstständige Aktionen. Der Zeitplan läuft auf dem Computer.", "On phones it does not run on a schedule; here only via “Check now” and without acting on its own. The schedule runs on your computer."), style.Palette.TextMuted)
 	}
 	field("set-tj-sched", a.tr("Zeitplan", "Schedule"), func() {
 		a.selectBox(&j.schedPreset, a.schedulePresetLabels()).Key("set-tj-sched-s").Style(style.Grow(1))

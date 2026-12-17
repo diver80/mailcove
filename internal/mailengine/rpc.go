@@ -252,18 +252,21 @@ func (e *Engine) rpcFoldersList(ctx context.Context, params any) (json.RawMessag
 
 func (e *Engine) rpcMessagesList(ctx context.Context, params any) (json.RawMessage, error) {
 	var p struct {
-		AccountID       string `json:"accountId"`
-		FolderID        string `json:"folderId"`
-		Query           string `json:"q"`
-		Unread          *bool  `json:"unread"`
-		Flagged         *bool  `json:"flagged"`
-		HasAttachments  bool   `json:"hasAttachments"`
-		UnreadOrFlagged bool   `json:"unreadOrFlagged"`
-		SnoozedOnly     bool   `json:"snoozedOnly"`
-		ExcludeSnoozed  bool   `json:"excludeSnoozed"`
-		Days            int    `json:"days"`
-		Limit           int    `json:"limit"`
-		Cursor          string `json:"cursor"`
+		AccountID       string   `json:"accountId"`
+		FolderID        string   `json:"folderId"`
+		Query           string   `json:"q"`
+		Unread          *bool    `json:"unread"`
+		Flagged         *bool    `json:"flagged"`
+		HasAttachments  bool     `json:"hasAttachments"`
+		UnreadOrFlagged bool     `json:"unreadOrFlagged"`
+		SnoozedOnly     bool     `json:"snoozedOnly"`
+		ExcludeSnoozed  bool     `json:"excludeSnoozed"`
+		Days            int      `json:"days"`
+		Limit           int      `json:"limit"`
+		Cursor          string   `json:"cursor"`
+		ByIDs           bool     `json:"byIds"`
+		IDs             []string `json:"ids"`
+		OrFlagged       bool     `json:"orFlagged"`
 	}
 	_ = decodeParams(params, &p)
 	offset := 0
@@ -287,6 +290,9 @@ func (e *Engine) rpcMessagesList(ctx context.Context, params any) (json.RawMessa
 		SnoozedOnly:     p.SnoozedOnly,
 		ExcludeSnoozed:  p.ExcludeSnoozed,
 		Days:            p.Days,
+		ByIDs:           p.ByIDs,
+		IDs:             p.IDs,
+		OrFlagged:       p.OrFlagged,
 		Limit:           limit,
 		Offset:          offset,
 		HeadersOnly:     true,
@@ -1205,21 +1211,28 @@ func (e *Engine) rpcMessagesUndoMove(ctx context.Context, params any) (json.RawM
 		}
 		byAcc[it.AccountID] = append(byAcc[it.AccountID], it)
 	}
-	totalRestored := 0
+	var allRestoredIDs []string
 	for _, accID := range order {
 		acc, ok := e.findAccount(accID)
 		if !ok {
 			continue
 		}
-		n, err := e.undoMoveIMAP(ctx, acc, byAcc[accID])
+		restoredIDs, err := e.undoMoveIMAP(ctx, acc, byAcc[accID])
 		if err != nil {
 			return nil, err
 		}
-		totalRestored += n
-		if n > 0 {
+		allRestoredIDs = append(allRestoredIDs, restoredIDs...)
+		if len(restoredIDs) > 0 {
+			restoredSet := make(map[string]bool, len(restoredIDs))
+			for _, mid := range restoredIDs {
+				restoredSet[mid] = true
+			}
 			// Re-sync only the affected folders so restored messages reappear immediately without a slow full-account sync.
 			var affected []string
 			for _, it := range byAcc[accID] {
+				if !restoredSet[cleanMsgID(it.MessageID)] {
+					continue
+				}
 				if it.FromFolderPath != "" {
 					affected = append(affected, it.FromFolderPath)
 				}
@@ -1230,8 +1243,11 @@ func (e *Engine) rpcMessagesUndoMove(ctx context.Context, params any) (json.RawM
 			_ = e.syncSpecificFoldersIMAP(ctx, acc, affected)
 			var acts []ActivityEntry
 			for _, it := range byAcc[accID] {
+				mid := cleanMsgID(it.MessageID)
+				if !restoredSet[mid] {
+					continue
+				}
 				a := ActivityEntry{Kind: ActivityRestore, AccountID: accID, MessageID: it.MessageID, Folder: it.ToFolderPath, Target: it.FromFolderPath}
-				mid := strings.Trim(it.MessageID, "<> ")
 				_ = e.store.db.QueryRowContext(ctx, `SELECT id, subject, from_addr FROM messages WHERE message_id IN (?, ?) AND account_id = ? ORDER BY date_unix DESC LIMIT 1`,
 					mid, "<"+mid+">", accID).Scan(&a.LocalID, &a.Subject, &a.Peer)
 				acts = append(acts, a)
@@ -1239,7 +1255,7 @@ func (e *Engine) rpcMessagesUndoMove(ctx context.Context, params any) (json.RawM
 			e.logActivity(ctx, acts...)
 		}
 	}
-	return marshalJSON(backend.UndoMoveResponse{OK: true, Restored: totalRestored})
+	return marshalJSON(backend.UndoMoveResponse{OK: true, Restored: len(allRestoredIDs), RestoredIDs: allRestoredIDs})
 }
 
 func (e *Engine) rpcMessagesSnooze(ctx context.Context, params any) (json.RawMessage, error) {

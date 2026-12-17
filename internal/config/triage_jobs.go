@@ -41,7 +41,7 @@ type TriageJob struct {
 	Enabled bool   `json:"enabled"`
 	// Schedule is a five-field cron expression in local time ("0 7,12,17 * * *").
 	Schedule string `json:"schedule"`
-	// Provider is the AI backend for the run; an empty backend uses ai.classifier.
+	// Provider is the AI backend for the run; an empty backend uses ai.default.
 	Provider ProviderConfig `json:"provider"`
 	// AutoActions lists the actions the job applies itself (empty: suggestions only).
 	AutoActions []string `json:"autoActions,omitempty"`

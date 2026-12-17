@@ -202,6 +202,13 @@ func (c *Client) Messages(ctx context.Context, f MessagesFilter) (MessagesPage, 
 	if f.Days > 0 {
 		params["days"] = f.Days
 	}
+	if f.ByIDs {
+		params["byIds"] = true
+		params["ids"] = append([]string{}, f.IDs...)
+		if f.OrFlagged {
+			params["orFlagged"] = true
+		}
+	}
 	if f.Limit > 0 {
 		params["limit"] = f.Limit
 	}

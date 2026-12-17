@@ -1020,8 +1020,14 @@ type MessageQuery struct {
 	OnlyRead        bool
 	ExcludeFlagged  bool
 	OldestFirst     bool
-	Limit           int
-	Offset          int
+	// ByIDs limits the list to IDs (an empty IDs then matches nothing); with OrFlagged, starred
+	// mails match too. Views made of a set of mails (Action, the AI triage suggestions) filter
+	// here, so paging and totals count only their mails.
+	ByIDs     bool
+	IDs       []string
+	OrFlagged bool
+	Limit     int
+	Offset    int
 	// HeadersOnly leaves bodies, attachments and headers out: lists don't show them, and
 	// loading every body of a page was the slowest part of opening a folder.
 	HeadersOnly bool
@@ -1102,6 +1108,22 @@ func (s *Store) ListMessages(ctx context.Context, q MessageQuery) ([]StoredMessa
 	if q.BeforeUnix > 0 {
 		where = append(where, "m.date_unix > 0 AND m.date_unix <= ?")
 		args = append(args, q.BeforeUnix)
+	}
+	if q.ByIDs {
+		var or []string
+		if len(q.IDs) > 0 {
+			or = append(or, "m.id IN (?"+strings.Repeat(",?", len(q.IDs)-1)+")")
+			for _, id := range q.IDs {
+				args = append(args, id)
+			}
+		}
+		if q.OrFlagged {
+			or = append(or, "m.flagged = 1")
+		}
+		if len(or) == 0 {
+			or = append(or, "0")
+		}
+		where = append(where, "("+strings.Join(or, " OR ")+")")
 	}
 
 	fromClause := "FROM messages m LEFT JOIN folders f ON f.id = m.folder_id"

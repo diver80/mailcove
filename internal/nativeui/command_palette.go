@@ -94,6 +94,19 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 		Title:    a.tr("KI-Triage: Vorschläge prüfen", "AI triage: review suggestions"),
 		Keywords: "triage vorschläge suggestions agent ki review aufräumen",
 	})
+	if a.cfg.Features.Triage {
+		counts := a.triageViewCounts()
+		for _, act := range suggestionOrder {
+			if n := counts[act]; n > 0 {
+				add(command.Item{
+					ID:       "nav:" + triageNavPrefix + act,
+					Title:    a.triageViewTitle(act),
+					Detail:   fmt.Sprintf("%d", n),
+					Keywords: "triage vorschläge suggestions ki ordner folder " + act + " " + strings.ToLower(a.suggestionLabel(act)),
+				})
+			}
+		}
+	}
 	if len(a.cfg.Mailbox.TriageJobs) > 0 {
 		add(command.Item{
 			ID:       "act:triage-run",
@@ -419,6 +432,8 @@ func (a *App) dispatchCommandPalette(ctx context.Context, id string) {
 		a.RefreshAll(ctx)
 	case id == "act:triage":
 		a.StartTriageScan(ctx)
+	case strings.HasPrefix(id, "nav:"+triageNavPrefix):
+		a.openNavEntry(strings.TrimPrefix(id, "nav:"))
 	case id == "act:triage-review":
 		a.OpenTriageReview(ctx)
 	case id == "act:triage-run":

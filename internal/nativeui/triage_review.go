@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -18,9 +19,10 @@ import (
 )
 
 // Scheduled triage jobs (internal/jobs) leave a suggested action on inbox mails. This file shows
-// them: a tag on the mail row, a banner above the list, and the review dialog that groups the
-// suggestions by action for accepting or dismissing them in bulk and lists the recent runs, each
-// of which can be undone as a whole. Desktop and phone share all of it.
+// them: a tag on the mail row, a banner above the list, the AI triage views under Focus
+// (triage_views.go), and the review dialog that groups the suggestions by action for accepting or
+// dismissing them in bulk and lists the recent runs, each of which can be undone as a whole.
+// Desktop and phone share all of it.
 
 // triageReviewUI is the state of the review dialog.
 type triageReviewUI struct {
@@ -28,14 +30,17 @@ type triageReviewUI struct {
 	loading bool
 	seq     int
 	// present: the suggested mails still in an inbox (nil until loaded).
-	present   map[string]jobs.Presence
-	runs      []triage.Run
-	expanded  map[string]bool // action groups shown mail by mail
-	unchecked map[string]bool // mails left out of "accept"
-	busy      bool
-	running   bool // a job run is under way
-	progress  triageJobProgress
-	err       string
+	present     map[string]jobs.Presence
+	runs        []triage.Run
+	expanded    map[string]bool // action groups shown mail by mail
+	unchecked   map[string]bool // mails left out of "accept"
+	busy        bool
+	acceptQueue []string // queued message IDs when applying rapidly (e.g. o, o, o)
+	running     bool     // a job run is under way
+	// presenceSeq guards refreshTriagePresence (the counts of the AI triage views).
+	presenceSeq int
+	progress    triageJobProgress
+	err         string
 }
 
 // triageJobProgress is the last "triage.job.progress" of the running job; zero while it reads the
@@ -134,11 +139,18 @@ func (a *App) protectedLabel(code string) string {
 	return code
 }
 
-// openSuggestion is the suggestion waiting on mail id (nil if none, or "keep").
+// openSuggestion is the suggestion waiting on mail id (nil if none, "keep", or already handled
+// according to the latest inbox presence check).
 func (a *App) openSuggestion(id string) *triage.Suggestion {
 	c, ok := a.triageState.Classifications[id]
 	if !ok || !c.Suggestion.Open() || c.Suggestion.Action == config.TriageActKeep || c.Suggestion.Action == "" {
 		return nil
+	}
+	if a.triageRev.present != nil {
+		p, ok := a.triageRev.present[id]
+		if !ok || !suggestionStillNeeded(c.Suggestion.Action, p.Unread, p.Flagged, p.Snoozed) {
+			return nil
+		}
 	}
 	return c.Suggestion
 }
@@ -170,7 +182,14 @@ func (a *App) renderTriageBanner(phone bool) {
 	if !a.cfg.Features.Triage {
 		return
 	}
-	n := triage.PendingSuggestions(a.triageState)
+	if act, ok := triageNavAction(a.navID); ok && !a.searchActive() {
+		a.renderTriageViewBar(phone, act)
+		return
+	}
+	n := 0
+	for _, cnt := range a.triageViewCounts() {
+		n += cnt
+	}
 	if n == 0 {
 		return
 	}
@@ -219,6 +238,14 @@ func (a *App) loadTriageReview(ctx context.Context) {
 	seq := tr.seq
 	tr.loading = true
 	store := a.store
+	var fallbackIDs []string
+	if store == nil {
+		for id, c := range a.triageState.Classifications {
+			if c.Suggestion.Open() && c.Suggestion.Action != config.TriageActKeep {
+				fallbackIDs = append(fallbackIDs, id)
+			}
+		}
+	}
 	go func() {
 		var st triage.State
 		stOK := false
@@ -227,10 +254,13 @@ func (a *App) loadTriageReview(ctx context.Context) {
 				st, stOK = s, true
 			}
 		}
-		var ids []string
-		for id, c := range st.Classifications {
-			if c.Suggestion.Open() && c.Suggestion.Action != config.TriageActKeep {
-				ids = append(ids, id)
+		ids := fallbackIDs
+		if stOK {
+			ids = nil
+			for id, c := range st.Classifications {
+				if c.Suggestion.Open() && c.Suggestion.Action != config.TriageActKeep {
+					ids = append(ids, id)
+				}
 			}
 		}
 		c, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -248,10 +278,13 @@ func (a *App) loadTriageReview(ctx context.Context) {
 			}
 			if perr != nil {
 				tr.err = a.errText(perr)
-				present = nil
+			} else {
+				tr.present = present
 			}
-			tr.present = present
 			tr.runs = runs
+			if stOK {
+				a.onTriageStateChanged(ctx)
+			}
 		})
 	}()
 }
@@ -259,38 +292,29 @@ func (a *App) loadTriageReview(ctx context.Context) {
 // reviewGroups are the dialog's groups: suggestions whose mail is still in an inbox and still
 // needs the action (a mail read meanwhile no longer needs "read").
 func (a *App) reviewGroups() map[string][]triage.Classification {
-	tr := &a.triageRev
 	groups := map[string][]triage.Classification{}
 	for _, c := range a.pendingSuggestions() {
-		if tr.present != nil {
-			p, ok := tr.present[c.MessageID]
-			if !ok {
-				continue
-			}
-			switch c.Suggestion.Action {
-			case config.TriageActRead:
-				if !p.Unread {
-					continue
-				}
-			case config.TriageActStar:
-				if p.Flagged {
-					continue
-				}
-			case config.TriageActSnooze:
-				if p.Snoozed {
-					continue
-				}
-			}
+		if a.selectedAccount != "" && c.AccountID != "" && c.AccountID != a.selectedAccount {
+			continue
 		}
 		groups[c.Suggestion.Action] = append(groups[c.Suggestion.Action], c)
 	}
 	return groups
 }
 
-// acceptSuggestions applies the suggestions of ids (UI thread).
+// acceptSuggestions applies the suggestions of ids (UI thread). If a batch is already running,
+// new IDs are queued and flushed automatically right after so rapid keyboard triage works.
 func (a *App) acceptSuggestions(ctx context.Context, ids []string) {
 	tr := &a.triageRev
-	if len(ids) == 0 || tr.busy {
+	if len(ids) == 0 {
+		return
+	}
+	if tr.busy {
+		for _, id := range ids {
+			if !slices.Contains(tr.acceptQueue, id) {
+				tr.acceptQueue = append(tr.acceptQueue, id)
+			}
+		}
 		return
 	}
 	bc, err := a.client()
@@ -298,24 +322,33 @@ func (a *App) acceptSuggestions(ctx context.Context, ids []string) {
 		a.toast(a.errText(err), "error")
 		return
 	}
+	batch := append([]string(nil), ids...)
 	tr.busy = true
 	go func() {
 		c, cancel := context.WithTimeout(ctx, 6*time.Minute)
-		run, err := bc.AcceptSuggestions(c, ids)
+		run, err := bc.AcceptSuggestions(c, batch)
 		cancel()
 		a.emitUpdate(func() {
 			tr.busy = false
 			if err != nil {
 				a.toast(a.tr("Nicht übernommen: ", "Not applied: ")+a.errText(err), "error")
-			} else {
+			} else if run.Applied > 0 || run.Failed > 0 {
 				msg := a.trf("%d Vorschläge übernommen", "%d suggestions applied", run.Applied)
 				if run.Failed > 0 {
 					msg += a.trf(" · %d fehlgeschlagen", " · %d failed", run.Failed)
 				}
 				a.toast(msg, "success")
 			}
+			if len(tr.acceptQueue) > 0 {
+				next := tr.acceptQueue
+				tr.acceptQueue = nil
+				a.acceptSuggestions(ctx, next)
+				return
+			}
 			a.loadTriageReview(ctx)
-			a.startRefresh(ctx)
+			if err != nil || run.Applied == 0 {
+				a.startRefresh(ctx)
+			}
 		})
 	}()
 }
@@ -381,7 +414,7 @@ func (a *App) StartTriageJobNow(ctx context.Context) {
 	if prov == "" {
 		prov = ai.SuggestProvider(a.cfg.AI, job.Provider).Backend
 	}
-	if !a.aiGate(prov, func() { a.StartTriageJobNow(ctx) }) {
+	if !a.aiGatePersist(prov, func() { a.StartTriageJobNow(ctx) }) {
 		return
 	}
 	bc, err := a.client()
@@ -466,7 +499,7 @@ func (a *App) triageRunSummary(run triage.Run) string {
 	if run.Failed > 0 {
 		parts = append(parts, a.trf("%d fehlgeschlagen", "%d failed", run.Failed))
 	}
-	s := "KI-Triage: " + strings.Join(parts, " · ")
+	s := a.tr("KI-Triage: ", "AI triage: ") + strings.Join(parts, " · ")
 	if run.Error != "" {
 		s += " – " + a.triageRunError(run.Error)
 	}
@@ -592,12 +625,19 @@ func (a *App) renderSuggestionGroup(action string, list []triage.Classification)
 					label = a.trf("%d übernehmen", "Apply %d", len(checked))
 				}
 				ok := ui.PrimaryButton(label).Key("tg-ok-" + action)
+				if tr.busy || len(checked) == 0 {
+					ok.Disabled(true)
+				}
 				ok.OnClick(func() {
 					a.acceptSuggestions(context.Background(), checked)
 					a.notifyUI()
 				})
 			}
-			ui.Button(a.tr("Verwerfen", "Dismiss")).Key("tg-no-" + action).OnClick(func() {
+			no := ui.Button(a.tr("Verwerfen", "Dismiss")).Key("tg-no-" + action)
+			if len(checked) == 0 {
+				no.Disabled(true)
+			}
+			no.OnClick(func() {
 				a.dismissSuggestions(context.Background(), checked)
 				a.notifyUI()
 			})
@@ -689,7 +729,7 @@ func (a *App) renderTriageRuns() {
 			}
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
 				ui.Text(when+" · "+kind).Style(style.FontSize(12), style.SingleLine(true))
-				ui.Text(strings.TrimPrefix(a.triageRunSummary(run), "KI-Triage: ")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.MaxLines(2))
+				ui.Text(strings.TrimPrefix(a.triageRunSummary(run), a.tr("KI-Triage: ", "AI triage: "))).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.MaxLines(2))
 			})
 			if run.Undone {
 				miniTag(a.tr("Rückgängig gemacht", "Undone"), style.Palette.TextMuted, withAlpha(style.Palette.TextMuted, 0.14))

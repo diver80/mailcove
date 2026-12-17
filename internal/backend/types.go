@@ -235,8 +235,12 @@ type MessagesFilter struct {
 	SnoozedOnly     bool
 	ExcludeSnoozed  bool
 	Days            int
-	Limit           int
-	Cursor          string
+	// ByIDs limits the list to IDs (none: no mail), plus starred mails with OrFlagged.
+	ByIDs     bool
+	IDs       []string
+	OrFlagged bool
+	Limit     int
+	Cursor    string
 }
 
 type MessagesPage struct {
@@ -316,8 +320,9 @@ type UndoMoveRequest struct {
 
 // UndoMoveResponse reports how many messages were restored.
 type UndoMoveResponse struct {
-	OK       bool `json:"ok"`
-	Restored int  `json:"restored"`
+	OK          bool     `json:"ok"`
+	Restored    int      `json:"restored"`
+	RestoredIDs []string `json:"restoredIds,omitempty"`
 }
 
 type ComposeRequest struct {

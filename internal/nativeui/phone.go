@@ -507,6 +507,7 @@ func (a *App) renderPhoneMailboxes() {
 				}
 				mobile.Section(a.tr("Arbeitsbereich", "Workspace"), func() {
 					a.phoneBoxRow("focus", iconFocus, a.tr("Fokus (Ungelesen & ★)", "Focus (Unread & ★)"), a.focusCount(), 0)
+					a.renderPhoneTriageRows()
 					a.phoneBoxRow("recent", iconMails, a.tr("Aktuelle Mails", "Recent Mail"), 0, 0)
 					a.phoneBoxRow("action", iconBolt, a.tr("Action / Warten", "Action / Waiting"), a.actionWaitingCount(), 0)
 					a.phoneBoxRow("snoozed", iconClock, a.tr("Zurückgestellt", "Snoozed"), a.snoozedCount, 0)
@@ -1414,6 +1415,7 @@ func (a *App) renderPhoneMail() {
 					})
 				})
 				a.renderWaitingFollowUpBanner(msg)
+				a.renderSuggestionCard(msg)
 				if a.isDraftsMessage(msg) {
 					// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
 					iconLabelBtn("", iconPen, a.tr("Entwurf weiterbearbeiten", "Edit Draft"), true, "").OnClick(func() {

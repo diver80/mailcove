@@ -7,6 +7,7 @@ import (
 	"github.com/robfig/cron/v3"
 
 	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/safe"
 )
 
 // The scheduler starts triage jobs at the times of their cron expression (local time) while the
@@ -47,7 +48,7 @@ func (r *Runner) StartScheduler() {
 	if isMobile() {
 		return
 	}
-	go func() {
+	safe.Go("triage-scheduler", func() {
 		select {
 		case <-r.ctx.Done():
 			return
@@ -63,7 +64,7 @@ func (r *Runner) StartScheduler() {
 			case <-t.C:
 			}
 		}
-	}()
+	})
 }
 
 // checkSchedule starts the first due job. It reports the started job's ID ("" if none).
