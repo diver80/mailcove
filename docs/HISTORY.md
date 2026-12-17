@@ -60,3 +60,4 @@ version range under “Polish & fixes”. Every detail is in the [CHANGELOG](../
 | 0.10.20 | Dec 16 | *Review release*: no lost compose/config/double sends, single instance, keyring safety, CalDAV/CardDAV/Google series fixes, recurring invitations, attachment & LAN-pairing hardening, provider auto-detection, clearer errors, AI consent, text size, keyboard/undo/search improvements, phone keyboard-aware dialogs |
 | 0.10.21 | Dec 17 | *Scheduled AI triage*: cron job over all triage inboxes, suggestions per mail (read/star/to-do/archive/snooze/trash), autonomy presets with guardrails, grouped review dialog, activity filter & undo per run, local AI preferred; consent dialog with “Only this time” |
 | 0.10.22 | Dec 17 | *Triage*: “Check now” in the scheduled AI triage settings starts a run right away; refreshed screenshots & tour video |
+| 0.10.23 | Dec 17 | *Fix*: AI triage dialog shows the running job's progress instead of “All done” |
