@@ -306,6 +306,12 @@ func TestScheduler(t *testing.T) {
 		t.Fatalf("due job not started: %q", id)
 	}
 	waitFor(t, func() bool { _, ok := ev.last("triage.job.finished"); return ok })
+	// The run reports its progress; the last report covers every mail the model got.
+	if d, ok := ev.last("triage.job.progress"); !ok {
+		t.Fatal("no progress event")
+	} else if p := d.(map[string]any); p["done"] != p["total"] || p["scanned"].(int) == 0 {
+		t.Fatalf("last progress = %v", p)
+	}
 	if id := r.checkSchedule(day.Add(49*time.Hour + time.Minute)); id != "" {
 		t.Fatal("ran the missed slots twice")
 	}

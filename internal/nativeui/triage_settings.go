@@ -295,7 +295,7 @@ func (a *App) renderTriageRunNow() {
 		b.OnClick(func() { a.runTriageJobFromSettings() })
 		if running {
 			ui.Spinner()
-			ui.Text(a.tr("Läuft…", "Running…")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			ui.Text(a.triageProgressText()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		} else {
 			ui.Text(a.tr("Ergebnis unter „KI-Triage“", "Results under “AI triage”")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		}

@@ -47,8 +47,10 @@ func JobName(j config.TriageJob) string {
 }
 
 // StartJob starts a run of a triage job ("" = the first) in the background and returns the
-// run's ID. Events: "triage.job.started", then "triage.job.finished" (data: triage.Run) or
-// "triage.job.failed" ({runId, error}). It shares the scan's slot: one at a time.
+// run's ID. Events: "triage.job.started", "triage.job.progress" ({runId, scanned, done, total}:
+// mails read, and mails the model has checked out of those it gets), then "triage.job.finished"
+// (data: triage.Run) or "triage.job.failed" ({runId, error}). It shares the scan's slot: one at a
+// time.
 func (r *Runner) StartJob(jobID, reason string) (string, error) {
 	cfg := r.config()
 	job, ok := findJob(cfg, jobID)
@@ -164,6 +166,7 @@ func (r *Runner) RunJob(ctx context.Context, job config.TriageJob, runID, reason
 		results = append(results, cls)
 	}
 
+	r.publish("triage.job.progress", map[string]any{"runId": runID, "scanned": run.Scanned, "done": 0, "total": len(pending)})
 	if len(pending) > 0 {
 		r.suggestWithModel(ctx, cfg, job, runID, lang, now, pending, results, fresh, &run)
 	}
@@ -284,6 +287,7 @@ func (r *Runner) suggestWithModel(ctx context.Context, cfg config.Config, job co
 			cls.Suggestion = r.newSuggestion(job, runID, it.m, o.Action, o.Confidence, o.Reason, o.Snooze, now)
 			fresh[it.m.ID] = true
 		}
+		r.publish("triage.job.progress", map[string]any{"runId": runID, "scanned": run.Scanned, "done": start + len(batch), "total": len(pending)})
 	}
 }
 
