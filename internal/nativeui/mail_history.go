@@ -200,7 +200,7 @@ var (
 	histEscapeRE = regexp.MustCompile(`\\([\\` + "`" + `*_{}\[\]<>#+\-.!|~&$])`)
 )
 
-// historySummary is the first line of quoted history as plain text ("Von: Frank Hess <…>"),
+// historySummary is the first line of quoted history as plain text ("Von: Alex Muster <…>"),
 // shown next to the folded history.
 func historySummary(history string) string {
 	for _, ln := range strings.Split(history, "\n") {

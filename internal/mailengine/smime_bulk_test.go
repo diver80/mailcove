@@ -133,8 +133,8 @@ func TestEncryptedSMIMEInviteAndAttachmentExtract(t *testing.T) {
 	}
 	tmpl := &x509.Certificate{
 		SerialNumber:   big.NewInt(12345),
-		Subject:        pkix.Name{CommonName: "Frank Hess"},
-		EmailAddresses: []string{"alex.muster@acme.example"},
+		Subject:        pkix.Name{CommonName: "Alex Muster"},
+		EmailAddresses: []string{"alex@acme.example"},
 		NotBefore:      time.Now().Add(-time.Hour),
 		NotAfter:       time.Now().Add(365 * 24 * time.Hour),
 		KeyUsage:       x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
@@ -157,7 +157,7 @@ func TestEncryptedSMIMEInviteAndAttachmentExtract(t *testing.T) {
 
 	// Build an inner multipart email containing an .ics invitation, then S/MIME-encrypt it.
 	inner := "From: Axel <axel@acme.example>\r\n" +
-		"To: Frank <alex.muster@acme.example>\r\n" +
+		"To: Alex <alex@acme.example>\r\n" +
 		"Subject: Fwd: Kickoff\r\n" +
 		"MIME-Version: 1.0\r\n" +
 		"Content-Type: multipart/mixed; boundary=\"bnd123\"\r\n\r\n" +

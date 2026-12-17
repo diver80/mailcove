@@ -378,7 +378,7 @@ func TestICSRSVPBuildAndRespond(t *testing.T) {
 	// must NOT create a duplicate in LocalCalendarID.
 	if err := eng.store.UpsertCalendar(ctx, StoredCalendar{
 		ID:     "gcal-work",
-		Name:   "Frank Hess (acme AG)",
+		Name:   "Alex Muster (Acme GmbH)",
 		Source: "google",
 	}); err != nil {
 		t.Fatal(err)
@@ -386,7 +386,7 @@ func TestICSRSVPBuildAndRespond(t *testing.T) {
 	if err := eng.store.UpsertEvent(ctx, StoredEvent{
 		ID:           "gcal-work::ev-1",
 		CalendarID:   "gcal-work",
-		CalendarName: "Frank Hess (acme AG)",
+		CalendarName: "Alex Muster (Acme GmbH)",
 		UID:          "invite-42@acme.de",
 		Title:        "Architektur-Review",
 		StartISO:     "2026-11-25T14:00:00Z",
@@ -401,14 +401,14 @@ func TestICSRSVPBuildAndRespond(t *testing.T) {
 	rawGet3, _ := eng.Call(ctx, "messages.get", json.RawMessage(`{"id":"m-invite"}`))
 	var detail3 backend.MessageDetail
 	_ = json.Unmarshal(rawGet3, &detail3)
-	if detail3.ICSInvite == nil || detail3.ICSInvite.ResponseStatus != "accepted" || detail3.ICSInvite.InCalendarName != "Frank Hess (acme AG)" {
+	if detail3.ICSInvite == nil || detail3.ICSInvite.ResponseStatus != "accepted" || detail3.ICSInvite.InCalendarName != "Alex Muster (Acme GmbH)" {
 		t.Fatalf("expected Google Calendar accepted status + name, got %+v", detail3.ICSInvite)
 	}
 	accRes, err := eng.RespondMessageICS(ctx, "m-invite", LocalCalendarID, "tentative")
 	if err != nil {
 		t.Fatalf("RespondMessageICS tentative with external cal: %v", err)
 	}
-	if accRes.ImportedCount != 0 || accRes.AlreadyInCalendar != "Frank Hess (acme AG)" {
+	if accRes.ImportedCount != 0 || accRes.AlreadyInCalendar != "Alex Muster (Acme GmbH)" {
 		t.Fatalf("expected no local duplicate when external calendar has event, got %+v", accRes)
 	}
 	localEvs2, _ := eng.store.ListRawEvents(ctx, []string{LocalCalendarID})
@@ -464,7 +464,7 @@ func TestICSRSVPBuildAndRespond(t *testing.T) {
 	if err := eng.store.UpsertCalendar(ctx, StoredCalendar{
 		ID:         "gcal-target",
 		ExternalID: "work@acme.example",
-		Name:       "Frank Hess (acme AG)",
+		Name:       "Alex Muster (Acme GmbH)",
 		Source:     "google",
 	}); err != nil {
 		t.Fatal(err)
@@ -490,7 +490,7 @@ func TestICSRSVPBuildAndRespond(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RespondMessageICS into Google Calendar: %v", err)
 	}
-	if gRes.ImportedCount != 1 || gRes.CalendarName != "Frank Hess (acme AG)" {
+	if gRes.ImportedCount != 1 || gRes.CalendarName != "Alex Muster (Acme GmbH)" {
 		t.Fatalf("unexpected Google Calendar RSVP result: %+v", gRes)
 	}
 	if !strings.HasSuffix(importedPath, "/events/import") || importedUID != "work-sync-77@acme.example" {

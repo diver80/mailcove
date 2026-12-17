@@ -64,7 +64,7 @@ func htmlDraft() *backend.MessageDetail {
 		ID: "d1", AccountID: "acc1", From: "Frank <frank@example.org>", To: []string{"bob@example.org"}, Subject: "Entwurf",
 		BodyText: "Hallo Bob plain",
 		BodyHtml: `<html><body><div data-mdv-user="1"><p>Hallo <b>Bob</b></p><p><img src="` + testPNG + `" alt="Plan"></p><p>Gruß</p></div>` +
-			composeSignatureBlockHTML("Frank Hess") +
+			composeSignatureBlockHTML("Alex Muster") +
 			`<blockquote data-mdv-quote="1">Am 1.12. schrieb Bob:<br>Passt Freitag?</blockquote></body></html>`,
 	}
 }
@@ -84,7 +84,7 @@ func TestHTMLDraftWithoutEditorKeepsHTML(t *testing.T) {
 				t.Fatal("HTML draft should open in Markdown mode without the editor")
 			}
 			// The sanitized draft carries no editor markers: all of it is the user's text.
-			if want := "Hallo **Bob**\n\n![Plan](inline:1)\n\nGruß\n\n**Frank Hess**\n\n> Am 1.12. schrieb Bob:"; !strings.HasPrefix(app.composeBody, want) {
+			if want := "Hallo **Bob**\n\n![Plan](inline:1)\n\nGruß\n\n**Alex Muster**\n\n> Am 1.12. schrieb Bob:"; !strings.HasPrefix(app.composeBody, want) {
 				t.Fatalf("text area = %q, want prefix %q", app.composeBody, want)
 			}
 			app.composeBody = strings.Replace(app.composeBody, "Gruß", "Viele *Grüße*", 1)
@@ -92,7 +92,7 @@ func TestHTMLDraftWithoutEditorKeepsHTML(t *testing.T) {
 			if !req.IsHTML {
 				t.Fatal("draft must stay HTML")
 			}
-			for _, want := range []string{"<strong>Bob</strong>", `src="` + testPNG + `"`, "<em>Grüße</em>", "<strong>Frank Hess</strong>", "<blockquote", "Passt Freitag?"} {
+			for _, want := range []string{"<strong>Bob</strong>", `src="` + testPNG + `"`, "<em>Grüße</em>", "<strong>Alex Muster</strong>", "<blockquote", "Passt Freitag?"} {
 				if !strings.Contains(req.BodyHTML, want) {
 					t.Errorf("HTML misses %q:\n%s", want, req.BodyHTML)
 				}
@@ -103,7 +103,7 @@ func TestHTMLDraftWithoutEditorKeepsHTML(t *testing.T) {
 			if i, j := strings.Index(req.BodyHTML, "<strong>Bob</strong>"), strings.Index(req.BodyHTML, testPNG); j < i {
 				t.Error("the image moved before the text above it")
 			}
-			if strings.Contains(req.Body, "base64") || !strings.Contains(req.Body, "[Plan]") || !strings.Contains(req.Body, "Frank Hess") {
+			if strings.Contains(req.Body, "base64") || !strings.Contains(req.Body, "[Plan]") || !strings.Contains(req.Body, "Alex Muster") {
 				t.Errorf("text alternative = %q", req.Body)
 			}
 		})

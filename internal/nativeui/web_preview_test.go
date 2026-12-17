@@ -105,9 +105,9 @@ func TestMatchPreviewLinkRules(t *testing.T) {
 	// Must open the work item directly instead of the project board.
 	jiraCloudMsg := &backend.MessageDetail{
 		ID:      "jira-cloud-1",
-		From:    "Dana Roth (Jira) <jira@jira.acme.example>",
+		From:    "Dana Roth (Jira) <jira@acme.atlassian.net>",
 		Subject: "[JIRA] Updates for OPS-4103",
-		BodyHtml: `<a href="https://acme.atlassian.net/browse/OPS?atlOrigin=abc">Work Management Systems</a>
+		BodyHtml: `<a href="https://acme.atlassian.net/browse/OPS?atlOrigin=abc">Operations</a>
 		           <a href="https://acme.atlassian.net/browse/OPS-4103?atlOrigin=abc">OPS-4103</a>
 		           <a href="https://acme.atlassian.net/browse/OPS-4103">View comment</a>
 		           <a href="https://acme.atlassian.net/jira/settings/personal/notifications?emailPreferences=true#emailpreferences">Manage Notifications</a>`,
@@ -136,7 +136,7 @@ func TestMatchPreviewLinkRules(t *testing.T) {
 		ID:      "jira-cross-rule",
 		From:    "Jira <jira@acme.atlassian.net>",
 		Subject: "[JIRA] Updates for OPS-4103",
-		BodyHtml: `<a href="https://acme.atlassian.net/browse/OPS">Work Management Systems</a>
+		BodyHtml: `<a href="https://acme.atlassian.net/browse/OPS">Operations</a>
 		           <a href="https://acme.atlassian.net/jira/software/c/projects/OPS/issues/OPS-4103">OPS-4103</a>`,
 	}
 	u, _, ok = MatchPreviewLink(jiraBoardAndIssue, ExtractMessageLinks(jiraBoardAndIssue), cfg)
@@ -149,7 +149,7 @@ func TestMatchPreviewLinkRules(t *testing.T) {
 		ID:       "jira-bare-only",
 		From:     "Jira <jira@acme.atlassian.net>",
 		Subject:  "[JIRA] Updates for OPS-4103",
-		BodyHtml: `<a href="https://acme.atlassian.net/browse/OPS?atlOrigin=abc">Work Management Systems</a>`,
+		BodyHtml: `<a href="https://acme.atlassian.net/browse/OPS?atlOrigin=abc">Operations</a>`,
 	}
 	u, rule, ok = MatchPreviewLink(jiraBareOnly, ExtractMessageLinks(jiraBareOnly), cfg)
 	if !ok || u != "https://acme.atlassian.net/browse/OPS-4103?atlOrigin=abc" || rule != "Atlassian Jira" {

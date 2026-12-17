@@ -86,8 +86,8 @@ func TestStyledSignatureSplitsCombinedContactFields(t *testing.T) {
 }
 
 func TestStyledSignatureLinksBareWebDomain(t *testing.T) {
-	h := BuildStyledEmailHTML("Hi\n\n-- \nFrank\nAcme\nW acme.example")
-	if !strings.Contains(h, `href="https://acme.example"`) {
+	h := BuildStyledEmailHTML("Hi\n\n-- \nFrank\nAcme\nW example.com")
+	if !strings.Contains(h, `href="https://example.com"`) {
 		t.Fatalf("labeled bare domain should link:\n%s", h)
 	}
 }

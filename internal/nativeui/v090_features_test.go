@@ -51,7 +51,7 @@ func TestCommandPaletteItemsDispatchAndRender(t *testing.T) {
 	app.accounts = []backend.Account{{ID: "acc1", Name: "Work"}, {ID: "acc2", Name: "Private"}}
 	app.folders = []backend.Folder{
 		{ID: "f-inbox", AccountID: "acc1", Name: "INBOX", Path: "INBOX"},
-		{ID: "f-acme", AccountID: "acc1", Name: "ACME", Path: "INBOX/ACME"},
+		{ID: "f-partner", AccountID: "acc1", Name: "Partner", Path: "INBOX/Partner"},
 	}
 	app.messages = []backend.MessageHeader{{ID: "m1", Subject: "Hello", From: "a@example.com"}}
 	app.selectedID = "m1"
@@ -72,7 +72,7 @@ func TestCommandPaletteItemsDispatchAndRender(t *testing.T) {
 			t.Fatalf("duplicate command palette item ID %q", it.ID)
 		}
 		seen[it.ID] = true
-		if it.ID == "folder:f-acme" {
+		if it.ID == "folder:f-partner" {
 			hasFolder = true
 		}
 		if it.ID == "mail:copy-rich" {
@@ -208,8 +208,8 @@ func TestReadOnlyReaderActionBarRendersDisabledButtonsCleanly(t *testing.T) {
 }
 
 func TestMailBodyLinkContextMenuCopiesURLAndMailto(t *testing.T) {
-	if got := mailtoAddressForCopy("mailto:axel.demo@acme.example?subject=CSAT"); got != "axel.demo@acme.example" {
-		t.Fatalf("mailtoAddressForCopy = %q, want axel.demo@acme.example", got)
+	if got := mailtoAddressForCopy("mailto:axel@acme.example?subject=CSAT"); got != "axel@acme.example" {
+		t.Fatalf("mailtoAddressForCopy = %q, want axel@acme.example", got)
 	}
 
 	origCopyText := clipboardWriteTextFn
@@ -224,7 +224,7 @@ func TestMailBodyLinkContextMenuCopiesURLAndMailto(t *testing.T) {
 		ID:       "m-link-menu",
 		Subject:  "Survey",
 		From:     "Atlassian <noreply@po.atlassian.net>",
-		BodyHtml: `<p>Share this <a href="https://survey.example.com/csat?id=42">survey link</a> or write <a href="mailto:axel.demo@acme.example?subject=Hi">Axel</a>.</p>`,
+		BodyHtml: `<p>Share this <a href="https://survey.example.com/csat?id=42">survey link</a> or write <a href="mailto:axel@acme.example?subject=Hi">Axel</a>.</p>`,
 		BodyText: "Share this survey link",
 	}
 
@@ -251,7 +251,7 @@ func TestMailBodyLinkContextMenuCopiesURLAndMailto(t *testing.T) {
 		t.Fatalf("ChooseMenuItem(E-Mail-Adresse kopieren): %v (menu=%v)", err, tt.Menu())
 	}
 
-	if len(copied) != 2 || copied[0] != "https://survey.example.com/csat?id=42" || copied[1] != "axel.demo@acme.example" {
+	if len(copied) != 2 || copied[0] != "https://survey.example.com/csat?id=42" || copied[1] != "axel@acme.example" {
 		t.Fatalf("unexpected copied link values: %v", copied)
 	}
 }
