@@ -61,3 +61,4 @@ version range under “Polish & fixes”. Every detail is in the [CHANGELOG](../
 | 0.10.21 | Dec 17 | *Scheduled AI triage*: cron job over all triage inboxes, suggestions per mail (read/star/to-do/archive/snooze/trash), autonomy presets with guardrails, grouped review dialog, activity filter & undo per run, local AI preferred; consent dialog with “Only this time” |
 | 0.10.22 | Dec 17 | *Triage*: “Check now” in the scheduled AI triage settings starts a run right away; refreshed screenshots & tour video |
 | 0.10.23 | Dec 17 | *Fix*: AI triage dialog shows the running job's progress instead of “All done” |
+| 0.10.24 | Dec 17 | *AI settings*: one standard AI for assistant, sorting & scheduled triage with optional per-purpose overrides; AI panel switch is session-only with “Save as standard” |

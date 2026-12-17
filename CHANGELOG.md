@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.24 (2026-12-17)
+
+### One standard AI
+- **Settings → AI & Sync starts with a “Standard AI”** (provider, model, endpoint, readiness). *AI assistant & writing*, *sorting* (triage scan) and the *scheduled AI triage* use it until you tick *Own AI for …* in their section; changing the standard AI reaches every purpose that has none of its own. Bulk jobs use the standard AI's model too.
+- **The AI panel's provider/model switch is for this session only:** the pill says “(session)”, and the panel offers *Save as standard* (or *Save for the assistant* when it has its own provider) and *Reset*.
+- **Migration:** the assistant's provider becomes the standard AI. Sorting follows it unless AI sorting was on with a different provider (then it stays as its own); a scheduled triage job without a provider keeps the one it used. New config key `ai.default`.
+
 ## 0.10.23 (2026-12-17)
 
 - **AI triage dialog while a run is under way:** instead of “No open suggestions / All done” the dialog shows the run’s progress (“Reading the inboxes…”, “130 emails read · AI checking 50 of 75…”) and says that suggestions appear once it is done; “Check now” turns into a disabled “Running…”. The job reports progress after every AI batch (event `triage.job.progress`).
