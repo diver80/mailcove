@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.23 (2026-12-17)
+
+- **AI triage dialog while a run is under way:** instead of “No open suggestions / All done” the dialog shows the run’s progress (“Reading the inboxes…”, “130 emails read · AI checking 50 of 75…”) and says that suggestions appear once it is done; “Check now” turns into a disabled “Running…”. The job reports progress after every AI batch (event `triage.job.progress`).
+
 ## 0.10.22 (2026-12-17)
 
 - **Scheduled AI triage: “Check now” in Settings:** the *Scheduled AI triage* section has a button that starts one run right away, independent of the schedule. Unsaved edits are saved first (“Save & check now”), then Settings closes and the review dialog shows the run and its suggestions.
