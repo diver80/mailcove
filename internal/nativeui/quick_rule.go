@@ -408,7 +408,7 @@ func (a *App) PerformBatchAction(ctx context.Context, ids []string, patch backen
 						done = &undoAction{
 							Kind:      "move",
 							Label:     fmt.Sprintf("%s (%d)", toastMsg, len(undoMoves)),
-							CreatedAt: time.Now(),
+							CreatedAt: clockNow(),
 							MoveItems: undoMoves,
 						}
 					}
@@ -417,7 +417,7 @@ func (a *App) PerformBatchAction(ctx context.Context, ids []string, patch backen
 						done = &undoAction{
 							Kind:        "read",
 							Label:       fmt.Sprintf("%s (%d)", toastMsg, len(items)),
-							CreatedAt:   time.Now(),
+							CreatedAt:   clockNow(),
 							ToggleItems: items,
 							PrevValue:   !*patch.Read,
 						}
@@ -427,7 +427,7 @@ func (a *App) PerformBatchAction(ctx context.Context, ids []string, patch backen
 						done = &undoAction{
 							Kind:        "flag",
 							Label:       fmt.Sprintf("%s (%d)", toastMsg, len(items)),
-							CreatedAt:   time.Now(),
+							CreatedAt:   clockNow(),
 							ToggleItems: items,
 							PrevValue:   !*patch.Flagged,
 						}

@@ -113,7 +113,7 @@ func (a *App) handleCalendarKeys(ctx context.Context, singleKey func(ui.Modifier
 
 // calendarToday jumps the calendar to today, as its Today button.
 func (a *App) calendarToday(ctx context.Context) {
-	a.calCursor = time.Now()
+	a.calCursor = clockNow()
 	a.calMiniCursor = time.Date(a.calCursor.Year(), a.calCursor.Month(), 1, 12, 0, 0, 0, a.calCursor.Location())
 	a.calDayScrolledKey = ""
 	a.RefreshAll(ctx)
@@ -162,7 +162,7 @@ func (a *App) openCommandPaletteWith(query string) {
 
 // snoozeTargets are the mails snooze acts on: the checked ones, else the open one.
 func (a *App) snoozeTargets() (ids []string, anySnoozed bool) {
-	now := time.Now().Unix()
+	now := clockNow().Unix()
 	if checked := a.CheckedMessages(); len(checked) > 0 {
 		for _, m := range checked {
 			ids = append(ids, m.ID)
@@ -246,7 +246,7 @@ func (a *App) snoozeFromPalette(ctx context.Context, until time.Time) {
 
 // snoozePresetByID returns the current snooze preset id (ok=false when gone).
 func (a *App) snoozePresetByID(id string) (snoozePreset, bool) {
-	for _, p := range nextSnoozePresets(time.Now(), a.uiLang()) {
+	for _, p := range nextSnoozePresets(clockNow(), a.uiLang()) {
 		if p.ID == id {
 			return p, true
 		}

@@ -3,7 +3,6 @@ package nativeui
 import (
 	"context"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -169,7 +168,7 @@ func (a *App) buildMailRowMenu(menu *ui.Menu, m backend.MessageHeader) {
 			a.notifyUI()
 		})
 		anySnoozed := false
-		nowUnix := time.Now().Unix()
+		nowUnix := clockNow().Unix()
 		for _, h := range hdrs {
 			if h.SnoozedUntil > nowUnix {
 				anySnoozed = true

@@ -82,7 +82,7 @@ func (a *App) insertComposeText(text string) {
 	} else {
 		a.composeBody = insertComposeSnippet(a.composeBody, text)
 	}
-	a.composeDirtyAt = time.Now()
+	a.composeDirtyAt = clockNow()
 }
 
 // replaceComposeUserText replaces only the user-authored top portion of a plain-text compose
@@ -174,7 +174,7 @@ func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 	}
 	bc, _ := a.client()
 	hiddenCals := a.hiddenCalendarsCopy()
-	cachedCalHint, hasCachedCal := a.snapshotCalendarHint(time.Now())
+	cachedCalHint, hasCachedCal := a.snapshotCalendarHint(clockNow())
 
 	go func() {
 		rawDraft := plainFallback
@@ -206,7 +206,7 @@ func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 			preWG.Add(1)
 			go func() {
 				defer preWG.Done()
-				calHint = calendarHintForAI(ctx, bc, hiddenCals, time.Now())
+				calHint = calendarHintForAI(ctx, bc, hiddenCals, clockNow())
 			}()
 		}
 		preWG.Wait()
@@ -371,7 +371,7 @@ func (a *App) applyComposeAIResult(replace bool) {
 	if subj != "" && (strings.TrimSpace(a.composeSubject) == "" || mode == "translate_draft") {
 		a.composeSubject = subj
 	}
-	a.composeDirtyAt = time.Now()
+	a.composeDirtyAt = clockNow()
 	a.composeAIResult = ""
 	a.composeAISubject = ""
 	a.composeAIReview = nil
@@ -390,7 +390,7 @@ func (a *App) undoComposeAIApply() {
 		a.composeEditor.SetUserHTML(plainBlockToEditableHTML(prev))
 		a.NotifyComposeDirty()
 	}
-	a.composeDirtyAt = time.Now()
+	a.composeDirtyAt = clockNow()
 }
 
 func (a *App) renderComposeAIAssist() {

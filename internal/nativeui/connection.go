@@ -122,17 +122,17 @@ func (a *App) notifyNewMail(msgs []backend.MessageHeader) {
 			Subtitle:  a.tr("Neue E-Mail", "New Email"),
 			Body:      m.Subject,
 			MessageID: m.ID,
-			CreatedAt: time.Now(),
+			CreatedAt: clockNow(),
 		})
 		return
 	}
 	a.pushAlert(AlertItem{
-		ID:        fmt.Sprintf("%s%d", alertMailBatchPrefix, time.Now().UnixNano()),
+		ID:        fmt.Sprintf("%s%d", alertMailBatchPrefix, clockNow().UnixNano()),
 		Kind:      "mail",
 		Title:     a.trf("%d neue E-Mails", "%d new emails", len(fresh)),
 		Subtitle:  shortSender(fresh[0].From),
 		Body:      fresh[0].Subject,
-		CreatedAt: time.Now(),
+		CreatedAt: clockNow(),
 	})
 }
 
@@ -148,7 +148,7 @@ type debouncer struct {
 func (d *debouncer) trigger(fn func()) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	now := time.Now()
+	now := clockNow()
 	if d.timer != nil {
 		if now.Sub(d.first) >= d.maxDelay {
 			return // keep the already scheduled run so bursts cannot starve the reload

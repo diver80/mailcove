@@ -203,7 +203,7 @@ func (a *App) renderTriageJobSettings(field func(key, label string, body func())
 			a.textInput(&j.schedCustom).Placeholder("0 7,12,17 * * *").Key("set-tj-cron-i").Style(style.Grow(1))
 		})
 	}
-	if runs, err := jobs.NextRuns(a.triageJobSchedule(j), time.Now(), 3); err != nil {
+	if runs, err := jobs.NextRuns(a.triageJobSchedule(j), clockNow(), 3); err != nil {
 		note(a.tr("Zeitplan ungültig: Minute Stunde Tag Monat Wochentag, z. B. „0 7,12,17 * * *“.", "Invalid schedule: minute hour day month weekday, e.g. “0 7,12,17 * * *”."), style.Palette.Danger)
 	} else {
 		var parts []string

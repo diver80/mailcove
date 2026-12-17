@@ -43,7 +43,7 @@ func (a *App) refreshBackgroundRun() {
 	if !ok || a.bgRunBusy || time.Since(a.bgRunAt) < 5*time.Second {
 		return
 	}
-	a.bgRunBusy, a.bgRunAt = true, time.Now()
+	a.bgRunBusy, a.bgRunAt = true, clockNow()
 	go func() {
 		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -105,7 +105,7 @@ func (a *App) renderBackgroundRunStatus(field func(key, label string, body func(
 	}
 	a.refreshBackgroundRun()
 
-	text, level := a.backgroundRunText(time.Now())
+	text, level := a.backgroundRunText(clockNow())
 	color := s.Palette.TextMuted
 	switch level {
 	case 1:

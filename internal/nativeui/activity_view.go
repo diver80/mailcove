@@ -257,7 +257,7 @@ func (a *App) activitySourceLabel(e mailengine.ActivityEntry) string {
 func (a *App) activityDayLabel(t time.Time) string {
 	y, m, d := t.Date()
 	sameDay := func(o time.Time) bool { oy, om, od := o.Date(); return oy == y && om == m && od == d }
-	switch now := time.Now(); {
+	switch now := clockNow(); {
 	case sameDay(now):
 		return a.tr("Heute", "Today")
 	case sameDay(now.AddDate(0, 0, -1)):

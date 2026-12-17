@@ -379,7 +379,7 @@ func (a *App) setComposeMarkdown(on bool) {
 	a.persistComposePrefs()
 	a.composeSyncSeq++ // a pending editor read must not overwrite the converted text
 	a.composeEditorDirty = true
-	a.composeDirtyAt = time.Now()
+	a.composeDirtyAt = clockNow()
 	if !on {
 		_, tail := splitComposeEditorHTML(a.composeBodyHTML)
 		a.composeBodyHTML = composeMarkdownEditorHTML(a.composeBody, tail, a.composeBodyHTML)

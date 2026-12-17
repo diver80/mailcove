@@ -950,7 +950,7 @@ func (a *App) beginUndoable(label string) *undoAction {
 	if prev != nil && prev.Pending {
 		prev = prev.prev
 	}
-	m := &undoAction{Kind: "pending", Label: label, CreatedAt: time.Now(), Pending: true, prev: prev}
+	m := &undoAction{Kind: "pending", Label: label, CreatedAt: clockNow(), Pending: true, prev: prev}
 	a.undo = m
 	return m
 }
@@ -1022,7 +1022,7 @@ func cleanupStalePrintFiles(dir string) {
 	if err != nil {
 		return
 	}
-	cutoff := time.Now().Add(-printFallbackTTL)
+	cutoff := clockNow().Add(-printFallbackTTL)
 	for _, ent := range entries {
 		if ent.IsDir() || !strings.HasPrefix(ent.Name(), "mailcove-print-") {
 			continue

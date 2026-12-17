@@ -284,7 +284,7 @@ func (s *desktopShell) setupBackgroundMail(ctx context.Context, opts Options) {
 		}
 		if rec, ok := opts.Direct.(backgroundRunRecorder); ok {
 			// For the settings: shows whether Android still wakes the app, and how it went.
-			_ = rec.RecordBackgroundRun(context.WithoutCancel(c), time.Now(), err)
+			_ = rec.RecordBackgroundRun(context.WithoutCancel(c), clockNow(), err)
 		}
 		return err
 	})
@@ -316,12 +316,12 @@ func (s *desktopShell) notifyBackgroundEvents(ctx context.Context, bc background
 	if !ok || !mygo.NotificationsSupported() {
 		return
 	}
-	evs, err := bc.TakeDueEventReminders(ctx, time.Now(), backgroundReminderWithin, cfg.App.HiddenCalendars)
+	evs, err := bc.TakeDueEventReminders(ctx, clockNow(), backgroundReminderWithin, cfg.App.HiddenCalendars)
 	if err != nil {
 		log.Printf("mailcove: calendar reminders: %v", err)
 		return
 	}
-	for _, opts := range s.app.backgroundEventNotifications(evs, time.Now()) {
+	for _, opts := range s.app.backgroundEventNotifications(evs, clockNow()) {
 		if err := mygo.NewNotification(opts).ShowContext(ctx); err != nil {
 			log.Printf("mailcove notification: %v", err)
 		}
@@ -379,7 +379,7 @@ func (a *App) backgroundMailNotification(msgs []mailengine.StoredMessage) (mygo.
 		}, true
 	}
 	return mygo.NotificationOptions{
-		ID:       fmt.Sprintf("%s%d", alertMailBatchPrefix, time.Now().UnixNano()),
+		ID:       fmt.Sprintf("%s%d", alertMailBatchPrefix, clockNow().UnixNano()),
 		Title:    a.trf("%d neue E-Mails", "%d new emails", len(msgs)),
 		Subtitle: shortSender(msgs[0].From), Body: msgs[0].Subject, Group: "mailcove-mail",
 	}, true

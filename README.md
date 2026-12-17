@@ -54,11 +54,11 @@
 
 ---
 
-## Feature Tour Video (55s · 1080p)
+## Feature Tour Video (1 min · 1080p)
 
-[![MailCove 0.8.0 Feature Tour](docs/video/poster.png)](https://diver80.github.io/mailcove/#tour)
+[![MailCove Feature Tour](docs/video/poster.png)](https://diver80.github.io/mailcove/#tour)
 
-▶ **[Watch inline on website (EN)](https://diver80.github.io/mailcove/?lang=en#tour)** · **[Im Browser ansehen (DE)](https://diver80.github.io/mailcove/?lang=de#tour)** · **[Download MP4 (2.7 MB)](https://github.com/diver80/mailcove/releases/download/v0.10.4/mailcove-tour.mp4)**
+▶ **[Watch inline on website (EN)](https://diver80.github.io/mailcove/?lang=en#tour)** · **[Im Browser ansehen (DE)](https://diver80.github.io/mailcove/?lang=de#tour)** · **[Download MP4 (3.3 MB)](https://diver80.github.io/mailcove/video/mailcove-tour.mp4)**
 
 ---
 

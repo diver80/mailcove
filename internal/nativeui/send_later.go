@@ -50,7 +50,7 @@ func (a *App) formatSendAt(t time.Time) string {
 
 // ScheduleComposeSend sends the open compose window's mail at the given time (UI thread).
 func (a *App) ScheduleComposeSend(ctx context.Context, at time.Time) {
-	if !sendLaterValid(at, time.Now()) {
+	if !sendLaterValid(at, clockNow()) {
 		a.toast(a.tr("Der Zeitpunkt muss in der Zukunft liegen.", "The time must be in the future."), "warning")
 		return
 	}
@@ -69,7 +69,7 @@ func (a *App) renderSendLaterButton() {
 		return
 	}
 	btn.PopoverMenuButton(func(m *ui.Menu) {
-		inHour, tomorrow, monday := sendLaterPresets(time.Now())
+		inHour, tomorrow, monday := sendLaterPresets(clockNow())
 		m.Item(a.tr("In 1 Stunde", "In 1 hour")).ID("in-hour").Trailing(inHour.Format("15:04")).OnClick(func() {
 			a.ScheduleComposeSend(context.Background(), inHour)
 			a.notifyUI()
@@ -108,7 +108,7 @@ func (a *App) renderSendLaterModal() {
 				a.dateInput(&a.sendLater.at).Key("sl-date").Label(a.tr("Datum", "Date")).Style(s.Grow(1), s.MinWidth(0))
 				a.timeInput(&a.sendLater.at).Key("sl-time").Label(a.tr("Uhrzeit", "Time")).Style(s.NoShrink(true))
 			})
-			valid := sendLaterValid(a.sendLater.at, time.Now())
+			valid := sendLaterValid(a.sendLater.at, clockNow())
 			if !valid {
 				ui.Text(a.tr("Der Zeitpunkt muss in der Zukunft liegen.", "The time must be in the future.")).Style(s.FontSize(12), s.TextColor(s.Palette.Danger)).Role(ui.RoleAlert)
 			}
@@ -178,7 +178,7 @@ func (a *App) outboxEntryAction(ctx context.Context, id string, run func(context
 
 // outboxLabel names the outbox button: "Geplant (n)" while it only holds mails sent later.
 func (a *App) outboxLabel() (label string, onlyScheduled bool) {
-	now := time.Now()
+	now := clockNow()
 	onlyScheduled = len(a.outboxItems) > 0
 	for _, it := range a.outboxItems {
 		if !outboxScheduled(it, now) {

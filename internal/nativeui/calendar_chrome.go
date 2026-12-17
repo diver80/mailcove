@@ -58,7 +58,7 @@ func (a *App) renderCalendarSidebar() {
 	cur := a.ensureCalCursor()
 	mini := a.ensureCalMiniCursor()
 	loc := cur.Location()
-	today := time.Now().In(loc)
+	today := clockNow().In(loc)
 	todayKey := today.Format("2006-01-02")
 	selectedKey := cur.Format("2006-01-02")
 
@@ -346,7 +346,7 @@ func (a *App) liveMeetingWithRunning(now time.Time) (ev backend.CalendarEvent, s
 // renderLiveMeetingPill shows a compact Cron-style live meeting pill in the desktop top toolbar
 // with a direct Join button whenever a meeting is live or about to start.
 func (a *App) renderLiveMeetingPill() {
-	ev, status, joinURL, joinLabel, running, ok := a.liveMeetingWithRunning(time.Now())
+	ev, status, joinURL, joinLabel, running, ok := a.liveMeetingWithRunning(clockNow())
 	if !ok {
 		return
 	}
@@ -387,7 +387,7 @@ func (a *App) renderLiveMeetingPill() {
 // renderPhoneLiveMeetingBar shows a slim top banner on Android/phone when a meeting is live
 // or starting within 15 minutes, giving phone users 1-tap join parity with desktop.
 func (a *App) renderPhoneLiveMeetingBar() {
-	ev, status, joinURL, joinLabel, running, ok := a.liveMeetingWithRunning(time.Now())
+	ev, status, joinURL, joinLabel, running, ok := a.liveMeetingWithRunning(clockNow())
 	if !ok {
 		return
 	}

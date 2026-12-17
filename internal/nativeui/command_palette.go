@@ -145,7 +145,7 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 
 	// --- Snooze (b) for the checked or the open mail ---
 	if ids, anySnoozed := a.snoozeTargets(); len(ids) > 0 {
-		for i, p := range nextSnoozePresets(time.Now(), a.uiLang()) {
+		for i, p := range nextSnoozePresets(clockNow(), a.uiLang()) {
 			it := command.Item{
 				ID:       "snooze:" + p.ID,
 				Title:    a.tr("Zurückstellen: ", "Snooze: ") + p.Label,
