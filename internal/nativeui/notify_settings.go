@@ -62,7 +62,7 @@ func (a *App) refreshSystemNotifyStatus() {
 	if a.sysNotifyProbe == nil || a.sysNotifyBusy || time.Since(a.sysNotifyAt) < 3*time.Second {
 		return
 	}
-	a.sysNotifyBusy, a.sysNotifyAt = true, time.Now()
+	a.sysNotifyBusy, a.sysNotifyAt = true, clockNow()
 	probe := a.sysNotifyProbe
 	go func() {
 		st := probe()
@@ -89,7 +89,7 @@ func (a *App) requestSystemNotifyPermission() {
 		st := req(ctx)
 		a.emitUpdate(func() {
 			a.sysNotifyAsking = false
-			a.sysNotifyAt = time.Now()
+			a.sysNotifyAt = clockNow()
 			if st != sysNotifyUnknown {
 				a.sysNotify = st
 			}
@@ -105,7 +105,7 @@ func (a *App) askSystemNotifyPermissionAtStart() {
 		return
 	}
 	probe := a.sysNotifyProbe
-	a.sysNotifyAt = time.Now()
+	a.sysNotifyAt = clockNow()
 	go func() {
 		st := probe()
 		a.emitUpdate(func() {

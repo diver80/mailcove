@@ -1113,10 +1113,10 @@ func (a *App) startGoogleCalendarConnect(ctx context.Context) {
 			a.direct.gcalErr = false
 		})
 		// Poll gently until the browser OAuth callback completes (or fails / times out).
-		deadline := time.Now().Add(5 * time.Minute)
+		deadline := clockNow().Add(5 * time.Minute)
 		ticker := time.NewTicker(1500 * time.Millisecond)
 		defer ticker.Stop()
-		for time.Now().Before(deadline) {
+		for clockNow().Before(deadline) {
 			select {
 			case <-ctx.Done():
 				return
@@ -1751,7 +1751,7 @@ func (a *App) renderDirectMailTab() {
 					if !delArmed {
 						iconBtn("dir-del-"+accCopy.AccountID, iconTrash, a.tr("Konto entfernen", "Remove account"), style.Palette.Danger, false).OnClick(func() {
 							d.delAccArmID = accCopy.AccountID
-							d.delAccArmAt = time.Now()
+							d.delAccArmAt = clockNow()
 							a.notifyUI()
 						})
 					}
@@ -3120,7 +3120,7 @@ func (a *App) MarkMailsSpam(ctx context.Context, ids []string) {
 				label = fmt.Sprintf("%s (%d)", label, len(okIDs))
 			}
 			if len(undoItems) > 0 {
-				a.undo = &undoAction{Kind: "move", Label: label, CreatedAt: time.Now(), MoveItems: undoItems}
+				a.undo = &undoAction{Kind: "move", Label: label, CreatedAt: clockNow(), MoveItems: undoItems}
 			}
 			if firstErr != nil {
 				a.toast(a.trf("%d von %d als Spam markiert, Fehler: %s", "%d of %d marked as spam, error: %s", len(okIDs), len(ids), a.errText(firstErr)), "warning")

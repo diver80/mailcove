@@ -635,7 +635,7 @@ func NewApp(opts Options) *App {
 		accountIDByLabel: map[string]string{allAcc: ""},
 		calDays:          14,
 		calViewMode:      calendarViewModeFromName(cfg.App.CalendarView),
-		calCursor:        time.Now(),
+		calCursor:        clockNow(),
 		showCopilot:      cfg.App.ShowCopilot != nil && *cfg.App.ShowCopilot,
 		hideSidebar:      cfg.App.HideSidebar != nil && *cfg.App.HideSidebar,
 		notifyEnabled:    cfg.App.NotifyEnabled == nil || *cfg.App.NotifyEnabled,
@@ -869,7 +869,7 @@ func (a *App) composeSendArmed() bool {
 // batchKeyConfirmWindow passed (the button label goes back to "Send").
 func (a *App) armComposeSend() {
 	a.composeConfirm = true
-	a.composeConfirmAt = time.Now()
+	a.composeConfirmAt = clockNow()
 	seq := a.composeSessionSeq
 	armedAt := a.composeConfirmAt
 	if a.updateUI == nil {
@@ -1167,7 +1167,7 @@ func (a *App) persistLayoutPrefs() {
 		return
 	}
 	a.lastLayoutKey = a.layoutStateKey()
-	a.lastLayoutSaveAt = time.Now()
+	a.lastLayoutSaveAt = clockNow()
 	hs := a.hideSidebar
 	sc := a.showCopilot
 	ne := a.notifyEnabled
@@ -1274,7 +1274,7 @@ type refreshSnapshot struct {
 // It always covers both the currently visible Month/Week/Agenda window and today..today+calDays
 // so the tray widget and upcoming meeting reminders stay up to date even when browsing another month.
 func (a *App) calendarFetchWindow() (time.Time, time.Time) {
-	now := time.Now()
+	now := clockNow()
 	loc := now.Location()
 	calDays := a.calDays
 	if calDays <= 0 {
@@ -1429,7 +1429,7 @@ func (a *App) refreshBackground(ctx context.Context, snap refreshSnapshot) {
 	}
 	if !health.Connected {
 		a.emitUpdate(func() {
-			a.lastSync = time.Now()
+			a.lastSync = clockNow()
 			a.finishRefresh(ctx)
 		})
 		return
@@ -1623,7 +1623,7 @@ func (a *App) refreshBackground(ctx context.Context, snap refreshSnapshot) {
 	<-msgDone
 	a.emitUpdate(func() {
 		a.startModelLoad(ctx)
-		a.lastSync = time.Now()
+		a.lastSync = clockNow()
 		a.finishRefresh(ctx)
 	})
 }
@@ -2207,7 +2207,7 @@ func (a *App) RunInspectorAI(ctx context.Context, mode string) {
 	cachedCalHint, hasCachedCal := "", false
 	if mode == "draft_reply" {
 		hiddenCals = a.hiddenCalendarsCopy()
-		cachedCalHint, hasCachedCal = a.snapshotCalendarHint(time.Now())
+		cachedCalHint, hasCachedCal = a.snapshotCalendarHint(clockNow())
 	}
 	go func() {
 		calHint := cachedCalHint
@@ -2221,7 +2221,7 @@ func (a *App) RunInspectorAI(ctx context.Context, mode string) {
 			preWG.Add(1)
 			go func() {
 				defer preWG.Done()
-				calHint = calendarHintForAI(ctx, bc, hiddenCals, time.Now())
+				calHint = calendarHintForAI(ctx, bc, hiddenCals, clockNow())
 			}()
 		}
 		preWG.Wait()
@@ -2967,7 +2967,7 @@ func (a *App) performMessageAction(ctx context.Context, id string, patch backend
 				done = &undoAction{
 					Kind:      "move",
 					Label:     toastMsg,
-					CreatedAt: time.Now(),
+					CreatedAt: clockNow(),
 					MoveItems: []backend.UndoMoveItem{{
 						AccountID:      prevAccountID,
 						MessageID:      prevHeaderMsgID,
@@ -2980,7 +2980,7 @@ func (a *App) performMessageAction(ctx context.Context, id string, patch backend
 				done = &undoAction{
 					Kind:        "read",
 					Label:       toastMsg,
-					CreatedAt:   time.Now(),
+					CreatedAt:   clockNow(),
 					ToggleItems: []backend.BatchActionItem{{ID: id, ExpectedMessageID: prevHeaderMsgID}},
 					PrevValue:   !*patch.Read,
 				}
@@ -2988,7 +2988,7 @@ func (a *App) performMessageAction(ctx context.Context, id string, patch backend
 				done = &undoAction{
 					Kind:        "flag",
 					Label:       toastMsg,
-					CreatedAt:   time.Now(),
+					CreatedAt:   clockNow(),
 					ToggleItems: []backend.BatchActionItem{{ID: id, ExpectedMessageID: prevHeaderMsgID}},
 					PrevValue:   !*patch.Flagged,
 				}
@@ -3066,7 +3066,7 @@ func (a *App) PerformUndo(ctx context.Context) {
 		case "snooze":
 			for _, it := range u.SnoozeItems {
 				until := time.Time{}
-				if it.PrevUntil > time.Now().Unix() {
+				if it.PrevUntil > clockNow().Unix() {
 					until = time.Unix(it.PrevUntil, 0)
 				}
 				if err := bc.SnoozeMessage(c, it.ID, until); err != nil {
@@ -4583,7 +4583,7 @@ func (a *App) OpenNewEventModal(prefill *ExtractedEvent) {
 }
 
 func (a *App) openNewEventModalImpl(prefill *ExtractedEvent) {
-	now := time.Now().Add(time.Hour).Truncate(time.Hour)
+	now := clockNow().Add(time.Hour).Truncate(time.Hour)
 	a.eventEditingID = ""
 	a.eventEditCalID = ""
 	a.eventEditingEv = backend.CalendarEvent{}
@@ -4941,7 +4941,7 @@ func (a *App) checkUpcomingMeetingReminders() {
 	if !a.notifyEnabled || len(a.events) == 0 {
 		return
 	}
-	now := time.Now()
+	now := clockNow()
 	var reminded []backend.CalendarEvent
 	for _, ev := range a.events {
 		if ev.AllDay || ev.ID == "" || a.isCalendarHidden(ev.CalendarID) {
@@ -5342,7 +5342,7 @@ func (a *App) unreadCount() int {
 }
 
 func (a *App) todayEvents() []backend.CalendarEvent {
-	todayKey := time.Now().Format("2006-01-02")
+	todayKey := clockNow().Format("2006-01-02")
 	var out []backend.CalendarEvent
 	for _, ev := range a.events {
 		if a.isCalendarHidden(ev.CalendarID) {

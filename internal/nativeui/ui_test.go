@@ -452,6 +452,7 @@ func TestRenderScreens(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Paths in the screenshots (key file, archive folder) must not show the real user.
+	pinDocClock(t)
 	t.Setenv("HOME", "/Users/you")
 	t.Setenv("XDG_CONFIG_HOME", "")
 
@@ -469,7 +470,7 @@ func TestRenderScreens(t *testing.T) {
 		Store:        store,
 	})
 
-	now := time.Now()
+	now := clockNow()
 	today := now.Format("2006-01-02")
 	tomorrow := now.AddDate(0, 0, 1).Format("2006-01-02")
 

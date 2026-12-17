@@ -56,6 +56,7 @@ func TestCaptureDesignReviewScreenshots(t *testing.T) {
 	if dir == "" {
 		t.Skip("MAILCOVE_DESIGN_SHOTS not set")
 	}
+	pinDocClock(t)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +116,7 @@ func TestCaptureDesignReviewScreenshots(t *testing.T) {
 	srcMsg := appCompose.selectedMsg
 	appCompose.OpenComposeReply(srcMsg, "")
 	appCompose.composeEditor = nil
-	appCompose.composeBody = "Hallo Alice,\n\nvielen Dank für die finale Kalkulation — passt für 14:00 Uhr!\n\nViele Grüße\nFrank\n\nAm 05.12.2026 09:15 schrieb Alice Meyer <alice@acme.example>:\n> Können wir heute um 14:00 Uhr kurz abstimmen?"
+	appCompose.composeBody = "Hallo Alice,\n\nvielen Dank für die finale Kalkulation — passt für 14:00 Uhr!\n\nViele Grüße\nAlex\n\nAm 05.12.2026 09:15 schrieb Alice Meyer <alice@acme.example>:\n> Können wir heute um 14:00 Uhr kurz abstimmen?"
 	appCompose.composeAttachments = []string{"/tmp/Roadmap-Q4.pdf"}
 	appCompose.composeAIOpen = true
 	ttCompose := ui.NewTester(appCompose.RenderComposeWindow, 1040, 680)
@@ -197,7 +198,7 @@ func TestCaptureDesignReviewScreenshots(t *testing.T) {
 	appTri.accounts = []backend.Account{{ID: "acc1", Name: "work@example.com", Type: "imap"}, {ID: "acc2", Name: "privat@example.org", Type: "imap"}}
 	appTri.cfg.Mailbox.TriageJobs = []config.TriageJob{config.DefaultTriageJob()}
 	sug := func(id, from, subj, action, reason, protected string, conf float64) triage.Classification {
-		return triage.Classification{MessageID: id, ThreadID: id + "@demo", AccountID: "acc1", From: from, Subject: subj, Date: time.Now().Format(time.RFC3339),
+		return triage.Classification{MessageID: id, ThreadID: id + "@demo", AccountID: "acc1", From: from, Subject: subj, Date: clockNow().Format(time.RFC3339),
 			Suggestion: &triage.Suggestion{Action: action, Confidence: conf, Reason: reason, Protected: protected, Decision: triage.DecisionPending}}
 	}
 	demo := []triage.Classification{
@@ -215,7 +216,7 @@ func TestCaptureDesignReviewScreenshots(t *testing.T) {
 		present[c.MessageID] = jobs.Presence{InInbox: true, Unread: true}
 	}
 	appTri.triageRev = triageReviewUI{open: true, present: present, expanded: map[string]bool{config.TriageActTrash: true}, unchecked: map[string]bool{},
-		runs: []triage.Run{{ID: "r1", Reason: "scheduled", StartedAt: time.Now().Add(-2 * time.Hour).Format(time.RFC3339), Scanned: 84, Suggested: 31, AICalls: 3, Applied: 22, Model: "ollama:qwen3"}}}
+		runs: []triage.Run{{ID: "r1", Reason: "scheduled", StartedAt: clockNow().Add(-2 * time.Hour).Format(time.RFC3339), Scanned: 84, Suggested: 31, AICalls: 3, Applied: 22, Model: "ollama:qwen3"}}}
 	ttTri := ui.NewTester(appTri.RenderMain, 1360, 860)
 	ttTri.SetScale(1.5)
 	savePNG("13_triage_review_dark.png", ttTri)
@@ -243,7 +244,7 @@ func designReviewApp(t *testing.T, preset string) *App {
 		}
 	}, nil, nil, nil, nil)
 
-	now := time.Now()
+	now := clockNow()
 	today := now.Format("2006-01-02")
 	yesterday := now.AddDate(0, 0, -1).Format("2006-01-02")
 	tomorrow := now.AddDate(0, 0, 1).Format("2006-01-02")
@@ -255,45 +256,45 @@ func designReviewApp(t *testing.T, preset string) *App {
 	app.agentBackend = "agy"
 	app.agentModel = "gemini-3-8-flash"
 	app.accounts = []backend.Account{
-		{ID: "acc1", Name: "frank.hess@avono.de", Type: "imap"},
+		{ID: "acc1", Name: "alex@example.org", Type: "imap"},
 		{ID: "acc2", Name: "privat@example.org", Type: "imap"},
 	}
 	app.lastSync = now.Add(-1 * time.Minute)
-	app.accountLabels = []string{"Alle Konten", "frank.hess@avono.de", "privat@example.org"}
+	app.accountLabels = []string{"Alle Konten", "alex@example.org", "privat@example.org"}
 	app.accountIDByLabel = map[string]string{
 		"Alle Konten":         "",
-		"frank.hess@avono.de": "acc1",
+		"alex@example.org": "acc1",
 		"privat@example.org":  "acc2",
 	}
 	app.folders = []backend.Folder{
-		{ID: "f1", AccountID: "acc1", AccountName: "frank.hess@avono.de", Name: "INBOX", Path: "INBOX", Type: "inbox", UnreadCount: 12},
-		{ID: "f2", AccountID: "acc1", AccountName: "frank.hess@avono.de", Name: "REWE", Path: "INBOX/REWE", UnreadCount: 4},
-		{ID: "f3", AccountID: "acc1", AccountName: "frank.hess@avono.de", Name: "Atlassian", Path: "INBOX/Atlassian"},
-		{ID: "f4", AccountID: "acc1", AccountName: "frank.hess@avono.de", Name: "Gesendet", Path: "Sent", Type: "sent"},
-		{ID: "f5", AccountID: "acc1", AccountName: "frank.hess@avono.de", Name: "Archiv", Path: "Archives", Type: "archives"},
+		{ID: "f1", AccountID: "acc1", AccountName: "alex@example.org", Name: "INBOX", Path: "INBOX", Type: "inbox", UnreadCount: 12},
+		{ID: "f2", AccountID: "acc1", AccountName: "alex@example.org", Name: "Partner", Path: "INBOX/Partner", UnreadCount: 4},
+		{ID: "f3", AccountID: "acc1", AccountName: "alex@example.org", Name: "Jira", Path: "INBOX/Jira"},
+		{ID: "f4", AccountID: "acc1", AccountName: "alex@example.org", Name: "Gesendet", Path: "Sent", Type: "sent"},
+		{ID: "f5", AccountID: "acc1", AccountName: "alex@example.org", Name: "Archiv", Path: "Archives", Type: "archives"},
 		{ID: "p1", AccountID: "acc2", AccountName: "privat@example.org", Name: "INBOX", Path: "INBOX", Type: "inbox", UnreadCount: 2},
 	}
 
 	app.messages = []backend.MessageHeader{
 		{
 			ID: "m1", AccountID: "acc1", FolderID: "f1", Folder: "INBOX", InInbox: true,
-			From: "Alice Meyer <alice.meyer@acme.example>", To: []string{"frank.hess@avono.de"},
+			From: "Alice Meyer <alice.meyer@acme.example>", To: []string{"alex@example.org"},
 			Subject: "Q4 Rollout & Budget-Freigabe bis Freitag",
 			Date:    today + "T09:15:00+01:00",
 			Unread:  true, Flagged: true, HasAttachments: true, ThreadCount: 4,
-			Snippet: "Hallo Frank, die finale Kalkulation für Lizenzen & Migration liegt vor.",
+			Snippet: "Hallo Alex, die finale Kalkulation für Lizenzen & Migration liegt vor.",
 		},
 		{
-			ID: "m2", AccountID: "acc1", FolderID: "f2", Folder: "INBOX/REWE", InInbox: false,
-			From: "Kielau, Lars <lars.kielau@partner.example>", To: []string{"frank.hess@avono.de"},
-			Subject: "Kielau, Lars \"Migration Q1 Sandbox & Workshop\" hat Sie eingeladen",
+			ID: "m2", AccountID: "acc1", FolderID: "f2", Folder: "INBOX/Partner", InInbox: false,
+			From: "Berg, Jonas <jonas.berg@partner.example>", To: []string{"alex@example.org"},
+			Subject: "Berg, Jonas \"Migration Q1 Sandbox & Workshop\" hat Sie eingeladen",
 			Date:    today + "T08:40:00+01:00",
 			Unread:  true, ThreadCount: 3,
 			Snippet: "Können wir die Termine für die Migration kommende Woche festzurren?",
 		},
 		{
-			ID: "m3", AccountID: "acc1", FolderID: "f3", Folder: "INBOX/Atlassian", InInbox: false,
-			From: "Topkaya Emre eto <emre.topkaya@apgsga.ch>", To: []string{"frank.hess@avono.de"},
+			ID: "m3", AccountID: "acc1", FolderID: "f3", Folder: "INBOX/Jira", InInbox: false,
+			From: "Kaya Deniz <deniz.kaya@travel.example>", To: []string{"alex@example.org"},
 			Subject: "Zugriff Confluence / Assets Space CPAXA eingerichtet",
 			Date:    yesterday + "T16:03:00+01:00",
 			Unread:  false, Read: true, Flagged: true, HasAttachments: true,
@@ -310,7 +311,7 @@ func designReviewApp(t *testing.T, preset string) *App {
 		},
 		{
 			ID: "m5", AccountID: "acc1", FolderID: "f1", Folder: "INBOX", InInbox: true,
-			From: "Cloud Billing <billing@cloud.example>", To: []string{"frank.hess@avono.de"},
+			From: "Cloud Billing <billing@cloud.example>", To: []string{"alex@example.org"},
 			Subject: "Rechnung #2026-12-4821 für November",
 			Date:    now.AddDate(0, 0, -2).Format("2006-01-02") + "T07:20:00+01:00",
 			Unread:  false, Read: true, HasAttachments: true,
@@ -318,7 +319,7 @@ func designReviewApp(t *testing.T, preset string) *App {
 		},
 		{
 			ID: "m6", AccountID: "acc1", FolderID: "f1", Folder: "INBOX", InInbox: true,
-			From: "Markus Jonas <markus@signroom.example>", To: []string{"frank.hess@avono.de"},
+			From: "Markus Jonas <markus@signroom.example>", To: []string{"alex@example.org"},
 			Subject: "Jira-Projekt Signing Room — Rückfrage zu den Feldern",
 			Date:    now.AddDate(0, 0, -3).Format("2006-01-02") + "T14:10:00+01:00",
 			Unread:  false, Read: true,
@@ -337,8 +338,8 @@ func designReviewApp(t *testing.T, preset string) *App {
 	app.mailList.selected = 0
 	app.selectedMsg = &backend.MessageDetail{
 		MessageHeader: app.messages[0],
-		BodyText:      "Hallo Frank,\n\ndie finale Kalkulation für das Q4-Rollout liegt vor:\n- Lizenzen & Infrastruktur: 14.200 EUR\n- Migration & Workshop: 3.600 EUR\n\nKönnen wir heute um 14:00 Uhr kurz abstimmen?\n\n-- \nAlice Meyer · Head of Engineering\nacme.example · +49 711 123456",
-		BodyHtml:      `<p>Hallo Frank,</p><p>die finale Kalkulation f&uuml;r das Q4-Rollout liegt vor:</p><ul><li>Lizenzen &amp; Infrastruktur: <b>14.200 EUR</b></li><li>Migration &amp; Workshop: <b>3.600 EUR</b></li></ul><p>K&ouml;nnen wir heute um <b>14:00 Uhr</b> kurz abstimmen? Alle Unterlagen findest du auf <a href="https://acme.example/q4-plan">acme.example/q4-plan</a>.</p><div data-mdv-sig="1"><p><b>Alice Meyer</b> · Head of Engineering<br>acme.example · +49 711 123456</p></div><img src="https://track.example.com/pixel.gif" width="1" height="1" alt=""><img src="https://cdn.acme.example/banner.png" width="600" height="200" alt="Banner">`,
+		BodyText:      "Hallo Alex,\n\ndie finale Kalkulation für das Q4-Rollout liegt vor:\n- Lizenzen & Infrastruktur: 14.200 EUR\n- Migration & Workshop: 3.600 EUR\n\nKönnen wir heute um 14:00 Uhr kurz abstimmen?\n\n-- \nAlice Meyer · Head of Engineering\nacme.example · +49 711 123456",
+		BodyHtml:      `<p>Hallo Alex,</p><p>die finale Kalkulation f&uuml;r das Q4-Rollout liegt vor:</p><ul><li>Lizenzen &amp; Infrastruktur: <b>14.200 EUR</b></li><li>Migration &amp; Workshop: <b>3.600 EUR</b></li></ul><p>K&ouml;nnen wir heute um <b>14:00 Uhr</b> kurz abstimmen? Alle Unterlagen findest du auf <a href="https://acme.example/q4-plan">acme.example/q4-plan</a>.</p><div data-mdv-sig="1"><p><b>Alice Meyer</b> · Head of Engineering<br>acme.example · +49 711 123456</p></div><img src="https://track.example.com/pixel.gif" width="1" height="1" alt=""><img src="https://cdn.acme.example/banner.png" width="600" height="200" alt="Banner">`,
 		Attachments: []backend.Attachment{
 			{Name: "Q4-Kalkulation.pdf", Size: 248000, ContentType: "application/pdf", PartName: "2"},
 			{Name: "Architektur.png", Size: 842000, ContentType: "image/png", PartName: "3"},
@@ -352,7 +353,7 @@ func designReviewApp(t *testing.T, preset string) *App {
 	}
 
 	app.calendars = []backend.Calendar{
-		{ID: "c1", Name: "Arbeit (avono)", Type: "google", Color: "#3b82f6"},
+		{ID: "c1", Name: "Arbeit", Type: "google", Color: "#3b82f6"},
 		{ID: "c2", Name: "Privat", Type: "local", Color: "#10b981"},
 		{ID: "c3", Name: "Feiertage DE", Type: "ical", Color: "#f59e0b"},
 	}
@@ -361,11 +362,11 @@ func designReviewApp(t *testing.T, preset string) *App {
 	app.calCursor = now
 	app.calMiniCursor = time.Date(now.Year(), now.Month(), 1, 12, 0, 0, 0, time.Local)
 	app.events = []backend.CalendarEvent{
-		{ID: "e0", CalendarID: "c1", Calendar: "Arbeit (avono)", Title: "Q4 Architecture Review", Start: now.Add(5 * time.Minute).Format(time.RFC3339), End: now.Add(35 * time.Minute).Format(time.RFC3339), Location: "https://zoom.us/j/123456"},
-		{ID: "e1", CalendarID: "c1", Calendar: "Arbeit (avono)", Title: "Klärung Versand & Zeitpläne", Start: today + "T09:30:00+01:00", End: today + "T10:15:00+01:00", Location: "Meet"},
-		{ID: "e2", CalendarID: "c1", Calendar: "Arbeit (avono)", Title: "Q4 Rollout Abstimmung", Start: today + "T14:00:00+01:00", End: today + "T14:45:00+01:00", Location: "Zoom"},
+		{ID: "e0", CalendarID: "c1", Calendar: "Arbeit", Title: "Q4 Architecture Review", Start: now.Add(5 * time.Minute).Format(time.RFC3339), End: now.Add(35 * time.Minute).Format(time.RFC3339), Location: "https://zoom.us/j/123456"},
+		{ID: "e1", CalendarID: "c1", Calendar: "Arbeit", Title: "Klärung Versand & Zeitpläne", Start: today + "T09:30:00+01:00", End: today + "T10:15:00+01:00", Location: "Meet"},
+		{ID: "e2", CalendarID: "c1", Calendar: "Arbeit", Title: "Q4 Rollout Abstimmung", Start: today + "T14:00:00+01:00", End: today + "T14:45:00+01:00", Location: "Zoom"},
 		{ID: "e3", CalendarID: "c2", Calendar: "Privat", Title: "Sport & Laufen", Start: today + "T17:30:00+01:00", End: today + "T18:30:00+01:00", Location: "Stadtpark"},
-		{ID: "e4", CalendarID: "c1", Calendar: "Arbeit (avono)", Title: "Partner Review", Start: tomorrow + "T11:00:00+01:00", End: tomorrow + "T12:00:00+01:00", Location: "Teams"},
+		{ID: "e4", CalendarID: "c1", Calendar: "Arbeit", Title: "Partner Review", Start: tomorrow + "T11:00:00+01:00", End: tomorrow + "T12:00:00+01:00", Location: "Teams"},
 	}
 	wd := (int(now.Weekday()) + 6) % 7
 	weekMon := now.AddDate(0, 0, -wd)
@@ -373,11 +374,11 @@ func designReviewApp(t *testing.T, preset string) *App {
 		id, calID, cal, title, loc, sh, eh string
 		offset                             int
 	}{
-		{"vw1", "c1", "Arbeit (avono)", "Sprint Planning", "Meet", "09:00:00", "10:00:00", 0},
-		{"vw2", "c1", "Arbeit (avono)", "Confluence Cleanup", "Teams", "11:00:00", "12:00:00", 1},
-		{"vw3", "c1", "Arbeit (avono)", "Design Critique", "Figma", "13:30:00", "14:30:00", 2},
+		{"vw1", "c1", "Arbeit", "Sprint Planning", "Meet", "09:00:00", "10:00:00", 0},
+		{"vw2", "c1", "Arbeit", "Confluence Cleanup", "Teams", "11:00:00", "12:00:00", 1},
+		{"vw3", "c1", "Arbeit", "Design Critique", "Figma", "13:30:00", "14:30:00", 2},
 		{"vw4", "c2", "Privat", "Abendessen Team", "Bistro", "19:00:00", "20:15:00", 2},
-		{"vw5", "c1", "Arbeit (avono)", "Release Check", "Zoom", "15:00:00", "16:00:00", 4},
+		{"vw5", "c1", "Arbeit", "Release Check", "Zoom", "15:00:00", "16:00:00", 4},
 	} {
 		dayStr := weekMon.AddDate(0, 0, we.offset).Format("2006-01-02")
 		if dayStr == today || dayStr == tomorrow {
@@ -414,13 +415,13 @@ func designReviewApp(t *testing.T, preset string) *App {
 		},
 		{
 			ID: "ct2", AddressBookID: mailengine.LocalAddressBookID,
-			DisplayName: "Emre Topkaya", FirstName: "Emre", LastName: "Topkaya",
-			Email: "emre.topkaya@apgsga.ch", Company: "APG|SGA", JobTitle: "Atlassian Admin",
+			DisplayName: "Deniz Kaya", FirstName: "Deniz", LastName: "Kaya",
+			Email: "deniz.kaya@travel.example", Company: "Travel Partner AG", JobTitle: "Jira Admin",
 		},
 		{
 			ID: "ct3", AddressBookID: mailengine.GoogleAddressBookID,
-			DisplayName: "Lars Kielau", FirstName: "Lars", LastName: "Kielau",
-			Email: "lars.kielau@partner.example", Company: "REWE Systems", JobTitle: "Solution Architect",
+			DisplayName: "Jonas Berg", FirstName: "Jonas", LastName: "Berg",
+			Email: "jonas.berg@partner.example", Company: "Partner Systems", JobTitle: "Solution Architect",
 		},
 		{
 			ID: "ct4", AddressBookID: mailengine.LocalAddressBookID,

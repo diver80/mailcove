@@ -3,7 +3,6 @@ package nativeui
 import (
 	"context"
 	"fmt"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -122,7 +121,7 @@ func (a *App) renderInspectorActionBar(msg *backend.MessageDetail) {
 				a.performMessageAction(context.Background(), msg.ID, backend.MessageActionsRequest{Archive: true}, a.tr("Archiviert", "Archived"), a.neighborAfterRemoval(msg.ID))
 			})
 			if !ro {
-				snoozeActive := msg.SnoozedUntil > time.Now().Unix()
+				snoozeActive := msg.SnoozedUntil > clockNow().Unix()
 				snzBtn := ghostIconBtn("insp-snz", iconClock, a.tr("Zurückstellen", "Snooze"), ghostNeutral, snoozeActive, false)
 				snzSig := a.watchedBoolSig(&a.actSnoozeOpen, true)
 				snzBtn.OnClick(func() {

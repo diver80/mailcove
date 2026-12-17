@@ -233,7 +233,7 @@ func formatRelTimeLang(raw, lang string) string {
 		return raw
 	}
 	lt := t.Local()
-	now := time.Now()
+	now := clockNow()
 	ny, nm, nd := now.Date()
 	ly, lm, ld := lt.Date()
 	if ny == ly && nm == lm && nd == ld {
@@ -385,7 +385,7 @@ func dayHeadingLang(dayKey, lang string) string {
 	if err != nil {
 		return dayKey
 	}
-	now := time.Now()
+	now := clockNow()
 	todayKey := now.Format("2006-01-02")
 	tomKey := now.AddDate(0, 0, 1).Format("2006-01-02")
 	dateFmt := "02.01.2006"

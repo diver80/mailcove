@@ -565,7 +565,7 @@ func (a *App) confirmArmed(action string, ids []string) bool {
 
 func (a *App) confirmKey(action string, ids []string) bool {
 	sig := action + ":" + strings.Join(ids, ",")
-	now := time.Now()
+	now := clockNow()
 	if a.keyArmSig == sig && now.Sub(a.keyArmAt) <= batchKeyConfirmWindow {
 		a.keyArmSig = ""
 		return true

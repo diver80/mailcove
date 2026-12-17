@@ -688,7 +688,7 @@ func (a *App) renderContactDetail() {
 						} else {
 							iconBtn("ct-del", iconTrash, a.tr("Kontakt löschen", "Delete contact"), s.Palette.Danger, false).OnClick(func() {
 								ct.delArmID = ct.selectedID
-								ct.delArmAt = time.Now()
+								ct.delArmAt = clockNow()
 								a.notifyUI()
 							})
 						}

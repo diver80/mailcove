@@ -296,7 +296,7 @@ func parseHexColorUI(hex string) (style.Color, bool) {
 
 func (a *App) ensureCalCursor() time.Time {
 	if a.calCursor.IsZero() {
-		a.calCursor = time.Now()
+		a.calCursor = clockNow()
 	}
 	return a.calCursor
 }
@@ -397,7 +397,7 @@ func (a *App) renderCalendarWorkspace() {
 					})
 					// TODO(mygo 1.0): this handler changes a.calCursor, a.calMiniCursor, a.calDayScrolledKey, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 					ui.Button(a.tr("Heute", "Today")).Key("cal-today").Style(style.Padding(4, 10)).OnClick(func() {
-						a.calCursor = time.Now()
+						a.calCursor = clockNow()
 						a.calMiniCursor = time.Date(a.calCursor.Year(), a.calCursor.Month(), 1, 12, 0, 0, 0, a.calCursor.Location())
 						a.calDayScrolledKey = ""
 						a.RefreshAll(context.Background())
@@ -553,7 +553,7 @@ func (a *App) renderCalendarMonthGrid(byDay map[string][]backend.CalendarEvent) 
 	firstOfMonth := time.Date(cur.Year(), cur.Month(), 1, 0, 0, 0, 0, loc)
 	offset := (int(firstOfMonth.Weekday()) + 6) % 7 // Monday = 0
 	gridStart := firstOfMonth.AddDate(0, 0, -offset)
-	todayKey := time.Now().Format("2006-01-02")
+	todayKey := clockNow().Format("2006-01-02")
 
 	// Determine 5 or 6 week rows needed
 	daysInMonth := firstOfMonth.AddDate(0, 1, -1).Day()
@@ -567,7 +567,7 @@ func (a *App) renderCalendarMonthGrid(byDay map[string][]backend.CalendarEvent) 
 		weekdays = weekdayShortEN
 	}
 
-	nowISOYear, nowISOWK := time.Now().ISOWeek()
+	nowISOYear, nowISOWK := clockNow().ISOWeek()
 
 	monthGrid := func() {
 		col := ui.Column().Style(style.Gap(6), style.Grow(1), style.MinHeight(0))
@@ -726,7 +726,7 @@ func (a *App) renderCalendarWeekGrid(byDay map[string][]backend.CalendarEvent) {
 	loc := cur.Location()
 	offset := (int(cur.Weekday()) + 6) % 7
 	weekStart := time.Date(cur.Year(), cur.Month(), cur.Day()-offset, 0, 0, 0, 0, loc)
-	todayKey := time.Now().Format("2006-01-02")
+	todayKey := clockNow().Format("2006-01-02")
 
 	weekdays := weekdayShortDE
 	if a.uiLang() == "en" {
@@ -757,7 +757,7 @@ func (a *App) renderCalendarWeekGrid(byDay map[string][]backend.CalendarEvent) {
 	const hourHeight float32 = 48
 	const minuteH = hourHeight / 60
 	const totalHeight = 24*hourHeight + 12
-	now := time.Now().In(loc)
+	now := clockNow().In(loc)
 	nowY := (float32(now.Hour()*60+now.Minute()) + float32(now.Second())/60) * minuteH
 	todayIdx := -1
 	for d := range dayKeys {
@@ -1178,7 +1178,7 @@ func (a *App) renderCalendarDayView(byDay map[string][]backend.CalendarEvent) {
 	loc := cur.Location()
 	day := time.Date(cur.Year(), cur.Month(), cur.Day(), 0, 0, 0, 0, loc)
 	dayKey := day.Format("2006-01-02")
-	now := time.Now().In(loc)
+	now := clockNow().In(loc)
 	todayKey := now.Format("2006-01-02")
 	isToday := dayKey == todayKey
 
@@ -1398,7 +1398,7 @@ func (a *App) renderCalendarDayView(byDay map[string][]backend.CalendarEvent) {
 }
 
 func (a *App) renderCalendarAgendaList(byDay map[string][]backend.CalendarEvent) {
-	now := time.Now()
+	now := clockNow()
 	loc := now.Location()
 	startKey := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc).Format("2006-01-02")
 	endKey := time.Date(now.Year(), now.Month(), now.Day()+max(a.calDays, 7), 0, 0, 0, 0, loc).Format("2006-01-02")
@@ -1761,7 +1761,7 @@ func (a *App) eventTimeError() string {
 func (a *App) renderEventTimeFields() {
 	start, okS := parseEventInput(a.eventStart)
 	if !okS {
-		start = time.Now().Add(time.Hour).Truncate(time.Hour)
+		start = clockNow().Add(time.Hour).Truncate(time.Hour)
 	}
 	end, okE := parseEventInput(a.eventEnd)
 	if !okE {

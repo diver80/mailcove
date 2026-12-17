@@ -257,7 +257,7 @@ func (a *App) snoozeMailsBatch(ctx context.Context, ids []string, until time.Tim
 			}
 			var done *undoAction
 			if len(undoItems) > 0 {
-				done = &undoAction{Kind: "snooze", Label: toastText, CreatedAt: time.Now(), SnoozeItems: undoItems}
+				done = &undoAction{Kind: "snooze", Label: toastText, CreatedAt: clockNow(), SnoozeItems: undoItems}
 			}
 			a.finishUndoable(marker, done)
 			if cerr == nil && a.selectedAccount == accID && seq == a.snoozeSeq {
@@ -301,14 +301,14 @@ func (a *App) snoozeMailsBatch(ctx context.Context, ids []string, until time.Tim
 }
 
 func (a *App) renderSnoozeMenuContent(msgID string, snoozedUntil int64, closeFn func()) {
-	a.renderSnoozeMenuForIDs([]string{msgID}, snoozedUntil > time.Now().Unix(), closeFn)
+	a.renderSnoozeMenuForIDs([]string{msgID}, snoozedUntil > clockNow().Unix(), closeFn)
 }
 
 func (a *App) renderSnoozeMenuForIDs(ids []string, anySnoozed bool, closeFn func()) {
 	ui.Column().Style(s.MinWidth(220), s.Padding(8), s.Gap(4), s.Background(s.Palette.Surface), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
 		ui.Text(a.tr("Später erinnern", "Snooze until")).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.Padding(2, 6))
 		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		for _, p := range nextSnoozePresets(time.Now(), a.uiLang()) {
+		for _, p := range nextSnoozePresets(clockNow(), a.uiLang()) {
 			pr := p
 			ui.Button(pr.Label).Key("snz-p-"+pr.ID).Style(s.Width(s.Fill), s.Padding(4, 8)).OnClick(func() {
 				defer a.notifyUI()
@@ -333,7 +333,7 @@ func (a *App) renderSnoozeMenuForIDs(ids []string, anySnoozed bool, closeFn func
 
 func (a *App) appendSnoozeMenuItems(menu *ui.Menu, ids []string, anySnoozed bool) {
 	ctx := context.Background()
-	for _, p := range nextSnoozePresets(time.Now(), a.uiLang()) {
+	for _, p := range nextSnoozePresets(clockNow(), a.uiLang()) {
 		pr := p
 		menu.Item(pr.Label).ID("snooze-" + pr.ID).OnClick(func() {
 			defer a.notifyUI()

@@ -20,6 +20,7 @@ import (
 
 	"github.com/diver80/mailcove/internal/backend"
 	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/jobs"
 	"github.com/diver80/mailcove/internal/triage"
 )
 
@@ -38,6 +39,7 @@ func TestRenderVideo(t *testing.T) {
 	realHome, _ := os.UserHomeDir()
 	ffPath := findFFmpeg(t, realHome)
 
+	pinDocClock(t)
 	// Isolate environment from host user config/paths.
 	t.Setenv("HOME", "/Users/you")
 	t.Setenv("XDG_CONFIG_HOME", "")
@@ -174,13 +176,60 @@ func TestRenderVideo(t *testing.T) {
 	v.click("Fokus")
 	v.hold(0.4)
 
+	// Scene 4b: Scheduled AI triage — banner, then the review grouped by action
+	v.scene(win,
+		"Geplante KI-Triage – du behältst die Kontrolle",
+		"Vorschläge pro Mail, gruppiert prüfen, Autonomie pro Aktion & Rückgängig pro Lauf – am liebsten mit lokaler KI",
+	)
+	app.cfg.Features.Triage = true
+	app.cfg.Mailbox.TriageJobs = []config.TriageJob{config.DefaultTriageJob()}
+	triSug := func(id, from, subj, action, reason, protected string, conf float64) triage.Classification {
+		return triage.Classification{MessageID: id, ThreadID: id + "@demo", AccountID: "acc1", From: from, Subject: subj, Date: clockNow().Format(time.RFC3339),
+			Suggestion: &triage.Suggestion{Action: action, Confidence: conf, Reason: reason, Protected: protected, Decision: triage.DecisionPending}}
+	}
+	triDemo := []triage.Classification{
+		triSug("d1", "Mega Deals <deals@shop.example>", "Nur heute: 50 % auf alles", config.TriageActTrash, "Werbung, abgelaufenes Angebot", "", 0.98),
+		triSug("d2", "Reisen GmbH <news@travel.example>", "Last-Minute-Angebote im Januar", config.TriageActTrash, "Newsletter-Werbung", "", 0.93),
+		triSug("d3", "CI <builds@ci.example>", "Build #4711 erfolgreich", config.TriageActRead, "Automatische Erfolgsmeldung", "", 0.96),
+		triSug("d4", "Jira <jira@tracker.example>", "[OPS-311] Status: Erledigt", config.TriageActArchive, "Ticket abgeschlossen", "", 0.91),
+		triSug("d5", "Alice Meyer <alice@acme.example>", "Budget-Freigabe Q1", config.TriageActStar, "Entscheidung nötig", "contact", 0.88),
+		triSug("d6", "Buchhaltung <billing@vendor.example>", "Rechnung 2026-1204", config.TriageActTodo, "Zahlung bis 15.01.", "", 0.86),
+	}
+	if app.triageState.Classifications == nil {
+		app.triageState.Classifications = map[string]triage.Classification{}
+	}
+	triPresent := map[string]jobs.Presence{}
+	for _, c := range triDemo {
+		app.triageState.Classifications[c.MessageID] = c
+		triPresent[c.MessageID] = jobs.Presence{InInbox: true, Unread: true}
+	}
+	app.NotifyUI()
+	v.active.tt.Frame()
+	v.hold(1.2)
+	v.clickVisual("Prüfen →", func() {
+		app.triageRev = triageReviewUI{open: true, present: triPresent, expanded: map[string]bool{}, unchecked: map[string]bool{},
+			runs: []triage.Run{{ID: "r1", Reason: "scheduled", StartedAt: clockNow().Add(-2 * time.Hour).Format(time.RFC3339), Scanned: 84, Suggested: 31, AICalls: 3, Applied: 22, Model: "ollama:qwen3"}}}
+		app.NotifyUI()
+	})
+	v.hold(1.4)
+	v.clickVisual("Papierkorb", func() {
+		app.triageRev.expanded[config.TriageActTrash] = true
+		app.NotifyUI()
+	})
+	v.hold(2.6)
+	app.triageRev.open = false
+	app.triageState.Classifications = map[string]triage.Classification{}
+	app.NotifyUI()
+	v.active.tt.Frame()
+	v.step(4)
+
 	// Scene 5: Cron-Style Calendar (Week & 24h Day Grid + Sidebar + Live Meeting)
 	v.scene(win,
 		"Kalender im Cron-Stil mit Live-Meeting-Pill",
 		"24h-Wochen- & Tagesraster, einklappbare Mini-Monat-Seitenleiste, Kalender-Filter & Google/CalDAV",
 	)
 	app.calViewMode = 1 // Week Grid
-	app.calCursor = time.Now()
+	app.calCursor = clockNow()
 	app.calMiniCursor = time.Date(app.calCursor.Year(), app.calCursor.Month(), 1, 12, 0, 0, 0, time.Local)
 	v.click("Kalender")
 	v.hold(1.8)
@@ -268,7 +317,7 @@ func sampleVideoApp(t *testing.T) (*App, chan func()) {
 		}
 	}, nil, nil, nil, nil)
 
-	now := time.Now()
+	now := clockNow()
 	today := now.Format("2006-01-02")
 	tomorrow := now.AddDate(0, 0, 1).Format("2006-01-02")
 

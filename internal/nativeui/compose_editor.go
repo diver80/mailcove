@@ -174,7 +174,7 @@ func (a *App) NotifyComposeDirty() {
 		return // e.g. the prewarmed editor page of the hidden spare compose window
 	}
 	a.composeEditorDirty = true
-	a.composeDirtyAt = time.Now()
+	a.composeDirtyAt = clockNow()
 	a.composeSyncSeq++
 	seq := a.composeSyncSeq
 	ed := a.composeEditor
@@ -298,7 +298,7 @@ func (a *App) pasteClipboardIntoCompose(inlineImage bool) {
 			})
 			return
 		}
-		tmpFile := filepath.Join(os.TempDir(), fmt.Sprintf("mailcove-clipboard-%d.png", time.Now().UnixNano()))
+		tmpFile := filepath.Join(os.TempDir(), fmt.Sprintf("mailcove-clipboard-%d.png", clockNow().UnixNano()))
 		if werr := os.WriteFile(tmpFile, imgBytes, 0o600); werr != nil {
 			a.emitUpdate(func() {
 				a.toast(a.tr("Zwischenablage-Bild nicht speicherbar: ", "Could not save clipboard image: ")+werr.Error(), "error")
@@ -319,7 +319,7 @@ func (a *App) pasteClipboardIntoCompose(inlineImage bool) {
 func newComposeCSPNonce() string {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
-		return fmt.Sprintf("mdv%d", time.Now().UnixNano())
+		return fmt.Sprintf("mdv%d", clockNow().UnixNano())
 	}
 	return base64.RawURLEncoding.EncodeToString(b[:])
 }

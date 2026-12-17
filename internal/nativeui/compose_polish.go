@@ -288,7 +288,7 @@ func (a *App) restoreComposeFromBackup(b composeDraftBackup) {
 	a.composeHasDecrypted = b.HasDecrypted
 	a.composeMD = b.Markdown // also without the editor: an HTML draft edited as Markdown (OpenComposeFromDraft)
 	a.composeEditorDirty = true
-	a.composeDirtyAt = time.Now()
+	a.composeDirtyAt = clockNow()
 	// Mark baseline distinct from current snapshot so closing asks before discarding unsent mail.
 	a.composeBaseline = "__restored__"
 	a.composeEditorGen++
@@ -437,7 +437,7 @@ func (a *App) enqueuePendingSend(req backend.ComposeRequest, nonce string, backu
 	if nonce == "" {
 		nonce = backend.NewIdempotencyKey()
 	}
-	now := time.Now()
+	now := clockNow()
 	stopCh := make(chan struct{})
 	ps := &pendingComposeSend{
 		Req:       req,
@@ -463,7 +463,7 @@ func (a *App) enqueuePendingSend(req backend.ComposeRequest, nonce string, backu
 				return
 			case <-ticker.C:
 			}
-			if done.Load() || time.Now().After(deadline.Add(10*time.Second)) {
+			if done.Load() || clockNow().After(deadline.Add(10*time.Second)) {
 				return
 			}
 			// Countdown ticks only redraw the Undo-Send label (signal); the whole view is
@@ -474,7 +474,7 @@ func (a *App) enqueuePendingSend(req backend.ComposeRequest, nonce string, backu
 					done.Store(true)
 					return
 				}
-				if !time.Now().Before(deadline) {
+				if !clockNow().Before(deadline) {
 					done.Store(true)
 					a.commitPendingSend(context.Background(), nonce)
 					a.notifyUI()
@@ -716,7 +716,7 @@ func (a *App) FlushComposeDraftOnQuit() bool {
 	}
 	a.composeAutoSaveSnap = snap
 	a.composeBaseline = snap
-	a.composeAutoSaveLast = time.Now()
+	a.composeAutoSaveLast = clockNow()
 	return true
 }
 
@@ -800,7 +800,7 @@ func (a *App) maybeAutoSaveComposeDraft() {
 	if snap == a.composeBaseline || snap == a.composeAutoSaveSnap {
 		return
 	}
-	now := time.Now()
+	now := clockNow()
 	if !a.composeDirtyAt.IsZero() && now.Sub(a.composeDirtyAt) < 4*time.Second {
 		return
 	}
@@ -820,7 +820,7 @@ func (a *App) autoSaveDraft(ctx context.Context, snapAtStart string) {
 	req := a.buildComposeReq(false)
 	req.IdempotencyKey = backend.NewIdempotencyKey()
 	a.setComposeAutoSaveStatus(true, a.composeAutoSaveSavedAt)
-	a.composeAutoSaveLast = time.Now()
+	a.composeAutoSaveLast = clockNow()
 	ed := a.composeEditor
 	usingWYSIWYG := a.composeUsingWYSIWYG() && ed != nil && ed.Widget() != nil
 	fwdMsgID := a.composeForwardMsgID
@@ -874,7 +874,7 @@ func (a *App) autoSaveDraft(ctx context.Context, snapAtStart string) {
 				a.composeDraftID = res.DraftID
 			}
 			a.composeAutoSaveSnap = snapAtStart
-			a.setComposeAutoSaveStatus(false, time.Now())
+			a.setComposeAutoSaveStatus(false, clockNow())
 			if a.composeSnapshot() == snapAtStart {
 				a.composeBaseline = snapAtStart
 			}
@@ -980,7 +980,7 @@ func (a *App) saveNewComposeTemplate(name, subject, body string) bool {
 		return false
 	}
 	tpl := config.ComposeTemplate{
-		ID:      fmt.Sprintf("tpl-%d", time.Now().UnixNano()),
+		ID:      fmt.Sprintf("tpl-%d", clockNow().UnixNano()),
 		Name:    name,
 		Subject: strings.TrimSpace(subject),
 		Body:    body,

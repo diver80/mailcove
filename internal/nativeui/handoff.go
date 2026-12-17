@@ -145,8 +145,8 @@ func conversationMarkdown(open *backend.MessageDetail, thread []triage.MessageIn
 	n := max(len(thread), 1)
 	fmt.Fprintf(&b, "# %s\n\n", subj)
 	fmt.Fprintf(&b, "%s\n", tr(
-		fmt.Sprintf("E-Mail-Unterhaltung, %d Mail(s), älteste zuerst. Exportiert aus MailCove am %s.", n, time.Now().Format("02.01.2006 15:04")),
-		fmt.Sprintf("Email conversation, %d message(s), oldest first. Exported from MailCove on %s.", n, time.Now().Format("2006-01-02 15:04"))))
+		fmt.Sprintf("E-Mail-Unterhaltung, %d Mail(s), älteste zuerst. Exportiert aus MailCove am %s.", n, clockNow().Format("02.01.2006 15:04")),
+		fmt.Sprintf("Email conversation, %d message(s), oldest first. Exported from MailCove on %s.", n, clockNow().Format("2006-01-02 15:04"))))
 
 	if len(thread) == 0 {
 		if open.Security.Encrypted {
@@ -247,7 +247,7 @@ func writeHandoffFile(md, subject string) (dir, file string, err error) {
 			}
 		}
 	}
-	dir = filepath.Join(root, time.Now().Format("20060102-150405")+"-"+slugify(subject))
+	dir = filepath.Join(root, clockNow().Format("20060102-150405")+"-"+slugify(subject))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", "", err
 	}

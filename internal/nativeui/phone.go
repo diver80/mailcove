@@ -1139,7 +1139,7 @@ func (a *App) renderPhoneBulkBar(checked []backend.MessageHeader) {
 	})
 	// Less frequent actions in a sheet, so the bar keeps fitting a phone's width.
 	var more []mobile.Action
-	nowUnix := time.Now().Unix()
+	nowUnix := clockNow().Unix()
 	anySnoozed := false
 	for _, m := range checked {
 		if m.SnoozedUntil > nowUnix {
@@ -1156,7 +1156,7 @@ func (a *App) renderPhoneBulkBar(checked []backend.MessageHeader) {
 			},
 		})
 	}
-	for _, p := range nextSnoozePresets(time.Now(), a.uiLang()) {
+	for _, p := range nextSnoozePresets(clockNow(), a.uiLang()) {
 		pr := p
 		more = append(more, mobile.Action{
 			Label: a.tr("Zurückstellen: ", "Snooze: ") + pr.Label,
@@ -1264,7 +1264,7 @@ func (a *App) renderPhoneMailRow(idx int, m backend.MessageHeader, crossFolder, 
 				if !m.Unread {
 					subTxt.Style(s.TextColor(s.Palette.TextMuted))
 				}
-				hasSnooze := m.SnoozedUntil > time.Now().Unix()
+				hasSnooze := m.SnoozedUntil > clockNow().Unix()
 				hasWaiting := a.waitingReplyIDs[m.ID]
 				hasFolder := crossFolder && m.Folder != ""
 				showSnippet := m.Snippet != "" && a.cfg.App.EffectiveListSnippets()
@@ -1398,7 +1398,7 @@ func (a *App) renderPhoneMail() {
 						}
 						ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
 							ui.Text(formatDateTimeLang(msg.Date, a.uiLang())).Style(s.FontSize(12.5), s.FontFeatures("tnum"), s.TextColor(s.Palette.TextMuted))
-							if msg.SnoozedUntil > time.Now().Unix() {
+							if msg.SnoozedUntil > clockNow().Unix() {
 								pillBadge(a.tr("Bis ", "Until ")+formatSnoozeWake(msg.SnoozedUntil, a.uiLang()), withAlpha(s.Palette.Accent, 0.14), s.Palette.Accent)
 							}
 							a.renderReaderPrivacyPill(msg)
@@ -1653,14 +1653,14 @@ func (a *App) renderPhoneMoreSheet(msg *backend.MessageDetail) {
 		}})
 	}
 	if !a.readOnly {
-		for _, p := range nextSnoozePresets(time.Now(), a.uiLang()) {
+		for _, p := range nextSnoozePresets(clockNow(), a.uiLang()) {
 			pr := p
 			actions = append(actions, mobile.Action{
 				Label: a.tr("Zurückstellen: ", "Snooze: ") + pr.Label,
 				OnTap: func() { a.snoozeMail(context.Background(), id, pr.Until) },
 			})
 		}
-		if msg.SnoozedUntil > time.Now().Unix() {
+		if msg.SnoozedUntil > clockNow().Unix() {
 			actions = append(actions, mobile.Action{
 				Label: a.tr("Zurückstellung aufheben", "Unsnooze"),
 				OnTap: func() { a.snoozeMail(context.Background(), id, time.Time{}) },

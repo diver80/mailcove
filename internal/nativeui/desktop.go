@@ -90,7 +90,7 @@ func (s *desktopShell) handleLaunchURL(rawURL string) bool {
 	if !pairing && !(len(rawURL) >= 7 && strings.EqualFold(rawURL[:7], "mailto:")) {
 		return false
 	}
-	if s.launchURLRepeated(rawURL, time.Now()) {
+	if s.launchURLRepeated(rawURL, clockNow()) {
 		return true
 	}
 	u := rawURL
@@ -382,7 +382,7 @@ func (s *desktopShell) ready(opts Options) {
 			})
 			s.flyoutWin.OnBlur(func() {
 				s.mu.Lock()
-				s.flyBlurAt = time.Now()
+				s.flyBlurAt = clockNow()
 				s.mu.Unlock()
 				s.hideFlyout()
 			})

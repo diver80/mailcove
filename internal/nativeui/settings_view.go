@@ -969,7 +969,7 @@ func (a *App) renderSettingsBody() {
 					body := strings.TrimSpace(s.newTplBody)
 					if name != "" && body != "" {
 						s.templates = append(s.templates, config.ComposeTemplate{
-							ID:      fmt.Sprintf("tpl-%d", time.Now().UnixNano()),
+							ID:      fmt.Sprintf("tpl-%d", clockNow().UnixNano()),
 							Name:    name,
 							Subject: strings.TrimSpace(s.newTplSubj),
 							Body:    body,

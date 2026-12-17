@@ -709,7 +709,7 @@ func (a *App) renderMailWorkspace() {
 								bulkSnzSig.Set(next)
 							})
 							anyCheckedSnoozed := false
-							nowUnix := time.Now().Unix()
+							nowUnix := clockNow().Unix()
 							for _, cm := range checkedMsgs {
 								if cm.SnoozedUntil > nowUnix {
 									anyCheckedSnoozed = true
@@ -792,7 +792,7 @@ func (a *App) renderMailWorkspace() {
 			crossAccount := len(a.accounts) > 1 && (a.selectedAccount == "" && !strings.HasPrefix(a.navID, "folder:") || a.searchActive() && a.effectiveSearchScope() == searchEverywhere)
 			outboundView := a.isCurrentViewOutbound()
 			showSnippet := a.cfg.App.EffectiveListSnippets()
-			nowUnix := time.Now().Unix()
+			nowUnix := clockNow().Unix()
 			listEl := ui.List(visibleIdx, func(origIdx int) string {
 				if origIdx >= 0 && origIdx < len(a.messages) {
 					return a.messages[origIdx].ID
@@ -1129,12 +1129,12 @@ func (a *App) renderMessageInspector() {
 										ui.Text("CC: "+strings.Join(msg.CC, ", ")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted)).Selectable()
 									}
 									hasPrivPill := a.readerBody.MsgID == msg.ID && (a.readerBody.TrackingPixels > 0 || a.readerBody.BlockedImages > 0)
-									if msg.Folder != "" || msg.SnoozedUntil > time.Now().Unix() || hasPrivPill {
+									if msg.Folder != "" || msg.SnoozedUntil > clockNow().Unix() || hasPrivPill {
 										ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 											if msg.Folder != "" {
 												pillBadge(msg.Folder, style.Palette.Surface, style.Palette.TextMuted)
 											}
-											if msg.SnoozedUntil > time.Now().Unix() {
+											if msg.SnoozedUntil > clockNow().Unix() {
 												pillBadge(a.tr("Bis ", "Until ")+formatSnoozeWake(msg.SnoozedUntil, a.uiLang()), withAlpha(style.Palette.Accent, 0.14), style.Palette.Accent)
 											}
 											a.renderReaderPrivacyPill(msg)
@@ -1702,7 +1702,7 @@ func (a *App) renderComposeContent(inWindow bool) {
 	title := a.ComposeWindowTitle()
 	if snap := a.composeSnapshot(); snap != a.composePrevSnap {
 		if a.composePrevSnap != "" {
-			a.composeDirtyAt = time.Now()
+			a.composeDirtyAt = clockNow()
 		}
 		a.composePrevSnap = snap
 	}
@@ -2579,7 +2579,7 @@ func (a *App) renderOutboxModal() {
 										statusLbl = a.tr("Wird gesendet…", "Sending…")
 										statusCol = style.Palette.Accent
 									}
-									if outboxScheduled(item, time.Now()) {
+									if outboxScheduled(item, clockNow()) {
 										ui.Text(a.tr("Geplant: ", "Scheduled: ")+a.formatSendAt(time.Unix(item.ScheduledAt, 0))).Style(style.FontSize(11), style.TextColor(style.Palette.Accent), style.FontWeight(style.Bold), style.NoShrink(true))
 									} else {
 										ui.Textf("%s · %dx", statusLbl, item.Attempts).Style(style.FontSize(11), style.TextColor(statusCol), style.FontWeight(style.Bold), style.NoShrink(true))
@@ -2633,7 +2633,7 @@ func (a *App) renderOutboxModal() {
 				})
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				hasAutoSendable := false
-				now := time.Now()
+				now := clockNow()
 				for _, it := range a.outboxItems {
 					if !outboxScheduled(it, now) && it.Status != mailengine.OutboxStatusOutcomeUnknown && it.Status != mailengine.OutboxStatusSending {
 						hasAutoSendable = true
