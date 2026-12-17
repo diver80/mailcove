@@ -848,7 +848,8 @@ func (a *App) renderMailWorkspace() {
 					hasSnooze := m.SnoozedUntil > nowUnix
 					hasFolder := crossFolder && m.Folder != ""
 					triageCol := a.triageColumnFor(m.ID)
-					hasTags := hasSnooze || hasFocusRead || hasWaiting || hasFolder || triageCol != ""
+					hasSuggestion := a.openSuggestion(m.ID) != nil
+					hasTags := hasSnooze || hasFocusRead || hasWaiting || hasFolder || triageCol != "" || hasSuggestion
 					row := ui.Column().Key("mail-body-"+m.ID).Style(style.Grow(1), style.MinWidth(0), style.Padding(9, 10, 9, 6), style.Gap(3)).Children(func() {
 						ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
 							if m.Unread {
@@ -928,6 +929,9 @@ func (a *App) renderMailWorkspace() {
 								}
 								if triageCol != "" {
 									miniTag(strings.ToUpper(triageCol), style.Palette.Accent, withAlpha(style.Palette.Accent, 0.14))
+								}
+								if hasSuggestion {
+									a.renderSuggestionTag(m.ID)
 								}
 							})
 						}

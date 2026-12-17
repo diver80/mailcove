@@ -172,7 +172,7 @@ func (a *App) handleJobEvent(ctx context.Context, name string, payload json.RawM
 			a.arch.err = a.errText(fmt.Errorf("%s", f.Error))
 		})
 	default:
-		return false
+		return a.handleTriageJobEvent(ctx, name, payload)
 	}
 	return true
 }

@@ -50,6 +50,8 @@ type Runner struct {
 	loadConfig func() (config.Config, error)
 	// classify is the Stage-1 model call (ai.ClassifyWithBase); tests replace it.
 	classify func(ctx context.Context, cfg config.AIConfig, m triage.MessageInput, base triage.Classification) (triage.Classification, error)
+	// suggest is a scheduled job's batch call (ai.SuggestActions); tests replace it.
+	suggest func(ctx context.Context, aiCfg config.AIConfig, p config.ProviderConfig, items []ai.SuggestInput, opts ai.SuggestOptions) ([]ai.SuggestOutput, string, error)
 
 	mu           sync.Mutex
 	scanning     bool
@@ -64,7 +66,7 @@ func New(ctx context.Context, rpc Caller, events Publisher, store *triage.Store,
 	if loadConfig == nil {
 		loadConfig = config.Load
 	}
-	return &Runner{ctx: ctx, rpc: rpc, events: events, store: store, loadConfig: loadConfig, classify: ai.ClassifyWithBase}
+	return &Runner{ctx: ctx, rpc: rpc, events: events, store: store, loadConfig: loadConfig, classify: ai.ClassifyWithBase, suggest: ai.SuggestActions}
 }
 
 func (r *Runner) publish(event string, data any) {

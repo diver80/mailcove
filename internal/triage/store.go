@@ -134,11 +134,17 @@ func (s *Store) SaveScanBatch(items []Classification, isRead map[string]bool) (S
 			} else if prev.KanbanColumn != "" && c.KanbanColumn == "" {
 				c.KanbanColumn = prev.KanbanColumn
 			}
+			// A rescan keeps the job's suggestion and the decision on it.
+			if c.Suggestion == nil && prev.Suggestion != nil {
+				c.Suggestion = prev.Suggestion
+			}
 		}
 		if c.KanbanColumn == "" {
 			c.KanbanColumn = BucketToKanban(c.Bucket, c.NeedsAttention)
 		}
-		if isRead != nil && c.KanbanColumn == "done" && isRead[c.MessageID] {
+		if isRead != nil && c.KanbanColumn == "done" && isRead[c.MessageID] && c.Suggestion == nil {
+			// (A mail with a suggestion stays, whatever was decided: else the next job run would
+			// ask the model again.)
 			delete(st.Classifications, c.MessageID)
 			continue
 		}
@@ -167,8 +173,8 @@ func pruneClassifications(st *State, limit int) {
 	}
 	sort.Slice(ids, func(i, j int) bool {
 		a, b := st.Classifications[ids[i]], st.Classifications[ids[j]]
-		aOpen := a.KanbanColumn != "done"
-		bOpen := b.KanbanColumn != "done"
+		aOpen := a.KanbanColumn != "done" || a.Suggestion.Open()
+		bOpen := b.KanbanColumn != "done" || b.Suggestion.Open()
 		if aOpen != bOpen {
 			return aOpen
 		}

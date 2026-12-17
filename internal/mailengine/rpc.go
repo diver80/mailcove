@@ -837,8 +837,8 @@ func (e *Engine) rpcMessagesBatchActions(ctx context.Context, params any) (json.
 	p := req.Action
 	archiveCreated := map[string]bool{}
 	var acts []ActivityEntry
-	batch := ""
-	if len(req.Items) > 1 {
+	batch := req.Batch
+	if batch == "" && len(req.Items) > 1 {
 		batch = randomHex(6)
 	}
 	defer func() { e.logActivity(ctx, acts...) }()
@@ -2875,6 +2875,12 @@ func (e *Engine) CallHost(ctx context.Context, method string, params any) (json.
 	switch method {
 	case "host.triage.collect":
 		return e.rpcHostTriageCollect(ctx, params)
+	case "host.triage.present":
+		return e.rpcHostTriagePresent(ctx, params)
+	case "host.triage.apply":
+		return e.rpcHostTriageApply(ctx, params)
+	case "host.triage.undo":
+		return e.rpcHostTriageUndo(ctx, params)
 	case "host.archive.candidates":
 		return e.rpcHostArchiveCandidates(ctx, params)
 	case "host.archive.raw":
@@ -3123,6 +3129,8 @@ func (e *Engine) rpcHostTriageCollect(ctx context.Context, params any) (json.Raw
 		Limit     int    `json:"limit"`
 		Days      int    `json:"days"`
 		Max       int    `json:"max"`
+		// Protections fills the fields scheduled jobs need (known sender, own thread).
+		Protections bool `json:"protections"`
 	}
 	_ = decodeParams(params, &p)
 	if p.Limit <= 0 {
@@ -3168,6 +3176,10 @@ func (e *Engine) rpcHostTriageCollect(ctx context.Context, params any) (json.Raw
 			Unread:      !m.Read,
 			Attachments: attNames,
 			Encrypted:   encrypted,
+			Flagged:     m.Flagged,
+			Invite:      m.HasICS,
+
+			HeaderMessageID: m.MessageID,
 		})
 	}
 
@@ -3222,6 +3234,9 @@ func (e *Engine) rpcHostTriageCollect(ctx context.Context, params any) (json.Raw
 	}
 	if msgs == nil {
 		msgs = []triage.MessageInput{}
+	}
+	if p.Protections {
+		e.markTriageProtections(ctx, msgs)
 	}
 	return marshalJSON(map[string]any{
 		"messages":       msgs,

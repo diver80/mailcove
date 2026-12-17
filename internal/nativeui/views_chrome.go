@@ -271,6 +271,10 @@ func (a *App) renderAppMenuButton() {
 			a.StartTriageScan(context.Background())
 			a.notifyUI()
 		})
+		m.Item(a.tr("KI-Triage: Vorschläge prüfen…", "AI triage: review suggestions…")).Disabled(!a.engineReady || !a.cfg.Features.Triage).OnClick(func() {
+			a.OpenTriageReview(context.Background())
+			a.notifyUI()
+		})
 		m.Item(a.tr("Archiv & Aufräumen…", "Archive & cleanup…")).Disabled(!a.engineReady).OnClick(func() {
 			a.OpenArchiveDialog(context.Background())
 			a.notifyUI()

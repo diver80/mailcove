@@ -568,6 +568,75 @@ func (c *Client) StartScan(ctx context.Context, accountID string) (string, error
 	return r.StartScan(strings.TrimSpace(accountID), "manual")
 }
 
+// StartTriageJob runs a scheduled triage job now ("" = the first); the run arrives as event
+// "triage.job.finished".
+func (c *Client) StartTriageJob(ctx context.Context, jobID string) (string, error) {
+	r, err := c.jobs()
+	if err != nil {
+		return "", err
+	}
+	return r.StartJob(strings.TrimSpace(jobID), "manual")
+}
+
+// AcceptSuggestions applies the open triage suggestions of the given mails.
+func (c *Client) AcceptSuggestions(ctx context.Context, ids []string) (triage.Run, error) {
+	r, err := c.jobs()
+	if err != nil {
+		return triage.Run{}, err
+	}
+	if err := c.errReadOnly(); err != nil {
+		return triage.Run{}, err
+	}
+	return r.AcceptSuggestions(ctx, ids)
+}
+
+// DismissSuggestions rejects the triage suggestions of the given mails.
+func (c *Client) DismissSuggestions(ctx context.Context, ids []string) error {
+	r, err := c.jobs()
+	if err != nil {
+		return err
+	}
+	return r.DismissSuggestions(ids)
+}
+
+// UndoTriageRun takes back what a triage run (or an accept) applied.
+func (c *Client) UndoTriageRun(ctx context.Context, runID string) (int, error) {
+	r, err := c.jobs()
+	if err != nil {
+		return 0, err
+	}
+	if err := c.errReadOnly(); err != nil {
+		return 0, err
+	}
+	return r.UndoRun(ctx, runID)
+}
+
+// TriageRuns returns the recent triage runs, newest first.
+func (c *Client) TriageRuns(ctx context.Context) ([]triage.Run, error) {
+	r, err := c.jobs()
+	if err != nil {
+		return nil, err
+	}
+	log, err := r.Store().LoadRuns()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]triage.Run, 0, len(log.Runs))
+	for i := len(log.Runs) - 1; i >= 0; i-- {
+		out = append(out, log.Runs[i])
+	}
+	return out, nil
+}
+
+// SuggestionPresence reports which suggested mails are still in an inbox.
+func (c *Client) SuggestionPresence(ctx context.Context, ids []string) (map[string]jobs.Presence, error) {
+	r, err := c.jobs()
+	if err != nil {
+		return nil, err
+	}
+	return r.SuggestionPresence(ctx, ids)
+}
+
 func (c *Client) ArchiveStats(ctx context.Context) (archive.ArchiveStats, error) {
 	r, err := c.jobs()
 	if err != nil {

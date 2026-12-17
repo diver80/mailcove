@@ -69,3 +69,17 @@ Any local server exposing `/v1/chat/completions` and `/v1/models` (llama-server,
 - **Provider:** `openaicompat` (300 s timeout on localhost)
 - **Endpoint:** `http://127.0.0.1:<port>/v1`
 - **API Key:** leave blank for localhost
+
+## Scheduled AI Triage: Prefer a Local Model
+
+The scheduled AI triage (Settings → AI & Sync → **Scheduled AI triage**) sends batches of 25 mails (sender, subject, a 400-character snippet) to the chosen provider several times a day. That is the feature where a local model pays off most: no mail content leaves your machine and there is no token bill. The settings section shows whether the job runs locally (`✓`) or on a cloud service (`⚠`).
+
+Recommended start:
+
+- **Provider:** the local MTPLX/Ollama/llama.cpp backend from above.
+- **Schedule:** 3× daily (`0 7,12,17 * * *`).
+- **Autonomy:** *Label & mark as read* — star, to-do and mark-as-read run automatically; archive, snooze and trash wait for the review dialog.
+- **Minimum confidence:** 90 %.
+- **Autonomous until:** your last day off; afterwards the job only suggests again.
+
+Cloud providers work too, but need an explicit, lasting consent per provider. Encrypted mail never reaches any provider.

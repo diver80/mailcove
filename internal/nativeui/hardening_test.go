@@ -133,6 +133,29 @@ func (r *countingRPC) CallHost(_ context.Context, method string, params any) (js
 	switch method {
 	case "host.triage.collect":
 		return json.RawMessage(`{"messages":[{"id":"m1","threadId":"m1@acme.de","accountId":"acc1","subject":"Angebot Q4","from":"Alice <alice@acme.de>","unread":true},{"id":"m9","threadId":"m9@acme.de","accountId":"acc1","subject":"Vertrag","from":"Bob <bob@acme.de>","encrypted":true,"unread":true}],"scannedFolders":1}`), nil
+	case "host.triage.present":
+		// Every suggested mail is still in the inbox, unread.
+		out := map[string]any{}
+		ids, _ := p["ids"].([]any)
+		for _, id := range ids {
+			out[fmt.Sprint(id)] = map[string]any{"inInbox": true, "unread": true}
+		}
+		return json.Marshal(map[string]any{"present": out})
+	case "host.triage.apply":
+		var res []map[string]any
+		items, _ := p["items"].([]any)
+		for _, it := range items {
+			m, _ := it.(map[string]any)
+			res = append(res, map[string]any{"id": m["id"], "action": m["action"], "ok": true, "accountId": "acc1", "messageId": fmt.Sprint(m["id"], "@x"), "fromFolder": "INBOX", "toFolder": "Trash", "wasUnread": true})
+		}
+		return json.Marshal(map[string]any{"results": res})
+	case "host.triage.undo":
+		items, _ := p["items"].([]any)
+		out := make([]bool, len(items))
+		for i := range out {
+			out[i] = true
+		}
+		return json.Marshal(map[string]any{"undone": out})
 	case "host.archive.candidates":
 		return json.RawMessage(`{"candidates":[{"messageId":"old1","headerMessageId":"old1@x","accountId":"acc1","accountName":"Work","folderId":"f1","folderPath":"INBOX","subject":"Alte Rechnung","from":"a@b.de","date":"2024-02-03T10:00:00Z","size":2048}],"totalMatched":1,"scannedFolders":1}`), nil
 	}

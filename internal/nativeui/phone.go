@@ -647,6 +647,19 @@ func (a *App) renderPhoneMailboxes() {
 							}
 						})
 					}
+					bRev := ui.ButtonBase().Key("ph-tool-triage-rev").Style(s.Width(s.Fill), s.Padding(10, 16)).Label(a.tr("KI-Triage: Vorschläge", "AI triage: suggestions"))
+					bRev.Children(func() {
+						ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+							ui.Icon(iconSparkles).Style(s.Width(18), s.Height(18), s.TextColor(s.Palette.Accent))
+							ui.Text(a.tr("KI-Triage: Vorschläge…", "AI triage: suggestions…")).Style(s.FontSize(14.5))
+						})
+					})
+					bRev.OnClick(func() {
+						if a.engineReady {
+							a.OpenTriageReview(context.Background())
+							a.notifyUI()
+						}
+					})
 					bArch := ui.ButtonBase().Key("ph-tool-arch").Style(s.Width(s.Fill), s.Padding(10, 16)).Label(a.tr("Archiv & Aufräumen", "Archive & cleanup"))
 					bArch.Children(func() {
 						ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
@@ -1255,7 +1268,8 @@ func (a *App) renderPhoneMailRow(idx int, m backend.MessageHeader, crossFolder, 
 				hasWaiting := a.waitingReplyIDs[m.ID]
 				hasFolder := crossFolder && m.Folder != ""
 				showSnippet := m.Snippet != "" && a.cfg.App.EffectiveListSnippets()
-				if showSnippet || hasSnooze || hasWaiting || hasFolder {
+				hasSuggestion := a.openSuggestion(m.ID) != nil
+				if showSnippet || hasSnooze || hasWaiting || hasFolder || hasSuggestion {
 					ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
 						if showSnippet {
 							ui.Text(m.Snippet).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
@@ -1270,6 +1284,9 @@ func (a *App) renderPhoneMailRow(idx int, m backend.MessageHeader, crossFolder, 
 						}
 						if hasFolder {
 							miniTag(m.Folder, s.Palette.TextMuted, withAlpha(s.Palette.TextMuted, 0.12))
+						}
+						if hasSuggestion {
+							a.renderSuggestionTag(m.ID)
 						}
 					})
 				}

@@ -299,7 +299,10 @@ func TestAIGateConsentAndSetup(t *testing.T) {
 	if !tt.HasText("Anthropic (Claude API)") {
 		t.Fatalf("the sheet must name the service: %v", tt.Texts())
 	}
-	mustClick(t, tt, "Erlauben")
+	if !tt.HasText("Nur dieses Mal") || !tt.HasText("Abbrechen") {
+		t.Fatalf("the sheet offers once / cancel: %v", tt.Texts())
+	}
+	mustClick(t, tt, "Immer erlauben")
 	if ran != 1 {
 		t.Fatalf("allowing must run the action once, ran %d", ran)
 	}

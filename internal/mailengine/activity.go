@@ -38,6 +38,9 @@ const (
 	ActivityByRule = "rule"
 	ActivityByMCP  = "mcp"
 	ActivityByAuto = "auto"
+	// ActivityByTriage marks actions of a scheduled triage job, and suggestions the user accepted
+	// from its review list; SourceName is the job's name and Batch the run.
+	ActivityByTriage = "triage"
 )
 
 // ActivityEntry is one line of the activity log.
@@ -61,6 +64,7 @@ type ActivityEntry struct {
 // ActivityQuery selects log entries, newest first.
 type ActivityQuery struct {
 	Kinds  []string // empty: all
+	Source string   // only entries of this source (ActivityBy…); empty: all
 	Search string   // in subject and peer
 	Before int64    // ID to page from; 0: newest
 	Limit  int
@@ -183,6 +187,10 @@ func (e *Engine) ListActivity(ctx context.Context, q ActivityQuery) ([]ActivityE
 		for _, k := range q.Kinds {
 			args = append(args, k)
 		}
+	}
+	if src := strings.TrimSpace(q.Source); src != "" {
+		sql += ` AND source = ?`
+		args = append(args, src)
 	}
 	if s := strings.TrimSpace(q.Search); s != "" {
 		sql += ` AND (subject LIKE ? OR peer LIKE ? OR source_name LIKE ?)`

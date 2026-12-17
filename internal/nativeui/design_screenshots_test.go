@@ -12,6 +12,7 @@ import (
 
 	"github.com/diver80/mailcove/internal/backend"
 	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/jobs"
 	"github.com/diver80/mailcove/internal/mailengine"
 	"github.com/diver80/mailcove/internal/triage"
 )
@@ -184,6 +185,40 @@ func TestCaptureDesignReviewScreenshots(t *testing.T) {
 		app.phoneRouter().Push(phoneRouteMail)
 		app.phoneRouter().Push(phoneRouteAssistant)
 	})
+
+	// 13. Scheduled AI triage: the review dialog over the mail list (Dark)
+	appTri := designReviewApp(t, "diver")
+	appTri.showCopilot = false
+	appTri.cfg.Features.Triage = true
+	// Public docs screenshot: demo account names only.
+	for i := range appTri.folders {
+		appTri.folders[i].AccountName = map[string]string{"acc1": "work@example.com", "acc2": "privat@example.org"}[appTri.folders[i].AccountID]
+	}
+	appTri.accounts = []backend.Account{{ID: "acc1", Name: "work@example.com", Type: "imap"}, {ID: "acc2", Name: "privat@example.org", Type: "imap"}}
+	appTri.cfg.Mailbox.TriageJobs = []config.TriageJob{config.DefaultTriageJob()}
+	sug := func(id, from, subj, action, reason, protected string, conf float64) triage.Classification {
+		return triage.Classification{MessageID: id, ThreadID: id + "@demo", AccountID: "acc1", From: from, Subject: subj, Date: time.Now().Format(time.RFC3339),
+			Suggestion: &triage.Suggestion{Action: action, Confidence: conf, Reason: reason, Protected: protected, Decision: triage.DecisionPending}}
+	}
+	demo := []triage.Classification{
+		sug("d1", "Mega Deals <deals@shop.example>", "Nur heute: 50 % auf alles", config.TriageActTrash, "Werbung, abgelaufenes Angebot", "", 0.98),
+		sug("d2", "Reisen GmbH <news@travel.example>", "Last-Minute-Angebote im Januar", config.TriageActTrash, "Newsletter-Werbung", "", 0.93),
+		sug("d3", "CI <builds@ci.example>", "Build #4711 erfolgreich", config.TriageActRead, "Automatische Erfolgsmeldung", "", 0.96),
+		sug("d4", "Jira <jira@tracker.example>", "[OPS-311] Status: Erledigt", config.TriageActArchive, "Ticket abgeschlossen", "", 0.91),
+		sug("d5", "Alice Meyer <alice.meyer@acme.example>", "Budget-Freigabe Q1", config.TriageActStar, "Entscheidung nötig", "contact", 0.88),
+		sug("d6", "Buchhaltung <billing@vendor.example>", "Rechnung 2026-1204", config.TriageActTodo, "Zahlung bis 15.01.", "", 0.86),
+	}
+	appTri.triageState = triage.State{Classifications: map[string]triage.Classification{}}
+	present := map[string]jobs.Presence{}
+	for _, c := range demo {
+		appTri.triageState.Classifications[c.MessageID] = c
+		present[c.MessageID] = jobs.Presence{InInbox: true, Unread: true}
+	}
+	appTri.triageRev = triageReviewUI{open: true, present: present, expanded: map[string]bool{config.TriageActTrash: true}, unchecked: map[string]bool{},
+		runs: []triage.Run{{ID: "r1", Reason: "scheduled", StartedAt: time.Now().Add(-2 * time.Hour).Format(time.RFC3339), Scanned: 84, Suggested: 31, AICalls: 3, Applied: 22, Model: "ollama:qwen3"}}}
+	ttTri := ui.NewTester(appTri.RenderMain, 1360, 860)
+	ttTri.SetScale(1.5)
+	savePNG("13_triage_review_dark.png", ttTri)
 }
 
 func designReviewApp(t *testing.T, preset string) *App {

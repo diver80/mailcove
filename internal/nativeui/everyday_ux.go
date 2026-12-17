@@ -25,6 +25,11 @@ type uxState struct {
 	consentOpen    bool
 	consentBackend string
 	consentRetry   func()
+	// consentPersist: only a lasting OK helps (background use such as triage jobs), so the dialog
+	// offers no "just this once".
+	consentPersist bool
+	// sessionConsents are the backends allowed "just this once" until the app quits.
+	sessionConsents map[string]bool
 	// Setup hint when the AI is off or its backend cannot run (CLI missing, no API key …).
 	aiSetupOpen    bool
 	aiSetupCode    string
@@ -78,13 +83,7 @@ func (a *App) aiBackendReady(backendName string) (bool, string) {
 // aiConsentGiven reports whether mail content may go to backendName: local backends need no
 // consent, cloud ones need the user's one-time OK (config ai.cloudConsentProviders).
 func aiConsentGiven(aiCfg config.AIConfig, backendName string) bool {
-	if strings.TrimSpace(backendName) == "" {
-		backendName = aiCfg.Agent.Backend
-	}
-	if ai.IsLocalBackend(aiCfg, backendName) {
-		return true
-	}
-	return slices.Contains(aiCfg.CloudConsentProviders, ai.CanonicalBackend(backendName))
+	return ai.ConsentGiven(aiCfg, backendName)
 }
 
 // aiGate runs before an AI action the user triggered. It returns true when the action may run
@@ -103,13 +102,31 @@ func (a *App) aiGate(backendName string, retry func()) bool {
 		ux.aiSetupOpen, ux.aiSetupCode, ux.aiSetupBackend = true, code, backendName
 		return false
 	}
-	if aiConsentGiven(a.cfg.AI, backendName) {
+	if aiConsentGiven(a.cfg.AI, backendName) || ux.sessionConsents[ai.CanonicalBackend(backendName)] {
 		return true
 	}
 	ux.consentOpen = true
 	ux.consentBackend = ai.CanonicalBackend(backendName)
 	ux.consentRetry = retry
+	ux.consentPersist = false
 	return false
+}
+
+// allowAIOnce lets the pending action use the backend until the app quits, without storing consent.
+func (a *App) allowAIOnce() {
+	ux := &a.direct.ux
+	name, retry := ux.consentBackend, ux.consentRetry
+	ux.consentOpen, ux.consentBackend, ux.consentRetry = false, "", nil
+	if name == "" {
+		return
+	}
+	if ux.sessionConsents == nil {
+		ux.sessionConsents = map[string]bool{}
+	}
+	ux.sessionConsents[name] = true
+	if retry != nil {
+		retry()
+	}
 }
 
 // grantAIConsent stores the consent for backendName and runs the pending action.
@@ -188,9 +205,16 @@ func (a *App) renderAIConsentDialog() {
 				"For this feature MailCove sends the content of the selected email(s) – sender, subject and text – to %s. The provider's privacy terms apply there.", service)).
 				Style(style.FontSize(13), style.TextColor(style.Palette.Text))
 			ui.Text(a.tr(
-				"Verschlüsselte Mails werden nie gesendet. Lokale KI (z. B. Ollama) braucht keine Zustimmung. Du kannst die Zustimmung jederzeit unter Einstellungen → KI & Sync zurückziehen.",
-				"Encrypted emails are never sent. Local AI (e.g. Ollama) needs no consent. You can withdraw this consent any time under Settings → AI & Sync.")).
+				"Verschlüsselte Mails werden nie gesendet. Lokale KI (z. B. Ollama) braucht keine Zustimmung.",
+				"Encrypted emails are never sent. Local AI (e.g. Ollama) needs no consent.")).
 				Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			hint := a.tr("„Immer erlauben“ gilt einmal pro Anbieter und lässt sich unter Einstellungen → KI & Sync widerrufen.",
+				"“Always allow” is asked once per provider and can be withdrawn under Settings → AI & Sync.")
+			if ux.consentPersist {
+				hint = a.tr("Geplante KI-Triage läuft ohne dich im Hintergrund, deshalb braucht sie eine dauerhafte Zustimmung. Widerrufbar unter Einstellungen → KI & Sync.",
+					"Scheduled AI triage runs in the background without you, so it needs lasting consent. You can withdraw it under Settings → AI & Sync.")
+			}
+			ui.Text(hint).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
 				ui.Button(a.tr("Anderen Anbieter wählen…", "Choose another provider…")).Key("ai-consent-other").OnClick(func() {
 					ux.consentOpen, ux.consentRetry = false, nil
@@ -198,11 +222,17 @@ func (a *App) renderAIConsentDialog() {
 					a.notifyUI()
 				})
 				ui.Spacer()
-				ui.Button(a.tr("Nicht jetzt", "Not now")).Key("ai-consent-no").OnClick(func() {
+				ui.Button(a.tr("Abbrechen", "Cancel")).Key("ai-consent-no").OnClick(func() {
 					ux.consentOpen, ux.consentRetry = false, nil
 					a.notifyUI()
 				})
-				ui.PrimaryButton(a.tr("Erlauben", "Allow")).Key("ai-consent-yes").OnClick(func() {
+				if !ux.consentPersist {
+					ui.Button(a.tr("Nur dieses Mal", "Just this once")).Key("ai-consent-once").OnClick(func() {
+						a.allowAIOnce()
+						a.notifyUI()
+					})
+				}
+				ui.PrimaryButton(a.tr("Immer erlauben", "Always allow")).Key("ai-consent-yes").OnClick(func() {
 					a.grantAIConsent()
 					a.notifyUI()
 				})
@@ -423,6 +453,7 @@ func settingsFingerprint(s *settingsUI) string {
 	fmt.Fprintf(&b, "%v|%v|%d|%v|%v|", s.linkPreviewEnabled, s.linkPreviewAutoLoad, s.linkPreviewLayout, s.linkPreviewRules, s.allowedImageSenders)
 	fmt.Fprintf(&b, "%s|%s|%s|%v|%s|%s|%s|%s|%v|%s|", s.agentBackend, strings.TrimSpace(s.agentModel), strings.TrimSpace(s.agentEndpoint),
 		s.classifyAI, s.clfBackend, strings.TrimSpace(s.clfModel), strings.TrimSpace(s.clfEndpoint), strings.TrimSpace(s.maxCalls), s.allowCLI, strings.TrimSpace(s.customInstructions))
+	fmt.Fprintf(&b, "%s|", s.job.fingerprint())
 	fmt.Fprintf(&b, "%v|%s|%s|%v|%s|", s.scanOnNewMail, strings.TrimSpace(s.scanLimit), strings.TrimSpace(s.scanDays), s.triageAccounts, strings.TrimSpace(s.archiveDir))
 	fmt.Fprintf(&b, "%v|%v|%v|%v|", s.assistantOn, s.triageOn, s.readOnlyOn, s.cloudConsents)
 	for _, k := range s.keys {
@@ -574,6 +605,7 @@ func (a *App) accountsNeedingPasswordCount() int {
 // password and (desktop) the first failing account with a plain-language reason. Phones show the
 // sync error in their own bar (phone.go).
 func (a *App) renderAccountBanners(phone bool) {
+	a.renderTriageBanner(phone)
 	if !a.isDirectMode() {
 		return
 	}
@@ -650,4 +682,5 @@ func (a *App) renderEverydayDialogs() {
 	a.renderSettingsCloseConfirm()
 	a.renderAISetupDialog()
 	a.renderAIConsentDialog()
+	a.renderTriageReviewDialog()
 }
