@@ -32,8 +32,30 @@ type triageReviewUI struct {
 	expanded  map[string]bool // action groups shown mail by mail
 	unchecked map[string]bool // mails left out of "accept"
 	busy      bool
-	running   bool // a job run started from here
+	running   bool // a job run is under way
+	progress  triageJobProgress
 	err       string
+}
+
+// triageJobProgress is the last "triage.job.progress" of the running job; zero while it reads the
+// inboxes.
+type triageJobProgress struct {
+	Scanned int  `json:"scanned"`
+	Done    int  `json:"done"`
+	Total   int  `json:"total"`
+	Known   bool `json:"-"`
+}
+
+// triageProgressText says what the running job is doing.
+func (a *App) triageProgressText() string {
+	p := a.triageRev.progress
+	switch {
+	case !p.Known:
+		return a.tr("Liest die Posteingänge…", "Reading the inboxes…")
+	case p.Total == 0 || p.Done >= p.Total:
+		return a.trf("%d Mails gelesen · werte aus…", "%d emails read · wrapping up…", p.Scanned)
+	}
+	return a.trf("%d Mails gelesen · KI prüft %d von %d…", "%d emails read · AI checking %d of %d…", p.Scanned, p.Done, p.Total)
 }
 
 // suggestionOrder is the order of the dialog's groups: what clears the inbox first.
@@ -366,7 +388,7 @@ func (a *App) StartTriageJobNow(ctx context.Context) {
 		a.toast(a.errText(err), "error")
 		return
 	}
-	a.triageRev.running = true
+	a.triageRev.running, a.triageRev.progress = true, triageJobProgress{}
 	go func() {
 		c, cancel := context.WithTimeout(ctx, 15*time.Second)
 		_, err := bc.StartTriageJob(c, job.ID)
@@ -386,7 +408,16 @@ func (a *App) StartTriageJobNow(ctx context.Context) {
 func (a *App) handleTriageJobEvent(ctx context.Context, name string, payload json.RawMessage) bool {
 	switch name {
 	case "triage.job.started":
-		a.emitUpdate(func() { a.triageRev.running = true })
+		a.emitUpdate(func() { a.triageRev.running, a.triageRev.progress = true, triageJobProgress{} })
+	case "triage.job.progress":
+		var p triageJobProgress
+		_ = json.Unmarshal(payload, &p)
+		p.Known = true
+		a.emitUpdate(func() {
+			if a.triageRev.running {
+				a.triageRev.progress = p
+			}
+		})
 	case "triage.job.finished":
 		var run triage.Run
 		_ = json.Unmarshal(payload, &run)
@@ -470,12 +501,22 @@ func (a *App) renderTriageReviewDialog() {
 			if total > 0 {
 				sub = a.trf("%d offene Vorschläge", "%d open suggestions", total)
 			}
+			if tr.running {
+				sub = a.triageProgressText()
+			}
 			a.modalHeader("triage-review-x", iconSparkles, a.tr("KI-Triage", "AI triage"), sub, func() {
 				if tr.running || tr.loading || tr.busy {
 					ui.Spinner()
 				}
 				if len(a.cfg.Mailbox.TriageJobs) > 0 {
-					b := iconLabelBtn("triage-run-now", iconRefresh, a.tr("Jetzt prüfen", "Check now"), false, a.tr("Posteingänge jetzt durchgehen", "Go through the inboxes now"))
+					label := a.tr("Jetzt prüfen", "Check now")
+					if tr.running {
+						label = a.tr("Läuft…", "Running…")
+					}
+					b := iconLabelBtn("triage-run-now", iconRefresh, label, false, a.tr("Posteingänge jetzt durchgehen", "Go through the inboxes now"))
+					if tr.running {
+						b.Disabled(true)
+					}
 					b.OnClick(func() {
 						if !tr.running {
 							a.StartTriageJobNow(context.Background())
@@ -495,6 +536,10 @@ func (a *App) renderTriageReviewDialog() {
 				ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
 					if total == 0 && !tr.loading {
 						msg := a.tr("Alles erledigt – neue Vorschläge erscheinen nach dem nächsten Lauf.", "All done – new suggestions appear after the next run.")
+						if tr.running {
+							msg = a.tr("Die KI-Triage läuft. Die Vorschläge erscheinen hier, sobald sie fertig ist – je nach Anzahl der Mails und KI kann das ein paar Minuten dauern. Du kannst den Dialog solange schließen.",
+								"AI triage is running. Suggestions appear here once it is done – depending on the number of emails and the AI this can take a few minutes. You can close this dialog meanwhile.")
+						}
 						if len(a.cfg.Mailbox.TriageJobs) == 0 {
 							msg = a.tr("Richte die geplante KI-Triage unter Einstellungen → KI & Sync ein.", "Set up the scheduled AI triage under Settings → AI & Sync.")
 						}

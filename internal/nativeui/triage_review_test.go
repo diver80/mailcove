@@ -241,3 +241,33 @@ func TestTriageSettingsCheckNow(t *testing.T) {
 		t.Fatalf("settings open=%v review open=%v", app.settings.open, app.triageRev.open)
 	}
 }
+
+// While a run is under way the dialog says so, with its progress, instead of “all done”.
+func TestTriageReviewShowsRunningJob(t *testing.T) {
+	app := newParityApp(t, nil, func(cfg *config.Config) {
+		cfg.Mailbox.TriageJobs = []config.TriageJob{config.DefaultTriageJob()}
+	})
+	app.triageRev.open = true
+	app.triageRev.expanded = map[string]bool{}
+	ctx := context.Background()
+	app.handleTriageJobEvent(ctx, "triage.job.started", nil)
+	app.waitFor(t, "started", func() bool { return app.triageRev.running })
+	app.NotifyUI()
+	tt := ui.NewTester(app.RenderMain, 1380, 860)
+	tt.Frame()
+	if tt.HasText("Alles erledigt – neue Vorschläge erscheinen nach dem nächsten Lauf.") || !tt.HasText("Liest die Posteingänge…") || !tt.HasText("Läuft…") {
+		t.Fatalf("running dialog: %v", tt.Texts())
+	}
+	app.handleTriageJobEvent(ctx, "triage.job.progress", []byte(`{"runId":"r1","scanned":80,"done":25,"total":60}`))
+	app.waitFor(t, "progress", func() bool { return app.triageRev.progress.Known })
+	tt.Frame()
+	if !tt.HasText("80 Mails gelesen · KI prüft 25 von 60…") {
+		t.Fatalf("progress: %v", tt.Texts())
+	}
+	app.handleTriageJobEvent(ctx, "triage.job.finished", []byte(`{"id":"r1","reason":"manual","scanned":80}`))
+	app.waitFor(t, "finished", func() bool { return !app.triageRev.running })
+	tt.Frame()
+	if app.triageRev.running || !tt.HasText("Jetzt prüfen") {
+		t.Fatalf("finished: running=%v %v", app.triageRev.running, tt.Texts())
+	}
+}
