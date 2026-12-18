@@ -76,19 +76,54 @@ func (a *App) triageViewTitle(action string) string {
 	return a.tr("KI: ", "AI: ") + a.suggestionLabel(action)
 }
 
-// renderTriageSidebarItems are the AI triage views indented under Focus (desktop sidebar): only
-// those with mails, and the one on screen.
+// renderTriageSidebarItems groups the AI triage views under Focus (desktop sidebar) behind a
+// collapsible "✦ AI suggestions" header so they are clearly distinct from real mailbox folders.
 func (a *App) renderTriageSidebarItems() {
 	counts := a.triageViewCounts()
-	t := currentTheme(ui.Current())
+	total := 0
+	var actions []string
 	for _, act := range suggestionOrder {
+		n := counts[act]
+		total += n
+		if n > 0 || a.navID == triageNavPrefix+act {
+			actions = append(actions, act)
+		}
+	}
+	if len(actions) == 0 {
+		return
+	}
+	t := currentTheme(ui.Current())
+	open := a.secTriageOpen
+	hdrLabel := a.tr("KI-Vorschläge", "AI suggestions")
+	hdr := ui.ButtonBase().Key("sb-triage-group").Style(
+		style.Width(style.Fill), style.Padding(t.Space(1), t.Space(2), t.Space(1), t.Space(2)+10),
+		style.Gap(5), style.Align(style.Center), style.Justify(style.Start), style.Radius(6),
+		style.Hover(style.Background(style.Palette.SurfaceHover)),
+	).Label(hdrLabel)
+	hdr.Children(func() {
+		chev := iconChevronRt
+		if open {
+			chev = iconChevronDn
+		}
+		ui.Icon(chev).Style(style.Width(11), style.Height(11), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+		ui.Icon(iconSparkles).Style(style.Width(12), style.Height(12), style.TextColor(style.Palette.Accent), style.NoShrink(true))
+		ui.Text(hdrLabel).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+		if !open && total > 0 {
+			ui.Badge(fmt.Sprintf("%d", total))
+		}
+	})
+	hdr.OnClick(func() {
+		a.secTriageOpen = !a.secTriageOpen
+		a.notifyUI()
+	})
+	if !open {
+		return
+	}
+	for _, act := range actions {
 		nav := triageNavPrefix + act
 		n := counts[act]
-		if n == 0 && a.navID != nav {
-			continue
-		}
 		item := ui.SidebarItem(nav, suggestionIcon(act), a.suggestionLabel(act))
-		item.Style(style.Padding(t.Space(1.5), t.Space(2), t.Space(1.5), t.Space(2)+18))
+		item.Style(style.Padding(t.Space(1.5), t.Space(2), t.Space(1.5), t.Space(2)+22))
 		item.Tooltip(a.tr("Mails mit diesem Vorschlag der KI-Triage", "Emails with this AI triage suggestion"))
 		item.Children(func() {
 			if n > 0 {
@@ -98,13 +133,50 @@ func (a *App) renderTriageSidebarItems() {
 	}
 }
 
-// renderPhoneTriageRows are the AI triage views indented under Focus on the phone.
+// renderPhoneTriageRows groups the AI triage views indented under Focus on the phone behind a
+// collapsible "✦ AI suggestions" row with a ≥44pt touch target.
 func (a *App) renderPhoneTriageRows() {
 	counts := a.triageViewCounts()
+	total := 0
+	var actions []string
 	for _, act := range suggestionOrder {
-		if n := counts[act]; n > 0 || a.navID == triageNavPrefix+act {
-			a.phoneBoxRow(triageNavPrefix+act, suggestionIcon(act), a.suggestionLabel(act), n, 1)
+		n := counts[act]
+		total += n
+		if n > 0 || a.navID == triageNavPrefix+act {
+			actions = append(actions, act)
 		}
+	}
+	if len(actions) == 0 {
+		return
+	}
+	open := a.secTriageOpen
+	hdrLabel := a.tr("KI-Vorschläge", "AI suggestions")
+	hdr := ui.ButtonBase().Key("ph-triage-group").Style(
+		style.Width(style.Fill), style.MinHeight(44), style.Padding(8, 14, 8, 22),
+		style.Gap(8), style.Align(style.Center), style.Justify(style.Start),
+		style.Hover(style.Background(style.Palette.SurfaceHover)),
+	).Label(hdrLabel)
+	hdr.Children(func() {
+		chev := iconChevronRt
+		if open {
+			chev = iconChevronDn
+		}
+		ui.Icon(chev).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+		ui.Icon(iconSparkles).Style(style.Width(15), style.Height(15), style.TextColor(style.Palette.Accent), style.NoShrink(true))
+		ui.Text(hdrLabel).Style(style.FontSize(13), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+		if !open && total > 0 {
+			ui.Badge(fmt.Sprintf("%d", total))
+		}
+	})
+	hdr.OnClick(func() {
+		a.secTriageOpen = !a.secTriageOpen
+		a.notifyUI()
+	})
+	if !open {
+		return
+	}
+	for _, act := range actions {
+		a.phoneBoxRow(triageNavPrefix+act, suggestionIcon(act), a.suggestionLabel(act), counts[act], 2)
 	}
 }
 

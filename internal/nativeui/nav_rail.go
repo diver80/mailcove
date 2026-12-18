@@ -9,7 +9,7 @@ import (
 )
 
 // navRailWidth is the width of the narrow icon rail on the far left of the desktop window.
-const navRailWidth = 56
+const navRailWidth = 60
 
 // renderNavRail is the desktop's narrow icon rail: Compose on top, the workspaces (Mail,
 // Calendar, Contacts, Activity) below it, and the sidebar toggle and the ☰ menu at the bottom.
@@ -34,7 +34,7 @@ func (a *App) renderNavRail() {
 		if !isMail {
 			mailBadge = a.focusCount()
 		}
-		a.navRailItem("rail-mail", iconMail, a.tr("Mail", "Mail"), mailBadge, isMail, func() {
+		a.navRailItem("rail-mail", iconMail, a.tr("Mail", "Mail"), a.tr("Mail", "Mail"), mailBadge, isMail, func() {
 			target := a.lastMailNavID
 			if target == "" || !isMailNav(target) {
 				target = "focus"
@@ -43,49 +43,42 @@ func (a *App) renderNavRail() {
 			a.LoadMessages(context.Background())
 		})
 		if isMail && a.sidebarHidden() {
-			// With the folder sidebar folded away, the smart boxes stay one click away.
-			ui.Box().Style(s.Width(20), s.Height(1), s.Background(s.Palette.Border), s.Margin(2, 0))
-			for _, box := range []struct {
-				id    string
-				icon  *ui.SVG
-				label string
-				count int
-			}{
-				{"focus", iconFocus, a.tr("Fokus", "Focus"), a.focusCount()},
-				// Everything recent, unfiltered: where a mail Focus let slip through turns up.
-				{"recent", iconMails, a.tr("Aktuelle Mails", "Recent Mail"), 0},
-				{"action", iconBolt, a.tr("Action / Warten", "Action / Waiting"), a.actionWaitingCount()},
-				{"snoozed", iconClock, a.tr("Zurückgestellt", "Snoozed"), a.snoozedCount},
-			} {
-				a.navRailItem("rail-box-"+box.id, box.icon, box.label, box.count, a.navID == box.id && !a.searchActive(), func() {
-					a.openNavEntry(box.id)
-				})
-				if box.id == "focus" {
-					counts := a.triageViewCounts()
-					for _, act := range suggestionOrder {
-						nav := triageNavPrefix + act
-						n := counts[act]
-						if n == 0 && a.navID != nav {
-							continue
-						}
-						target := nav
-						a.navRailItem("rail-box-"+target, suggestionIcon(act), a.triageViewTitle(act), n, a.navID == target && !a.searchActive(), func() {
-							a.openNavEntry(target)
-						})
+			// With the folder sidebar folded away, group the smart boxes visually into one pill.
+			ui.Column().Key("rail-smart-group").Style(
+				s.Padding(3, 2), s.Gap(2), s.Radius(10), s.Align(s.Center),
+				s.Background(withAlpha(s.Palette.Text, 0.04)),
+			).Children(func() {
+				for _, box := range []struct {
+					id    string
+					icon  *ui.SVG
+					short string
+					label string
+					count int
+				}{
+					{"focus", iconFocus, a.tr("Fokus", "Focus"), a.tr("Fokus", "Focus"), a.focusCount()},
+					// Everything recent, unfiltered: where a mail Focus let slip through turns up.
+					{"recent", iconMails, a.tr("Neu", "Recent"), a.tr("Aktuelle Mails", "Recent Mail"), 0},
+					{"action", iconBolt, "Action", a.tr("Action / Warten", "Action / Waiting"), a.actionWaitingCount()},
+					{"snoozed", iconClock, a.tr("Später", "Snooze"), a.tr("Zurückgestellt", "Snoozed"), a.snoozedCount},
+				} {
+					a.navRailItem("rail-box-"+box.id, box.icon, box.short, box.label, box.count, a.navID == box.id && !a.searchActive(), func() {
+						a.openNavEntry(box.id)
+					})
+					if box.id == "focus" {
+						a.renderNavRailTriageGroup()
 					}
 				}
-			}
-			ui.Box().Style(s.Width(20), s.Height(1), s.Background(s.Palette.Border), s.Margin(2, 0))
+			})
 		}
-		a.navRailItem("rail-cal", iconCal, a.tr("Kalender", "Calendar"), len(a.todayEvents()), a.navID == "calendar", func() {
+		a.navRailItem("rail-cal", iconCal, a.tr("Kalender", "Calendar"), a.tr("Kalender", "Calendar"), len(a.todayEvents()), a.navID == "calendar", func() {
 			a.setNav("calendar")
 		})
 		if a.isDirectMode() {
-			a.navRailItem("rail-contacts", iconUsers, a.tr("Kontakte", "Contacts"), 0, a.navID == "contacts", func() {
+			a.navRailItem("rail-contacts", iconUsers, a.tr("Kontakte", "Contacts"), a.tr("Kontakte", "Contacts"), 0, a.navID == "contacts", func() {
 				a.setNav("contacts")
 				a.LoadContacts(context.Background())
 			})
-			a.navRailItem("rail-activity", iconActivity, a.tr("Aktivität", "Activity"), 0, a.navID == "activity", func() {
+			a.navRailItem("rail-activity", iconActivity, a.tr("Aktivität", "Activity"), a.tr("Aktivität", "Activity"), 0, a.navID == "activity", func() {
 				a.setNav("activity")
 				a.LoadActivity(context.Background(), false)
 			})
@@ -108,10 +101,10 @@ func (a *App) renderNavRail() {
 	})
 }
 
-// railButton is the rail's plain 40×40 icon button: no border, a soft hover, and an accent
+// railButton is the rail's plain 48×44 icon button: no border, a soft hover, and an accent
 // tint while active.
 func (a *App) railButton(key, label string, active bool) ui.Element {
-	attrs := []s.Attr{s.Width(40), s.Height(40), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.TextColor(s.Palette.TextMuted),
+	attrs := []s.Attr{s.Width(48), s.Height(42), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.TextColor(s.Palette.TextMuted),
 		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text))}
 	if active {
 		attrs = append(attrs, s.Background(withAlpha(s.Palette.Accent, 0.16)), s.TextColor(s.Palette.Accent))
@@ -119,30 +112,97 @@ func (a *App) railButton(key, label string, active bool) ui.Element {
 	return ui.ButtonBase().Key(key).Style(attrs...).Label(label).Tooltip(label)
 }
 
+func renderRailIconLabel(icon *ui.SVG, short string) {
+	ui.Column().Style(s.Align(s.Center), s.Justify(s.Center), s.Gap(2), s.Width(s.Fill)).Children(func() {
+		ui.Icon(icon).Style(s.Width(17), s.Height(17))
+		if short != "" {
+			ui.Text(short).Style(s.FontSize(9), s.SingleLine(true), s.TextAlign(s.Center), s.Width(s.Fill), s.Padding(0, 1))
+		}
+	})
+}
+
 // navRailItem is one workspace entry of the rail, with an accent bar on its left edge while
-// active and a small count badge in its corner.
-func (a *App) navRailItem(key string, icon *ui.SVG, label string, badge int, active bool, onClick func()) {
+// active, a compact caption underneath, and a small count badge in its corner.
+func (a *App) navRailItem(key string, icon *ui.SVG, short, label string, badge int, active bool, onClick func()) {
 	b := a.railButton(key, label, active)
 	b.Children(func() {
 		if active {
-			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(10), s.Bottom(10), s.Width(2), s.Radius(1), s.Background(s.Palette.Accent))
+			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(9), s.Bottom(9), s.Width(2), s.Radius(1), s.Background(s.Palette.Accent))
 		}
-		ui.Icon(icon).Style(s.Width(19), s.Height(19))
-		if badge > 0 {
-			txt := fmt.Sprintf("%d", badge)
-			if badge > 99 {
-				txt = "99+"
-			}
-			ui.Text(txt).Style(s.Position(s.Absolute), s.Top(2), s.Right(1), s.MinWidth(15), s.Padding(0, 4), s.Radius(999),
-				s.FontSize(9.5), s.FontWeight(s.Bold), s.TextAlign(s.Center), s.SingleLine(true),
-				s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText))
-		}
+		renderRailIconLabel(icon, short)
+		renderRailBadge(badge)
 	})
 	b.OnClick(func() {
 		if !active && onClick != nil {
 			onClick()
 		}
 		a.notifyUI()
+	})
+}
+
+func renderRailBadge(badge int) {
+	if badge <= 0 {
+		return
+	}
+	txt := fmt.Sprintf("%d", badge)
+	if badge > 99 {
+		txt = "99+"
+	}
+	ui.Text(txt).Style(s.Position(s.Absolute), s.Top(2), s.Right(1), s.MinWidth(15), s.Padding(0, 4), s.Radius(999),
+		s.FontSize(9.5), s.FontWeight(s.Bold), s.TextAlign(s.Center), s.SingleLine(true),
+		s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText))
+}
+
+// renderNavRailTriageGroup collapses all virtual AI triage folders into a single ✦ menu button in
+// the narrow rail (with total count badge), avoiding unlabeled duplicate icons like clock/bolt.
+func (a *App) renderNavRailTriageGroup() {
+	if !a.cfg.Features.Triage {
+		return
+	}
+	counts := a.triageViewCounts()
+	activeAct, inTriage := triageNavAction(a.navID)
+	active := inTriage && !a.searchActive()
+	total := 0
+	var actions []string
+	for _, act := range suggestionOrder {
+		n := counts[act]
+		total += n
+		if n > 0 || (inTriage && activeAct == act) {
+			actions = append(actions, act)
+		}
+	}
+	if len(actions) == 0 {
+		return
+	}
+	tip := a.tr("KI-Triage", "AI triage")
+	if active {
+		tip = a.triageViewTitle(activeAct)
+	}
+	btn := a.railButton("rail-box-triage", tip, active)
+	btn.Children(func() {
+		if active {
+			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(9), s.Bottom(9), s.Width(2), s.Radius(1), s.Background(s.Palette.Accent))
+		}
+		renderRailIconLabel(iconSparkles, a.tr("KI", "AI"))
+		renderRailBadge(total)
+	})
+	btn.PopoverMenuButton(func(m *ui.Menu) {
+		for _, act := range actions {
+			target := triageNavPrefix + act
+			label := a.suggestionLabel(act)
+			if n := counts[act]; n > 0 {
+				label = fmt.Sprintf("%s (%d)", label, n)
+			}
+			m.Item(label).Radio(active && activeAct == act).OnClick(func() {
+				a.openNavEntry(target)
+				a.notifyUI()
+			})
+		}
+		m.Separator()
+		m.Item(a.tr("Übersicht & Verlauf…", "Overview & history…")).OnClick(func() {
+			a.OpenTriageReview(context.Background())
+			a.notifyUI()
+		})
 	})
 }
 

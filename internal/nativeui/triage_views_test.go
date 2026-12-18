@@ -243,3 +243,49 @@ func TestTriageReviewFixes(t *testing.T) {
 		t.Fatalf("english summary = %q", got)
 	}
 }
+
+func TestNavRailGroupsAITriageIcons(t *testing.T) {
+	app, loop, st := keymapApp(t)
+	enableTriage(st)
+	app.cfg.Features.Triage = true
+	app.hideSidebar = true
+	app.triageState = triage.State{Classifications: map[string]triage.Classification{
+		"m1": {MessageID: "m1", Suggestion: &triage.Suggestion{Action: config.TriageActTrash, Decision: triage.DecisionPending}},
+		"m2": {MessageID: "m2", Suggestion: &triage.Suggestion{Action: config.TriageActArchive, Decision: triage.DecisionPending}},
+	}}
+	tt := ui.NewTester(app.RenderMain, 1280, 800)
+	tt.Frame()
+	if _, ok := tt.Find("KI-Triage"); !ok {
+		t.Fatalf("expected grouped KI-Triage rail button when sidebar is hidden, texts=%v", tt.Texts())
+	}
+	if _, ok := tt.Find("KI: Papierkorb"); ok {
+		t.Fatal("expected individual AI triage trash rail icon to be collapsed into the group")
+	}
+	if _, ok := tt.Find("KI: Archivieren"); ok {
+		t.Fatal("expected individual AI triage archive rail icon to be collapsed into the group")
+	}
+	// Total badge should show 2.
+	if !tt.HasExactText("2") {
+		t.Fatalf("expected total badge 2 on grouped rail button, texts=%v", tt.Texts())
+	}
+	// Rail captions should be visible.
+	for _, cap := range []string{"Fokus", "KI", "Neu", "Action", "Später"} {
+		if !tt.HasExactText(cap) {
+			t.Fatalf("expected rail caption %q, texts=%v", cap, tt.Texts())
+		}
+	}
+
+	// Expanded sidebar shows a collapsible "KI-Vorschläge" header that folds the action rows.
+	app.hideSidebar = false
+	app.notifyUI()
+	loop.drain()
+	tt.Frame()
+	if !tt.HasExactText("KI-Vorschläge") || !tt.HasExactText("Papierkorb") {
+		t.Fatalf("expected expanded AI suggestions group, texts=%v", tt.Texts())
+	}
+	mustClick(t, tt, "KI-Vorschläge")
+	tt.Frame()
+	if tt.HasExactText("Papierkorb") {
+		t.Fatalf("expected Papierkorb to hide after collapsing KI-Vorschläge, texts=%v", tt.Texts())
+	}
+}
