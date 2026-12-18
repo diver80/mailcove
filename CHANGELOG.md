@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.26 (2026-12-18)
+
+### Navigation & AI triage clarity
+- **Grouped AI triage button in the collapsed rail:** when the sidebar is folded away, all virtual AI triage folders collapse into a single **`✦ AI`** popover menu button with a combined count badge (no more duplicate clock/bolt icons). Clicking it lists each non-empty folder with its name and count plus **Overview & history…**.
+- **Labeled nav rail & smart-box pill:** the left icon rail (60 px) now shows compact 1-word captions under each icon (*Mail*, *Focus*, *AI*, *Recent*, *Action*, *Snooze*, *Calendar*, *Contacts*, *Activity*) and visually groups the smart boxes inside a subtle rounded pill.
+- **Collapsible AI suggestions group:** in the expanded desktop sidebar and on the phone (≥ 44 pt touch target), the virtual AI triage folders under **Focus** sit behind a collapsible **`✦ AI suggestions`** header with a combined count badge when folded, keeping them distinct from real mailbox folders.
+
 ## 0.10.25 (2026-12-17)
 
 ### AI triage folders under Focus
