@@ -391,6 +391,7 @@ type App struct {
 	navID              string // "focus", "recent", "action", "calendar", "contacts", or "folder:<id>"
 	lastMailNavID      string // remembered mail view when switching between Mail / Calendar / Contacts
 	secViewsOpen       bool
+	secTriageOpen      bool
 	secFoldersOpen     bool
 	secAccountOpen     map[string]*bool // per-account folder sections (folders.go)
 	secMoreFoldersOpen map[string]bool  // per-account "More folders" collapsible block (folders.go)
@@ -629,6 +630,7 @@ func NewApp(opts Options) *App {
 		navID:            "focus",
 		lastMailNavID:    "focus",
 		secViewsOpen:     true,
+		secTriageOpen:    true,
 		secFoldersOpen:   true,
 		selectedAccount:  "",
 		accountLabels:    []string{allAcc},
