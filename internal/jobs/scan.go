@@ -250,6 +250,10 @@ func (r *Runner) classifyMessages(ctx context.Context, cfg config.Config, msgs [
 			results = append(results, ai.ClassifyLocalWithBase(cfg.AI, m, base, "sum_ai_off", "Lokale Schätzung (KI-Klassifikation ausgeschaltet)"))
 			continue
 		}
+		if !ai.ConsentGiven(cfg.AI, cfg.AI.Classifier.Backend) {
+			results = append(results, ai.ClassifyLocalWithBase(cfg.AI, m, base, "sum_ai_consent", "Lokale Schätzung (KI-Einwilligung ausstehend)"))
+			continue
+		}
 		if st.aiCalls >= cfg.AI.MaxAICallsPerScan {
 			st.aiSkipped++
 			results = append(results, ai.ClassifyLocalWithBase(cfg.AI, m, base, "sum_ai_limit", "Lokale Schätzung (KI-Limit pro Scan erreicht)"))

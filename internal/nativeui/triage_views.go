@@ -227,6 +227,10 @@ func (a *App) renderTriageViewBar(phone bool, action string) {
 					ok.Disabled(true)
 				}
 				ok.OnClick(func() {
+					if !a.confirmBulkTriageApply(action, ids) {
+						a.notifyUI()
+						return
+					}
 					a.decideSuggestions(context.Background(), ids, true)
 					a.notifyUI()
 				})
@@ -310,6 +314,28 @@ func (a *App) renderSuggestionCard(msg *backend.MessageDetail) {
 			})
 		})
 	})
+}
+
+// confirmBulkTriageApply guards bulk-apply clicks with the same
+// double-action confirmation used by keyboard 'o' when acting on >1 email.
+func (a *App) confirmBulkTriageApply(action string, ids []string) bool {
+	if len(ids) == 0 {
+		return false
+	}
+	if len(ids) <= 1 {
+		return true
+	}
+	if a.confirmKey("triage-apply-"+action, ids) {
+		return true
+	}
+	if action == config.TriageActTrash {
+		a.toast(a.trf("Nochmal klicken, um %d Mails in den Papierkorb zu verschieben",
+			"Click again to move %d emails to trash", len(ids)), "warning")
+	} else {
+		a.toast(a.trf("Nochmal klicken, um %d Vorschläge zu übernehmen",
+			"Click again to apply %d suggestions", len(ids)), "warning")
+	}
+	return false
 }
 
 // suggestionKey is o (accept) / ⇧O (dismiss): the checked mails' suggestions, else the open mail's.

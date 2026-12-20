@@ -160,6 +160,18 @@ func TestReadOnlyAndAssistantGates(t *testing.T) {
 	if _, err := c.FilterUpsert(ctx, FilterUpsertRequest{AccountID: "a"}); ErrorCode(err) != "read_only" {
 		t.Fatalf("filter in read-only: %v", err)
 	}
+	if _, err := c.CreateCalendarEvent(ctx, CreateCalendarEventRequest{Title: "Meeting"}); ErrorCode(err) != "read_only" || eng.got("calendar.createEvent") != nil {
+		t.Fatalf("calendar create in read-only: %v", err)
+	}
+	if _, err := c.UpdateCalendarEvent(ctx, "cal-1", "ev-1", map[string]any{"title": "Meeting"}); ErrorCode(err) != "read_only" || eng.got("calendar.updateEvent") != nil {
+		t.Fatalf("calendar update in read-only: %v", err)
+	}
+	if _, err := c.DeleteCalendarEvent(ctx, "cal-1", "ev-1", "", "", false); ErrorCode(err) != "read_only" || eng.got("calendar.deleteEvent") != nil {
+		t.Fatalf("calendar delete in read-only: %v", err)
+	}
+	if _, err := c.ContactUpsert(ctx, ContactUpsertRequest{Contact: ContactRecord{Email: "a@b.de"}}); ErrorCode(err) != "read_only" || eng.got("contacts.upsert") != nil {
+		t.Fatalf("contact upsert in read-only: %v", err)
+	}
 	if _, err := c.AIAnalyze(ctx, ai.AnalyzeRequest{Mode: "summarize"}); ErrorCode(err) != "feature_disabled" {
 		t.Fatalf("analyze with the assistant off: %v", err)
 	}

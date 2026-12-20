@@ -472,6 +472,9 @@ func (c *Client) CalendarEvents(ctx context.Context, start, end string, calendar
 }
 
 func (c *Client) CreateCalendarEvent(ctx context.Context, req CreateCalendarEventRequest) (CalendarEvent, error) {
+	if err := c.errReadOnly(); err != nil {
+		return CalendarEvent{}, err
+	}
 	var res struct {
 		Event CalendarEvent `json:"event"`
 	}
@@ -480,6 +483,9 @@ func (c *Client) CreateCalendarEvent(ctx context.Context, req CreateCalendarEven
 }
 
 func (c *Client) UpdateCalendarEvent(ctx context.Context, calendarID, eventID string, patch map[string]any) (CalendarEvent, error) {
+	if err := c.errReadOnly(); err != nil {
+		return CalendarEvent{}, err
+	}
 	params := map[string]any{}
 	for k, v := range patch {
 		params[k] = v
@@ -495,6 +501,9 @@ func (c *Client) UpdateCalendarEvent(ctx context.Context, calendarID, eventID st
 // DeleteCalendarEvent deletes an event; notify sends its attendees a cancellation. inviteErr
 // says why that cancellation could not be sent (the event is deleted regardless).
 func (c *Client) DeleteCalendarEvent(ctx context.Context, calendarID, eventID, recurrenceID, scope string, notify bool) (inviteErr string, err error) {
+	if err := c.errReadOnly(); err != nil {
+		return "", err
+	}
 	if scope != "" && scope != ScopeOccurrence && scope != ScopeSeries {
 		return "", &APIError{Code: "invalid_argument", Detail: "scope must be occurrence or series", Message: "invalid_argument: scope must be occurrence or series"}
 	}
@@ -526,6 +535,9 @@ func (c *Client) ContactsSearch(ctx context.Context, query string) (ContactsSear
 }
 
 func (c *Client) ContactUpsert(ctx context.Context, req ContactUpsertRequest) (ContactUpsertResponse, error) {
+	if err := c.errReadOnly(); err != nil {
+		return ContactUpsertResponse{}, err
+	}
 	var res ContactUpsertResponse
 	err := c.call(ctx, DefaultRequestTimeout, "contacts.upsert", req, &res)
 	return res, err

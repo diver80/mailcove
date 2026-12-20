@@ -467,12 +467,73 @@ func (s *Store) migrate() error {
 	if err := s.migrateActivity(); err != nil {
 		return fmt.Errorf("migrate activity: %w", err)
 	}
+	if err := s.migrateFTSRowID(); err != nil {
+		return fmt.Errorf("migrate fts rowid: %w", err)
+	}
 	// Ensure default local writable calendar always exists.
 	_, err := s.db.Exec(
 		`INSERT OR IGNORE INTO calendars(id, name, source, read_only, color) VALUES(?, ?, 'local', 0, '#7aa2f7')`,
 		LocalCalendarID, "Persönlich",
 	)
 	return err
+}
+
+// migrateFTSRowID rebuilds messages_fts once so every FTS row shares its message's
+// SQLite rowid. This turns per-message FTS deletes/upserts and joins from O(N) full-table
+// scans on the unindexed id column into O(log N) rowid lookups.
+func (s *Store) migrateFTSRowID() error {
+	var done string
+	if err := s.db.QueryRow(`SELECT v FROM kv_meta WHERE k='fts_rowid_v1'`).Scan(&done); err == nil && done == "1" {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM messages_fts`); err != nil {
+		return err
+	}
+	rows, err := tx.Query(`SELECT rowid, id, subject, from_addr, to_json, body_text FROM messages`)
+	if err != nil {
+		return err
+	}
+	type ftsRow struct {
+		rowid    int64
+		id       string
+		subject  string
+		from     string
+		toJSON   string
+		bodyText string
+	}
+	var all []ftsRow
+	for rows.Next() {
+		var r ftsRow
+		if err := rows.Scan(&r.rowid, &r.id, &r.subject, &r.from, &r.toJSON, &r.bodyText); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		all = append(all, r)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	stmt, err := tx.Prepare(`INSERT INTO messages_fts(rowid, id, subject, from_addr, to_text, body_text) VALUES(?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, r := range all {
+		var toList []string
+		_ = json.Unmarshal([]byte(r.toJSON), &toList)
+		if _, err := stmt.Exec(r.rowid, r.id, r.subject, r.from, strings.Join(toList, " "), r.bodyText); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`INSERT OR REPLACE INTO kv_meta(k, v) VALUES('fts_rowid_v1', '1')`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // --- Folders ---
@@ -653,7 +714,7 @@ func (s *Store) DeleteMissingAccountFolders(ctx context.Context, accountID strin
 	}
 	defer tx.Rollback()
 	for _, fid := range staleIDs {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE id IN (SELECT id FROM messages WHERE folder_id=?)`, fid); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid IN (SELECT rowid FROM messages WHERE folder_id=?)`, fid); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE folder_id=?`, fid); err != nil {
@@ -672,7 +733,7 @@ func (s *Store) DeleteAccountData(ctx context.Context, accountID string) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE id IN (SELECT id FROM messages WHERE account_id=?)`, accountID); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid IN (SELECT rowid FROM messages WHERE account_id=?)`, accountID); err != nil {
 		return err
 	}
 	for _, tbl := range []string{"messages", "folders", "filters", "activity"} {
@@ -691,7 +752,7 @@ func (s *Store) ClearFolderMessages(ctx context.Context, folderID string) error 
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE id IN (SELECT id FROM messages WHERE folder_id=?)`, folderID); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid IN (SELECT rowid FROM messages WHERE folder_id=?)`, folderID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE folder_id=?`, folderID); err != nil {
@@ -729,10 +790,10 @@ func (s *Store) DeleteFolderUIDs(ctx context.Context, folderID string, uids []ui
 	}
 	defer tx.Rollback()
 	for _, uid := range uids {
-		var id string
-		if err := tx.QueryRowContext(ctx, `SELECT id FROM messages WHERE folder_id=? AND uid=?`, folderID, uid).Scan(&id); err == nil {
-			_, _ = tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE id=?`, id)
-			_, _ = tx.ExecContext(ctx, `DELETE FROM messages WHERE id=?`, id)
+		var rowID int64
+		if err := tx.QueryRowContext(ctx, `SELECT rowid FROM messages WHERE folder_id=? AND uid=?`, folderID, uid).Scan(&rowID); err == nil {
+			_, _ = tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid=?`, rowID)
+			_, _ = tx.ExecContext(ctx, `DELETE FROM messages WHERE rowid=?`, rowID)
 		}
 	}
 	return tx.Commit()
@@ -794,7 +855,7 @@ func (s *Store) UpsertMessage(ctx context.Context, m StoredMessage) error {
 			body_html=CASE WHEN excluded.body_fetched=1 THEN excluded.body_html ELSE messages.body_html END,
 			body_fetched=CASE WHEN excluded.body_fetched=1 THEN 1 ELSE messages.body_fetched END,
 			attachments_json=CASE WHEN excluded.body_fetched=1 THEN excluded.attachments_json ELSE messages.attachments_json END,
-			headers_json=CASE WHEN excluded.body_fetched=1 THEN excluded.headers_json ELSE messages.headers_json END,
+			headers_json=CASE WHEN excluded.body_fetched=1 OR (messages.body_fetched=0 AND excluded.headers_json != '{}') THEN excluded.headers_json ELSE messages.headers_json END,
 			raw_eml=CASE WHEN length(excluded.raw_eml) > 0 THEN excluded.raw_eml ELSE messages.raw_eml END,
 			has_ics=CASE WHEN excluded.body_fetched=1 THEN excluded.has_ics ELSE messages.has_ics END,
 			ics_body=CASE WHEN excluded.body_fetched=1 THEN excluded.ics_body ELSE messages.ics_body END,
@@ -809,19 +870,21 @@ func (s *Store) UpsertMessage(ctx context.Context, m StoredMessage) error {
 		return err
 	}
 
-	// Keep FTS5 index synchronized.
-	_, _ = tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE id=?`, m.ID)
+	// Keep FTS5 index synchronized via messages.rowid (O(log N) lookup, no full-table FTS scan).
+	var msgRowID int64
+	var existingBody string
+	if err := tx.QueryRowContext(ctx, `SELECT rowid, body_text FROM messages WHERE id=?`, m.ID).Scan(&msgRowID, &existingBody); err != nil {
+		return err
+	}
+	_, _ = tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid=?`, msgRowID)
 	bodyForFTS := m.BodyText
-	if !m.BodyFetched {
+	if !m.BodyFetched && existingBody != "" {
 		// Preserve existing fetched body in FTS if this was a header-only refresh.
-		var existing string
-		if err := tx.QueryRowContext(ctx, `SELECT body_text FROM messages WHERE id=?`, m.ID).Scan(&existing); err == nil && existing != "" {
-			bodyForFTS = existing
-		}
+		bodyForFTS = existingBody
 	}
 	_, err = tx.ExecContext(ctx,
-		`INSERT INTO messages_fts(id, subject, from_addr, to_text, body_text) VALUES(?, ?, ?, ?, ?)`,
-		m.ID, m.Subject, m.From, strings.Join(m.To, " "), bodyForFTS,
+		`INSERT INTO messages_fts(rowid, id, subject, from_addr, to_text, body_text) VALUES(?, ?, ?, ?, ?, ?)`,
+		msgRowID, m.ID, m.Subject, m.From, strings.Join(m.To, " "), bodyForFTS,
 	)
 	if err != nil {
 		return err
@@ -1130,12 +1193,12 @@ func (s *Store) ListMessages(ctx context.Context, q MessageQuery) ([]StoredMessa
 	if trimmed := strings.TrimSpace(q.Query); trimmed != "" {
 		parsed := parseSearchQuery(trimmed)
 		if parsed.ftsPositive != "" {
-			fromClause += " JOIN messages_fts fts ON fts.id = m.id"
+			fromClause += " JOIN messages_fts fts ON fts.rowid = m.rowid"
 			where = append(where, "messages_fts MATCH ?")
 			args = append(args, parsed.ftsPositive)
 		}
 		for _, neg := range parsed.ftsNegatives {
-			where = append(where, "m.id NOT IN (SELECT id FROM messages_fts WHERE messages_fts MATCH ?)")
+			where = append(where, "m.rowid NOT IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?)")
 			args = append(args, neg)
 		}
 		if len(parsed.whereSQL) > 0 {
@@ -1571,7 +1634,7 @@ func (s *Store) DeleteMessage(ctx context.Context, id string) error {
 		return err
 	}
 	defer tx.Rollback()
-	_, _ = tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE id=?`, id)
+	_, _ = tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid = (SELECT rowid FROM messages WHERE id=?)`, id)
 	_, err = tx.ExecContext(ctx, `DELETE FROM messages WHERE id=?`, id)
 	if err != nil {
 		return err

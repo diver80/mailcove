@@ -729,7 +729,7 @@ func (e *Engine) fetchEnvelopesIMAPChunks(ctx context.Context, c *imapclient.Cli
 func (e *Engine) fetchEnvelopesIMAPMode(ctx context.Context, c *imapclient.Client, acc config.DirectAccount, f StoredFolder, uids []imap.UID, chunk int, persist bool, stored func(StoredMessage), onChunk func([]StoredMessage)) error {
 	hdrSection := &imap.FetchItemBodySection{
 		Specifier:    imap.PartSpecifierHeader,
-		HeaderFields: []string{"Message-ID", "In-Reply-To", "References", "List-Id", "List-Unsubscribe", "List-Unsubscribe-Post"},
+		HeaderFields: []string{"Message-ID", "In-Reply-To", "References", "Content-Type", "List-Id", "List-Unsubscribe", "List-Unsubscribe-Post"},
 		Peek:         true,
 	}
 	for i := 0; i < len(uids); i += chunk {
@@ -2019,7 +2019,7 @@ func fetchBufferToStoredMessage(accountID string, f StoredFolder, fm *imapclient
 				if refs := strings.TrimSpace(msg.Header.Get("References")); refs != "" {
 					sm.References = refs
 				}
-				for _, k := range []string{"List-Id", "List-Unsubscribe", "List-Unsubscribe-Post"} {
+				for _, k := range []string{"Content-Type", "List-Id", "List-Unsubscribe", "List-Unsubscribe-Post"} {
 					if v := strings.TrimSpace(msg.Header.Get(k)); v != "" {
 						sm.Headers[strings.ToLower(k)] = v
 					}
@@ -2078,14 +2078,18 @@ func (e *Engine) runIMAPIdleLoop(ctx context.Context, acc config.DirectAccount) 
 			backoff = min(backoff*2, 60*time.Second)
 			continue
 		}
-		backoff = 2 * time.Second
-
-		// Start IDLE watcher on INBOX.
+		// Start IDLE watcher on INBOX. Only reset backoff once IDLE has remained healthy
+		// for at least 30s (or exited cleanly), so a flapping IDLE connection backs off
+		// instead of running full sync + TLS/login every 2 seconds.
+		idleStart := time.Now()
 		var idleErr error
 		if perr := safe.Run("imap.idle:"+acc.ID, func() {
 			idleErr = e.idleOnce(ctx, acc, res.BackfillPending)
 		}); perr != nil {
 			idleErr = perr
+		}
+		if idleErr == nil || time.Since(idleStart) >= 30*time.Second {
+			backoff = 2 * time.Second
 		}
 		if idleErr != nil && ctx.Err() == nil {
 			select {

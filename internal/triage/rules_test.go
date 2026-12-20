@@ -243,7 +243,7 @@ func TestBodyForAIMarksEncryptedMails(t *testing.T) {
 	if got := (MessageInput{Encrypted: true}).BodyForAI(); got != EncryptedPlaceholder {
 		t.Errorf("encrypted without text = %q", got)
 	}
-	if got := (MessageInput{Encrypted: true, BodyText: "decrypted on request"}).BodyForAI(); got != "decrypted on request" {
-		t.Errorf("decrypted = %q", got)
+	if got := (MessageInput{Encrypted: true, BodyText: "decrypted on request"}).BodyForAI(); got != EncryptedPlaceholder {
+		t.Errorf("decrypted encrypted mail must still be blocked from AI: got %q", got)
 	}
 }

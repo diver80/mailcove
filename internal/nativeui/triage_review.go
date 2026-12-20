@@ -548,6 +548,9 @@ func (a *App) renderTriageReviewDialog() {
 						label = a.tr("Läuft…", "Running…")
 					}
 					b := iconLabelBtn("triage-run-now", iconRefresh, label, false, a.tr("Posteingänge jetzt durchgehen", "Go through the inboxes now"))
+					if a.isPhone() {
+						b.Style(style.MinHeight(44), style.Padding(8, 12))
+					}
 					if tr.running {
 						b.Disabled(true)
 					}
@@ -601,10 +604,14 @@ func (a *App) renderSuggestionGroup(action string, list []triage.Classification)
 		}
 	}
 	open := tr.expanded[action]
+	phone := a.isPhone()
 	ui.Column().Key("tg-"+action).Style(style.Width(style.Fill), style.Radius(10), style.BorderWidth(1), style.BorderColor(withAlpha(clr, 0.35)),
 		style.Background(withAlpha(clr, 0.05)), style.Padding(8, 10), style.Gap(6)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
 			head := ui.ButtonBase().Key("tg-head-"+action).Style(style.Grow(1), style.MinWidth(160), style.Gap(8), style.Align(style.Center), style.Justify(style.Start)).Label(a.suggestionLabel(action))
+			if phone {
+				head.Style(style.MinHeight(44))
+			}
 			head.Children(func() {
 				chev := iconChevronRt
 				if open {
@@ -625,15 +632,25 @@ func (a *App) renderSuggestionGroup(action string, list []triage.Classification)
 					label = a.trf("%d übernehmen", "Apply %d", len(checked))
 				}
 				ok := ui.PrimaryButton(label).Key("tg-ok-" + action)
+				if phone {
+					ok.Style(style.MinHeight(44), style.Padding(8, 12))
+				}
 				if tr.busy || len(checked) == 0 {
 					ok.Disabled(true)
 				}
 				ok.OnClick(func() {
+					if !a.confirmBulkTriageApply(action, checked) {
+						a.notifyUI()
+						return
+					}
 					a.acceptSuggestions(context.Background(), checked)
 					a.notifyUI()
 				})
 			}
 			no := ui.Button(a.tr("Verwerfen", "Dismiss")).Key("tg-no-" + action)
+			if phone {
+				no.Style(style.MinHeight(44), style.Padding(8, 12))
+			}
 			if len(checked) == 0 {
 				no.Disabled(true)
 			}
@@ -656,8 +673,12 @@ func (a *App) renderSuggestionRow(c triage.Classification) {
 	sg := c.Suggestion
 	id := c.MessageID
 	on := !tr.unchecked[id]
+	phone := a.isPhone()
 	ui.Row().Key("ts-"+id).Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Padding(4, 0)).Children(func() {
 		box := ui.ButtonBase().Key("ts-chk-"+id).Style(style.Padding(4), style.NoShrink(true)).Label(a.tr("Auswählen", "Select"))
+		if phone {
+			box.Style(style.MinWidth(44), style.MinHeight(44), style.Align(style.Center), style.Justify(style.Center))
+		}
 		box.Children(func() {
 			if on {
 				ui.Icon(iconCheck).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.Accent))
@@ -670,6 +691,9 @@ func (a *App) renderSuggestionRow(c triage.Classification) {
 			a.notifyUI()
 		})
 		body := ui.ButtonBase().Key("ts-open-"+id).Style(style.Grow(1), style.MinWidth(0), style.Gap(2), style.Justify(style.Start)).Label(c.Subject)
+		if phone {
+			body.Style(style.MinHeight(44))
+		}
 		body.Children(func() {
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 				ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -735,6 +759,9 @@ func (a *App) renderTriageRuns() {
 				miniTag(a.tr("Rückgängig gemacht", "Undone"), style.Palette.TextMuted, withAlpha(style.Palette.TextMuted, 0.14))
 			} else if run.Applied > 0 && !a.readOnly {
 				b := iconLabelBtn("tr-undo-"+run.ID, iconUndo, a.tr("Rückgängig", "Undo"), false, a.tr("Alle Aktionen dieses Laufs zurücknehmen", "Take back every action of this run"))
+				if a.isPhone() {
+					b.Style(style.MinHeight(44), style.Padding(8, 12))
+				}
 				runID := run.ID
 				b.OnClick(func() {
 					a.undoTriageRun(context.Background(), runID)

@@ -289,7 +289,11 @@ Return ONLY valid JSON matching this schema:
 // ClassifyWithBase runs Stage 1 LLM classification using a precomputed Stage 0 base result.
 func ClassifyWithBase(ctx context.Context, cfg config.AIConfig, msg triage.MessageInput, base triage.Classification) (triage.Classification, error) {
 	snippet := msg.Snippet
-	if snippet == "" {
+	attachments := msg.Attachments
+	if msg.Encrypted {
+		snippet = triage.EncryptedPlaceholder
+		attachments = nil
+	} else if snippet == "" {
 		snippet = triage.PrepareSnippet(msg.BodyForAI(), cfg.MaxSnippetChars)
 	}
 
@@ -299,7 +303,7 @@ func ClassifyWithBase(ctx context.Context, cfg config.AIConfig, msg triage.Messa
 		"date":        msg.Date,
 		"folder":      msg.Folder,
 		"unread":      msg.Unread,
-		"attachments": msg.Attachments,
+		"attachments": attachments,
 		"snippet":     snippet,
 	}
 	lang := "German"
@@ -363,7 +367,7 @@ func ClassifyWithBase(ctx context.Context, cfg config.AIConfig, msg triage.Messa
 
 // ClassifyLocalWithBase produces a local heuristic estimate from a precomputed Stage 0 base result.
 func ClassifyLocalWithBase(cfg config.AIConfig, msg triage.MessageInput, base triage.Classification, noteKey, note string) triage.Classification {
-	c := heuristicFallbackClassification(base, msg, triage.PrepareSnippet(msg.BodyText, cfg.MaxSnippetChars))
+	c := heuristicFallbackClassification(base, msg, triage.PrepareSnippet(msg.BodyForAI(), cfg.MaxSnippetChars))
 	if noteKey != "" {
 		c.Summary = note
 		c.SummaryKey = noteKey
@@ -441,12 +445,16 @@ func Analyze(ctx context.Context, cfg config.AIConfig, req AnalyzeRequest) (Anal
 		})
 	}
 
+	primaryAttachments := req.PrimaryMessage.Attachments
+	if req.PrimaryMessage.Encrypted {
+		primaryAttachments = nil
+	}
 	contextObj := map[string]any{
 		"mode":             mode,
 		"tone":             req.Tone,
 		"primaryMessageId": req.PrimaryMessage.ID,
 		"subject":          req.PrimaryMessage.Subject,
-		"attachments":      req.PrimaryMessage.Attachments,
+		"attachments":      primaryAttachments,
 		"draftAttachments": req.DraftAttachments,
 		"thread":           msgs,
 		"calendarHint":     req.CalendarHint,

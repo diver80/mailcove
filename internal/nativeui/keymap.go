@@ -85,26 +85,36 @@ func (a *App) handleShortcuts() {
 	ctx := context.Background()
 
 	ui.Shortcut(ui.Cmd, ui.KeyK, func() {
-		a.ToggleCommandPalette()
+		if !a.modalOpen() || a.cmdPaletteOpen() {
+			a.ToggleCommandPalette()
+		}
 	})
 	ui.Shortcut(ui.Cmd, ui.KeyF, func() {
-		a.focusSearch = true
-		a.notifyUI()
+		if !a.modalOpen() {
+			a.focusSearch = true
+			a.notifyUI()
+		}
 	})
 	ui.Shortcut(ui.Cmd, ui.KeyJ, func() {
-		a.showCopilot = !a.showCopilot
-		if a.showCopilot {
-			a.focusChat = true
+		if !a.modalOpen() {
+			a.showCopilot = !a.showCopilot
+			if a.showCopilot {
+				a.focusChat = true
+			}
+			a.notifyUI()
 		}
-		a.notifyUI()
 	})
 	ui.Shortcut(ui.Cmd, ui.KeyR, func() {
-		a.RefreshAll(ctx)
-		a.notifyUI()
+		if !a.modalOpen() {
+			a.RefreshAll(ctx)
+			a.notifyUI()
+		}
 	})
 	ui.Shortcut(ui.Cmd, ui.KeyN, func() {
-		a.composeNewKey()
-		a.notifyUI()
+		if !a.modalOpen() {
+			a.composeNewKey()
+			a.notifyUI()
+		}
 	})
 	a.handleViewShortcuts(ctx)
 	ui.Shortcut(ui.Cmd, ui.KeyComma, func() {

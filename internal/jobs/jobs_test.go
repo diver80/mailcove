@@ -133,7 +133,9 @@ func TestScanClassifiesWithoutDecrypting(t *testing.T) {
 		{ID: "2", ThreadID: "b@x", AccountID: "acc1", Subject: "Vertrag", From: "anwalt@kanzlei.de", Encrypted: true, Unread: true},
 		{ID: "3", ThreadID: "c@x", AccountID: "other", Subject: "Fremd", From: "x@y.de", BodyText: "nicht erlaubt"},
 	}}
-	r, ev, store := testRunner(t, triageConfig(), tb)
+	cfg := triageConfig()
+	cfg.AI.CloudConsentProviders = []string{cfg.AI.Classifier.Backend}
+	r, ev, store := testRunner(t, cfg, tb)
 
 	id, err := r.StartScan("", "manual")
 	if err != nil {
@@ -330,5 +332,34 @@ func TestArchiveDeletesOnlyAfterVerifiedBackup(t *testing.T) {
 	rep3, _ := r.RunArchive(context.Background(), "run-3", ArchiveRequest{AccountID: "acc1", Mode: ModeExportAndDelete})
 	if rep3.Deleted != 0 || len(rep3.Failed) != 2 || !strings.Contains(rep3.Failed[0].Error, "backup verified, mailbox unchanged") {
 		t.Fatalf("refused finish: %+v", rep3)
+	}
+}
+
+func TestScanRespectsCloudConsent(t *testing.T) {
+	tb := &fakeTB{messages: []triage.MessageInput{
+		{ID: "1", ThreadID: "a@x", AccountID: "acc1", Subject: "Projektupdate", From: "colleague@firma.de", BodyText: "Kurzes Update zum Zeitplan", Unread: true},
+	}}
+	cfg := triageConfig()
+	cfg.AI.CloudConsentProviders = nil
+	r, _, store := testRunner(t, cfg, tb)
+	called := 0
+	r.classify = func(_ context.Context, _ config.AIConfig, m triage.MessageInput, base triage.Classification) (triage.Classification, error) {
+		called++
+		return base, nil
+	}
+
+	rep, err := r.Scan(context.Background(), "scan-noconsent", "", "manual")
+	if err != nil {
+		t.Fatalf("Scan: %v", err)
+	}
+	if called != 0 || rep.AICalls != 0 {
+		t.Fatalf("expected 0 cloud AI calls without consent, got called=%d report=%+v", called, rep)
+	}
+	if rep.Classified != 1 {
+		t.Fatalf("expected local fallback classification, got %+v", rep)
+	}
+	st, _ := store.Load()
+	if got := st.Classifications["1"]; got.SummaryKey != "sum_ai_consent" {
+		t.Fatalf("expected sum_ai_consent fallback summary key, got %+v", got)
 	}
 }
