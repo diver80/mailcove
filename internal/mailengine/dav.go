@@ -5,7 +5,9 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -63,6 +65,96 @@ func validateDAVURL(rawURL string, allowLoopback bool) (string, error) {
 	return u.String(), nil
 }
 
+// isSameDAVOrigin reports whether targetRaw has the exact same scheme and host(:port) as baseRaw.
+// Used to prevent CalDAV/CardDAV discovery, href resolution, or HTTP redirects from sending
+// HTTP Basic Auth credentials to a different host or over downgraded HTTP.
+func isSameDAVOrigin(baseRaw, targetRaw string) bool {
+	bu, err := url.Parse(strings.TrimSpace(baseRaw))
+	if err != nil || bu.Scheme == "" || bu.Host == "" {
+		return false
+	}
+	tu, err := url.Parse(strings.TrimSpace(targetRaw))
+	if err != nil || tu.Scheme == "" || tu.Host == "" {
+		return false
+	}
+	return strings.EqualFold(bu.Scheme, tu.Scheme) && strings.EqualFold(bu.Host, tu.Host)
+}
+
+func isBlockedDAVIP(ip net.IP, allowLoopback bool) bool {
+	if ip == nil {
+		return true
+	}
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return true
+	}
+	addr = addr.Unmap()
+	if addr.IsLoopback() {
+		return !allowLoopback
+	}
+	// Block cloud metadata / link-local / multicast / unspecified / CGNAT ranges;
+	// keep RFC1918 private LAN addresses allowed so self-hosted HTTPS Nextcloud/Radicale
+	// servers on a home or office network continue to work.
+	if addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsMulticast() || addr.IsUnspecified() {
+		return true
+	}
+	for _, pfx := range blockedFeedPrefixes {
+		if pfx.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+func newSafeDAVHTTPClient(timeout time.Duration, baseURL string, allowLoopback bool) *http.Client {
+	if timeout <= 0 {
+		timeout = 25 * time.Second
+	}
+	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	tr := &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+			if err != nil {
+				return nil, err
+			}
+			for _, ipa := range ips {
+				if isBlockedDAVIP(ipa.IP, allowLoopback) {
+					return nil, fmt.Errorf("DAV-Ziel blockiert (nicht erlaubte IP %s)", ipa.IP.String())
+				}
+			}
+			for _, ipa := range ips {
+				conn, derr := dialer.DialContext(ctx, network, net.JoinHostPort(ipa.IP.String(), port))
+				if derr == nil {
+					return conn, nil
+				}
+				err = derr
+			}
+			return nil, err
+		},
+	}
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: tr,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("zu viele Weiterleitungen beim DAV-Server")
+			}
+			if !isSameDAVOrigin(baseURL, req.URL.String()) {
+				return fmt.Errorf("DAV-Weiterleitung zu anderem Host oder unsicherem Schema blockiert")
+			}
+			if _, err := validateDAVURL(req.URL.String(), allowLoopback); err != nil {
+				return err
+			}
+			return nil
+		},
+	}
+}
+
 func davPasswordKey(id string) string {
 	return "dav:" + strings.TrimSpace(id)
 }
@@ -75,7 +167,7 @@ func FetchCalDAVEvents(ctx context.Context, hc *http.Client, calID, calName, cal
 		return nil, err
 	}
 	if hc == nil {
-		hc = &http.Client{Timeout: 25 * time.Second}
+		hc = newSafeDAVHTTPClient(25*time.Second, safeURL, allowLoopback)
 	}
 	queryBody := `<?xml version="1.0" encoding="utf-8"?>
 <c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
@@ -174,7 +266,7 @@ func FetchCardDAVContactsWithMeta(ctx context.Context, hc *http.Client, bookURL,
 		return nil, err
 	}
 	if hc == nil {
-		hc = &http.Client{Timeout: 25 * time.Second}
+		hc = newSafeDAVHTTPClient(25*time.Second, safeURL, allowLoopback)
 	}
 	queryBody := `<?xml version="1.0" encoding="utf-8"?>
 <card:addressbook-query xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav">

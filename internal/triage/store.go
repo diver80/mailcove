@@ -134,9 +134,17 @@ func (s *Store) SaveScanBatch(items []Classification, isRead map[string]bool) (S
 			} else if prev.KanbanColumn != "" && c.KanbanColumn == "" {
 				c.KanbanColumn = prev.KanbanColumn
 			}
-			// A rescan keeps the job's suggestion and the decision on it.
-			if c.Suggestion == nil && prev.Suggestion != nil {
-				c.Suggestion = prev.Suggestion
+			// A rescan keeps the job's suggestion and the decision on it; never let a stale
+			// pending snapshot from a slow run overwrite a decision the user made mid-run.
+			if prev.Suggestion != nil {
+				if c.Suggestion == nil {
+					c.Suggestion = prev.Suggestion
+				} else if prev.Suggestion.Decision != "" && prev.Suggestion.Decision != DecisionPending &&
+					(c.Suggestion.Decision == "" || c.Suggestion.Decision == DecisionPending) &&
+					(prev.Suggestion.RunID == c.Suggestion.RunID ||
+						(prev.Suggestion.DecidedAt != "" && c.Suggestion.CreatedAt != "" && prev.Suggestion.DecidedAt >= c.Suggestion.CreatedAt)) {
+					c.Suggestion = prev.Suggestion
+				}
 			}
 		}
 		if c.KanbanColumn == "" {

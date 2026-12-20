@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/secretstore"
 )
 
@@ -63,6 +64,11 @@ func TestOutboxStatusPermanentErrorsAndPGPDetection(t *testing.T) {
 	eng, err := New(Options{
 		DBPath:  filepath.Join(t.TempDir(), "ob2.db"),
 		Secrets: secretstore.NewMemoryStore(),
+		ConfigLoader: func() (config.Config, error) {
+			c := config.Default()
+			c.Mailbox.ReadOnly = false
+			return c, nil
+		},
 	})
 	if err != nil {
 		t.Fatal(err)

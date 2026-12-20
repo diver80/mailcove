@@ -431,6 +431,9 @@ func (e *Engine) flushOutbox(ctx context.Context, force bool, only string) (sent
 	if err != nil || len(items) == 0 {
 		return 0, 0
 	}
+	if e.loadConfig().Mailbox.ReadOnly {
+		return 0, len(items)
+	}
 	now := time.Now().Unix()
 	changed := false
 	for _, it := range items {

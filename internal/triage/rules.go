@@ -57,8 +57,9 @@ type MessageInput struct {
 const EncryptedPlaceholder = "[encrypted email: content not available]"
 
 // BodyForAI returns the body to hand to a model.
+// Encrypted (or locally decrypted) emails are never sent to any AI backend.
 func (m MessageInput) BodyForAI() string {
-	if m.Encrypted && strings.TrimSpace(m.BodyText) == "" {
+	if m.Encrypted {
 		return EncryptedPlaceholder
 	}
 	return m.BodyText

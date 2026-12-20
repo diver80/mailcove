@@ -138,6 +138,7 @@ type directUI struct {
 	oauthClientID        string
 	oauthClientSecret    string
 	oauthTenant          string
+	accSeq                uint64
 	accBusy               bool
 	accTesting            bool
 	accStatusMsg          string
@@ -146,6 +147,7 @@ type directUI struct {
 	trustedCertFPs        []string
 	pendingUntrustedCerts []mailengine.UntrustedCertInfo
 	pendingCertFromSave   bool
+	pendingCertTarget     string
 
 	// Inline quick-connect for imported accounts that still need a password
 	inlinePasswords    map[string]string
@@ -315,8 +317,20 @@ func (a *App) OpenDirectModal(tab int) {
 	a.initDirectTabState(tab)
 }
 
+func (d *directUI) certTargetKey() string {
+	return strings.ToLower(strings.TrimSpace(d.imapHost)) + ":" + strings.TrimSpace(d.imapPort) + "|" +
+		strings.ToLower(strings.TrimSpace(d.smtpHost)) + ":" + strings.TrimSpace(d.smtpPort)
+}
+
+func (d *directUI) clearPendingCerts() {
+	d.pendingUntrustedCerts = nil
+	d.pendingCertFromSave = false
+	d.pendingCertTarget = ""
+}
+
 func (a *App) applyDirectPreset(p config.MailProviderPreset) {
 	d := &a.direct
+	d.accSeq++
 	d.presetID = p.ID
 	d.presetLabel = p.LocalizedLabel(a.uiLang())
 	if p.ID == "auto" || p.ID == "custom" {
@@ -353,12 +367,14 @@ func (a *App) applyDirectPreset(p config.MailProviderPreset) {
 	}
 	d.accShowAdvanced = (p.ID == "custom")
 	d.accSaveAnywayReady = false
-	d.pendingUntrustedCerts = nil
-	d.pendingCertFromSave = false
+	d.clearPendingCerts()
 }
 
 func (a *App) resetDirectAccountForm() {
 	d := &a.direct
+	d.accSeq++
+	d.accBusy = false
+	d.accTesting = false
 	d.editingID = ""
 	d.presetUserOverridden = false
 	d.autodiscoverDomain = ""
@@ -388,8 +404,7 @@ func (a *App) resetDirectAccountForm() {
 	d.accStatusErr = false
 	d.accSaveAnywayReady = false
 	d.trustedCertFPs = nil
-	d.pendingUntrustedCerts = nil
-	d.pendingCertFromSave = false
+	d.clearPendingCerts()
 	a.applyDirectPreset(config.MailProviderPresets()[0])
 }
 
@@ -517,6 +532,9 @@ func (a *App) editDirectAccount(accountID string) {
 	for _, acc := range cfg.Direct.Accounts {
 		if acc.ID == accountID {
 			d := &a.direct
+			d.accSeq++
+			d.accBusy = false
+			d.accTesting = false
 			d.editingID = acc.ID
 			d.accName = acc.Name
 			d.accSender = acc.DisplayName
@@ -577,8 +595,7 @@ func (a *App) editDirectAccount(accountID string) {
 			d.accStatusErr = false
 			d.accSaveAnywayReady = false
 			d.trustedCertFPs = config.NormalizeCertFingerprints(acc.TrustedCertFingerprints)
-			d.pendingUntrustedCerts = nil
-			d.pendingCertFromSave = false
+			d.clearPendingCerts()
 			return
 		}
 	}
@@ -800,14 +817,17 @@ func (a *App) trustPendingCerts(ctx context.Context) {
 	if len(d.pendingUntrustedCerts) == 0 || d.accBusy || d.accTesting {
 		return
 	}
+	if d.pendingCertTarget != "" && d.pendingCertTarget != d.certTargetKey() {
+		d.clearPendingCerts()
+		return
+	}
 	merged := append([]string(nil), d.trustedCertFPs...)
 	for _, c := range d.pendingUntrustedCerts {
 		merged = append(merged, c.Fingerprint)
 	}
 	d.trustedCertFPs = config.NormalizeCertFingerprints(merged)
 	retrySave := d.pendingCertFromSave
-	d.pendingUntrustedCerts = nil
-	d.pendingCertFromSave = false
+	d.clearPendingCerts()
 	d.accSaveAnywayReady = false
 	if retrySave {
 		a.saveDirectAccountForm(ctx, false)
@@ -827,17 +847,22 @@ func (a *App) testDirectAccountForm(ctx context.Context) {
 		a.direct.accStatusErr = true
 		return
 	}
+	a.direct.accSeq++
+	seq := a.direct.accSeq
+	targetKey := a.direct.certTargetKey()
 	a.direct.accTesting = true
 	a.direct.accStatusMsg = a.tr("Prüfe IMAP & SMTP…", "Testing IMAP & SMTP…")
 	a.direct.accStatusErr = false
-	a.direct.pendingUntrustedCerts = nil
-	a.direct.pendingCertFromSave = false
+	a.direct.clearPendingCerts()
 
 	go func() {
 		c, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
 		res := dc.TestAccount(c, acc, pw)
 		a.emitUpdate(func() {
+			if seq != a.direct.accSeq {
+				return
+			}
 			a.direct.accTesting = false
 			if res.IMAPOK && res.SMTPOK {
 				a.direct.accStatusMsg = a.trf(
@@ -847,13 +872,16 @@ func (a *App) testDirectAccountForm(ctx context.Context) {
 				)
 				a.direct.accStatusErr = false
 				a.direct.accSaveAnywayReady = false
-				a.direct.pendingUntrustedCerts = nil
-				a.direct.pendingCertFromSave = false
+				a.direct.clearPendingCerts()
 			} else {
 				a.direct.accStatusMsg = a.formatAccountTestFailure(res)
 				a.direct.accStatusErr = true
-				a.direct.pendingUntrustedCerts = collectUntrustedCerts(res)
+				certs := collectUntrustedCerts(res)
+				a.direct.pendingUntrustedCerts = certs
 				a.direct.pendingCertFromSave = false
+				if len(certs) > 0 {
+					a.direct.pendingCertTarget = targetKey
+				}
 			}
 		})
 	}()
@@ -876,10 +904,12 @@ func (a *App) saveDirectAccountForm(ctx context.Context, skipTest ...bool) {
 		a.direct.accStatusErr = true
 		return
 	}
+	a.direct.accSeq++
+	seq := a.direct.accSeq
+	targetKey := a.direct.certTargetKey()
 	a.direct.accBusy = true
 	a.direct.accStatusErr = false
-	a.direct.pendingUntrustedCerts = nil
-	a.direct.pendingCertFromSave = false
+	a.direct.clearPendingCerts()
 	if !forceSave && acc.AuthType != "xoauth2" {
 		a.direct.accStatusMsg = a.tr("Prüfe Anmeldung & Verbindung…", "Checking sign-in & connection…")
 	} else {
@@ -896,11 +926,17 @@ func (a *App) saveDirectAccountForm(ctx context.Context, skipTest ...bool) {
 			if !res.IMAPOK || !res.SMTPOK {
 				certs := collectUntrustedCerts(res)
 				a.emitUpdate(func() {
+					if seq != a.direct.accSeq {
+						return
+					}
 					a.direct.accBusy = false
 					a.direct.accStatusMsg = a.formatAccountTestFailure(res)
 					a.direct.accStatusErr = true
 					a.direct.pendingUntrustedCerts = certs
 					a.direct.pendingCertFromSave = len(certs) > 0
+					if len(certs) > 0 {
+						a.direct.pendingCertTarget = targetKey
+					}
 					a.direct.accSaveAnywayReady = len(certs) == 0
 				})
 				return
@@ -912,6 +948,9 @@ func (a *App) saveDirectAccountForm(ctx context.Context, skipTest ...bool) {
 		saved, err := dc.SaveAccount(c, acc, pw)
 		if err != nil {
 			a.emitUpdate(func() {
+				if seq != a.direct.accSeq {
+					return
+				}
 				a.direct.accBusy = false
 				a.direct.accStatusMsg = a.errText(err)
 				a.direct.accStatusErr = true
@@ -923,27 +962,29 @@ func (a *App) saveDirectAccountForm(ctx context.Context, skipTest ...bool) {
 		syncErr := dc.SyncNow(sc, saved.ID)
 		scancel()
 		a.emitUpdate(func() {
-			a.direct.accBusy = false
-			a.direct.accSaveAnywayReady = false
-			if errors.Is(syncErr, context.DeadlineExceeded) {
-				a.resetDirectAccountForm()
-				a.toast(a.trf("Konto „%s“ verbunden", "Account “%s” connected", saved.Name), "success")
-				a.direct.accStatusMsg = a.trf("Konto „%s“ gespeichert. Der erste Abgleich läuft im Hintergrund weiter.",
-					"Account “%s” saved. The first sync continues in the background.", saved.Name)
-				a.direct.accStatusErr = false
-			} else if syncErr != nil {
-				if forceSave {
+			if seq == a.direct.accSeq {
+				a.direct.accBusy = false
+				a.direct.accSaveAnywayReady = false
+				if errors.Is(syncErr, context.DeadlineExceeded) {
 					a.resetDirectAccountForm()
+					a.toast(a.trf("Konto „%s“ verbunden", "Account “%s” connected", saved.Name), "success")
+					a.direct.accStatusMsg = a.trf("Konto „%s“ gespeichert. Der erste Abgleich läuft im Hintergrund weiter.",
+						"Account “%s” saved. The first sync continues in the background.", saved.Name)
+					a.direct.accStatusErr = false
+				} else if syncErr != nil {
+					if forceSave {
+						a.resetDirectAccountForm()
+					} else {
+						a.direct.editingID = saved.ID
+					}
+					a.direct.accStatusMsg = a.tr("Konto gespeichert, erster Sync mit Hinweis: ", "Account saved, initial sync note: ") + a.errText(syncErr)
+					a.direct.accStatusErr = true
 				} else {
-					a.direct.editingID = saved.ID
+					a.resetDirectAccountForm()
+					a.toast(a.trf("Konto „%s“ verbunden & synchronisiert", "Account “%s” connected & synced", saved.Name), "success")
+					a.direct.accStatusMsg = a.trf("Konto „%s“ gespeichert & synchronisiert.", "Account “%s” saved & synced.", saved.Name)
+					a.direct.accStatusErr = false
 				}
-				a.direct.accStatusMsg = a.tr("Konto gespeichert, erster Sync mit Hinweis: ", "Account saved, initial sync note: ") + a.errText(syncErr)
-				a.direct.accStatusErr = true
-			} else {
-				a.resetDirectAccountForm()
-				a.toast(a.trf("Konto „%s“ verbunden & synchronisiert", "Account “%s” connected & synced", saved.Name), "success")
-				a.direct.accStatusMsg = a.trf("Konto „%s“ gespeichert & synchronisiert.", "Account “%s” saved & synced.", saved.Name)
-				a.direct.accStatusErr = false
 			}
 			a.reloadDirectState(context.Background())
 			a.RefreshAll(context.Background())
@@ -2313,6 +2354,9 @@ func (a *App) renderDirectMailTab() {
 		})
 	}
 
+	if len(d.pendingUntrustedCerts) > 0 && d.pendingCertTarget != "" && d.pendingCertTarget != d.certTargetKey() {
+		d.clearPendingCerts()
+	}
 	if len(d.pendingUntrustedCerts) > 0 {
 		ui.Column().Key("dir-cert-trust-card").Style(
 			style.Width(style.Fill), style.Padding(10, 12), style.Radius(8), style.Gap(6),

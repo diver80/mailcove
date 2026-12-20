@@ -12,6 +12,7 @@ import (
 	"mime/multipart"
 	"net/mail"
 	"strings"
+	"time"
 
 	"github.com/smallstep/pkcs7"
 )
@@ -312,8 +313,27 @@ func verifyPKCS7(p7 *pkcs7.PKCS7, roots *x509.CertPool) *VerifyResult {
 	if pool == nil {
 		pool, _ = x509.SystemCertPool()
 	}
+	if res.SignerCert == nil {
+		res.Trusted = false
+		res.TrustDetail = "no single signer certificate"
+		return res
+	}
 	if pool != nil {
-		if err := p7.VerifyWithChain(pool); err == nil {
+		intermediates := x509.NewCertPool()
+		for _, c := range p7.Certificates {
+			if c != nil && !bytes.Equal(c.Raw, res.SignerCert.Raw) {
+				intermediates.AddCert(c)
+			}
+		}
+		// Require ExtKeyUsageEmailProtection (rejects web TLS / code-signing certs) and
+		// verify at current time rather than trusting an attacker-chosen signingTime attribute.
+		opts := x509.VerifyOptions{
+			Roots:         pool,
+			Intermediates: intermediates,
+			CurrentTime:   time.Now(),
+			KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageEmailProtection},
+		}
+		if _, err := res.SignerCert.Verify(opts); err == nil {
 			res.Trusted = true
 		} else {
 			res.Trusted = false
@@ -392,6 +412,10 @@ func extractMultipartSignedParts(rawMIME []byte, boundary string) ([]byte, []byt
 	sigDER, err := decodeMIMEBody(sigPart.Header.Get("Content-Transfer-Encoding"), sigPart)
 	if err != nil {
 		return nil, nil, fmt.Errorf("S/MIME-Signatur nicht dekodierbar: %w", err)
+	}
+	// RFC 1847 §2.1: multipart/signed must contain exactly two body parts; reject appended unsigned parts.
+	if _, extraErr := mr.NextPart(); extraErr != io.EOF {
+		return nil, nil, fmt.Errorf("multipart/signed darf genau 2 Teile enthalten")
 	}
 	return part1Raw, sigDER, nil
 }

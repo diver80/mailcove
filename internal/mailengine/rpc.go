@@ -537,21 +537,24 @@ func (e *Engine) applySMIMERead(ctx context.Context, rawEML []byte, allowDecrypt
 	}
 
 	if parsed.Signed || strings.Contains(strings.ToLower(string(rawEML[:min(len(rawEML), 2048)])), "pkcs7") {
-		vr, opaqueInner, _ := smime.VerifyMIME(rawEML, nil)
+		vr, signedInner, _ := smime.VerifyMIME(rawEML, nil)
 		if vr != nil {
 			applySMIMEVerifyToSecurity(vr, fromAddr, &detail.Security)
 			if vr.Valid && vr.Trusted && !detail.Security.SignerAddressMismatch && vr.SignerCert != nil {
 				e.smime.CacheContactCertFor(vr.SignerCert, fromAddr)
 			}
-			if len(opaqueInner) > 0 && strings.TrimSpace(detail.BodyText) == "" {
-				if dp, perr := ParseRawMessage(opaqueInner); perr == nil {
+			// Always render the cryptographically verified inner MIME entity when valid,
+			// so unsigned or appended content outside the signed payload can never appear
+			// under a valid signature badge.
+			if len(signedInner) > 0 && (vr.Valid || strings.TrimSpace(detail.BodyText) == "") {
+				if dp, perr := ParseRawMessage(signedInner); perr == nil {
 					detail.BodyText = dp.BodyText
 					if format == "html" || format == "both" {
 						detail.BodyHtml = dp.BodyHTML
+					} else {
+						detail.BodyHtml = ""
 					}
-					if len(dp.Attachments) > 0 {
-						detail.Attachments = dp.Attachments
-					}
+					detail.Attachments = dp.Attachments
 				}
 			}
 		} else if parsed.Signed {
@@ -596,8 +599,10 @@ func applySMIMEVerifyToSecurity(vr *smime.VerifyResult, fromAddr string, sec *ba
 				}
 			}
 		}
-		if !matched && vr.SignerEmail != "" {
+		// A signer certificate with no email address or a non-matching email cannot be trusted for From.
+		if !matched {
 			sec.SignerAddressMismatch = true
+			sec.SignatureTrusted = false
 		}
 	}
 }

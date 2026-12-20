@@ -30,7 +30,7 @@ func discoverDAVCollectionURL(ctx context.Context, hc *http.Client, rawURL, kind
 		return clean
 	}
 	if hc == nil {
-		hc = &http.Client{Timeout: 15 * time.Second}
+		hc = newSafeDAVHTTPClient(15*time.Second, clean, allowLoopback)
 	}
 
 	// Probe whether the supplied URL already represents a concrete collection or principal/home.
@@ -87,7 +87,13 @@ func resolveDAVHref(baseRaw, href string) string {
 	if err != nil {
 		return ""
 	}
-	return base.ResolveReference(ref).String()
+	resolved := base.ResolveReference(ref).String()
+	// Refuse any href that escapes the configured server's scheme or host(:port),
+	// so server/ICS-supplied hrefs can never steal HTTP Basic Auth credentials.
+	if !isSameDAVOrigin(baseRaw, resolved) {
+		return ""
+	}
+	return resolved
 }
 
 func propfindResource(ctx context.Context, hc *http.Client, targetURL, kind, username, password string) (resType, principalHref, homeHref string) {
@@ -334,11 +340,8 @@ func resolveDAVCollectionHref(collectionURL, href string) string {
 	if href == "" {
 		return ""
 	}
-	if strings.HasPrefix(href, "http://") || strings.HasPrefix(href, "https://") {
-		return href
-	}
 	base := strings.TrimSpace(collectionURL)
-	if !strings.HasPrefix(href, "/") && !strings.HasSuffix(base, "/") {
+	if !strings.HasPrefix(href, "http://") && !strings.HasPrefix(href, "https://") && !strings.HasPrefix(href, "/") && !strings.HasSuffix(base, "/") {
 		base += "/"
 	}
 	return resolveDAVHref(base, href)
@@ -488,7 +491,7 @@ func (e *Engine) pushCalDAVEvent(ctx context.Context, cal StoredCalendar, ev Sto
 	if !ok {
 		return StoredEvent{}, fmt.Errorf("CalDAV-Konto für %q nicht gefunden", cal.Name)
 	}
-	cleanCol, err := validateDAVURL(cd.URL, true)
+	cleanCol, err := validateDAVURL(cd.URL, e.allowLoopbackICal)
 	if err != nil {
 		return StoredEvent{}, err
 	}
@@ -505,7 +508,7 @@ func (e *Engine) pushCalDAVEvent(ctx context.Context, cal StoredCalendar, ev Sto
 	if cd.Username != "" || pass != "" {
 		req.SetBasicAuth(cd.Username, pass)
 	}
-	hc := &http.Client{Timeout: 20 * time.Second}
+	hc := newSafeDAVHTTPClient(20*time.Second, cleanCol, e.allowLoopbackICal)
 	resp, err := hc.Do(req)
 	if err != nil {
 		return StoredEvent{}, fmt.Errorf("CalDAV PUT fehlgeschlagen: %w", err)
@@ -550,12 +553,12 @@ func (e *Engine) deleteCalDAVEvent(ctx context.Context, cal StoredCalendar, ev S
 	if !ok {
 		return e.store.DeleteEvent(ctx, cal.ID, ev.ID)
 	}
-	cleanCol, err := validateDAVURL(cd.URL, true)
+	cleanCol, err := validateDAVURL(cd.URL, e.allowLoopbackICal)
 	if err != nil {
 		return err
 	}
 	targetURL := calDAVTargetURL(cleanCol, ev)
-	hc := &http.Client{Timeout: 20 * time.Second}
+	hc := newSafeDAVHTTPClient(20*time.Second, cleanCol, e.allowLoopbackICal)
 
 	// Deleting a single RECURRENCE-ID override inside a recurring series resource must remove only
 	// that override and add an EXDATE to the master VEVENT, never DELETE the entire .ics resource.
@@ -644,7 +647,7 @@ func (e *Engine) pushCardDAVContact(ctx context.Context, c backend.ContactRecord
 	if !ok {
 		return fmt.Errorf("CardDAV-Adressbuch %q nicht gefunden", c.AddressBookID)
 	}
-	cleanCol, err := validateDAVURL(cd.URL, true)
+	cleanCol, err := validateDAVURL(cd.URL, e.allowLoopbackICal)
 	if err != nil {
 		return err
 	}
@@ -677,7 +680,7 @@ func (e *Engine) pushCardDAVContact(ctx context.Context, c backend.ContactRecord
 	if cd.Username != "" || pass != "" {
 		req.SetBasicAuth(cd.Username, pass)
 	}
-	hc := &http.Client{Timeout: 20 * time.Second}
+	hc := newSafeDAVHTTPClient(20*time.Second, cleanCol, e.allowLoopbackICal)
 	resp, err := hc.Do(req)
 	if err != nil {
 		_ = e.store.SetContactLocalDirty(ctx, c.ID, true)
@@ -725,7 +728,7 @@ func (e *Engine) deleteCardDAVContact(ctx context.Context, c backend.ContactReco
 	if !ok {
 		return nil
 	}
-	cleanCol, err := validateDAVURL(cd.URL, true)
+	cleanCol, err := validateDAVURL(cd.URL, e.allowLoopbackICal)
 	if err != nil {
 		return err
 	}
@@ -750,7 +753,7 @@ func (e *Engine) deleteCardDAVContact(ctx context.Context, c backend.ContactReco
 	if cd.Username != "" || pass != "" {
 		req.SetBasicAuth(cd.Username, pass)
 	}
-	hc := &http.Client{Timeout: 20 * time.Second}
+	hc := newSafeDAVHTTPClient(20*time.Second, cleanCol, e.allowLoopbackICal)
 	resp, err := hc.Do(req)
 	if err != nil {
 		return fmt.Errorf("CardDAV DELETE fehlgeschlagen: %w", err)

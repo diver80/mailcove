@@ -191,10 +191,17 @@ func (j *triageJobSettings) fingerprint() string {
 func (a *App) renderTriageJobSettings(field func(key, label string, body func()), note func(string, style.Color)) {
 	s := &a.settings
 	j := &s.job
+	phone := a.isPhone()
+	touchCheck := func(el ui.Element) ui.Element {
+		if phone {
+			el.Style(style.MinHeight(44))
+		}
+		return el
+	}
 	a.settingsSection(a.tr("Geplante KI-Triage", "Scheduled AI triage"))
 	note(a.tr("Geht zu festen Zeiten durch die Posteingänge, schlägt pro Mail eine Aktion vor (Papierkorb, Archiv, gelesen, zurückstellen, wichtig, ToDo) und erledigt nur, was du unten freigibst. Der Rest wartet unter „KI-Triage“ auf deine Bestätigung.",
 		"Goes through the inboxes at set times, suggests one action per mail (trash, archive, read, snooze, important, to-do) and only does what you allow below. The rest waits under “AI triage” for you to confirm."), style.Palette.TextMuted)
-	a.checkbox(&j.on, a.tr("Geplante KI-Triage einschalten", "Turn on scheduled AI triage")).Key("set-tj-on")
+	touchCheck(a.checkbox(&j.on, a.tr("Geplante KI-Triage einschalten", "Turn on scheduled AI triage")).Key("set-tj-on"))
 	if !j.on {
 		return
 	}
@@ -225,12 +232,12 @@ func (a *App) renderTriageJobSettings(field func(key, label string, body func())
 	note(a.tr("Empfehlung: eine lokale KI (z. B. Ollama oder llama.cpp). Dann verlassen deine Mails den Rechner nicht und die Läufe kosten nichts. Bei einer Cloud-KI gehen Absender, Betreff und Textanfang der Mails an den Anbieter.",
 		"Recommended: a local AI (e.g. Ollama or llama.cpp). Your mails then never leave the computer and runs cost nothing. With a cloud AI, sender, subject and the start of each mail go to the provider."), style.Palette.Accent)
 	jobOwn := j.backend != ""
-	a.checkbox(&jobOwn, a.tr("Eigene KI für die geplante Triage", "Own AI for the scheduled triage"), func(on bool) {
+	touchCheck(a.checkbox(&jobOwn, a.tr("Eigene KI für die geplante Triage", "Own AI for the scheduled triage"), func(on bool) {
 		j.backend = ""
 		if on {
 			j.backend = s.std.backend
 		}
-	}).Key("set-tj-own")
+	}).Key("set-tj-own"))
 	if j.backend != "" {
 		field("set-tj-prov", a.tr("KI-Anbieter", "AI provider"), func() {
 			a.selectBox(&j.backend, s.providers).Key("set-tj-prov-s").Style(style.Grow(1))
@@ -261,12 +268,12 @@ func (a *App) renderTriageJobSettings(field func(key, label string, body func())
 		}).Key("set-tj-level-s").Style(style.Grow(1))
 	})
 	ui.Row().Key("set-tj-acts").Style(style.Width(style.Fill), style.Wrap(true), style.Gap(12)).Children(func() {
-		a.checkbox(&j.autoStar, a.tr("Wichtig (Stern)", "Important (star)")).Key("set-tj-a-star")
-		a.checkbox(&j.autoTodo, "ToDo").Key("set-tj-a-todo")
-		a.checkbox(&j.autoRead, a.tr("Gelesen", "Read")).Key("set-tj-a-read")
-		a.checkbox(&j.autoArchive, a.tr("Archivieren", "Archive")).Key("set-tj-a-arch")
-		a.checkbox(&j.autoSnooze, a.tr("Zurückstellen", "Snooze")).Key("set-tj-a-snooze")
-		a.checkbox(&j.autoTrash, a.tr("Papierkorb", "Trash")).Key("set-tj-a-trash")
+		touchCheck(a.checkbox(&j.autoStar, a.tr("Wichtig (Stern)", "Important (star)")).Key("set-tj-a-star"))
+		touchCheck(a.checkbox(&j.autoTodo, "ToDo").Key("set-tj-a-todo"))
+		touchCheck(a.checkbox(&j.autoRead, a.tr("Gelesen", "Read")).Key("set-tj-a-read"))
+		touchCheck(a.checkbox(&j.autoArchive, a.tr("Archivieren", "Archive")).Key("set-tj-a-arch"))
+		touchCheck(a.checkbox(&j.autoSnooze, a.tr("Zurückstellen", "Snooze")).Key("set-tj-a-snooze"))
+		touchCheck(a.checkbox(&j.autoTrash, a.tr("Papierkorb", "Trash")).Key("set-tj-a-trash"))
 	})
 	if j.autoTrash {
 		note(a.tr("Papierkorb heißt verschieben – endgültig gelöscht wird nie. Jeder Lauf lässt sich als Ganzes rückgängig machen.", "Trash means move – nothing is ever deleted for good. Every run can be undone as a whole."), style.Palette.Warning)
@@ -301,6 +308,9 @@ func (a *App) renderTriageRunNow() {
 	}
 	ui.Row().Key("set-tj-run").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 		b := iconLabelBtn("set-tj-run-b", iconRefresh, label, false, a.tr("Einen Lauf sofort starten, unabhängig vom Zeitplan", "Start one run right away, regardless of the schedule"))
+		if a.isPhone() {
+			b.Style(style.MinHeight(44), style.Padding(8, 12))
+		}
 		if running {
 			b.Disabled(true)
 		}
