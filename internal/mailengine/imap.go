@@ -150,12 +150,16 @@ func IsTransientNetworkErrorMsg(msg string) bool {
 	return false
 }
 
-func dialIMAPOnce(ctx context.Context, acc config.DirectAccount, addr string, unilateral *imapclient.UnilateralDataHandler) (*imapclient.Client, *imapDeadlineConn, error) {
+func dialIMAPOnce(ctx context.Context, acc config.DirectAccount, addr string, unilateral *imapclient.UnilateralDataHandler, capture *UntrustedCertInfo) (*imapclient.Client, *imapDeadlineConn, error) {
 	dialer := &net.Dialer{Timeout: 20 * time.Second, KeepAlive: 30 * time.Second}
 	if d, ok := ctx.Deadline(); ok {
 		dialer.Deadline = d
 	}
-	tlsCfg := &tls.Config{ServerName: strings.TrimSpace(acc.IMAPHost), MinVersion: tls.VersionTLS12}
+	port := acc.IMAPPort
+	if port <= 0 {
+		port = 993
+	}
+	tlsCfg := buildAccountTLSConfig(strings.TrimSpace(acc.IMAPHost), port, "IMAP", acc.TrustedCertFingerprints, capture)
 	opts := &imapclient.Options{
 		Dialer:                dialer,
 		TLSConfig:             tlsCfg,
@@ -197,6 +201,10 @@ func dialIMAP(ctx context.Context, acc config.DirectAccount, password string, un
 }
 
 func dialIMAPConn(ctx context.Context, acc config.DirectAccount, password string, unilateral *imapclient.UnilateralDataHandler) (*imapclient.Client, *imapDeadlineConn, error) {
+	return dialIMAPConnInspect(ctx, acc, password, unilateral, nil)
+}
+
+func dialIMAPConnInspect(ctx context.Context, acc config.DirectAccount, password string, unilateral *imapclient.UnilateralDataHandler, capture *UntrustedCertInfo) (*imapclient.Client, *imapDeadlineConn, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -213,7 +221,7 @@ func dialIMAPConn(ctx context.Context, acc config.DirectAccount, password string
 	}
 	logAccountDiag("IMAP", "dial host=%s tls=%s user=%s auth=%s pw=(%s)", addr, tlsMode, user, authMode, PasswordMeta(password))
 
-	c, dc, err := dialIMAPOnce(ctx, acc, addr, unilateral)
+	c, dc, err := dialIMAPOnce(ctx, acc, addr, unilateral, capture)
 	// On Android/iOS, DNS lookups immediately after Activity.onResume or a Wi-Fi↔5G handoff
 	// can fail once with "no such host" while netd unfreezes the UID's network route.
 	if err != nil && ctx.Err() == nil && (runtime.GOOS == "android" || runtime.GOOS == "ios") && IsTransientNetworkError(err) {
@@ -222,7 +230,7 @@ func dialIMAPConn(ctx context.Context, acc config.DirectAccount, password string
 			return nil, nil, ctx.Err()
 		case <-time.After(1500 * time.Millisecond):
 		}
-		if retryClient, retryDC, rerr := dialIMAPOnce(ctx, acc, addr, unilateral); rerr == nil {
+		if retryClient, retryDC, rerr := dialIMAPOnce(ctx, acc, addr, unilateral, capture); rerr == nil {
 			c, dc, err = retryClient, retryDC, nil
 		} else {
 			err = rerr
@@ -324,16 +332,26 @@ func isLoopbackHost(host string) bool {
 
 // TestIMAPConnection verifies connectivity and credentials without storing anything.
 func TestIMAPConnection(ctx context.Context, acc config.DirectAccount, password string) (folderCount int, err error) {
-	c, err := dialIMAP(ctx, acc, password, nil)
+	n, _, err := testIMAPConnectionInspect(ctx, acc, password)
+	return n, err
+}
+
+func testIMAPConnectionInspect(ctx context.Context, acc config.DirectAccount, password string) (folderCount int, untrusted *UntrustedCertInfo, err error) {
+	var captured UntrustedCertInfo
+	c, _, err := dialIMAPConnInspect(ctx, acc, password, nil, &captured)
 	if err != nil {
-		return 0, err
+		if captured.Fingerprint != "" {
+			cp := captured
+			return 0, &cp, err
+		}
+		return 0, nil, err
 	}
 	defer c.Close()
 	mboxes, err := c.List("", "*", nil).Collect()
 	if err != nil {
-		return 0, fmt.Errorf("IMAP LIST fehlgeschlagen: %w", err)
+		return 0, nil, fmt.Errorf("IMAP LIST fehlgeschlagen: %w", err)
 	}
-	return len(mboxes), nil
+	return len(mboxes), nil, nil
 }
 
 // SyncResult summarizes an incremental IMAP sync pass for one account.

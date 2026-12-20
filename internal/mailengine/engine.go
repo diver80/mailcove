@@ -53,11 +53,13 @@ type AccountSyncStatus struct {
 
 // AccountTestResult holds independent IMAP & SMTP connection test results.
 type AccountTestResult struct {
-	IMAPOK      bool
-	IMAPFolders int
-	IMAPError   string
-	SMTPOK      bool
-	SMTPError   string
+	IMAPOK        bool
+	IMAPFolders   int
+	IMAPError     string
+	IMAPUntrusted *UntrustedCertInfo
+	SMTPOK        bool
+	SMTPError     string
+	SMTPUntrusted *UntrustedCertInfo
 }
 
 // Engine is the standalone Go IMAP/SMTP + SQLite + iCal + Google Calendar/Contacts backend.
@@ -737,16 +739,18 @@ func (e *Engine) TestAccount(ctx context.Context, acc config.DirectAccount, pass
 	logAccountDiag("TEST", "start email=%s user=%s imap=%s:%d/%s smtp=%s:%d/%s auth=%s pw_source=%s pw=(%s)",
 		acc.Email, acc.EffectiveUsername(), acc.IMAPHost, acc.IMAPPort, acc.IMAPTLS, acc.SMTPHost, acc.SMTPPort, acc.SMTPTLS, acc.AuthType, pwSource, PasswordMeta(password))
 
-	n, err := TestIMAPConnection(ctx, acc, password)
+	n, imapUntrusted, err := testIMAPConnectionInspect(ctx, acc, password)
 	if err != nil {
 		res.IMAPError = err.Error()
+		res.IMAPUntrusted = imapUntrusted
 	} else {
 		res.IMAPOK = true
 		res.IMAPFolders = n
 	}
 	if strings.TrimSpace(acc.SMTPHost) != "" {
-		if err := TestSMTPConnection(ctx, acc, password); err != nil {
+		if smtpUntrusted, err := testSMTPConnectionInspect(ctx, acc, password); err != nil {
 			res.SMTPError = err.Error()
+			res.SMTPUntrusted = smtpUntrusted
 		} else {
 			res.SMTPOK = true
 		}
@@ -794,6 +798,7 @@ func (e *Engine) SaveAccount(ctx context.Context, acc config.DirectAccount, pass
 	if acc.SMTPTLS == "" {
 		acc.SMTPTLS = "tls"
 	}
+	acc.TrustedCertFingerprints = config.NormalizeCertFingerprints(acc.TrustedCertFingerprints)
 	// Remember whether a password existed before this save: accounts imported from Thunderbird
 	// start paused without one and switch on once the user supplies it.
 	// Only asked when a password comes along (for an OAuth account accountPassword would
