@@ -138,11 +138,14 @@ type directUI struct {
 	oauthClientID        string
 	oauthClientSecret    string
 	oauthTenant          string
-	accBusy              bool
-	accTesting           bool
-	accStatusMsg         string
-	accStatusErr         bool
-	accSaveAnywayReady   bool
+	accBusy               bool
+	accTesting            bool
+	accStatusMsg          string
+	accStatusErr          bool
+	accSaveAnywayReady    bool
+	trustedCertFPs        []string
+	pendingUntrustedCerts []mailengine.UntrustedCertInfo
+	pendingCertFromSave   bool
 
 	// Inline quick-connect for imported accounts that still need a password
 	inlinePasswords    map[string]string
@@ -350,6 +353,8 @@ func (a *App) applyDirectPreset(p config.MailProviderPreset) {
 	}
 	d.accShowAdvanced = (p.ID == "custom")
 	d.accSaveAnywayReady = false
+	d.pendingUntrustedCerts = nil
+	d.pendingCertFromSave = false
 }
 
 func (a *App) resetDirectAccountForm() {
@@ -382,6 +387,9 @@ func (a *App) resetDirectAccountForm() {
 	d.accStatusMsg = ""
 	d.accStatusErr = false
 	d.accSaveAnywayReady = false
+	d.trustedCertFPs = nil
+	d.pendingUntrustedCerts = nil
+	d.pendingCertFromSave = false
 	a.applyDirectPreset(config.MailProviderPresets()[0])
 }
 
@@ -553,6 +561,7 @@ func (a *App) editDirectAccount(accountID string) {
 			d.presetLabel = customPreset.LocalizedLabel(a.uiLang())
 			for _, p := range presets {
 				if p.IMAPHost != "" && strings.EqualFold(p.IMAPHost, acc.IMAPHost) &&
+					(p.IMAPHost != "127.0.0.1" || p.IMAPPort == acc.IMAPPort) &&
 					(p.AuthType == acc.AuthType || (p.AuthType == "" && (acc.AuthType == "" || acc.AuthType == "password"))) {
 					d.presetID = p.ID
 					d.presetLabel = p.LocalizedLabel(a.uiLang())
@@ -567,6 +576,9 @@ func (a *App) editDirectAccount(accountID string) {
 			d.accStatusMsg = ""
 			d.accStatusErr = false
 			d.accSaveAnywayReady = false
+			d.trustedCertFPs = config.NormalizeCertFingerprints(acc.TrustedCertFingerprints)
+			d.pendingUntrustedCerts = nil
+			d.pendingCertFromSave = false
 			return
 		}
 	}
@@ -659,13 +671,14 @@ func (a *App) buildDirectAccountFromForm() (config.DirectAccount, string, error)
 		Signature:         strings.TrimRight(d.accSignature, " \t\r\n"),
 		SignatureHTML:     strings.TrimSpace(d.accSignatureHTML),
 		SignaturePosition: sigPos,
-		IMAPHost:          imapHost,
-		IMAPPort:          imapPort,
-		IMAPTLS:           d.imapTLS,
-		SMTPHost:          strings.TrimSpace(d.smtpHost),
-		SMTPPort:          smtpPort,
-		SMTPTLS:           d.smtpTLS,
-		AuthType:          authType,
+		IMAPHost:                imapHost,
+		IMAPPort:                imapPort,
+		IMAPTLS:                 d.imapTLS,
+		SMTPHost:                strings.TrimSpace(d.smtpHost),
+		SMTPPort:                smtpPort,
+		SMTPTLS:                 d.smtpTLS,
+		TrustedCertFingerprints: config.NormalizeCertFingerprints(d.trustedCertFPs),
+		AuthType:                authType,
 		OAuthProvider:     strings.TrimSpace(d.oauthProvider),
 		OAuthClientID:     strings.TrimSpace(d.oauthClientID),
 		OAuthTenant:       strings.TrimSpace(d.oauthTenant),
@@ -759,6 +772,50 @@ func (a *App) formatAccountTestFailure(res mailengine.AccountTestResult) string 
 	return ""
 }
 
+func collectUntrustedCerts(res mailengine.AccountTestResult) []mailengine.UntrustedCertInfo {
+	var out []mailengine.UntrustedCertInfo
+	if res.IMAPUntrusted != nil && res.IMAPUntrusted.Fingerprint != "" {
+		out = append(out, *res.IMAPUntrusted)
+	}
+	if res.SMTPUntrusted != nil && res.SMTPUntrusted.Fingerprint != "" {
+		sc := *res.SMTPUntrusted
+		if len(out) == 1 && out[0].Fingerprint == sc.Fingerprint {
+			out[0].Service = "IMAP & SMTP"
+			if out[0].Host == sc.Host && out[0].Port != sc.Port {
+				out[0].Host = fmt.Sprintf("%s:%d / %d", out[0].Host, out[0].Port, sc.Port)
+				out[0].Port = 0
+			} else if out[0].Host != sc.Host {
+				out[0].Host = fmt.Sprintf("%s:%d / %s:%d", out[0].Host, out[0].Port, sc.Host, sc.Port)
+				out[0].Port = 0
+			}
+		} else {
+			out = append(out, sc)
+		}
+	}
+	return out
+}
+
+func (a *App) trustPendingCerts(ctx context.Context) {
+	d := &a.direct
+	if len(d.pendingUntrustedCerts) == 0 || d.accBusy || d.accTesting {
+		return
+	}
+	merged := append([]string(nil), d.trustedCertFPs...)
+	for _, c := range d.pendingUntrustedCerts {
+		merged = append(merged, c.Fingerprint)
+	}
+	d.trustedCertFPs = config.NormalizeCertFingerprints(merged)
+	retrySave := d.pendingCertFromSave
+	d.pendingUntrustedCerts = nil
+	d.pendingCertFromSave = false
+	d.accSaveAnywayReady = false
+	if retrySave {
+		a.saveDirectAccountForm(ctx, false)
+	} else {
+		a.testDirectAccountForm(ctx)
+	}
+}
+
 func (a *App) testDirectAccountForm(ctx context.Context) {
 	dc := a.opts.Direct
 	if dc == nil || a.direct.accTesting || a.direct.accBusy {
@@ -773,6 +830,8 @@ func (a *App) testDirectAccountForm(ctx context.Context) {
 	a.direct.accTesting = true
 	a.direct.accStatusMsg = a.tr("Prüfe IMAP & SMTP…", "Testing IMAP & SMTP…")
 	a.direct.accStatusErr = false
+	a.direct.pendingUntrustedCerts = nil
+	a.direct.pendingCertFromSave = false
 
 	go func() {
 		c, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -788,9 +847,13 @@ func (a *App) testDirectAccountForm(ctx context.Context) {
 				)
 				a.direct.accStatusErr = false
 				a.direct.accSaveAnywayReady = false
+				a.direct.pendingUntrustedCerts = nil
+				a.direct.pendingCertFromSave = false
 			} else {
 				a.direct.accStatusMsg = a.formatAccountTestFailure(res)
 				a.direct.accStatusErr = true
+				a.direct.pendingUntrustedCerts = collectUntrustedCerts(res)
+				a.direct.pendingCertFromSave = false
 			}
 		})
 	}()
@@ -815,6 +878,8 @@ func (a *App) saveDirectAccountForm(ctx context.Context, skipTest ...bool) {
 	}
 	a.direct.accBusy = true
 	a.direct.accStatusErr = false
+	a.direct.pendingUntrustedCerts = nil
+	a.direct.pendingCertFromSave = false
 	if !forceSave && acc.AuthType != "xoauth2" {
 		a.direct.accStatusMsg = a.tr("Prüfe Anmeldung & Verbindung…", "Checking sign-in & connection…")
 	} else {
@@ -829,11 +894,14 @@ func (a *App) saveDirectAccountForm(ctx context.Context, skipTest ...bool) {
 			res := dc.TestAccount(tc, acc, pw)
 			tcancel()
 			if !res.IMAPOK || !res.SMTPOK {
+				certs := collectUntrustedCerts(res)
 				a.emitUpdate(func() {
 					a.direct.accBusy = false
 					a.direct.accStatusMsg = a.formatAccountTestFailure(res)
 					a.direct.accStatusErr = true
-					a.direct.accSaveAnywayReady = true
+					a.direct.pendingUntrustedCerts = certs
+					a.direct.pendingCertFromSave = len(certs) > 0
+					a.direct.accSaveAnywayReady = len(certs) == 0
 				})
 				return
 			}
@@ -2190,6 +2258,39 @@ func (a *App) renderDirectMailTab() {
 					Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 			})
 		})
+		if len(d.trustedCertFPs) > 0 {
+			formFieldRow(a.tr("Vertraute TLS-Zertifikate", "Trusted TLS certificates"), func() {
+				ui.Column().Key("dir-trusted-certs").Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
+					for _, fp := range d.trustedCertFPs {
+						fpCopy := fp
+						formatted := config.FormatCertFingerprint(fpCopy)
+						shortKey := fpCopy
+						if len(shortKey) > 12 {
+							shortKey = shortKey[:12]
+						}
+						ui.Row().Key("dir-cert-row-"+shortKey).Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center), style.Padding(4, 8), style.Radius(6), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
+							ui.Text("SHA-256: "+formatted).Style(style.FontSize(10.5), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.MinWidth(0))
+							rmBtn := ui.Button(a.tr("Entfernen", "Remove")).Key("dir-cert-rm-" + shortKey)
+							if a.isPhone() {
+								rmBtn.Style(style.MinHeight(44), style.Padding(8, 12))
+							} else {
+								rmBtn.Style(style.Padding(2, 8))
+							}
+							rmBtn.OnClick(func() {
+								next := make([]string, 0, len(d.trustedCertFPs))
+								for _, existing := range d.trustedCertFPs {
+									if existing != fpCopy {
+										next = append(next, existing)
+									}
+								}
+								d.trustedCertFPs = next
+								a.notifyUI()
+							})
+						})
+					}
+				})
+			})
+		}
 		if d.editingID != "" {
 			formFieldRow("", func() {
 				a.checkbox(&d.accEnabled, a.tr("Dieses Konto synchronisieren", "Sync this account")).Key("dir-acc-enabled")
@@ -2209,6 +2310,99 @@ func (a *App) renderDirectMailTab() {
 		}
 		ui.Row().Style(style.Width(style.Fill), style.Padding(8, 10), style.Radius(8), style.Background(withAlpha(clr, 0.14)), style.BorderWidth(1), style.BorderColor(withAlpha(clr, 0.4))).Children(func() {
 			ui.Text(d.accStatusMsg).Style(style.FontSize(12), style.TextColor(clr))
+		})
+	}
+
+	if len(d.pendingUntrustedCerts) > 0 {
+		ui.Column().Key("dir-cert-trust-card").Style(
+			style.Width(style.Fill), style.Padding(10, 12), style.Radius(8), style.Gap(6),
+			style.Background(withAlpha(style.Palette.Warning, 0.12)),
+			style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Warning, 0.5)),
+		).Children(func() {
+			ui.Text(a.tr(
+				"Nicht vertrauenswürdiges TLS-Zertifikat erkannt",
+				"Untrusted TLS certificate detected",
+			)).Style(style.FontSize(12.5), style.FontWeight(style.Bold), style.TextColor(style.Palette.Warning))
+			ui.Text(a.tr(
+				"Der Server verwendet ein selbstsigniertes oder unbekanntes Zertifikat (z. B. Proton Mail Bridge oder ein eigener Mailserver). Prüfe den Fingerabdruck, bevor du diesem Zertifikat für dieses Konto dauerhaft vertraust:",
+				"This server uses a self-signed or unrecognized certificate (e.g. Proton Mail Bridge or a self-hosted mail server). Verify the fingerprint before trusting this certificate for this account:",
+			)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
+			for idx, cert := range d.pendingUntrustedCerts {
+				endpoint := cert.Host
+				if cert.Port > 0 {
+					endpoint = fmt.Sprintf("%s:%d", cert.Host, cert.Port)
+				}
+				header := fmt.Sprintf("%s · %s", cert.Service, endpoint)
+				if cert.SelfSigned {
+					header += a.tr(" (selbstsigniert)", " (self-signed)")
+				}
+				meta := ""
+				if cert.Subject != "" {
+					meta = a.tr("Inhaber: ", "Subject: ") + cert.Subject
+				}
+				if cert.Issuer != "" && cert.Issuer != cert.Subject {
+					if meta != "" {
+						meta += " · "
+					}
+					meta += a.tr("Aussteller: ", "Issuer: ") + cert.Issuer
+				}
+				if !cert.NotAfter.IsZero() {
+					if meta != "" {
+						meta += " · "
+					}
+					meta += a.trf("Gültig bis %s", "Valid until %s", cert.NotAfter.Local().Format("2006-01-02"))
+					if time.Now().After(cert.NotAfter) {
+						meta += a.tr(" (abgelaufen!)", " (expired!)")
+					}
+				}
+				ui.Column().Key(fmt.Sprintf("dir-cert-info-%d", idx)).Style(
+					style.Width(style.Fill), style.Padding(6, 8), style.Radius(6), style.Gap(2),
+					style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+				).Children(func() {
+					ui.Text(header).Style(style.FontSize(11.5), style.FontWeight(style.Bold))
+					if meta != "" {
+						ui.Text(meta).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+					}
+					ui.Text("SHA-256: "+config.FormatCertFingerprint(cert.Fingerprint)).Style(style.FontSize(10.5), style.TextColor(style.Palette.TextMuted))
+				})
+			}
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
+				var trustLbl string
+				if d.pendingCertFromSave {
+					if len(d.pendingUntrustedCerts) > 1 {
+						trustLbl = a.tr("Zertifikate vertrauen & speichern", "Trust certificates & save")
+					} else {
+						trustLbl = a.tr("Zertifikat vertrauen & speichern", "Trust certificate & save")
+					}
+				} else {
+					if len(d.pendingUntrustedCerts) > 1 {
+						trustLbl = a.tr("Zertifikate vertrauen & erneut testen", "Trust certificates & re-test")
+					} else {
+						trustLbl = a.tr("Zertifikat vertrauen & erneut testen", "Trust certificate & re-test")
+					}
+				}
+				trustBtn := ui.PrimaryButton(trustLbl).Key("dir-cert-trust-btn")
+				if a.isPhone() {
+					trustBtn.Style(style.MinHeight(44))
+				}
+				if d.accBusy || d.accTesting {
+					trustBtn.Disabled(true)
+				}
+				trustBtn.OnClick(func() {
+					defer a.notifyUI()
+					a.trustPendingCerts(context.Background())
+				})
+
+				dismissBtn := ui.Button(a.tr("Abbrechen", "Dismiss")).Key("dir-cert-dismiss-btn")
+				if a.isPhone() {
+					dismissBtn.Style(style.MinHeight(44))
+				}
+				dismissBtn.OnClick(func() {
+					d.pendingUntrustedCerts = nil
+					d.pendingCertFromSave = false
+					a.notifyUI()
+				})
+			})
 		})
 	}
 
@@ -2300,6 +2494,13 @@ func (a *App) renderDirectProviderTip(formFieldRow func(string, func())) {
 			"Fastmail verlangt ein App-Passwort (Fastmail Einstellungen → Datenschutz & Sicherheit → Integrationen).",
 			"Fastmail requires an App Password (Fastmail Settings → Privacy & Security → Integrations).",
 		)
+	case id == "proton-bridge" || (host == "127.0.0.1" && strings.TrimSpace(d.imapPort) == "1143"):
+		tip = a.tr(
+			"Proton Mail Bridge muss lokal laufen. Verwende das Bridge-Passwort aus der Proton Mail Bridge App (nicht dein Proton-Login-Passwort). Das selbstsignierte Bridge-Zertifikat kannst du beim Verbindungstest direkt hier vertrauen.",
+			"Proton Mail Bridge must be running locally. Use the Bridge password from the Proton Mail Bridge app (not your Proton login password). You can trust the self-signed Bridge certificate directly when testing the connection.",
+		)
+		btnLabel = a.tr("Proton Bridge öffnen ↗", "Get Proton Bridge ↗")
+		btnURL = "https://proton.me/mail/bridge"
 	}
 	if tip == "" {
 		return

@@ -34,6 +34,12 @@ type DirectAccount struct {
 	SMTPPort int    `json:"smtpPort"`
 	SMTPTLS  string `json:"smtpTls"` // "tls" (implicit, 465) | "starttls" (587)
 
+	// TrustedCertFingerprints holds lowercase 64-char SHA-256 hex fingerprints of server
+	// TLS certificates explicitly trusted by the user for this account (e.g. Proton Mail
+	// Bridge or self-signed mail servers). Standard system CA verification always runs
+	// first; only an exact leaf fingerprint match is accepted as an exception.
+	TrustedCertFingerprints []string `json:"trustedCertFingerprints,omitempty"`
+
 	// AuthType: "" / "password" (default SASL PLAIN/LOGIN) or "xoauth2" (Gmail / Microsoft 365 OAuth2).
 	AuthType      string `json:"authType,omitempty"`
 	OAuthProvider string `json:"oauthProvider,omitempty"` // "google" | "microsoft"
@@ -249,6 +255,13 @@ func MailProviderPresets() []MailProviderPreset {
 			AuthType: "xoauth2", OAuthProvider: "google",
 		},
 		{
+			ID: "proton-bridge", Label: "Proton Mail Bridge (local)",
+			LabelDE: "Proton Mail Bridge (lokal)", LabelEN: "Proton Mail Bridge (local)",
+			Domains:  []string{"proton.me", "protonmail.com", "protonmail.ch", "pm.me"},
+			IMAPHost: "127.0.0.1", IMAPPort: 1143, IMAPTLS: "starttls",
+			SMTPHost: "127.0.0.1", SMTPPort: 1025, SMTPTLS: "starttls",
+		},
+		{
 			ID: "custom", Label: "Custom",
 			LabelDE: "Benutzerdefiniert", LabelEN: "Custom",
 			IMAPHost: "", IMAPPort: 993, IMAPTLS: "tls",
@@ -418,6 +431,7 @@ func normalizeDirect(d DirectConfig) DirectConfig {
 		if a.SMTPTLS != "starttls" && !(a.SMTPTLS == "plain" && isLoopback(a.SMTPHost)) {
 			a.SMTPTLS = "tls"
 		}
+		a.TrustedCertFingerprints = NormalizeCertFingerprints(a.TrustedCertFingerprints)
 		if a.SyncLimit <= 0 || a.SyncLimit > MaxSyncLimit {
 			a.SyncLimit = DefaultSyncLimit
 		}
@@ -440,4 +454,75 @@ func normalizeDirect(d DirectConfig) DirectConfig {
 func isLoopback(host string) bool {
 	h := strings.ToLower(strings.TrimSpace(host))
 	return h == "127.0.0.1" || h == "localhost" || h == "::1"
+}
+
+// NormalizeCertFingerprint strips optional "sha256:" prefixes, colons, and spaces,
+// lowercases the result, and returns it only if it is a valid 64-character SHA-256 hex digest.
+func NormalizeCertFingerprint(raw string) string {
+	s := strings.TrimSpace(raw)
+	if len(s) >= 7 && strings.EqualFold(s[:7], "sha256:") {
+		s = s[7:]
+	}
+	var b strings.Builder
+	b.Grow(64)
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == ':' || c == ' ' || c == '\t' || c == '-' {
+			continue
+		}
+		if c >= 'A' && c <= 'F' {
+			c += 'a' - 'A'
+		}
+		if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') {
+			b.WriteByte(c)
+			continue
+		}
+		return ""
+	}
+	out := b.String()
+	if len(out) != 64 {
+		return ""
+	}
+	return out
+}
+
+// NormalizeCertFingerprints normalizes and deduplicates a slice of SHA-256 cert fingerprints,
+// preserving order and discarding invalid entries.
+func NormalizeCertFingerprints(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(in))
+	out := make([]string, 0, len(in))
+	for _, raw := range in {
+		fp := NormalizeCertFingerprint(raw)
+		if fp == "" || seen[fp] {
+			continue
+		}
+		seen[fp] = true
+		out = append(out, fp)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// FormatCertFingerprint formats a 64-char SHA-256 hex digest as uppercase colon-separated pairs
+// (e.g. "AA:BB:CC:...") for human inspection.
+func FormatCertFingerprint(fp string) string {
+	norm := NormalizeCertFingerprint(fp)
+	if norm == "" {
+		return strings.TrimSpace(fp)
+	}
+	upper := strings.ToUpper(norm)
+	var b strings.Builder
+	b.Grow(len(upper) + len(upper)/2)
+	for i := 0; i < len(upper); i += 2 {
+		if i > 0 {
+			b.WriteByte(':')
+		}
+		b.WriteString(upper[i : i+2])
+	}
+	return b.String()
 }

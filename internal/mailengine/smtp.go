@@ -78,6 +78,10 @@ func smtpDataTimeout(rawLen int) time.Duration {
 }
 
 func dialSMTP(ctx context.Context, acc config.DirectAccount, password string) (*smtp.Client, net.Conn, error) {
+	return dialSMTPInspect(ctx, acc, password, nil)
+}
+
+func dialSMTPInspect(ctx context.Context, acc config.DirectAccount, password string, capture *UntrustedCertInfo) (*smtp.Client, net.Conn, error) {
 	started := time.Now()
 	host := strings.TrimSpace(acc.SMTPHost)
 	if host == "" {
@@ -88,7 +92,7 @@ func dialSMTP(ctx context.Context, acc config.DirectAccount, password string) (*
 		port = 465
 	}
 	addr := net.JoinHostPort(host, fmt.Sprintf("%d", port))
-	tlsCfg := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+	tlsCfg := buildAccountTLSConfig(host, port, "SMTP", acc.TrustedCertFingerprints, capture)
 	dialer := &net.Dialer{Timeout: smtpConnectTimeout}
 	user := acc.EffectiveUsername()
 	mode := strings.ToLower(strings.TrimSpace(acc.SMTPTLS))
@@ -194,9 +198,19 @@ func dialSMTP(ctx context.Context, acc config.DirectAccount, password string) (*
 
 // TestSMTPConnection verifies SMTP TLS + authentication without sending any email.
 func TestSMTPConnection(ctx context.Context, acc config.DirectAccount, password string) error {
-	c, rawConn, err := dialSMTP(ctx, acc, password)
+	_, err := testSMTPConnectionInspect(ctx, acc, password)
+	return err
+}
+
+func testSMTPConnectionInspect(ctx context.Context, acc config.DirectAccount, password string) (*UntrustedCertInfo, error) {
+	var captured UntrustedCertInfo
+	c, rawConn, err := dialSMTPInspect(ctx, acc, password, &captured)
 	if err != nil {
-		return err
+		if captured.Fingerprint != "" {
+			cp := captured
+			return &cp, err
+		}
+		return nil, err
 	}
 	stopWatch := context.AfterFunc(ctx, func() { _ = rawConn.Close() })
 	defer func() {
@@ -204,7 +218,7 @@ func TestSMTPConnection(ctx context.Context, acc config.DirectAccount, password 
 		_ = c.Close()
 	}()
 	_ = rawConn.SetDeadline(smtpPhaseDeadline(ctx, 10*time.Second))
-	return c.Quit()
+	return nil, c.Quit()
 }
 
 func validateSMTPEnvelopeAddr(raw string) (string, error) {
