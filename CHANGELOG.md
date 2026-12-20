@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.10.28 (2026-12-20)
+
+### Security & cryptography hardening
+- **CalDAV/CardDAV same-origin & SSRF guard:** DAV discovery, fetch, and write-back requests now enforce same-origin href resolution, block link-local/metadata/CGNAT and non-opted-in loopback IPs, and reject cross-host or scheme-downgrade redirects so Basic auth credentials cannot be leaked to foreign hosts.
+- **Stricter S/MIME & PGP/MIME verification:** S/MIME chain verification now requires `ExtKeyUsageEmailProtection` at `time.Now()` and flags missing or mismatched signer email addresses as untrusted (`SignerAddressMismatch`). Both S/MIME and PGP/MIME reject `multipart/signed` messages with extra unsigned parts, and valid S/MIME signed mails render strictly from the verified inner part.
+- **Central encrypted-mail AI guard:** `BodyForAI()` and all AI provider paths (`ClassifyWithBase`, `ClassifyLocalWithBase`, `Analyze`) now unconditionally substitute the encrypted placeholder and strip attachments whenever a message is encrypted.
+
+### Engine, SQLite & triage reliability
+- **Indexed SQLite FTS5 by `rowid`:** `messages_fts` lookups, updates, deletions, and queries now join on `messages.rowid` (with automatic one-time migration `fts_rowid_v1`), eliminating full-table FTS scans on large mailboxes.
+- **Complete `Mailbox.ReadOnly` enforcement:** Read-only mode now also blocks `FlushOutbox` as well as calendar event and contact write operations (`CreateCalendarEvent`, `UpdateCalendarEvent`, `DeleteCalendarEvent`, `ContactUpsert`).
+- **Header-only encrypted sync, IDLE backoff & triage consistency:** IMAP header-only sync now fetches and persists `Content-Type` so encrypted inbox emails are detected before body download; IMAP IDLE backoff resets only after a stable session (≥ 30 s); `SaveScanBatch` protects user triage decisions against stale pending snapshots from slow runs; and background scans verify cloud AI consent before calling cloud classifiers.
+
+### UI polish & phone parity
+- **Stale account-form callback & TLS trust guards:** switching or resetting the Direct Account form invalidates in-flight test/save callbacks via a sequence counter (`accSeq`), and editing IMAP/SMTP host or port automatically clears any pending TLS certificate trust card.
+- **Bulk-apply confirmation, modal shortcuts & 44 pt phone targets:** clicking bulk-apply on multiple triage suggestions now requires a second confirmation click matching keyboard `o`; global shortcuts (`⌘K`, `⌘F`, `⌘J`, `⌘R`, `⌘N`) are blocked while another modal is open; and AI triage review & settings controls use ≥ 44 pt touch targets on phone viewports.
+
 ## 0.10.27 (2026-12-20)
 
 ### Proton Mail Bridge & per-account TLS certificate pinning
