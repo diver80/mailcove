@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.27 (2026-12-20)
+
+### Proton Mail Bridge & per-account TLS certificate pinning
+- **Trust self-signed server certificates by SHA-256 fingerprint:** when testing or saving an IMAP/SMTP account fails standard CA verification (such as Proton Mail Bridge or self-hosted mail servers), MailCove now displays the server certificate details (service, host/port, subject, issuer, validity, and SHA-256 fingerprint) and lets you explicitly trust & pin it per account on both desktop and phone ([#2](https://github.com/diver80/mailcove/issues/2)).
+- **Strict verification order:** IMAP and SMTP dialers always run standard system-CA verification first and only accept an untrusted certificate if its leaf SHA-256 fingerprint exactly matches one pinned for that account; rotated or substituted certificates are rejected again. Pinned certificates can be viewed and removed under *Advanced settings*.
+- **Proton Mail Bridge preset:** added a built-in *Proton Mail Bridge (local)* provider preset (`127.0.0.1:1143` IMAP STARTTLS / `127.0.0.1:1025` SMTP STARTTLS) with auto-detection for `proton.me`, `protonmail.com`, `protonmail.ch`, and `pm.me` plus an inline Bridge password hint.
+
+### Dependencies
+- Updated `github.com/egoist/mygo` from `v1.0.0-beta.13` to `v1.0.0-beta.14`.
+
 ## 0.10.26 (2026-12-18)
 
 ### Navigation & AI triage clarity
