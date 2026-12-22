@@ -85,11 +85,6 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 		Shortcut: command.Shortcut{Mods: ui.Cmd, Key: ui.KeyR},
 	})
 	add(command.Item{
-		ID:       "act:triage",
-		Title:    a.tr("Triage-Scan starten", "Run triage scan"),
-		Keywords: "scan triage sort classify ki sortierung",
-	})
-	add(command.Item{
 		ID:       "act:triage-review",
 		Title:    a.tr("KI-Triage: Vorschläge prüfen", "AI triage: review suggestions"),
 		Keywords: "triage vorschläge suggestions agent ki review aufräumen",
@@ -107,11 +102,11 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 			}
 		}
 	}
-	if len(a.cfg.Mailbox.TriageJobs) > 0 {
+	if a.cfg.Features.Triage || len(a.cfg.Mailbox.TriageJobs) > 0 {
 		add(command.Item{
 			ID:       "act:triage-run",
 			Title:    a.tr("KI-Triage jetzt ausführen", "Run AI triage now"),
-			Keywords: "triage agent ki jetzt run job",
+			Keywords: "triage agent ki jetzt run job scan sort",
 		})
 	}
 	add(command.Item{

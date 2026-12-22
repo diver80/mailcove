@@ -187,7 +187,7 @@ func (j *triageJobSettings) fingerprint() string {
 	return fmt.Sprintf("%v|%s|%s|%s|%v|%s|%s|%s", j.on, j.schedPreset, strings.TrimSpace(j.schedCustom), j.backend, j.autoList(), j.confidence, strings.TrimSpace(j.awayUntil), strings.TrimSpace(j.maxActions))
 }
 
-// renderTriageJobSettings draws the section (inside the AI tab).
+// renderTriageJobSettings draws the unified AI triage section (inside the AI tab).
 func (a *App) renderTriageJobSettings(field func(key, label string, body func()), note func(string, style.Color)) {
 	s := &a.settings
 	j := &s.job
@@ -198,15 +198,25 @@ func (a *App) renderTriageJobSettings(field func(key, label string, body func())
 		}
 		return el
 	}
-	a.settingsSection(a.tr("Geplante KI-Triage", "Scheduled AI triage"))
-	note(a.tr("Geht zu festen Zeiten durch die Posteingänge, schlägt pro Mail eine Aktion vor (Papierkorb, Archiv, gelesen, zurückstellen, wichtig, ToDo) und erledigt nur, was du unten freigibst. Der Rest wartet unter „KI-Triage“ auf deine Bestätigung.",
-		"Goes through the inboxes at set times, suggests one action per mail (trash, archive, read, snooze, important, to-do) and only does what you allow below. The rest waits under “AI triage” for you to confirm."), style.Palette.TextMuted)
-	touchCheck(a.checkbox(&j.on, a.tr("Geplante KI-Triage einschalten", "Turn on scheduled AI triage")).Key("set-tj-on"))
-	if !j.on {
+	a.settingsSection(a.tr("KI-Triage", "AI triage"))
+	note(a.tr("Prüft deine Posteingänge automatisch per KI, schlägt pro Mail eine Aktion vor (Papierkorb, Archiv, gelesen, zurückstellen, wichtig, ToDo) und erledigt nur, was du unten freigibst. Der Rest wartet unter „KI-Triage“ auf deine Bestätigung.",
+		"Checks your inboxes with AI, suggests one action per email (trash, archive, read, snooze, important, to-do) and only carries out what you allow below. The rest waits under “AI triage” for you to confirm."), style.Palette.TextMuted)
+	touchCheck(a.checkbox(&s.triageOn, a.tr("KI-Triage einschalten", "Turn on AI triage"), func(on bool) {
+		j.on = on
+	}).Key("set-tj-on"))
+	if !s.triageOn && !j.on {
+		note(a.tr("Aus: Keine automatische KI-Einordnung. Kostenlose lokale Filterregeln und Focus („Ungelesen & ★“) funktionieren weiter wie gewohnt.",
+			"Off: no automatic AI sorting. Free local filter rules and Focus (“Unread & ★”) keep working as usual."), style.Palette.TextMuted)
 		return
 	}
-	if !s.triageOn {
-		note(a.tr("Braucht „Triage-Scans“ (oben).", "Needs “Triage scans” (above)."), style.Palette.Warning)
+	if len(s.triageAccounts) > 0 {
+		a.settingsLabel(a.tr("Postfächer einbeziehen", "Include mailboxes"))
+		ui.Row().Key("set-tri-accs").Style(style.Width(style.Fill), style.Wrap(true), style.Gap(12)).Children(func() {
+			for i := range s.triageAccounts {
+				row := &s.triageAccounts[i]
+				touchCheck(a.checkbox(&row.include, row.label).Key("set-tri-acc-" + row.id))
+			}
+		})
 	}
 	if isMobileOS() {
 		note(a.tr("Auf dem Handy läuft sie nicht nach Zeitplan; hier nur mit „Jetzt prüfen“ und ohne selbstständige Aktionen. Der Zeitplan läuft auf dem Computer.", "On phones it does not run on a schedule; here only via “Check now” and without acting on its own. The schedule runs on your computer."), style.Palette.TextMuted)
@@ -229,10 +239,8 @@ func (a *App) renderTriageJobSettings(field func(key, label string, body func())
 		note(a.tr("Nächste Läufe: ", "Next runs: ")+strings.Join(parts, " · "), style.Palette.TextMuted)
 	}
 	a.renderTriageRunNow()
-	note(a.tr("Empfehlung: eine lokale KI (z. B. Ollama oder llama.cpp). Dann verlassen deine Mails den Rechner nicht und die Läufe kosten nichts. Bei einer Cloud-KI gehen Absender, Betreff und Textanfang der Mails an den Anbieter.",
-		"Recommended: a local AI (e.g. Ollama or llama.cpp). Your mails then never leave the computer and runs cost nothing. With a cloud AI, sender, subject and the start of each mail go to the provider."), style.Palette.Accent)
 	jobOwn := j.backend != ""
-	touchCheck(a.checkbox(&jobOwn, a.tr("Eigene KI für die geplante Triage", "Own AI for the scheduled triage"), func(on bool) {
+	touchCheck(a.checkbox(&jobOwn, a.tr("Eigene KI für die KI-Triage", "Own AI for AI triage"), func(on bool) {
 		j.backend = ""
 		if on {
 			j.backend = s.std.backend
@@ -251,10 +259,9 @@ func (a *App) renderTriageJobSettings(field func(key, label string, body func())
 		if ai.IsLocalBackend(aiCfg, eff.Backend) {
 			note("✓ "+a.tr("Läuft lokal – keine Mail verlässt den Rechner.", "Runs locally – no mail leaves the computer."), style.Palette.Success)
 		} else {
-			note("⚠ "+a.tr("Cloud-KI: ", "Cloud AI: ")+ai.CloudServiceName(eff.Backend), style.Palette.Warning)
+			note("⚠ "+a.tr("Cloud-KI: ", "Cloud AI: ")+ai.CloudServiceName(eff.Backend)+a.tr(" (verschlüsselte Mails gehen nie mit Inhalt an die KI)", " (encrypted email content is never sent)"), style.Palette.Warning)
 		}
 	}
-	note(a.tr("Mehrere Mails gehen gebündelt in einen Aufruf.", "Several mails go into one call."), style.Palette.TextMuted)
 	j.level = a.levelLabel(j)
 	field("set-tj-level", a.tr("Selbst erledigen", "Do on its own"), func() {
 		a.selectBox(&j.level, a.triageLevelLabels(), func(v string) {
@@ -280,20 +287,36 @@ func (a *App) renderTriageJobSettings(field func(key, label string, body func())
 	}
 	note(a.tr("Nie selbst angefasst: markierte Mails, Mails von Kontakten oder Leuten, denen du geschrieben hast, Verläufe mit eigener Antwort, Einladungen und verschlüsselte Mails – dafür gibt es nur Vorschläge.",
 		"Never touched on its own: starred mails, mails from contacts or people you wrote to, threads you replied in, invitations and encrypted mails – those only get suggestions."), style.Palette.TextMuted)
-	var confOpts []string
-	for _, c := range triageConfidences {
-		confOpts = append(confOpts, confidenceLabel(c))
+
+	triageAdvOpen := s.triageAdvOpen || strings.TrimSpace(j.awayUntil) != ""
+	advLbl := a.tr("▸ Erweiterte Triage-Optionen (Sicherheit, Limit, Urlaubsdatum)", "▸ Advanced triage options (confidence, limit, away date)")
+	if triageAdvOpen {
+		advLbl = a.tr("▾ Erweiterte Triage-Optionen", "▾ Advanced triage options")
 	}
-	field("set-tj-conf", a.tr("Ab Sicherheit", "From confidence"), func() {
-		a.selectBox(&j.confidence, confOpts).Key("set-tj-conf-s").Style(style.Width(110))
+	advBtn := ui.Button(advLbl).Key("set-tj-adv-toggle").Style(style.Padding(4, 10))
+	if phone {
+		advBtn.Style(style.MinHeight(44))
+	}
+	advBtn.OnClick(func() {
+		s.triageAdvOpen = !triageAdvOpen
+		a.notifyUI()
 	})
-	field("set-tj-max", a.tr("Höchstens pro Lauf", "At most per run"), func() {
-		a.textInput(&j.maxActions).Key("set-tj-max-i").Style(style.Width(90))
-	})
-	field("set-tj-away", a.tr("Selbstständig bis", "Autonomous until"), func() {
-		a.textInput(&j.awayUntil).Placeholder(a.tr("JJJJ-MM-TT (optional)", "YYYY-MM-DD (optional)")).Key("set-tj-away-i").Style(style.Width(170))
-	})
-	note(a.tr("Danach nur noch Vorschläge. Das Datum ist auch das Ziel für „Zurückstellen bis nach dem Urlaub“.", "After that only suggestions. The date is also the target of “snooze until after the holidays”."), style.Palette.TextMuted)
+	if triageAdvOpen {
+		var confOpts []string
+		for _, c := range triageConfidences {
+			confOpts = append(confOpts, confidenceLabel(c))
+		}
+		field("set-tj-conf", a.tr("Ab Sicherheit", "From confidence"), func() {
+			a.selectBox(&j.confidence, confOpts).Key("set-tj-conf-s").Style(style.Width(110))
+		})
+		field("set-tj-max", a.tr("Höchstens pro Lauf", "At most per run"), func() {
+			a.textInput(&j.maxActions).Key("set-tj-max-i").Style(style.Width(90))
+		})
+		field("set-tj-away", a.tr("Selbstständig bis", "Autonomous until"), func() {
+			a.textInput(&j.awayUntil).Placeholder(a.tr("JJJJ-MM-TT (optional)", "YYYY-MM-DD (optional)")).Key("set-tj-away-i").Style(style.Width(170))
+		})
+		note(a.tr("Danach nur noch Vorschläge. Das Datum ist auch das Ziel für „Zurückstellen bis nach dem Urlaub“.", "After that only suggestions. The date is also the target of “snooze until after the holidays”."), style.Palette.TextMuted)
+	}
 }
 
 // renderTriageRunNow is the "check now" button of the settings section: it starts one run right

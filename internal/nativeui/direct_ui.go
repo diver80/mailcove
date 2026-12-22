@@ -1621,8 +1621,8 @@ func (a *App) renderDirectOnboarding() {
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if isMobileOS() {
 				ui.Text(a.tr(
-					"Am schnellsten: Auf dem Computer unter ☰ → Einstellungen → KI & Sync → Geräte-Übertragung einen QR-Code erzeugen und hier abfotografieren (gleiches WLAN).",
-					"Quickest: on your computer, open ☰ → Settings → AI & Sync → Device Transfer to create a QR code and scan it here (same Wi-Fi).",
+					"Am schnellsten: Auf dem Computer unter ☰ → Einstellungen → Geräte & MCP → Geräte-Übertragung einen QR-Code erzeugen und hier abfotografieren (gleiches WLAN).",
+					"Quickest: on your computer, open ☰ → Settings → Devices & MCP → Device Transfer to create a QR code and scan it here (same Wi-Fi).",
 				)).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
 				// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
 				iconLabelBtn("", iconCamera, a.tr("Vom Computer übernehmen (QR-Code)", "Transfer from computer (QR code)"), true, "").Disabled(a.settings.lanBusy).Style(style.Width(style.Fill)).OnClick(func() {

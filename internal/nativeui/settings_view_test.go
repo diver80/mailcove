@@ -25,7 +25,7 @@ func TestSettingsDialogSavesAIAndKeys(t *testing.T) {
 	}
 	tt := ui.NewTester(app.RenderMain, 1380, 1000)
 	tt.Frame()
-	if !tt.HasText("Darstellung & Sprache") || !tt.HasText("KI & Sync") {
+	if !tt.HasText("Darstellung & Sprache") || !tt.HasText("KI") || !tt.HasText("Geräte & MCP") {
 		t.Fatalf("general tab / tab bar missing: %v", tt.Texts())
 	}
 	// Verify each settings tab renders its respective domain cleanly.
@@ -37,6 +37,7 @@ func TestSettingsDialogSavesAIAndKeys(t *testing.T) {
 		{settingsTabFolders, "Ordner in der Seitenleiste (pro Postfach)"},
 		{settingsTabPrivacy, "Browser-Vorschau (Split-Panel)"},
 		{settingsTabAI, "API-Schlüssel"},
+		{settingsTabIntegrations, "MCP-Config kopieren"},
 	}
 	for _, tc := range tabChecks {
 		app.settings.tab = tc.tab
@@ -46,7 +47,10 @@ func TestSettingsDialogSavesAIAndKeys(t *testing.T) {
 			t.Fatalf("tab %d missing %q: %v", tc.tab, tc.want, tt.Texts())
 		}
 	}
-	if !tt.HasText("KI-Assistent") || !tt.HasText("MCP-Config kopieren") {
+	app.settings.tab = settingsTabAI
+	app.NotifyUI()
+	tt.Frame()
+	if !tt.HasText("KI-Assistent") || !tt.HasText("KI-Triage") {
 		t.Fatalf("sections missing on AI tab: %v", tt.Texts())
 	}
 
@@ -117,13 +121,14 @@ func TestSettingsStandardAIAndOwnProviders(t *testing.T) {
 		t.Fatalf("form: std=%+v asst=%v clf=%v", s.std, s.asstCustom, s.clfCustom)
 	}
 	s.tab = settingsTabAI
-	s.classifyAI = true
+	s.triageOn = true
+	s.job.on = true
 	tt := ui.NewTester(func() {
 		app.winW, app.winH = 1280, 900
 		app.renderSettingsModal()
 	}, 900, 2400)
 	tt.Frame()
-	for _, want := range []string{"Standard AI", "Own AI for assistant & writing", "Own AI for sorting", "Uses the standard AI: ollama · qwen3"} {
+	for _, want := range []string{"Standard AI", "Own AI for assistant & writing", "Own AI for AI triage", "Uses the standard AI: ollama · qwen3"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q: %v", want, tt.Texts())
 		}

@@ -462,6 +462,8 @@ func TestRenderScreens(t *testing.T) {
 	cfg := config.Default()
 	cfg.Language = "de"
 	cfg.Mailbox.ReadOnly = false
+	cfg.Features.Triage = true
+	cfg.Mailbox.TriageJobs = []config.TriageJob{config.DefaultTriageJob()}
 	cfg.Theme.Mode = "preset"
 	cfg.Theme.Preset = "diver"
 
@@ -470,6 +472,7 @@ func TestRenderScreens(t *testing.T) {
 		ConfigSaver:  func(next config.Config) error { cfg = next; return nil },
 		Store:        store,
 	})
+	app.SetHooks(func(fn func()) {}, nil, nil, nil, nil)
 
 	now := clockNow()
 	today := now.Format("2006-01-02")
@@ -529,12 +532,23 @@ func TestRenderScreens(t *testing.T) {
 	app.waitingReplies = []backend.MessageHeader{app.messages[1]}
 	app.selectedID = "m1"
 	app.mailList.selected = 0
+	app.secTriageOpen = true
 	app.triageState = triage.State{
 		Classifications: map[string]triage.Classification{
-			"m1": {MessageID: "m1", KanbanColumn: "action"},
-			"m2": {MessageID: "m2", KanbanColumn: "waiting"},
-			"m3": {MessageID: "m3", KanbanColumn: "invoice"},
+			"m1": {MessageID: "m1", AccountID: "acc1", KanbanColumn: "action"},
+			"m2": {MessageID: "m2", AccountID: "acc1", KanbanColumn: "waiting"},
+			"m3": {MessageID: "m3", AccountID: "acc1", KanbanColumn: "invoice"},
+			"t1": {MessageID: "t1", AccountID: "acc1", Subject: "Nur heute: 50 % Rabatt", From: "deals@shop.example", Suggestion: &triage.Suggestion{Action: config.TriageActTrash, Confidence: 0.98, Reason: "Werbung", Decision: triage.DecisionPending}},
+			"t2": {MessageID: "t2", AccountID: "acc1", Subject: "Last-Minute-Angebote", From: "news@travel.example", Suggestion: &triage.Suggestion{Action: config.TriageActTrash, Confidence: 0.94, Reason: "Newsletter", Decision: triage.DecisionPending}},
+			"t3": {MessageID: "t3", AccountID: "acc1", Subject: "[OPS-311] Erledigt", From: "jira@tracker.example", Suggestion: &triage.Suggestion{Action: config.TriageActArchive, Confidence: 0.92, Reason: "Ticket abgeschlossen", Decision: triage.DecisionPending}},
+			"t4": {MessageID: "t4", AccountID: "acc1", Subject: "Build #4711 erfolgreich", From: "ci@builds.example", Suggestion: &triage.Suggestion{Action: config.TriageActRead, Confidence: 0.96, Reason: "Statusmeldung", Decision: triage.DecisionPending}},
 		},
+	}
+	app.triageRev.present = map[string]jobs.Presence{
+		"t1": {InInbox: true, Unread: true},
+		"t2": {InInbox: true, Unread: true},
+		"t3": {InInbox: true, Unread: true},
+		"t4": {InInbox: true, Unread: true},
 	}
 	app.barSummary = triage.BarSummary{ActionCount: 2, WaitingCount: 1, InvoiceCount: 1}
 	app.selectedMsg = &backend.MessageDetail{
@@ -720,41 +734,15 @@ func TestRenderScreens(t *testing.T) {
 	saveShot("mailcove-compose-ask-dark.png", app.RenderMain, 1380, 900)
 	app.closeCompose()
 
-	// Screenshot 3c2: settings (AI & 1-Click MCP tab) and the archive dialog
+	// Screenshot 3c2: settings (clean unified AI tab) and the archive dialog
+	app.direct.ux.aiReadyFn = func(config.AIConfig, string) (bool, string) { return true, "" }
 	app.OpenSettings()
 	app.settings.tab = settingsTabAI
-	app.settings.mcpProbed = true
-	app.settings.mcpCmd = "/Applications/MailCove.app/Contents/MacOS/MailCove"
-	app.settings.mcpTargets = []mcpClientTarget{
-		{ID: "claude-desktop", Name: "Claude Desktop", ConfigPath: "/Users/you/Library/Application Support/Claude/claude_desktop_config.json"},
-		{ID: "cursor", Name: "Cursor", ConfigPath: "/Users/you/.cursor/mcp.json"},
-		{ID: "antigravity", Name: "Antigravity", ConfigPath: "/Users/you/.gemini/antigravity/mcp_config.json"},
-	}
-	app.settings.mcpInstalled = map[string]bool{"claude-desktop": true}
-	{
-		tt := ui.NewTester(app.RenderMain, 1380, 860)
-		tt.SetScale(2)
-		tt.Frame()
-		// Scroll Settings AI tab down so the 1-Click MCP client setup section is clearly visible.
-		tt.MoveTo(pt(690, 480))
-		for range 12 {
-			if r, ok := tt.Find("Cursor"); ok && r.Y >= 240 && r.Y <= 620 {
-				break
-			}
-			tt.Wheel(pt(690, 480), 0, 90, false, 0)
-			tt.Advance(300 * time.Millisecond)
-			tt.Frame()
-		}
-		f, err := os.Create(filepath.Join(dir, "app-settings.png"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := png.Encode(f, tt.Image()); err != nil {
-			_ = f.Close()
-			t.Fatal(err)
-		}
-		_ = f.Close()
-	}
+	app.settings.std.backend = "ollama"
+	app.settings.std.model = "qwen3"
+	app.settings.triageOn = true
+	app.settings.job.on = true
+	saveShot("app-settings.png", app.RenderMain, 1380, 860)
 	app.settings.open = false
 	prevAccounts := app.accounts
 	app.accounts = []backend.Account{{ID: "acc1", Name: "Work"}}

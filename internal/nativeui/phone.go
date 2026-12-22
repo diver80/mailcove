@@ -630,21 +630,23 @@ func (a *App) renderPhoneMailboxes() {
 				mobile.Section(a.tr("Werkzeuge", "Tools"), func() {
 					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if a.cfg.Features.Triage {
-						scanLbl := a.tr("Triage-Scan starten", "Run triage scan")
-						if a.scanRunning {
-							scanLbl = a.tr("Triage-Scan läuft…", "Triage scan running…")
+						runLbl := a.tr("KI-Triage jetzt prüfen", "Run AI triage now")
+						if a.triageRev.running {
+							runLbl = a.tr("KI-Triage läuft…", "AI triage running…")
 						}
-						bScan := ui.ButtonBase().Key("ph-tool-scan").Style(s.Width(s.Fill), s.Padding(10, 16)).Label(scanLbl)
-						bScan.Children(func() {
+						bRun := ui.ButtonBase().Key("ph-tool-scan").Style(s.Width(s.Fill), s.Padding(10, 16), s.MinHeight(44)).Label(runLbl)
+						bRun.Children(func() {
 							ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
-								ui.Icon(iconSparkles).Style(s.Width(18), s.Height(18), s.TextColor(s.Palette.Accent))
-								ui.Text(scanLbl).Style(s.FontSize(14.5))
+								ui.Icon(iconRefresh).Style(s.Width(18), s.Height(18), s.TextColor(s.Palette.Accent))
+								ui.Text(runLbl).Style(s.FontSize(14.5))
 							})
 						})
-						bScan.OnClick(func() {
+						bRun.OnClick(func() {
 							defer a.notifyUI()
-							if a.engineReady && !a.scanRunning {
-								a.StartTriageScan(context.Background())
+							if a.engineReady && !a.triageRev.running {
+								ctx := context.Background()
+								a.OpenTriageReview(ctx)
+								a.StartTriageJobNow(ctx)
 							}
 						})
 					}

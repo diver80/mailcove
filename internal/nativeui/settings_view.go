@@ -62,17 +62,18 @@ type accountFolderPref struct {
 }
 
 const (
-	settingsTabGeneral  = 0
-	settingsTabCompose  = 1
-	settingsTabFolders  = 2
-	settingsTabPrivacy  = 3
-	settingsTabAI       = 4
-	settingsTabAccounts = 5
+	settingsTabGeneral      = 0
+	settingsTabCompose      = 1
+	settingsTabFolders      = 2
+	settingsTabPrivacy      = 3
+	settingsTabAI           = 4
+	settingsTabAccounts     = 5
+	settingsTabIntegrations = 6
 )
 
 type settingsUI struct {
 	open      bool
-	tab       int // 0: General, 1: Compose, 2: Folders, 3: Web & Images, 4: AI & Sync
+	tab       int // 0: General, 1: Compose, 2: Folders, 3: Web & Images, 4: AI, 5: Accounts, 6: Devices & MCP
 	providers []string
 
 	markRead int // 0: at once, 1: after 3 s, 2: never
@@ -130,8 +131,11 @@ type settingsUI struct {
 	triageAccounts      []triageAccountRow
 	archiveDir          string
 
-	keys []keyRow
-	err  string
+	keys          []keyRow
+	apiKeysOpen   bool
+	aiAdvOpen     bool
+	triageAdvOpen bool
+	err           string
 
 	// Switches that used to live only in config.json, and the cloud AI services the user allowed.
 	assistantOn   bool
@@ -216,6 +220,7 @@ func (a *App) OpenSettings() {
 		readOnlyOn:          cfg.Mailbox.ReadOnly,
 		readOnlyWas:         cfg.Mailbox.ReadOnly,
 		cloudConsents:       append([]string(nil), cfg.AI.CloudConsentProviders...),
+		aiAdvOpen:           cfg.AI.AllowUnrestrictedCLI,
 	}
 	for _, acc := range cfg.Direct.Accounts {
 		label := acc.Name
@@ -769,7 +774,8 @@ func (a *App) renderSettingsModal() {
 				tabSpec{settingsTabCompose, a.tr("Verfassen", "Compose")},
 				tabSpec{settingsTabFolders, a.tr("Ordner", "Folders")},
 				tabSpec{settingsTabPrivacy, a.tr("Web & Bilder", "Web & Images")},
-				tabSpec{settingsTabAI, a.tr("KI & Sync", "AI & Sync")},
+				tabSpec{settingsTabAI, a.tr("KI", "AI")},
+				tabSpec{settingsTabIntegrations, a.tr("Geräte & MCP", "Devices & MCP")},
 			)
 			tabLabels := make([]string, len(tabs))
 			selIdx := 0
@@ -1284,8 +1290,8 @@ func (a *App) renderSettingsBody() {
 
 	case settingsTabAI:
 		a.settingsSection(a.tr("Standard-KI", "Standard AI"))
-		note(a.tr("Gilt für den KI-Assistenten, das Schreiben mit KI, die Einordnung und die geplante KI-Triage – außer du wählst dort unten eine eigene.",
-			"Used by the AI assistant, writing with AI, sorting and the scheduled AI triage – unless you pick a different one for them below."), style.Palette.TextMuted)
+		note(a.tr("Gilt für Assistent, Schreiben und KI-Triage – außer du wählst unten eine eigene.",
+			"Used by the assistant, writing and AI triage – unless you pick a different one below."), style.Palette.TextMuted)
 		a.renderSettingsProvider(field, note, "set-ag", &s.std, a.tr("leer = Standard des Anbieters", "empty = provider default"))
 		if len(s.cloudConsents) > 0 {
 			field("set-ai-consent", a.tr("Erlaubte Cloud-KI", "Allowed cloud AI"), func() {
@@ -1302,91 +1308,101 @@ func (a *App) renderSettingsBody() {
 			note(a.tr("Vor der ersten Nutzung eines Cloud-Dienstes fragt MailCove einmal nach. Zurückziehen gilt nach „Speichern“.", "MailCove asks once before a cloud service is first used. Withdrawing applies after “Save”."), style.Palette.TextMuted)
 		}
 
-		a.settingsSection(a.tr("KI-Assistent & Schreiben", "AI assistant & writing"))
-		a.checkbox(&s.assistantOn, a.tr("KI-Funktionen anzeigen (Zusammenfassen, Antwort-Entwürfe, KI-Chat)", "Show AI features (summaries, reply drafts, AI chat)")).Key("set-ai-on")
-		if !s.assistantOn {
-			note(a.tr("Aus: Alle KI-Schaltflächen sind ausgeblendet, es geht nichts an einen KI-Dienst.", "Off: all AI buttons are hidden and nothing is sent to an AI service."), style.Palette.TextMuted)
-		}
-		a.renderPurposeProvider(field, note, "set-as", &s.asstCustom, &s.asst, a.tr("Eigene KI für Assistent & Schreiben", "Own AI for assistant & writing"), a.tr("leer = Standard des Anbieters", "empty = provider default"))
-		field("set-ai-inst", a.tr("Persönliche KI-Hinweise", "Custom AI instructions"), func() {
-			a.textArea(&s.customInstructions).
-				Placeholder(a.tr("z. B. Ich heiße Alex (Acme GmbH). Kollegen (@acme.example) duzen, Kunden siezen, kurz & direkt ohne Floskeln…",
-					"e.g. My name is Alex (Acme Corp). Informal tone for teammates, formal for customers, concise without fluff…")).Key("set-ai-inst-ta").
-				Style(style.Grow(1), style.Height(68))
-		})
-		note(a.tr("Wird bei Entwürfen, Zusammenfassungen, Compose-KI-Hilfe und im KI-Assistenten automatisch berücksichtigt.",
-			"Automatically applied to reply drafts, summaries, Compose AI Assist, and the AI Assistant chat."), style.Palette.TextMuted)
-
-		a.settingsSection(a.tr("Triage-Scan", "Triage scan"))
-		a.checkbox(&s.triageOn, a.tr("Triage-Scans: Posteingänge nach Wichtigkeit sortieren", "Triage scans: sort inboxes by importance")).Key("set-triage-on")
-		a.checkbox(&s.scanOnNewMail, a.tr("Bei neuer Mail automatisch scannen", "Scan automatically when new mail arrives")).Key("set-new")
-		if len(s.triageAccounts) > 0 {
-			a.settingsLabel(a.tr("In KI-Sortierung einbeziehen", "Include in AI sorting"))
-			for i := range s.triageAccounts {
-				row := &s.triageAccounts[i]
-				a.checkbox(&row.include, row.label).Key("set-tri-acc-" + row.id)
+		setKeyCount := 0
+		for _, k := range s.keys {
+			if k.set && !k.remove {
+				setKeyCount++
 			}
-			note(a.tr("Scans und Archiv-Aufträge lassen nicht einbezogene Konten aus.", "Scans and archive jobs skip accounts that are not included."), style.Palette.TextMuted)
 		}
-		a.checkbox(&s.classifyAI, a.tr("Mails per KI einordnen (sonst lokale Schätzung, 0 Tokens)", "Sort mails with AI (else a local estimate, 0 tokens)")).Key("set-clf")
-		if s.classifyAI {
-			a.renderPurposeProvider(field, note, "set-clf", &s.clfCustom, &s.clf, a.tr("Eigene KI für die Einordnung", "Own AI for sorting"), a.tr("leer = günstiges Standardmodell", "empty = cheap default model"))
-			field("set-max", a.tr("KI-Aufrufe pro Scan", "AI calls per scan"), func() {
-				a.textInput(&s.maxCalls).Key("set-max-i").Style(style.Width(90))
+		keyToggleLbl := a.tr("▸ API-Schlüssel", "▸ API keys")
+		if s.apiKeysOpen {
+			keyToggleLbl = a.tr("▾ API-Schlüssel", "▾ API keys")
+		} else if setKeyCount > 0 {
+			keyToggleLbl = a.trf("▸ API-Schlüssel (%d gesetzt)", "▸ API keys (%d set)", setKeyCount)
+		}
+		ui.Row().Key("set-keys-toggle-row").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+			b := ui.Button(keyToggleLbl).Key("set-keys-toggle").Style(style.Padding(4, 10))
+			if a.isPhone() {
+				b.Style(style.MinHeight(44))
+			}
+			b.OnClick(func() {
+				s.apiKeysOpen = !s.apiKeysOpen
+				a.notifyUI()
 			})
-			note(a.tr("Verschlüsselte Mails gehen nur mit Absender und Betreff an die KI, nie mit Inhalt.", "Encrypted emails only reach the AI with sender and subject, never with content."), style.Palette.TextMuted)
+			if !isMobileOS() {
+				advLbl := a.tr("▸ CLI-Optionen", "▸ CLI options")
+				if s.aiAdvOpen {
+					advLbl = a.tr("▾ CLI-Optionen", "▾ CLI options")
+				}
+				ab := ui.Button(advLbl).Key("set-ai-adv-toggle").Style(style.Padding(4, 10))
+				ab.OnClick(func() {
+					s.aiAdvOpen = !s.aiAdvOpen
+					a.notifyUI()
+				})
+			}
+		})
+		if s.apiKeysOpen {
+			note(a.tr("Gespeichert in ", "Stored in ")+config.EnvFilePath()+a.tr(" (nur für dich lesbar). Neue Schlüssel gelten sofort.", " (readable only by you). New keys apply at once."), style.Palette.TextMuted)
+			for i := range s.keys {
+				k := &s.keys[i]
+				ph := a.tr("nicht gesetzt", "not set")
+				if k.set && !k.remove {
+					ph = a.tr("gesetzt – leer lassen zum Behalten", "set – leave empty to keep")
+				}
+				if k.remove {
+					ph = a.tr("wird entfernt", "will be removed")
+				}
+				if a.isPhone() {
+					ui.Column().Key(fmt.Sprintf("set-key-%d", i)).Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+						ui.Text(k.backend).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+						ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+							a.textInput(&k.input).Password(true).Placeholder(ph).Key(fmt.Sprintf("set-key-i-%d", i)).Style(style.Grow(1))
+							if k.set {
+								a.checkbox(&k.remove, a.tr("Entfernen", "Remove")).Key(fmt.Sprintf("set-key-rm-%d", i))
+							}
+						})
+					})
+				} else {
+					ui.Row().Key(fmt.Sprintf("set-key-%d", i)).Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+						ui.Text(k.backend).Style(style.FontSize(12), style.Width(150))
+						a.textInput(&k.input).Password(true).Placeholder(ph).Key(fmt.Sprintf("set-key-i-%d", i)).Style(style.Grow(1))
+						if k.set {
+							a.checkbox(&k.remove, a.tr("Entfernen", "Remove")).Key(fmt.Sprintf("set-key-rm-%d", i))
+						}
+					})
+				}
+			}
 		}
-		field("set-lim", a.tr("Gelesene Mails je Posteingang", "Read emails per inbox"), func() {
-			a.textInput(&s.scanLimit).Key("set-lim-i").Style(style.Width(90))
-		})
-		field("set-days", a.tr("Zeitraum (Tage)", "Period (days)"), func() {
-			a.textInput(&s.scanDays).Key("set-days-i").Style(style.Width(90))
-		})
-		if !isMobileOS() {
+		if !isMobileOS() && s.aiAdvOpen {
 			a.checkbox(&s.allowCLI, a.tr("Unbeschränkte CLIs erlauben (agy, opencode-cli)", "Allow unrestricted CLIs (agy, opencode-cli)"), func(bool) { a.refreshSettingsAIReadiness() }).Key("set-cli")
 			if s.allowCLI {
 				note(a.tr("Diese CLIs lassen sich nicht vollständig ohne Werkzeuge starten (agy sperrt MailCove Werkzeug für Werkzeug): Ein präparierter Mailtext könnte sie Werkzeuge benutzen lassen.", "These CLIs cannot be started fully without tools (MailCove locks agy's tools one by one): a crafted email could make them use tools."), style.Palette.Warning)
 			}
 		}
 
-		a.renderTriageJobSettings(field, note)
-
-		a.settingsSection(a.tr("API-Schlüssel", "API keys"))
-		note(a.tr("Gespeichert in ", "Stored in ")+config.EnvFilePath()+a.tr(" (nur für dich lesbar). Neue Schlüssel gelten sofort.", " (readable only by you). New keys apply at once."), style.Palette.TextMuted)
-		for i := range s.keys {
-			k := &s.keys[i]
-			ph := a.tr("nicht gesetzt", "not set")
-			if k.set && !k.remove {
-				ph = a.tr("gesetzt – leer lassen zum Behalten", "set – leave empty to keep")
-			}
-			if k.remove {
-				ph = a.tr("wird entfernt", "will be removed")
-			}
-			if a.isPhone() {
-				ui.Column().Key(fmt.Sprintf("set-key-%d", i)).Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
-					ui.Text(k.backend).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-					ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-						a.textInput(&k.input).Password(true).Placeholder(ph).Key(fmt.Sprintf("set-key-i-%d", i)).Style(style.Grow(1))
-						if k.set {
-							a.checkbox(&k.remove, a.tr("Entfernen", "Remove")).Key(fmt.Sprintf("set-key-rm-%d", i))
-						}
-					})
-				})
-			} else {
-				ui.Row().Key(fmt.Sprintf("set-key-%d", i)).Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-					ui.Text(k.backend).Style(style.FontSize(12), style.Width(150))
-					a.textInput(&k.input).Password(true).Placeholder(ph).Key(fmt.Sprintf("set-key-i-%d", i)).Style(style.Grow(1))
-					if k.set {
-						a.checkbox(&k.remove, a.tr("Entfernen", "Remove")).Key(fmt.Sprintf("set-key-rm-%d", i))
-					}
-				})
-			}
+		a.settingsSection(a.tr("KI-Assistent & Schreiben", "AI assistant & writing"))
+		a.checkbox(&s.assistantOn, a.tr("KI-Funktionen anzeigen (Zusammenfassen, Antwort-Entwürfe, KI-Chat)", "Show AI features (summaries, reply drafts, AI chat)")).Key("set-ai-on")
+		if !s.assistantOn {
+			note(a.tr("Aus: Alle KI-Schaltflächen sind ausgeblendet, es geht nichts an einen KI-Dienst.", "Off: all AI buttons are hidden and nothing is sent to an AI service."), style.Palette.TextMuted)
+		} else {
+			a.renderPurposeProvider(field, note, "set-as", &s.asstCustom, &s.asst, a.tr("Eigene KI für Assistent & Schreiben", "Own AI for assistant & writing"), a.tr("leer = Standard des Anbieters", "empty = provider default"))
+			field("set-ai-inst", a.tr("Persönliche KI-Hinweise", "Custom AI instructions"), func() {
+				a.textArea(&s.customInstructions).
+					Placeholder(a.tr("z. B. Ich heiße Alex (Acme GmbH). Kollegen (@acme.example) duzen, Kunden siezen, kurz & direkt ohne Floskeln…",
+						"e.g. My name is Alex (Acme Corp). Informal tone for teammates, formal for customers, concise without fluff…")).Key("set-ai-inst-ta").
+					Style(style.Grow(1), style.Height(68))
+			})
+			note(a.tr("Wird bei Entwürfen, Zusammenfassungen, Compose-KI-Hilfe und im KI-Assistenten automatisch berücksichtigt.",
+				"Automatically applied to reply drafts, summaries, Compose AI Assist, and the AI Assistant chat."), style.Palette.TextMuted)
 		}
 
+		a.renderTriageJobSettings(field, note)
+
+	case settingsTabIntegrations:
+		a.renderSettingsLANQRSection()
 		if !isMobileOS() {
 			a.renderSettingsMCPSection()
 		}
-		a.renderSettingsLANQRSection()
 	}
 }
 

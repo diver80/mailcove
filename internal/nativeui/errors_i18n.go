@@ -258,18 +258,18 @@ func localizeError(err error, lang string) string {
 		detail = ""
 	case "ai_cli_missing":
 		base = trLang(lang,
-			"KI-Programm (CLI) nicht gefunden — installiere das CLI oder wähle unter Einstellungen → KI & Sync einen API-Anbieter (z. B. Gemini, Claude, OpenAI) oder lokales Ollama.",
-			"AI CLI tool not found — install the CLI or choose an API provider (e.g. Gemini, Claude, OpenAI) or local Ollama under Settings → AI & Sync.")
+			"KI-Programm (CLI) nicht gefunden — installiere das CLI oder wähle unter Einstellungen → KI einen API-Anbieter (z. B. Gemini, Claude, OpenAI) oder lokales Ollama.",
+			"AI CLI tool not found — install the CLI or choose an API provider (e.g. Gemini, Claude, OpenAI) or local Ollama under Settings → AI.")
 		detail = ""
 	case "ai_not_configured":
 		base = trLang(lang,
-			"Kein KI-Anbieter eingerichtet — wähle einen Anbieter unter Einstellungen → KI & Sync",
-			"No AI provider configured — choose a provider under Settings → AI & Sync")
+			"Kein KI-Anbieter eingerichtet — wähle einen Anbieter unter Einstellungen → KI",
+			"No AI provider configured — choose a provider under Settings → AI")
 		detail = ""
 	case "ai_key_missing":
 		base = trLang(lang,
-			"API-Schlüssel fehlt oder ist ungültig — bitte unter Einstellungen → KI & Sync prüfen",
-			"API key missing or invalid — please check it under Settings → AI & Sync")
+			"API-Schlüssel fehlt oder ist ungültig — bitte unter Einstellungen → KI prüfen",
+			"API key missing or invalid — please check it under Settings → AI")
 		detail = ""
 	case "corrupt_config":
 		base = trLang(lang,
@@ -302,8 +302,8 @@ func localizeError(err error, lang string) string {
 			"Invalid email address — please check the spelling")
 	case "ai_disabled":
 		base = trLang(lang,
-			"Der KI-Assistent ist ausgeschaltet — einschalten unter Einstellungen → KI & Sync",
-			"The AI assistant is switched off — turn it on under Settings → AI & Sync")
+			"Der KI-Assistent ist ausgeschaltet — einschalten unter Einstellungen → KI",
+			"The AI assistant is switched off — turn it on under Settings → AI")
 		detail = ""
 	case "smtp_not_configured":
 		base = trLang(lang,

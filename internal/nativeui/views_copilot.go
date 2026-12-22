@@ -153,7 +153,7 @@ func (a *App) renderCopilotModelSettings() {
 			})
 		})
 	} else {
-		ui.Text(a.tr("Gespeicherte Auswahl. Ein Wechsel hier gilt nur für diese Sitzung; dauerhaft unter Einstellungen → KI & Sync.", "Saved choice. Switching here applies to this session only; to keep it, use Settings → AI & Sync.")).
+		ui.Text(a.tr("Gespeicherte Auswahl. Ein Wechsel hier gilt nur für diese Sitzung; dauerhaft unter Einstellungen → KI.", "Saved choice. Switching here applies to this session only; to keep it, use Settings → AI.")).
 			Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 	}
 }
