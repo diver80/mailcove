@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.10.29 (2026-12-22)
+
+### Unified AI triage & tidier settings
+- **One AI triage instead of two systems:** the legacy *triage scan* (rule/AI bucket classification with its own switches) is removed from settings, the desktop menu, phone tools and the command palette and replaced by *Run AI triage now* / *Review suggestions*. Existing `config.json` fields are still read for backward compatibility.
+- **Settings restructured:** new *Devices & MCP* tab for Wi-Fi QR transfer and the local MCP server; the *AI* tab (formerly *AI & Sync*) now focuses on default AI (collapsible API keys & CLI options), assistant & writing, and AI triage with expert options behind *Advanced*.
+
+### Inline images
+- **Large inline photos display again:** embedded `cid:`/`data:` images from phones (24/48 MP, up to 10 MB) are no longer rejected by the remote-image limits and showed only an `[image]` placeholder; they are decoded once and shrunk to 2560 px for display, keeping EXIF orientation. Remote images keep the 5 MB limit; SVG and oversized canvases are still rejected.
+- **WebP inline images** are now decoded, and loading an inline image that needs an IMAP body fetch first gets 45 s instead of 10 s.
+
+### Docs
+- Refreshed screenshots, README (EN/DE) and website (`?lang=en`/`?lang=de`) for the unified AI triage, new settings layout, Proton Mail Bridge and TLS pinning.
+
 ## 0.10.28 (2026-12-20)
 
 ### Security & cryptography hardening
