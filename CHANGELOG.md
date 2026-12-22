@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.30 (2026-12-22)
+
+### Fixes
+- **Inline images mixed with text display again:** the reading pane's Markdown view only renders pictures in a paragraph of images alone, so an embedded image written into the same paragraph as text (as Thunderbird does: `<p><img><br><br>Text</p>`) showed only an `[image]` placeholder and was never loaded. The reader's HTML-to-Markdown conversion now gives such pictures a paragraph of their own; icon-sized images (≤ 48 px) stay inline, and compose keeps pictures in their line as written.
+
 ## 0.10.29 (2026-12-22)
 
 ### Unified AI triage & tidier settings
