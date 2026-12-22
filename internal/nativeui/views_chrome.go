@@ -263,12 +263,14 @@ func (a *App) renderAppMenuButton() {
 			}
 		})
 		m.Separator()
-		scanLbl := a.tr("Triage-Scan starten", "Run triage scan")
-		if a.scanRunning {
-			scanLbl = a.tr("Triage-Scan läuft…", "Triage scan running…")
+		runLbl := a.tr("KI-Triage jetzt ausführen", "Run AI triage now")
+		if a.triageRev.running {
+			runLbl = a.tr("KI-Triage läuft…", "AI triage running…")
 		}
-		m.Item(scanLbl).Disabled(!a.engineReady || a.scanRunning || !a.cfg.Features.Triage).OnClick(func() {
-			a.StartTriageScan(context.Background())
+		m.Item(runLbl).Disabled(!a.engineReady || a.triageRev.running || !a.cfg.Features.Triage).OnClick(func() {
+			ctx := context.Background()
+			a.OpenTriageReview(ctx)
+			a.StartTriageJobNow(ctx)
 			a.notifyUI()
 		})
 		m.Item(a.tr("KI-Triage: Vorschläge prüfen…", "AI triage: review suggestions…")).Disabled(!a.engineReady || !a.cfg.Features.Triage).OnClick(func() {

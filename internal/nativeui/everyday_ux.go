@@ -182,24 +182,24 @@ func (a *App) aiSetupHint(code, backendName string) string {
 	service := ai.CloudServiceName(backendName)
 	switch code {
 	case "disabled":
-		return a.tr("Der KI-Assistent ist ausgeschaltet. Du kannst ihn unter Einstellungen → KI & Sync einschalten.",
-			"The AI assistant is switched off. You can turn it on under Settings → AI & Sync.")
+		return a.tr("Der KI-Assistent ist ausgeschaltet. Du kannst ihn unter Einstellungen → KI einschalten.",
+			"The AI assistant is switched off. You can turn it on under Settings → AI.")
 	case ai.ReadyCLIMissing:
 		bin := ai.CLIBinary(backendName)
-		return a.trf("Das Programm „%s“ ist auf diesem Gerät nicht installiert. Installiere es (siehe Anleitung des Anbieters) oder wähle unter Einstellungen → KI & Sync einen anderen Anbieter – z. B. einen mit API-Schlüssel oder ein lokales Modell (Ollama).",
-			"The “%s” program is not installed on this device. Install it (see the provider's guide) or choose another provider under Settings → AI & Sync – e.g. one with an API key or a local model (Ollama).", bin)
+		return a.trf("Das Programm „%s“ ist auf diesem Gerät nicht installiert. Installiere es (siehe Anleitung des Anbieters) oder wähle unter Einstellungen → KI einen anderen Anbieter – z. B. einen mit API-Schlüssel oder ein lokales Modell (Ollama).",
+			"The “%s” program is not installed on this device. Install it (see the provider's guide) or choose another provider under Settings → AI – e.g. one with an API key or a local model (Ollama).", bin)
 	case ai.ReadyCLINotAllowed:
-		return a.trf("%s braucht die Option „Unbeschränkte CLIs erlauben“ unter Einstellungen → KI & Sync – oder wähle dort einen anderen Anbieter.",
-			"%s needs “Allow unrestricted CLIs” under Settings → AI & Sync – or choose another provider there.", service)
+		return a.trf("%s braucht die Option „Unbeschränkte CLIs erlauben“ unter Einstellungen → KI → CLI-Optionen – oder wähle dort einen anderen Anbieter.",
+			"%s needs “Allow unrestricted CLIs” under Settings → AI → CLI options – or choose another provider there.", service)
 	case ai.ReadyKeyMissing:
-		return a.trf("Für %s fehlt noch der API-Schlüssel. Trage ihn unter Einstellungen → KI & Sync → API-Schlüssel ein.",
-			"%s still needs its API key. Enter it under Settings → AI & Sync → API keys.", service)
+		return a.trf("Für %s fehlt noch der API-Schlüssel. Trage ihn unter Einstellungen → KI → API-Schlüssel ein.",
+			"%s still needs its API key. Enter it under Settings → AI → API keys.", service)
 	case ai.ReadyEndpointMissing:
-		return a.trf("Für %s fehlt die Server-Adresse (Endpoint) unter Einstellungen → KI & Sync.",
-			"%s needs its server address (Endpoint) under Settings → AI & Sync.", service)
+		return a.trf("Für %s fehlt die Server-Adresse (Endpoint) unter Einstellungen → KI.",
+			"%s needs its server address (Endpoint) under Settings → AI.", service)
 	}
-	return a.tr("Es ist noch kein KI-Anbieter eingerichtet. Wähle einen unter Einstellungen → KI & Sync.",
-		"No AI provider is set up yet. Choose one under Settings → AI & Sync.")
+	return a.tr("Es ist noch kein KI-Anbieter eingerichtet. Wähle einen unter Einstellungen → KI.",
+		"No AI provider is set up yet. Choose one under Settings → AI.")
 }
 
 func (a *App) renderAIConsentDialog() {
@@ -218,11 +218,11 @@ func (a *App) renderAIConsentDialog() {
 				"Inhalte und Anhänge verschlüsselter Mails werden nie gesendet; die KI-Triage sieht nur Absender und Betreff. Lokale KI (z. B. Ollama) braucht keine Zustimmung.",
 				"Encrypted email bodies and attachments are never sent; AI triage sees sender and subject only. Local AI (e.g. Ollama) needs no consent.")).
 				Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-			hint := a.tr("„Immer erlauben“ gilt einmal pro Anbieter und lässt sich unter Einstellungen → KI & Sync widerrufen.",
-				"“Always allow” is asked once per provider and can be withdrawn under Settings → AI & Sync.")
+			hint := a.tr("„Immer erlauben“ gilt einmal pro Anbieter und lässt sich unter Einstellungen → KI widerrufen.",
+				"“Always allow” is asked once per provider and can be withdrawn under Settings → AI.")
 			if ux.consentPersist {
-				hint = a.tr("Geplante KI-Triage läuft ohne dich im Hintergrund, deshalb braucht sie eine dauerhafte Zustimmung. Widerrufbar unter Einstellungen → KI & Sync.",
-					"Scheduled AI triage runs in the background without you, so it needs lasting consent. You can withdraw it under Settings → AI & Sync.")
+				hint = a.tr("KI-Triage läuft ohne dich im Hintergrund, deshalb braucht sie eine dauerhafte Zustimmung. Widerrufbar unter Einstellungen → KI.",
+					"AI triage runs in the background without you, so it needs lasting consent. You can withdraw it under Settings → AI.")
 			}
 			ui.Text(hint).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {

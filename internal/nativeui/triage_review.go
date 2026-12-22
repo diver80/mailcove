@@ -406,7 +406,7 @@ func (a *App) undoTriageRun(ctx context.Context, runID string) {
 // StartTriageJobNow runs the first triage job now (UI thread).
 func (a *App) StartTriageJobNow(ctx context.Context) {
 	if len(a.cfg.Mailbox.TriageJobs) == 0 {
-		a.toast(a.tr("Noch keine geplante KI-Triage eingerichtet (Einstellungen → KI & Sync).", "No scheduled AI triage set up yet (Settings → AI & Sync)."), "error")
+		a.toast(a.tr("Noch keine KI-Triage eingerichtet (Einstellungen → KI).", "No AI triage set up yet (Settings → AI)."), "error")
 		return
 	}
 	job := a.cfg.Mailbox.TriageJobs[0]
@@ -509,7 +509,7 @@ func (a *App) triageRunSummary(run triage.Run) string {
 func (a *App) triageRunError(code string) string {
 	switch {
 	case code == "ai_consent_missing":
-		return a.tr("Zustimmung für den KI-Anbieter fehlt (Einstellungen → KI & Sync)", "consent for the AI provider is missing (Settings → AI & Sync)")
+		return a.tr("Zustimmung für den KI-Anbieter fehlt (Einstellungen → KI)", "consent for the AI provider is missing (Settings → AI)")
 	case code == "no_ai_provider":
 		return a.tr("kein KI-Anbieter eingerichtet", "no AI provider set up")
 	case strings.HasPrefix(code, "ai_not_ready:"):
@@ -578,7 +578,7 @@ func (a *App) renderTriageReviewDialog() {
 								"AI triage is running. Suggestions appear here once it is done – depending on the number of emails and the AI this can take a few minutes. You can close this dialog meanwhile.")
 						}
 						if len(a.cfg.Mailbox.TriageJobs) == 0 {
-							msg = a.tr("Richte die geplante KI-Triage unter Einstellungen → KI & Sync ein.", "Set up the scheduled AI triage under Settings → AI & Sync.")
+							msg = a.tr("Richte die KI-Triage unter Einstellungen → KI ein.", "Set up AI triage under Settings → AI.")
 						}
 						ui.Text(msg).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted), style.Padding(8, 0))
 					}

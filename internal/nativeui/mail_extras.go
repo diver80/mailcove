@@ -11,6 +11,8 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+
+	_ "golang.org/x/image/webp" // inline WebP images (e.g. from web mailers)
 	"io"
 	"net"
 	"net/http"
@@ -33,17 +35,24 @@ import (
 )
 
 const (
-	maxRemoteImageBytes  = 5 * 1024 * 1024
-	maxImageDimension    = 8192
-	maxImagePixels       = 16 * 1024 * 1024
-	maxCachedImages      = 64
-	maxCachedImageBytes  = 24 * 1024 * 1024
-	maxMailtoBodyBytes   = 100 * 1024
-	maxForwardOrigHTML   = 1500 * 1024
-	undoExpiry           = 30 * time.Second
-	printFallbackTTL     = 5 * time.Minute
-	autoPrintScriptBody  = `window.addEventListener("load",function(){setTimeout(function(){window.print();},120);});`
-	autoPrintScriptBlock = `<script>` + autoPrintScriptBody + `</script>`
+	maxRemoteImageBytes = 5 * 1024 * 1024
+	maxImageDimension   = 8192
+	maxImagePixels      = 16 * 1024 * 1024
+	// Mail reading pane: embedded (cid:/data:) photos from phones are often larger than
+	// remote images (5 MB, 24–48 MP). They are decoded once and shrunk for display.
+	maxEmbeddedImageBytes  = 10 * 1024 * 1024 // matches mailengine.maxInlineImageBytes
+	maxReaderDecodeSide    = 12000
+	maxReaderDecodePixels  = 64 * 1024 * 1024
+	readerImageMaxSide     = 2560 // larger pictures are shrunk to this before display
+	inlineImageLoadTimeout = 45 * time.Second
+	maxCachedImages        = 64
+	maxCachedImageBytes    = 24 * 1024 * 1024
+	maxMailtoBodyBytes     = 100 * 1024
+	maxForwardOrigHTML     = 1500 * 1024
+	undoExpiry             = 30 * time.Second
+	printFallbackTTL       = 5 * time.Minute
+	autoPrintScriptBody    = `window.addEventListener("load",function(){setTimeout(function(){window.print();},120);});`
+	autoPrintScriptBlock   = `<script>` + autoPrintScriptBody + `</script>`
 )
 
 var autoPrintScriptCSPHash = func() string {
@@ -347,7 +356,8 @@ func (a *App) loadMailImage(rawURL string) (ui.ImageSource, error) {
 		if cid == "" || msgID == "" || a.opts.Direct == nil {
 			return nil, fmt.Errorf("inline image unavailable")
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		// The raw mail may still need an IMAP fetch (a photo mail of several MB).
+		ctx, cancel := context.WithTimeout(context.Background(), inlineImageLoadTimeout)
 		defer cancel()
 		_, data, err := a.opts.Direct.ReadInlineImage(ctx, msgID, cid)
 		if err != nil {
@@ -377,10 +387,11 @@ func (a *App) loadMailImage(rawURL string) (ui.ImageSource, error) {
 		return nil, fmt.Errorf("unsupported image scheme")
 	}
 
-	if err := validateImageBytes(imgBytes); err != nil {
-		return nil, err
+	maxBytes := maxEmbeddedImageBytes
+	if isRemote {
+		maxBytes = maxRemoteImageBytes
 	}
-	src, err := ui.DecodeImage(imgBytes)
+	src, err := decodeReaderImage(imgBytes, maxBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -411,6 +422,36 @@ func (a *App) loadMailImage(rawURL string) (ui.ImageSource, error) {
 	return src, nil
 }
 
+// decodeReaderImage validates and decodes a picture for the mail reading pane. Unlike
+// validateImageBytes it accepts large camera photos (up to maxReaderDecodePixels) and
+// shrinks anything larger than readerImageMaxSide, keeping the EXIF orientation, so a
+// 24/48 MP phone photo shows instead of falling back to its "[image]" placeholder.
+func decodeReaderImage(data []byte, maxBytes int) (ui.ImageSource, error) {
+	if len(data) == 0 || len(data) > maxBytes {
+		return nil, fmt.Errorf("image size out of bounds")
+	}
+	head := bytes.ToLower(bytes.TrimSpace(data))
+	if len(head) > 256 {
+		head = head[:256]
+	}
+	if bytes.Contains(head, []byte("<svg")) || bytes.Contains(head, []byte("<!doctype svg")) {
+		return nil, fmt.Errorf("svg images are blocked")
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("unsupported or corrupt image: %w", err)
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 ||
+		cfg.Width > maxReaderDecodeSide || cfg.Height > maxReaderDecodeSide ||
+		int64(cfg.Width)*int64(cfg.Height) > maxReaderDecodePixels {
+		return nil, fmt.Errorf("image dimensions (%dx%d) exceed safety limit", cfg.Width, cfg.Height)
+	}
+	if cfg.Width > readerImageMaxSide || cfg.Height > readerImageMaxSide {
+		return ui.DecodeBitmapScaled(data, readerImageMaxSide)
+	}
+	return ui.DecodeBitmap(data)
+}
+
 func decodeDataImageURI(raw string) ([]byte, error) {
 	comma := strings.IndexByte(raw, ',')
 	if comma < 0 {
@@ -424,7 +465,7 @@ func decodeDataImageURI(raw string) ([]byte, error) {
 		return nil, fmt.Errorf("svg data URI blocked")
 	}
 	payload := raw[comma+1:]
-	if len(payload) > maxRemoteImageBytes*2 {
+	if len(payload) > maxEmbeddedImageBytes*2 {
 		return nil, fmt.Errorf("data URI too large")
 	}
 	// Strip RFC 2045 whitespace and percent-encoded spaces commonly embedded in HTML emails.
@@ -442,7 +483,7 @@ func decodeDataImageURI(raw string) ([]byte, error) {
 			return nil, err
 		}
 	}
-	if len(data) == 0 || len(data) > maxRemoteImageBytes {
+	if len(data) == 0 || len(data) > maxEmbeddedImageBytes {
 		return nil, fmt.Errorf("data URI image out of bounds")
 	}
 	return data, nil
