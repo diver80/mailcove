@@ -70,7 +70,7 @@ func buildReaderBodyWithImages(msg *backend.MessageDetail, showRemote bool) read
 	b.PlainSig = plainMailSigSplit(msg.BodyText)
 	b.Markdown, b.MarkdownSig = b.Plain, b.PlainSig
 	if h := msg.BodyHtml; strings.TrimSpace(h) != "" && len(h) <= maxBodyHTMLBytes {
-		if md, split, blocked, remote, pixels := htmlMailMarkdownSig(h, showRemote); strings.TrimSpace(md) != "" || pixels > 0 {
+		if md, split, blocked, remote, pixels := htmlReaderMarkdownSig(h, showRemote); strings.TrimSpace(md) != "" || pixels > 0 {
 			if strings.TrimSpace(md) != "" {
 				b.Markdown, b.MarkdownSig, b.FromHTML = md, split, true
 			}
@@ -109,6 +109,8 @@ type mdWriter struct {
 	remoteImgs     int
 	trackingPixels int
 	showRemote     bool
+	// imageParagraphs: a picture mixed with text gets a paragraph of its own (reading pane).
+	imageParagraphs bool
 
 	// markSig records where the sender's signature (isSignatureNode) is written to out, so
 	// the reading view can show it apart; sigState: 0 not seen, 1 inside, 2 done.
@@ -580,12 +582,24 @@ func htmlMailMarkdownFull(src string, showRemote bool) (string, int, int, int) {
 // htmlMailMarkdownSig is htmlMailMarkdownFull that also cuts the Markdown around the sender's
 // signature, when the HTML marks one (isSignatureNode).
 func htmlMailMarkdownSig(src string, showRemote bool) (string, sigSplit, int, int, int) {
+	return htmlMailMarkdownSigMode(src, showRemote, false)
+}
+
+// htmlReaderMarkdownSig is htmlMailMarkdownSig for the reading pane: pictures mixed with
+// text get a paragraph of their own so that the Markdown view shows them (see writeImage).
+// Compose keeps pictures in their line, as the sender wrote them.
+func htmlReaderMarkdownSig(src string, showRemote bool) (string, sigSplit, int, int, int) {
+	return htmlMailMarkdownSigMode(src, showRemote, true)
+}
+
+func htmlMailMarkdownSigMode(src string, showRemote, imageParagraphs bool) (string, sigSplit, int, int, int) {
 	root, err := xhtml.Parse(strings.NewReader(src))
 	if err != nil {
 		return "", sigSplit{}, 0, 0, 0
 	}
 	m := newMDWriter(true)
 	m.showRemote = showRemote
+	m.imageParagraphs = imageParagraphs
 	m.markSig = true
 	m.node(root)
 	md := m.result()
@@ -740,12 +754,34 @@ func (m *mdWriter) anchor(n *xhtml.Node) {
 	m.writeLink(label, href, pending && hadText)
 }
 
-func (m *mdWriter) writeImage(alt, src string) {
+func (m *mdWriter) writeImage(n *xhtml.Node, alt, src string) {
+	img := "![" + escapeMarkdown(alt) + "](" + markdownDest(src) + ")"
+	// The Markdown view shows a picture only in a paragraph of images alone; within text it
+	// shows just "[alt]". So a picture mixed with text (Thunderbird writes
+	// <p><img><br><br>Text</p>) gets a paragraph of its own; small icons stay in the line.
+	if m.imageParagraphs && !m.inline() && !m.item && m.heading == 0 && m.pre == 0 && !smallInlineImage(n) {
+		m.flush()
+		m.cur().WriteString(img)
+		m.lineText = true
+		m.flush()
+		return
+	}
 	b := m.cur()
 	m.spaceBefore()
-	b.WriteString("![" + escapeMarkdown(alt) + "](" + markdownDest(src) + ")")
+	b.WriteString(img)
 	m.lineText = true
 	m.space = true
+}
+
+// smallInlineImage reports an image whose width or height attribute says it is icon-sized
+// (at most 48 px): such an image belongs in its line of text.
+func smallInlineImage(n *xhtml.Node) bool {
+	small := func(v string) bool {
+		v = strings.TrimSuffix(strings.TrimSpace(v), "px")
+		f, err := strconv.ParseFloat(v, 64)
+		return err == nil && f > 0 && f <= 48
+	}
+	return small(attrVal(n, "width")) || small(attrVal(n, "height"))
 }
 
 func (m *mdWriter) image(n *xhtml.Node) {
@@ -760,7 +796,7 @@ func (m *mdWriter) image(n *xhtml.Node) {
 			m.text(alt)
 			return
 		}
-		m.writeImage(alt, src)
+		m.writeImage(n, alt, src)
 		return
 	}
 
@@ -781,7 +817,7 @@ func (m *mdWriter) image(n *xhtml.Node) {
 	if isRemote {
 		m.remoteImgs++
 		if m.showRemote && isSafeWebURL(src) {
-			m.writeImage(alt, src)
+			m.writeImage(n, alt, src)
 			return
 		}
 		m.blocked++
