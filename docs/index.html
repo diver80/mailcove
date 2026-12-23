@@ -734,6 +734,7 @@ claude mcp add mailcove -- mailcove --mcp
 git clone https://github.com/diver80/mailcove.git
 cd mailcove && ./build.sh && ./install.sh</code></pre>
             <p data-i18n="plat.android">Android: install Obtainium and add https://github.com/diver80/mailcove – it installs the signed APK from the latest GitHub Release and keeps it updated. Prebuilt macOS Universal .dmg and desktop binaries are attached to every release too; ./build.sh --android builds the APK yourself (requires Android NDK).</p>
+            <p data-i18n-html="plat.oma">Home-screen widget: with <a href="https://github.com/SimonSchubert/omalauncher" target="_blank" rel="noopener">Omalauncher</a> a coding agent builds a MailCove widget from your new-mail notifications – <a href="https://github.com/diver80/mailcove/blob/main/docs/OMALAUNCHER.md" target="_blank" rel="noopener">prompt &amp; notes</a>. MailCove offers other apps no data interface; the widget only sees its notifications.</p>
           </div>
           <div class="card">
             <h3 data-i18n="plat.road">Release Highlights &amp; Roadmap</h3>
@@ -859,6 +860,7 @@ cd mailcove && ./build.sh && ./install.sh</code></pre>
         "plat.sub": "Grab a prebuilt binary from GitHub Releases or compile directly with Go.",
         "plat.quick": "Homebrew & Quick Build",
         "plat.android": "Android: install Obtainium and add https://github.com/diver80/mailcove – it installs the signed APK from the latest GitHub Release and keeps it updated. Prebuilt macOS Universal .dmg and desktop binaries are attached to every release too; ./build.sh --android builds the APK yourself (requires Android NDK).",
+        "plat.oma": "Home-screen widget: with <a href=\"https://github.com/SimonSchubert/omalauncher\" target=\"_blank\" rel=\"noopener\">Omalauncher</a> a coding agent builds a MailCove widget from your new-mail notifications – <a href=\"https://github.com/diver80/mailcove/blob/main/docs/OMALAUNCHER.md\" target=\"_blank\" rel=\"noopener\">prompt &amp; notes</a>. MailCove offers other apps no data interface; the widget only sees its notifications.",
         "plat.road": "Release Highlights & Roadmap",
         "plat.road1": "✓ Right AI Dock & 1-Click MCP: Consistent right-side AI dock in main & compose windows, 1-click MCP setup (Claude Desktop, Cursor, Antigravity), Quick-Reply chips & 0-token rules",
         "plat.road2": "✓ Calm Mail & Cron Calendar: Diver / Diver Light themes, avatars, filter pills, Snooze, Waiting-for-Reply, Subscriptions cleanup, tracker counter & Live-Meeting pill",
@@ -1007,6 +1009,7 @@ cd mailcove && ./build.sh && ./install.sh</code></pre>
         "plat.sub": "Lade ein fertiges Binary aus den GitHub Releases oder kompiliere direkt mit Go.",
         "plat.quick": "Homebrew & Schnell-Build",
         "plat.android": "Android: Obtainium installieren und https://github.com/diver80/mailcove hinzufügen – es installiert die signierte APK aus dem neuesten GitHub Release und hält sie aktuell. Ein fertiges macOS-Universal-.dmg und Desktop-Binaries hängen ebenfalls an jedem Release; ./build.sh --android baut die APK selbst (Android NDK benötigt).",
+        "plat.oma": "Homescreen-Widget: Mit <a href=\"https://github.com/SimonSchubert/omalauncher\" target=\"_blank\" rel=\"noopener\">Omalauncher</a> baut ein Coding-Agent aus deinen Neue-Mail-Benachrichtigungen ein MailCove-Widget – <a href=\"https://github.com/diver80/mailcove/blob/main/docs/OMALAUNCHER.md\" target=\"_blank\" rel=\"noopener\">Prompt &amp; Hinweise</a>. MailCove bietet anderen Apps keine Datenschnittstelle; das Widget sieht nur die Benachrichtigungen.",
         "plat.road": "Release-Highlights & Roadmap",
         "plat.road1": "✓ Rechtes KI-Panel & 1-Klick-MCP: Konsistentes KI-Panel rechts in Haupt- & Antwortfenster, 1-Klick-MCP-Einrichtung (Claude Desktop, Cursor, Antigravity), Schnellantwort-Chips & 0-Token-Regeln",
         "plat.road2": "✓ Ruhiges Mail-UI & Cron-Kalender: Diver / Diver Light Themes, Avatare, Filter-Pills, Snooze, Wartet auf Antwort, Abo-Aufräumer, Tracker-Zähler & Live-Meeting-Pill",
@@ -1087,6 +1090,11 @@ cd mailcove && ./build.sh && ./install.sh</code></pre>
       document.querySelectorAll("[data-i18n]").forEach((el) => {
         const key = el.getAttribute("data-i18n");
         if (dict[key]) el.textContent = dict[key];
+      });
+      // Static, site-authored strings with links (never user input).
+      document.querySelectorAll("[data-i18n-html]").forEach((el) => {
+        const key = el.getAttribute("data-i18n-html");
+        if (dict[key]) el.innerHTML = dict[key];
       });
       document.getElementById("btn-en").classList.toggle("active", lang === "en");
       document.getElementById("btn-de").classList.toggle("active", lang === "de");

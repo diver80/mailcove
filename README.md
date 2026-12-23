@@ -111,6 +111,8 @@ Every release ships a signed APK. [Obtainium](https://github.com/ImranR98/Obtain
 
 > Since 0.10.12 the APK carries MailCove's own signing key. Coming from an older APK, uninstall it once first (Android refuses updates whose key changed).
 
+**Home-screen widget:** with [Omalauncher](https://github.com/SimonSchubert/omalauncher) a coding agent can build a MailCove widget from your new-mail notifications – prompt and privacy notes in **[docs/OMALAUNCHER.md](docs/OMALAUNCHER.md)**.
+
 **DE:** Jedes Release enthält eine signierte APK. [Obtainium](https://github.com/ImranR98/Obtainium) installiert sie direkt von GitHub und hält sie aktuell – ganz ohne Play Store:
 
 1. Obtainium von der [Release-Seite](https://github.com/ImranR98/Obtainium/releases) installieren (Installation aus dieser Quelle erlauben, wenn Android fragt).
@@ -119,6 +121,8 @@ Every release ships a signed APK. [Obtainium](https://github.com/ImranR98/Obtain
 4. Updates: Obtainium prüft GitHub im Hintergrund und bietet jedes neue Release an; in der App-Liste nach unten ziehen prüft sofort.
 
 > Seit 0.10.12 ist die APK mit MailCoves eigenem Schlüssel signiert. Eine ältere APK vorher einmal deinstallieren (Android lehnt Updates mit geändertem Schlüssel ab).
+
+**Homescreen-Widget:** Mit [Omalauncher](https://github.com/SimonSchubert/omalauncher) baut ein Coding-Agent aus deinen Neue-Mail-Benachrichtigungen ein MailCove-Widget – Prompt und Datenschutz-Hinweise in **[docs/OMALAUNCHER.md](docs/OMALAUNCHER.md)**.
 
 ### First mail account
 
