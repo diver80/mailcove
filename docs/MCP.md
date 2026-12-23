@@ -21,14 +21,14 @@ claude mcp add mailcove -- mailcove --mcp --allow-writes
 
 ### 2. One-Click Client Setup (Claude Desktop, Cursor, Antigravity)
 
-Open **MailCove → Settings (`⌘,`) → AI & Sync → Local MCP Server**, pick your permission level (**Read-only**, **+ Drafts**, or **+ Calendar & Triage**), and click your client button:
+Open **MailCove → Settings (`⌘,`) → Devices & MCP → Local MCP Server**, pick your permission level (**Read-only**, **+ Drafts**, or **+ Calendar & Triage**), and click your client button:
 
 - Automatically writes the `"mailcove"` entry into your client's config file (**Claude Desktop**, **Cursor** `~/.cursor/mcp.json`, or **Antigravity** `~/.gemini/antigravity/mcp_config.json`) using the resolved absolute `MailCove`/`mailcove` binary path.
 - Preserves all existing `mcpServers` entries and writes a one-time `.mailcove.bak` backup of the original file before modifying it.
 
 ### 3. Manual JSON Snippet (`mcpServers`)
 
-You can also copy this snippet directly inside **MailCove → Settings (`⌘,`) → AI & Sync → Local MCP Server**:
+You can also copy this snippet directly inside **MailCove → Settings (`⌘,`) → Devices & MCP → Local MCP Server**:
 
 ```json
 {

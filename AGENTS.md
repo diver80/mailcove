@@ -25,6 +25,7 @@ For subsystem architecture, see `docs/ARCHITECTURE.md`.
 
 ## 3. Concurrency, UI & Engine Rules
 - **UI-thread discipline (`internal/nativeui`):** All `App` UI state is owned by the UI thread. Background goroutines must snapshot needed state before spawning and mutate UI state only inside `a.emitUpdate(func() { ... })`.
+- **Reactive rendering (mygo 1.0):** views re-run inside `ui.DynamicOn` keyed on `a.revSignal()`; state changes must end with `a.notifyUI()` (or go through `emitUpdate`). Text inputs (`a.textInput`/`a.textArea`/`a.searchField`) deliberately do not bump the revision, so anything that must follow typed text needs `ui.DynamicOn(a.strSig(&field).Get, …)` or `ui.Show`. Give buttons in lists or changing sibling groups stable keys (from IDs, never loop indices of reorderable lists).
 - **No blocking calls on the UI thread:** Network calls, IMAP/SMTP/DAV I/O, AI requests, and webview `ReadContent` calls must run off the UI thread with sequence/generation guards (`seq`) against stale callbacks.
 - **Race-free headless UI tests:** Any test in `internal/nativeui` that triggers async callbacks (`RefreshAll`, `LoadMessages`, etc.) must register `app.SetHooks(...)` so `emitUpdate` does not race with `ui.NewTester` frames under `go test -race`.
 - **SQLite (`internal/mailengine/store.go`):** Single-writer pool (`MaxOpenConns(1)`). Prefer indexed queries (e.g. `message_id IN (?, '<' || ? || '>')` to hit `idx_messages_msgid` instead of `trim(message_id, ...)`).
