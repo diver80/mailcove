@@ -231,6 +231,40 @@ func (a *App) deleteICSFeed(ctx context.Context, feedID string) {
 	}()
 }
 
+// deleteDAVAccount removes a CalDAV (card=false) or CardDAV (card=true) source off the UI thread
+// and reports a failure instead of reloading as if it had worked.
+func (a *App) deleteDAVAccount(ctx context.Context, card bool, id, name string) {
+	dc := a.opts.Direct
+	if dc == nil || id == "" {
+		return
+	}
+	go func() {
+		c, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		var err error
+		if card {
+			err = dc.DeleteCardDAVAccount(c, id)
+		} else {
+			err = dc.DeleteCalDAVAccount(c, id)
+		}
+		a.emitUpdate(func() {
+			if err != nil {
+				a.direct.davMsg = a.trf("„%s“ konnte nicht entfernt werden: %s", "Could not remove “%s”: %s", name, a.errText(err))
+				a.direct.davErr = true
+				a.toast(a.direct.davMsg, "error")
+				a.reloadDirectState(context.Background())
+				return
+			}
+			a.direct.davMsg = a.trf("„%s“ entfernt", "Removed “%s”", name)
+			a.direct.davErr = false
+			a.reloadDirectState(context.Background())
+			if !card {
+				a.RefreshAll(context.Background())
+			}
+		})
+	}()
+}
+
 func (a *App) renderDirectCalendarTab() {
 	d := &a.direct
 
@@ -403,9 +437,19 @@ func (a *App) renderDirectCalendarTab() {
 							ui.Text(fCopy.URL).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 						})
 						iconBtn("dir-feed-del-"+fCopy.ID, iconTrash, a.tr("Abo entfernen", "Remove feed"), style.Palette.Danger, false).OnClick(func() {
-							a.deleteICSFeed(context.Background(), fCopy.ID)
+							a.armDestructive("ical", fCopy.ID)
+							a.notifyUI()
 						})
 					})
+					if a.destructiveArmed("ical", fCopy.ID) {
+						a.renderDestructiveConfirm("dir-feed-del-box-"+fCopy.ID, a.trf(
+							"Kalender-Abo „%s“ entfernen? Seine Termine verschwinden aus MailCove. Der Kalender im Web bleibt unberührt; du kannst ihn später über die Adresse erneut abonnieren.",
+							"Remove calendar feed “%s”? Its events disappear from MailCove. The calendar on the web stays untouched; you can subscribe to its address again later.",
+							fCopy.Name,
+						), a.tr("Abo endgültig entfernen", "Remove feed for good"), func() {
+							a.deleteICSFeed(context.Background(), fCopy.ID)
+						})
+					}
 					a.renderCalendarSourceControls("ical", fCopy.ID, fCopy.Enabled, fCopy.Color, true)
 				})
 			}
@@ -485,15 +529,19 @@ func (a *App) renderDirectCalendarTab() {
 						ui.Text(dvCopy.URL).Style(style.FontSize(10.5), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 					})
 					iconBtn("dir-caldav-del-"+dvCopy.ID, iconTrash, a.tr("CalDAV entfernen", "Remove CalDAV"), style.Palette.Danger, false).OnClick(func() {
-						go func(id string) {
-							_ = a.opts.Direct.DeleteCalDAVAccount(context.Background(), id)
-							a.emitUpdate(func() {
-								a.reloadDirectState(context.Background())
-								a.RefreshAll(context.Background())
-							})
-						}(dvCopy.ID)
+						a.armDestructive("caldav", dvCopy.ID)
+						a.notifyUI()
 					})
 				})
+				if a.destructiveArmed("caldav", dvCopy.ID) {
+					a.renderDestructiveConfirm("dir-caldav-del-box-"+dvCopy.ID, a.trf(
+						"CalDAV-Konto „%s“ aus MailCove entfernen? Die Termine auf dem Server bleiben unberührt. Von diesem Gerät gelöscht werden: das gespeicherte Passwort und die lokale Kopie der Kalender, auch Änderungen, die noch nicht zum Server übertragen wurden.",
+						"Remove CalDAV account “%s” from MailCove? The events on the server stay untouched. Removed from this device: its saved password and the local copy of its calendars, including changes not yet sent to the server.",
+						dvCopy.Name,
+					), a.tr("Kalenderkonto entfernen", "Remove calendar account"), func() {
+						a.deleteDAVAccount(context.Background(), false, dvCopy.ID, dvCopy.Name)
+					})
+				}
 				a.renderCalendarSourceControls("caldav", dvCopy.ID, dvCopy.Enabled, dvCopy.Color, true)
 			})
 		}
@@ -507,14 +555,19 @@ func (a *App) renderDirectCalendarTab() {
 						ui.Text(dvCopy.URL).Style(style.FontSize(10.5), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 					})
 					iconBtn("dir-carddav-del-"+dvCopy.ID, iconTrash, a.tr("CardDAV entfernen", "Remove CardDAV"), style.Palette.Danger, false).OnClick(func() {
-						go func(id string) {
-							_ = a.opts.Direct.DeleteCardDAVAccount(context.Background(), id)
-							a.emitUpdate(func() {
-								a.reloadDirectState(context.Background())
-							})
-						}(dvCopy.ID)
+						a.armDestructive("carddav", dvCopy.ID)
+						a.notifyUI()
 					})
 				})
+				if a.destructiveArmed("carddav", dvCopy.ID) {
+					a.renderDestructiveConfirm("dir-carddav-del-box-"+dvCopy.ID, a.trf(
+						"CardDAV-Adressbuch „%s“ aus MailCove entfernen? Die Kontakte auf dem Server bleiben unberührt. Von diesem Gerät gelöscht werden: das gespeicherte Passwort und alle Kontakte dieses Adressbuchs, auch Änderungen, die noch nicht zum Server übertragen wurden.",
+						"Remove CardDAV address book “%s” from MailCove? The contacts on the server stay untouched. Removed from this device: its saved password and all contacts of this address book, including changes not yet sent to the server.",
+						dvCopy.Name,
+					), a.tr("Adressbuch entfernen", "Remove address book"), func() {
+						a.deleteDAVAccount(context.Background(), true, dvCopy.ID, dvCopy.Name)
+					})
+				}
 				a.renderCalendarSourceControls("carddav", dvCopy.ID, dvCopy.Enabled, dvCopy.Color, false)
 			})
 		}

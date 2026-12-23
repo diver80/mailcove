@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+
+	"github.com/diver80/mailcove/internal/config"
 )
 
 func (e *Engine) resolveTargetFolderPath(ctx context.Context, accountID, target string) string {
@@ -33,24 +35,35 @@ func (e *Engine) resolveTargetFolderPath(ctx context.Context, accountID, target 
 	return t
 }
 
+// folderOpAccount resolves the account of a folder operation (create/rename/delete/empty) and
+// applies the read-only gate. Unlike sending, folder operations never fall back to another account:
+// a stale or unknown ID (e.g. the account was removed while a confirm dialog was open) must not
+// hit whichever account happens to be listed first.
+func (e *Engine) folderOpAccount(accountID string) (config.DirectAccount, error) {
+	if err := e.requireWritable(); err != nil {
+		return config.DirectAccount{}, err
+	}
+	acc, ok := e.findAccount(strings.TrimSpace(accountID))
+	if !ok || accountID == "" {
+		return config.DirectAccount{}, fmt.Errorf("not_found: Konto %q", accountID)
+	}
+	return acc, nil
+}
+
 // CreateFolder creates a new IMAP folder on the server and refreshes the account's folder list.
 func (e *Engine) CreateFolder(ctx context.Context, accountID, name string) error {
 	name = strings.TrimSpace(strings.Trim(name, "/"))
 	if name == "" {
 		return fmt.Errorf("Ordnername erforderlich")
 	}
-	acc, ok := e.findAccount(accountID)
-	if !ok {
-		var err error
-		acc, err = e.pickOutgoingAccount(accountID)
-		if err != nil {
-			return err
-		}
+	acc, err := e.folderOpAccount(accountID)
+	if err != nil {
+		return err
 	}
 	if err := e.createFolderIMAP(ctx, acc, name); err != nil {
 		return err
 	}
-	_, err := e.SyncAccount(ctx, acc.ID, false)
+	_, err = e.SyncAccount(ctx, acc.ID, false)
 	return err
 }
 
@@ -74,13 +87,9 @@ func (e *Engine) RenameFolder(ctx context.Context, accountID, folderID, newName 
 	if newName == "" {
 		return fmt.Errorf("Neuer Ordnername erforderlich")
 	}
-	acc, ok := e.findAccount(accountID)
-	if !ok {
-		var err error
-		acc, err = e.pickOutgoingAccount(accountID)
-		if err != nil {
-			return err
-		}
+	acc, err := e.folderOpAccount(accountID)
+	if err != nil {
+		return err
 	}
 	f, ok := e.store.FindFolderByIDOrPath(ctx, acc.ID, folderID)
 	if !ok {
@@ -105,19 +114,15 @@ func (e *Engine) RenameFolder(ctx context.Context, accountID, folderID, newName 
 	if err := e.renameFolderIMAP(ctx, acc, f.Path, targetPath); err != nil {
 		return err
 	}
-	_, err := e.SyncAccount(ctx, acc.ID, false)
+	_, err = e.SyncAccount(ctx, acc.ID, false)
 	return err
 }
 
 // DeleteFolder deletes a user IMAP folder (blocking system Special-Use folders) and updates the local cache.
 func (e *Engine) DeleteFolder(ctx context.Context, accountID, folderID string) error {
-	acc, ok := e.findAccount(accountID)
-	if !ok {
-		var err error
-		acc, err = e.pickOutgoingAccount(accountID)
-		if err != nil {
-			return err
-		}
+	acc, err := e.folderOpAccount(accountID)
+	if err != nil {
+		return err
 	}
 	f, ok := e.store.FindFolderByIDOrPath(ctx, acc.ID, folderID)
 	if !ok {
@@ -130,7 +135,7 @@ func (e *Engine) DeleteFolder(ctx context.Context, accountID, folderID string) e
 		return err
 	}
 	_ = e.store.ClearFolderMessages(ctx, f.ID)
-	_, err := e.SyncAccount(ctx, acc.ID, false)
+	_, err = e.SyncAccount(ctx, acc.ID, false)
 	return err
 }
 
@@ -146,13 +151,9 @@ func (e *Engine) FolderMessageCount(ctx context.Context, accountID, folderID str
 
 // EmptyTrash permanently deletes all messages in the account's Trash folder on IMAP and locally.
 func (e *Engine) EmptyTrash(ctx context.Context, accountID string) (int, error) {
-	acc, ok := e.findAccount(accountID)
-	if !ok {
-		var err error
-		acc, err = e.pickOutgoingAccount(accountID)
-		if err != nil {
-			return 0, err
-		}
+	acc, err := e.folderOpAccount(accountID)
+	if err != nil {
+		return 0, err
 	}
 	lk := e.accountSyncLock(acc.ID)
 	lk.Lock()
@@ -173,13 +174,9 @@ func (e *Engine) EmptyTrash(ctx context.Context, accountID string) (int, error) 
 
 // EmptySpam permanently deletes all messages in the account's Spam/Junk folder on IMAP and locally.
 func (e *Engine) EmptySpam(ctx context.Context, accountID string) (int, error) {
-	acc, ok := e.findAccount(accountID)
-	if !ok {
-		var err error
-		acc, err = e.pickOutgoingAccount(accountID)
-		if err != nil {
-			return 0, err
-		}
+	acc, err := e.folderOpAccount(accountID)
+	if err != nil {
+		return 0, err
 	}
 	lk := e.accountSyncLock(acc.ID)
 	lk.Lock()
@@ -200,6 +197,9 @@ func (e *Engine) EmptySpam(ctx context.Context, accountID string) (int, error) {
 
 // MarkSpam moves a message into the account's Junk/Spam folder on IMAP and removes it from the current folder.
 func (e *Engine) MarkSpam(ctx context.Context, msgID string) error {
+	if err := e.requireWritable(); err != nil {
+		return err
+	}
 	m, err := e.store.GetMessage(ctx, msgID)
 	if err != nil {
 		return fmt.Errorf("not_found: Nachricht %q", msgID)

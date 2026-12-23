@@ -3,12 +3,14 @@ package mailengine
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"path"
 	"slices"
 	"strings"
 	"time"
@@ -252,7 +254,11 @@ func findFirstChildCollection(ctx context.Context, hc *http.Client, homeURL, kin
 		case xml.EndElement:
 			name := strings.ToLower(t.Name.Local)
 			if name == "response" && isKind && href != "" {
-				return resolveDAVHref(homeURL, href)
+				// Only accept a child collection below the home set; any other href
+				// (other host, other path, dot segments) is skipped.
+				if child := resolveDAVHref(homeURL, href); child != "" && davURLUnder(homeURL, child, true) {
+					return child
+				}
 			}
 			if len(stack) > 0 {
 				stack = stack[:len(stack)-1]
@@ -290,32 +296,47 @@ func (e *Engine) findCardDAVForBook(bookID string) (config.DAVAccountConfig, str
 	return config.DAVAccountConfig{}, "", false
 }
 
+// davResourceURL builds the URL of a new resource inside collectionURL from an item ID (UID).
+// The ID is only ever used as a single file name: absolute URLs, rooted paths, "/" and ".."
+// can never steer the request elsewhere. IDs that are not already a plain safe file name are
+// replaced by a sanitized prefix plus a hash of the full ID, so distinct UIDs never collide.
 func davResourceURL(collectionURL, itemID, ext string) string {
 	base := strings.TrimRight(strings.TrimSpace(collectionURL), "/")
-	safeID := strings.TrimSpace(itemID)
-	if strings.HasPrefix(safeID, "http://") || strings.HasPrefix(safeID, "https://") {
-		return safeID
-	}
-	if strings.HasPrefix(safeID, "/") {
-		if u, err := url.Parse(base); err == nil {
-			u.Path = safeID
-			return u.String()
-		}
-	}
-	safeID = path.Base(strings.ReplaceAll(safeID, "::", "-"))
-	safeID = strings.Map(func(r rune) rune {
+	raw := strings.ReplaceAll(strings.TrimSpace(itemID), "::", "-")
+	name := strings.Map(func(r rune) rune {
 		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.' || r == '@' {
 			return r
 		}
 		return '_'
-	}, safeID)
-	if safeID == "" || safeID == "." || safeID == ".." {
-		safeID = fmt.Sprintf("item-%d", time.Now().UnixNano())
+	}, raw)
+	switch {
+	case raw == "":
+		name = fmt.Sprintf("item-%d", time.Now().UnixNano())
+	case name != raw || strings.HasPrefix(name, ".") || len(name) > 120:
+		sum := sha256.Sum256([]byte(raw))
+		prefix := strings.Trim(name, "._")
+		if len(prefix) > 40 {
+			prefix = strings.Trim(prefix[:40], "._")
+		}
+		if prefix == "" {
+			prefix = "item"
+		}
+		name = prefix + "-" + hex.EncodeToString(sum[:8])
 	}
-	if !strings.HasSuffix(strings.ToLower(safeID), ext) {
-		safeID += ext
+	if !strings.HasSuffix(strings.ToLower(name), ext) {
+		name += ext
 	}
-	return base + "/" + safeID
+	return base + "/" + name
+}
+
+// davItemTarget returns targetURL when it is a resource strictly inside the collection cleanCol
+// (same scheme, host and port; path below the collection path), or an error otherwise. Every
+// request that carries the account's credentials to an item URL is checked with it.
+func davItemTarget(cleanCol, targetURL string) (string, error) {
+	if targetURL == "" || !davURLUnder(cleanCol, targetURL, true) {
+		return "", fmt.Errorf("DAV-Ziel außerhalb der konfigurierten Sammlung blockiert")
+	}
+	return targetURL, nil
 }
 
 func formatIfMatchETag(etag string) string {
@@ -469,18 +490,43 @@ func (e *Engine) refetchCardDAVContact(ctx context.Context, hc *http.Client, boo
 	_, _ = e.store.UpdateContactFromRemote(ctx, contactID, bookID, remote)
 }
 
+// calDAVTargetURL returns the resource URL for ev inside the collection cleanCol. A server-known
+// href is used only when it resolves strictly inside the collection; a path-like ExternalID only
+// for rows that came from the server (ETag known). Parsed imports (invites, .ics files) never
+// steer the URL: their UID is reduced to a sanitized file name inside the collection.
 func calDAVTargetURL(cleanCol string, ev StoredEvent) string {
 	if ev.Href != "" {
-		if resolved := resolveDAVCollectionHref(cleanCol, ev.Href); resolved != "" {
+		if resolved := resolveDAVCollectionHref(cleanCol, ev.Href); resolved != "" && davURLUnder(cleanCol, resolved, true) {
 			return resolved
 		}
 	}
-	if ev.ExternalID != "" && (strings.HasPrefix(ev.ExternalID, "http://") || strings.HasPrefix(ev.ExternalID, "https://") || strings.Contains(ev.ExternalID, "/")) {
-		if resolved := resolveDAVCollectionHref(cleanCol, ev.ExternalID); resolved != "" {
+	if ev.ETag != "" && ev.ExternalID != "" && (strings.HasPrefix(ev.ExternalID, "http://") || strings.HasPrefix(ev.ExternalID, "https://") || strings.HasPrefix(ev.ExternalID, "/")) {
+		if resolved := resolveDAVCollectionHref(cleanCol, ev.ExternalID); resolved != "" && davURLUnder(cleanCol, resolved, true) {
 			return resolved
 		}
 	}
 	return davResourceURL(cleanCol, ev.UID, ".ics")
+}
+
+// adoptKnownCalDAVResource fills Href/ETag of an event that carries no server identity (e.g. a
+// re-imported invite) from an already synced row with the same UID in the same calendar, so the
+// write becomes a conditional update of that resource instead of a blind create.
+func (e *Engine) adoptKnownCalDAVResource(ctx context.Context, cal StoredCalendar, ev StoredEvent) StoredEvent {
+	if ev.Href != "" || ev.ETag != "" || strings.TrimSpace(ev.UID) == "" {
+		return ev
+	}
+	matches, _ := e.store.FindEventsByUIDOrMatch(ctx, ev.UID, "", 0)
+	for _, m := range matches {
+		if m.CalendarID == cal.ID && strings.EqualFold(m.UID, ev.UID) && m.Href != "" {
+			ev.Href = m.Href
+			ev.ETag = m.ETag
+			if strings.TrimSpace(ev.RawICS) == "" {
+				ev.RawICS = m.RawICS
+			}
+			return ev
+		}
+	}
+	return ev
 }
 
 // pushCalDAVEvent writes or updates ev via HTTP PUT to the CalDAV server and persists it locally.
@@ -495,7 +541,15 @@ func (e *Engine) pushCalDAVEvent(ctx context.Context, cal StoredCalendar, ev Sto
 	if err != nil {
 		return StoredEvent{}, err
 	}
-	targetURL := calDAVTargetURL(cleanCol, ev)
+	guard := e.calDAVGuard(cd.ID)
+	guard.begin()
+	defer guard.end()
+	ev = e.adoptKnownCalDAVResource(ctx, cal, ev)
+	targetURL, err := davItemTarget(cleanCol, calDAVTargetURL(cleanCol, ev))
+	if err != nil {
+		return StoredEvent{}, err
+	}
+	creating := ev.Href == "" && ev.ETag == ""
 	payload := patchEventInICS(ev.RawICS, cal.Name, ev)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, targetURL, strings.NewReader(payload))
 	if err != nil {
@@ -504,6 +558,9 @@ func (e *Engine) pushCalDAVEvent(ctx context.Context, cal StoredCalendar, ev Sto
 	req.Header.Set("Content-Type", "text/calendar; charset=utf-8")
 	if ifMatch := formatIfMatchETag(ev.ETag); ifMatch != "" {
 		req.Header.Set("If-Match", ifMatch)
+	} else if creating {
+		// A new resource must never overwrite an existing one of the same name.
+		req.Header.Set("If-None-Match", "*")
 	}
 	if cd.Username != "" || pass != "" {
 		req.SetBasicAuth(cd.Username, pass)
@@ -557,7 +614,13 @@ func (e *Engine) deleteCalDAVEvent(ctx context.Context, cal StoredCalendar, ev S
 	if err != nil {
 		return err
 	}
-	targetURL := calDAVTargetURL(cleanCol, ev)
+	guard := e.calDAVGuard(cd.ID)
+	guard.begin()
+	defer guard.end()
+	targetURL, err := davItemTarget(cleanCol, calDAVTargetURL(cleanCol, ev))
+	if err != nil {
+		return err
+	}
 	hc := newSafeDAVHTTPClient(20*time.Second, cleanCol, e.allowLoopbackICal)
 
 	// Deleting a single RECURRENCE-ID override inside a recurring series resource must remove only
@@ -643,6 +706,10 @@ func (e *Engine) pushCardDAVContact(ctx context.Context, c backend.ContactRecord
 	if !strings.HasPrefix(c.AddressBookID, "carddav:") {
 		return nil
 	}
+	// Mark the local row as pending before any network I/O: a dirty row survives the next sync
+	// (DeleteMissingAddressBookContacts skips it) and is re-pushed by SyncAllDAV until a PUT
+	// succeeds, so a contact saved offline (or a crash mid-push) is never silently dropped.
+	_ = e.store.SetContactLocalDirty(ctx, c.ID, true)
 	cd, pass, ok := e.findCardDAVForBook(c.AddressBookID)
 	if !ok {
 		return fmt.Errorf("CardDAV-Adressbuch %q nicht gefunden", c.AddressBookID)
@@ -662,12 +729,11 @@ func (e *Engine) pushCardDAVContact(ctx context.Context, c backend.ContactRecord
 	if uid == "" {
 		uid = "ct-" + randomHex(8)
 	}
-	targetURL := davResourceURL(cleanCol, uid, ".vcf")
-	if meta.Href != "" {
-		if resolved := resolveDAVCollectionHref(cleanCol, meta.Href); resolved != "" {
-			targetURL = resolved
-		}
+	targetURL, err := davItemTarget(cleanCol, cardDAVTargetURL(cleanCol, meta.Href, uid))
+	if err != nil {
+		return err
 	}
+	creating := meta.Href == "" && meta.ETag == ""
 	vcf := PatchVCard(meta.RawVCard, c, uid)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, targetURL, strings.NewReader(vcf))
 	if err != nil {
@@ -676,6 +742,9 @@ func (e *Engine) pushCardDAVContact(ctx context.Context, c backend.ContactRecord
 	req.Header.Set("Content-Type", "text/vcard; charset=utf-8")
 	if ifMatch := formatIfMatchETag(meta.ETag); ifMatch != "" {
 		req.Header.Set("If-Match", ifMatch)
+	} else if creating {
+		// A new vCard must never overwrite an existing resource of the same name.
+		req.Header.Set("If-None-Match", "*")
 	}
 	if cd.Username != "" || pass != "" {
 		req.SetBasicAuth(cd.Username, pass)
@@ -683,7 +752,6 @@ func (e *Engine) pushCardDAVContact(ctx context.Context, c backend.ContactRecord
 	hc := newSafeDAVHTTPClient(20*time.Second, cleanCol, e.allowLoopbackICal)
 	resp, err := hc.Do(req)
 	if err != nil {
-		_ = e.store.SetContactLocalDirty(ctx, c.ID, true)
 		return fmt.Errorf("CardDAV PUT fehlgeschlagen: %w", err)
 	}
 	defer resp.Body.Close()
@@ -692,7 +760,6 @@ func (e *Engine) pushCardDAVContact(ctx context.Context, c backend.ContactRecord
 		return fmt.Errorf("conflict: contact %q was modified on the server; reloaded latest version", c.DisplayName)
 	}
 	if resp.StatusCode >= 300 {
-		_ = e.store.SetContactLocalDirty(ctx, c.ID, true)
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return fmt.Errorf("CardDAV HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
 	}
@@ -737,11 +804,9 @@ func (e *Engine) deleteCardDAVContact(ctx context.Context, c backend.ContactReco
 	if uid == "" {
 		uid = strings.TrimPrefix(c.ID, cd.ID+"::")
 	}
-	targetURL := davResourceURL(cleanCol, uid, ".vcf")
-	if meta.Href != "" {
-		if resolved := resolveDAVCollectionHref(cleanCol, meta.Href); resolved != "" {
-			targetURL = resolved
-		}
+	targetURL, err := davItemTarget(cleanCol, cardDAVTargetURL(cleanCol, meta.Href, uid))
+	if err != nil {
+		return err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, targetURL, nil)
 	if err != nil {
@@ -767,6 +832,43 @@ func (e *Engine) deleteCardDAVContact(ctx context.Context, c backend.ContactReco
 		return fmt.Errorf("CardDAV DELETE HTTP %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// cardDAVTargetURL returns the vCard resource URL: the stored server href when it resolves
+// strictly inside the address book collection, otherwise a sanitized UID file name inside it.
+func cardDAVTargetURL(cleanCol, href, uid string) string {
+	if href != "" {
+		if resolved := resolveDAVCollectionHref(cleanCol, href); resolved != "" && davURLUnder(cleanCol, resolved, true) {
+			return resolved
+		}
+	}
+	return davResourceURL(cleanCol, uid, ".vcf")
+}
+
+// retryDirtyCardDAVContacts re-pushes contacts of bookID that still carry local_dirty=1 (saved
+// while offline or after a failed PUT). It uses the normal conditional PUT (If-Match / If-None-Match),
+// so a 412 runs the existing refetch (server wins, as for online edits). It does nothing in
+// read-only mode (the rows stay dirty and are preserved) and stops at the first transport error
+// so an offline device does not wait for one timeout per contact.
+func (e *Engine) retryDirtyCardDAVContacts(ctx context.Context, bookID string) {
+	if e.requireWritable() != nil {
+		return
+	}
+	dirty, err := e.store.ListDirtyAddressBookContacts(ctx, bookID)
+	if err != nil {
+		return
+	}
+	for _, c := range dirty {
+		if ctx.Err() != nil {
+			return
+		}
+		if perr := e.pushCardDAVContact(ctx, c); perr != nil {
+			var uerr *url.Error
+			if errors.As(perr, &uerr) {
+				return
+			}
+		}
+	}
 }
 
 // FormatSingleVCardWithUID returns a vCard 3.0 payload including a stable UID line for CardDAV PUT.

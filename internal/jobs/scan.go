@@ -208,6 +208,20 @@ func (r *Runner) Scan(ctx context.Context, scanID, accountID, reason string) (Sc
 	return rep, nil
 }
 
+// prevResultFor finds the stored card of mail m itself (see classifyMessages).
+func prevResultFor(prev triage.State, byMsgID map[string]triage.Classification, m triage.MessageInput) (triage.Classification, bool) {
+	if id := triage.NormalizeHeaderMessageID(m.HeaderMessageID); id != "" {
+		if p, ok := byMsgID[m.AccountID+"\x00"+id]; ok {
+			return p, true
+		}
+	}
+	p, ok := prev.Classifications[m.ID]
+	if !ok || m.ThreadID == "" || !triage.SameMail(p, m.ThreadID, m.HeaderMessageID) || p.Subject != m.Subject {
+		return triage.Classification{}, false
+	}
+	return p, true
+}
+
 type classifyStats struct {
 	aiCalls, aiSkipped, errors int
 	firstError                 string
@@ -224,10 +238,12 @@ func (r *Runner) classifyMessages(ctx context.Context, cfg config.Config, msgs [
 			allowed = append(allowed, m)
 		}
 	}
-	byThread := map[string]triage.Classification{}
+	// Earlier model results by RFC Message-ID (per mail, never per conversation: a new reply in a
+	// known thread is a new mail and goes to the model itself).
+	byMsgID := map[string]triage.Classification{}
 	for _, p := range prev.Classifications {
-		if p.ThreadID != "" {
-			byThread[p.ThreadID] = p
+		if id := p.RFCMessageID(); id != "" {
+			byMsgID[p.AccountID+"\x00"+id] = p
 		}
 	}
 	sort.SliceStable(allowed, func(i, j int) bool { return allowed[i].Unread && !allowed[j].Unread })
@@ -240,9 +256,12 @@ func (r *Runner) classifyMessages(ctx context.Context, cfg config.Config, msgs [
 			results = append(results, base)
 			continue
 		}
-		// Reuse only by Message-ID: a numeric ID can belong to another mail after a resync.
-		if p, ok := byThread[m.ThreadID]; ok && m.ThreadID != "" && p.Stage == "stage1-llm" && p.Subject == m.Subject {
+		// Reuse only the same mail's result: by RFC Message-ID, or for older cards without one by
+		// the same local key in the same thread with the same subject (a numeric ID alone can
+		// belong to another mail after a resync).
+		if p, ok := prevResultFor(prev, byMsgID, m); ok && p.Stage == "stage1-llm" {
 			p.MessageID, p.AccountID, p.Folder, p.FolderID = m.ID, m.AccountID, m.Folder, m.FolderID
+			p.HeaderMessageID = m.HeaderMessageID
 			results = append(results, p)
 			continue
 		}
@@ -250,7 +269,8 @@ func (r *Runner) classifyMessages(ctx context.Context, cfg config.Config, msgs [
 			results = append(results, ai.ClassifyLocalWithBase(cfg.AI, m, base, "sum_ai_off", "Lokale Schätzung (KI-Klassifikation ausgeschaltet)"))
 			continue
 		}
-		if !ai.ConsentGiven(cfg.AI, cfg.AI.Classifier.Backend) {
+		// Consent for the classifier's own endpoint (a remote Ollama is not local).
+		if !ai.ConsentGivenFor(cfg.AI, cfg.AI.Classifier) {
 			results = append(results, ai.ClassifyLocalWithBase(cfg.AI, m, base, "sum_ai_consent", "Lokale Schätzung (KI-Einwilligung ausstehend)"))
 			continue
 		}

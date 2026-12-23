@@ -262,9 +262,9 @@ func designReviewApp(t *testing.T, preset string) *App {
 	app.lastSync = now.Add(-1 * time.Minute)
 	app.accountLabels = []string{"Alle Konten", "alex@example.org", "privat@example.org"}
 	app.accountIDByLabel = map[string]string{
-		"Alle Konten":         "",
-		"alex@example.org": "acc1",
-		"privat@example.org":  "acc2",
+		"Alle Konten":        "",
+		"alex@example.org":   "acc1",
+		"privat@example.org": "acc2",
 	}
 	app.folders = []backend.Folder{
 		{ID: "f1", AccountID: "acc1", AccountName: "alex@example.org", Name: "INBOX", Path: "INBOX", Type: "inbox", UnreadCount: 12},

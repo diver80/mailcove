@@ -55,7 +55,9 @@ func (s *Store) ListFolders(ctx context.Context, accountID string) ([]StoredFold
 		q = `SELECT f.id, f.account_id, f.name, f.path, f.delimiter, f.type, f.special_use_json, f.uid_validity, f.uid_next, f.last_sync,
 		            COALESCE(u.cnt, 0)
 		     FROM folders f
-		     LEFT JOIN (SELECT folder_id, COUNT(*) AS cnt FROM messages WHERE account_id = ? AND read = 0 GROUP BY folder_id) u ON u.folder_id = f.id
+		     LEFT JOIN (SELECT folder_id, COUNT(*) AS cnt FROM messages
+		                WHERE read = 0 AND folder_id IN (SELECT id FROM folders WHERE account_id = ?)
+		                GROUP BY folder_id) u ON u.folder_id = f.id
 		     WHERE f.account_id = ?`
 		args = append(args, accountID, accountID)
 	} else {

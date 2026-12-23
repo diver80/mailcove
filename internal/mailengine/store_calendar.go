@@ -325,11 +325,46 @@ func (s *Store) DeleteEvent(ctx context.Context, calendarID, eventID string) err
 }
 
 func (s *Store) ListRawEvents(ctx context.Context, calendarIDs []string) ([]StoredEvent, error) {
-	q := `
-		SELECT ` + calendarEventSelectCols + `
-		FROM calendar_events e LEFT JOIN calendars c ON c.id = e.calendar_id
-		WHERE (e.status != 'cancelled' OR (e.recurring_event_id != '' AND e.recurrence_id != ''))`
+	return s.listEvents(ctx, calendarEventSelectCols, calendarIDs, "", nil)
+}
+
+// calendarEventListCols is calendarEventSelectCols without raw_ics: showing and expanding
+// events never needs the original iCalendar text, only writing one back does.
+var calendarEventListCols = strings.Replace(calendarEventSelectCols, "e.raw_ics", "''", 1)
+
+// eventWindowSlack widens the SQL pre-filter of ListEventsForWindow, so all-day and floating
+// times (stored in UTC, shown in a zone) are never cut off at the window's edges; the exact
+// window is applied by ExpandEventsInWindow.
+const eventWindowSlack = int64(2 * 24 * 60 * 60)
+
+// ListEventsForWindow returns what ExpandEventsInWindow needs for [start, end] (a zero bound is
+// open): the single events overlapping it, every recurring master and every override (they
+// bookkeep EXDATEs of their series), and events without a usable start. RawICS is left empty.
+func (s *Store) ListEventsForWindow(ctx context.Context, calendarIDs []string, start, end time.Time) ([]StoredEvent, error) {
+	var rng []string
 	var args []any
+	if !end.IsZero() {
+		rng = append(rng, "e.start_unix <= ?")
+		args = append(args, end.Unix()+eventWindowSlack)
+	}
+	if !start.IsZero() {
+		// end_unix may be missing (<= start_unix): the expansion then assumes a day at most.
+		rng = append(rng, "(e.end_unix >= ? OR e.start_unix >= ?)")
+		args = append(args, start.Unix()-eventWindowSlack, start.Unix()-eventWindowSlack)
+	}
+	window := ""
+	if len(rng) > 0 {
+		window = ` AND ((` + strings.Join(rng, " AND ") + `) OR e.rrule != '' OR e.recurrence_id != '' OR e.start_unix <= 0)`
+	}
+	return s.listEvents(ctx, calendarEventListCols, calendarIDs, window, args)
+}
+
+func (s *Store) listEvents(ctx context.Context, cols string, calendarIDs []string, extraWhere string, extraArgs []any) ([]StoredEvent, error) {
+	q := `
+		SELECT ` + cols + `
+		FROM calendar_events e LEFT JOIN calendars c ON c.id = e.calendar_id
+		WHERE (e.status != 'cancelled' OR (e.recurring_event_id != '' AND e.recurrence_id != ''))` + extraWhere
+	args := append([]any{}, extraArgs...)
 	if len(calendarIDs) > 0 {
 		ph := make([]string, len(calendarIDs))
 		for i, id := range calendarIDs {

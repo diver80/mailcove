@@ -2,6 +2,7 @@ package mailengine
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -93,43 +94,80 @@ func (s *Store) EnqueueOutbox(ctx context.Context, item OutboxItem) error {
 	return err
 }
 
+// ListOutbox returns every entry without its message (RawEML is nil): the 30 s flush loop and
+// the outbox list only need the metadata, and loading every queued blob each time added up to
+// hundreds of MB with a few large attachments. GetOutbox / outboxRaw load one message.
 func (s *Store) ListOutbox(ctx context.Context) ([]OutboxItem, error) {
 	if err := s.ensureOutboxTable(); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id, account_id, from_email, recipients_json, subject, draft_message_id, status, raw_eml, attempts, last_error, created_at, next_retry_at, scheduled_at FROM outbox ORDER BY created_at ASC`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+outboxMetaCols+` FROM outbox ORDER BY created_at ASC`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []OutboxItem
 	for rows.Next() {
-		var it OutboxItem
-		var rcptJSON string
-		if err := rows.Scan(&it.ID, &it.AccountID, &it.FromEmail, &rcptJSON, &it.Subject, &it.DraftMessageID, &it.Status, &it.RawEML, &it.Attempts, &it.LastError, &it.CreatedAt, &it.NextRetryAt, &it.ScheduledAt); err != nil {
+		it, err := scanOutboxMeta(rows)
+		if err != nil {
 			continue
 		}
-		if it.Status == "" {
-			it.Status = "queued"
-		}
-		_ = json.Unmarshal([]byte(rcptJSON), &it.Recipients)
 		out = append(out, it)
 	}
 	return out, nil
 }
 
-// GetOutbox returns one outbox entry.
-func (s *Store) GetOutbox(ctx context.Context, id string) (OutboxItem, error) {
-	items, err := s.ListOutbox(ctx)
-	if err != nil {
+const outboxMetaCols = `id, account_id, from_email, recipients_json, subject, draft_message_id, status, attempts, last_error, created_at, next_retry_at, scheduled_at`
+
+func scanOutboxMeta(row interface{ Scan(dest ...any) error }) (OutboxItem, error) {
+	var it OutboxItem
+	var rcptJSON string
+	if err := row.Scan(&it.ID, &it.AccountID, &it.FromEmail, &rcptJSON, &it.Subject, &it.DraftMessageID, &it.Status, &it.Attempts, &it.LastError, &it.CreatedAt, &it.NextRetryAt, &it.ScheduledAt); err != nil {
 		return OutboxItem{}, err
 	}
-	for _, it := range items {
-		if it.ID == id {
-			return it, nil
-		}
+	if it.Status == "" {
+		it.Status = "queued"
 	}
-	return OutboxItem{}, fmt.Errorf("not_found: Postausgang-Eintrag %q", id)
+	_ = json.Unmarshal([]byte(rcptJSON), &it.Recipients)
+	return it, nil
+}
+
+// CountOutbox returns the number of outbox entries.
+func (s *Store) CountOutbox(ctx context.Context) (int, error) {
+	if err := s.ensureOutboxTable(); err != nil {
+		return 0, err
+	}
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM outbox`).Scan(&n)
+	return n, err
+}
+
+// GetOutbox returns one outbox entry with its message.
+func (s *Store) GetOutbox(ctx context.Context, id string) (OutboxItem, error) {
+	if err := s.ensureOutboxTable(); err != nil {
+		return OutboxItem{}, err
+	}
+	it, err := scanOutboxMeta(s.db.QueryRowContext(ctx, `SELECT `+outboxMetaCols+` FROM outbox WHERE id = ?`, id))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return OutboxItem{}, fmt.Errorf("not_found: Postausgang-Eintrag %q", id)
+		}
+		return OutboxItem{}, err
+	}
+	if it.RawEML, err = s.outboxRaw(ctx, id); err != nil {
+		return OutboxItem{}, err
+	}
+	return it, nil
+}
+
+// outboxRaw loads the message of one outbox entry.
+func (s *Store) outboxRaw(ctx context.Context, id string) ([]byte, error) {
+	var raw []byte
+	err := s.db.QueryRowContext(ctx, `SELECT raw_eml FROM outbox WHERE id = ?`, id).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("not_found: Postausgang-Eintrag %q", id)
+	}
+	return raw, err
 }
 
 // RescheduleOutbox moves a scheduled entry's time to at (send now: at = now) and lets it be
@@ -470,6 +508,17 @@ func (e *Engine) flushOutbox(ctx context.Context, force bool, only string) (sent
 			continue
 		}
 
+		// The list carries no message: load just this one, now that it is ours to send.
+		raw, rerr := e.store.outboxRaw(ctx, it.ID)
+		if rerr != nil {
+			// Give the claim back (not sent); a missing row means it was deleted meanwhile.
+			postCtx, postCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			_ = e.store.UpdateOutboxStatus(postCtx, it.ID, it.Attempts, it.Status, it.LastError, it.NextRetryAt)
+			postCancel()
+			remaining++
+			continue
+		}
+		it.RawEML = raw
 		if it.ScheduledAt > 0 {
 			it.RawEML = withDateHeader(it.RawEML, time.Now())
 		}

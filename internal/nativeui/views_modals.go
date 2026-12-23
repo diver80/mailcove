@@ -71,24 +71,31 @@ func (a *App) renderOutboxModal() {
 									sending := item.Status == mailengine.OutboxStatusSending
 									if item.ScheduledAt > 0 && item.Status != mailengine.OutboxStatusOutcomeUnknown {
 										// A "send later" mail: back into the drafts rather than lost.
-										ui.Button(a.tr("Zurück zu Entwürfen", "Back to Drafts")).Key("ob-drafts-" + item.ID).Style(style.Padding(3, 8)).Disabled(a.outboxBusy || sending).OnClick(func() {
+										ui.Button(a.tr("Zurück zu Entwürfen", "Back to Drafts")).Key("ob-drafts-" + item.ID).Style(tapStyle(style.Padding(3, 8))...).Disabled(a.outboxBusy || sending).OnClick(func() {
 											defer a.notifyUI()
 											a.OutboxToDrafts(context.Background(), item.ID)
 										})
 									} else {
-										ui.Button(a.tr("Verwerfen", "Discard")).Key("ob-del-"+item.ID).Style(style.Padding(3, 8), style.TextColor(style.Palette.Danger)).Disabled(a.outboxBusy || sending).OnClick(func() {
-											a.DeleteOutboxItem(context.Background(), item.ID)
+										// Discarding deletes the composed mail for good: arm a confirm box first.
+										ui.Button(a.tr("Verwerfen", "Discard")).Key("ob-del-" + item.ID).Style(append(tapStyle(style.Padding(3, 8)), style.TextColor(style.Palette.Danger))...).Disabled(a.outboxBusy || sending).OnClick(func() {
+											a.armDestructive("outbox", item.ID)
+											a.notifyUI()
 										})
 									}
 									sendLbl := a.tr("Jetzt senden", "Send now")
 									if item.Status == mailengine.OutboxStatusOutcomeUnknown || item.Status == mailengine.OutboxStatusFailed {
 										sendLbl = a.tr("Erneut senden", "Retry")
 									}
-									ui.Button(sendLbl).Key("ob-now-" + item.ID).Style(style.Padding(3, 8)).Disabled(a.outboxBusy || sending).OnClick(func() {
+									ui.Button(sendLbl).Key("ob-now-" + item.ID).Style(tapStyle(style.Padding(3, 8))...).Disabled(a.outboxBusy || sending).OnClick(func() {
 										defer a.notifyUI()
 										a.OutboxSendNow(context.Background(), item.ID)
 									})
 								})
+								if !a.readOnly && a.destructiveArmed("outbox", item.ID) {
+									a.renderDestructiveConfirm("ob-del-box-"+item.ID, a.outboxDiscardWarning(item), a.tr("Endgültig verwerfen", "Discard permanently"), func() {
+										a.DeleteOutboxItem(context.Background(), item.ID)
+									})
+								}
 								ui.Text(a.tr("An: ", "To: ")+strings.Join(item.Recipients, ", ")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 								if item.LastError != "" {
 									ui.Text(item.LastError).Style(style.FontSize(11), style.TextColor(style.Palette.Danger), style.MaxLines(2))
@@ -438,12 +445,25 @@ func (a *App) renderCalDeleteModal() {
 			if a.calDelError != "" {
 				ui.Text(a.calDelError).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 			}
-			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+			// On phones the buttons are 44pt high and stacked: "Only this occurrence" and "Delete whole
+			// series" have very different outcomes and must not sit side by side under a thumb.
+			phone := phoneTouchTargets()
+			var btnRow ui.Element
+			var btnStyle []style.Attr
+			if phone {
+				btnRow = ui.Column().Style(style.Width(style.Fill), style.Gap(8))
+				btnStyle = []style.Attr{style.Width(style.Fill), style.MinHeight(44), style.Padding(8, 12)}
+			} else {
+				btnRow = ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))
+			}
+			btnRow.Children(func() {
 				if a.calDelBusy {
 					ui.Spinner()
 				}
-				ui.Spacer()
-				cancel := ui.Button(a.tr("Abbrechen", "Cancel")).Key("cd-cancel")
+				if !phone {
+					ui.Spacer()
+				}
+				cancel := ui.Button(a.tr("Abbrechen", "Cancel")).Key("cd-cancel").Style(btnStyle...)
 				if a.calDelBusy {
 					cancel.Disabled(true)
 				}
@@ -454,7 +474,7 @@ func (a *App) renderCalDeleteModal() {
 					}
 				})
 				if recurring {
-					occ := ui.Button(a.tr("Nur dieses Vorkommen", "Only this occurrence")).Key("cd-occ")
+					occ := ui.Button(a.tr("Nur dieses Vorkommen", "Only this occurrence")).Key("cd-occ").Style(btnStyle...)
 					if a.calDelBusy || ev.RecurrenceID == "" {
 						occ.Disabled(true)
 					}
@@ -463,7 +483,7 @@ func (a *App) renderCalDeleteModal() {
 							a.ConfirmDeleteCalendarEvent(context.Background(), backend.ScopeOccurrence)
 						}
 					})
-					series := ui.PrimaryButton(a.tr("Ganze Serie löschen", "Delete whole series")).Key("cd-series").Style(style.Background(style.Palette.Danger))
+					series := ui.PrimaryButton(a.tr("Ganze Serie löschen", "Delete whole series")).Key("cd-series").Style(append(btnStyle, style.Background(style.Palette.Danger))...)
 					if a.calDelBusy {
 						series.Disabled(true)
 					}
@@ -473,7 +493,7 @@ func (a *App) renderCalDeleteModal() {
 						}
 					})
 				} else {
-					del := ui.PrimaryButton(a.tr("Löschen", "Delete")).Key("cd-del").Style(style.Background(style.Palette.Danger))
+					del := ui.PrimaryButton(a.tr("Löschen", "Delete")).Key("cd-del").Style(append(btnStyle, style.Background(style.Palette.Danger))...)
 					if a.calDelBusy {
 						del.Disabled(true)
 					}
@@ -673,4 +693,18 @@ func helpSection(ic *ui.SVG, clr style.Color, title string, lines []string) {
 			ui.Text(line).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		}
 	})
+}
+
+// outboxDiscardWarning names the unsent mail that "Discard" deletes for good.
+func (a *App) outboxDiscardWarning(item backend.OutboxEntry) string {
+	subj := strings.TrimSpace(item.Subject)
+	if subj == "" {
+		subj = a.tr("(Kein Betreff)", "(No subject)")
+	}
+	to := strings.Join(item.Recipients, ", ")
+	return a.trf(
+		"Ungesendete E-Mail „%s“ an %s endgültig verwerfen? Sie wird samt Anhängen gelöscht und kann nicht wiederhergestellt werden.",
+		"Discard the unsent email “%s” to %s permanently? It is deleted with its attachments and cannot be restored.",
+		subj, to,
+	)
 }

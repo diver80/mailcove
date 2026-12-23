@@ -142,12 +142,14 @@ func (e *Engine) buildComposeRaw(ctx context.Context, acc config.DirectAccount, 
 	// Carried-over attachments from a reopened draft or forwarded email.
 	rawCache := map[string][]byte{}
 	msgCache := map[string]StoredMessage{}
+	decCache := map[string]bool{}
 	for _, sa := range req.SourceAttachments {
 		if sa.MessageID == "" {
 			continue
 		}
 		srcRaw, ok := rawCache[sa.MessageID]
 		srcMsg := msgCache[sa.MessageID]
+		srcDecrypted := decCache[sa.MessageID]
 		if !ok {
 			m, gerr := e.store.GetMessage(ctx, sa.MessageID)
 			if gerr != nil {
@@ -160,10 +162,17 @@ func (e *Engine) buildComposeRaw(ctx context.Context, acc config.DirectAccount, 
 					}
 				}
 			}
-			srcRaw = e.decryptedMessageRaw(m)
+			srcRaw, srcDecrypted = e.decryptedMessageRawFlag(m)
 			rawCache[sa.MessageID] = srcRaw
 			msgCache[sa.MessageID] = m
+			decCache[sa.MessageID] = srcDecrypted
 			srcMsg = m
+		}
+		// Fail closed (AGENTS.md §2): an attachment of a decrypted mail only leaves the engine
+		// inside an encrypted outgoing mail. Drafts are never encrypted (includeBcc), so they never
+		// carry one.
+		if srcDecrypted && !decryptedSourceAllowed(req, includeBcc) {
+			return "", "", nil, nil, errDecryptedSourceInPlaintext(sa.Name)
 		}
 		var name, ct string
 		var data []byte
@@ -174,6 +183,9 @@ func (e *Engine) buildComposeRaw(ctx context.Context, acc config.DirectAccount, 
 			}
 			if len(data) == 0 {
 				_, icsBody := e.resolveMessageICSBody(ctx, srcMsg)
+				if strings.TrimSpace(icsBody) != "" && isMessageEncrypted(srcMsg) && !decryptedSourceAllowed(req, includeBcc) {
+					return "", "", nil, nil, errDecryptedSourceInPlaintext(sa.Name)
+				}
 				if strings.TrimSpace(icsBody) != "" {
 					name = strings.TrimSpace(sa.Name)
 					if name == "" {
@@ -259,6 +271,18 @@ func (e *Engine) buildComposeRaw(ctx context.Context, acc config.DirectAccount, 
 		compSec = sec
 	}
 	return fromEmail, msgID, raw, compSec, nil
+}
+
+// decryptedSourceAllowed reports whether an attachment taken from a decrypted (S/MIME/OpenPGP)
+// mail may go into the mail being built: only for a send that will be encrypted. Drafts
+// (includeBcc) are stored unencrypted and never qualify.
+func decryptedSourceAllowed(req backend.ComposeRequest, draft bool) bool {
+	return req.Encrypt && !draft
+}
+
+func errDecryptedSourceInPlaintext(name string) error {
+	return fmt.Errorf("encryption_required: Anhang %q stammt aus einer verschlüsselten Mail und wird nur verschlüsselt versendet / "+
+		"attachment %q comes from an encrypted mail and is only sent encrypted", name, name)
 }
 
 func (e *Engine) resolveOutgoingCryptoTech(fromEmail string, req backend.ComposeRequest) string {

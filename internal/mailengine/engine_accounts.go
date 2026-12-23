@@ -297,8 +297,12 @@ func (e *Engine) SaveAccount(ctx context.Context, acc config.DirectAccount, pass
 
 	_, saveErr := e.updateConfig(func(cfg *config.Config) error {
 		cfg.Direct.Mode = config.EngineDirect
-		// In standalone Direct Mode, user-added IMAP/SMTP accounts are writable and send-capable.
-		cfg.Mailbox.ReadOnly = false
+		// Onboarding only: adding the very first account switches the read-only default off so a
+		// fresh install can send. Editing an account, or adding a further one, never touches the
+		// flag: the Settings toggle owns it once accounts exist.
+		if len(cfg.Direct.Accounts) == 0 {
+			cfg.Mailbox.ReadOnly = false
+		}
 
 		updated := false
 		for i := range cfg.Direct.Accounts {

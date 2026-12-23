@@ -331,7 +331,7 @@ func replaceLastRecipient(cur, formatted string) string {
 func (a *App) renderICSNoticeBanner(inv *backend.CalendarEvent) {
 	c := ui.Current()
 	t := currentTheme(c)
-	tint := style.Palette.Accent
+	var tint style.Color // set by both branches below
 	icon := iconCal
 	title := inv.Title
 	line := ""

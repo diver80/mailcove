@@ -74,15 +74,15 @@ type Runner struct {
 
 // Agent loop limits.
 const (
-	MaxToolRounds        = 5
-	MaxToolCallsPerRound = 8
-	MaxTotalToolCalls    = 24
-	MaxProposalsPerRun   = 3
-	MaxToolResultBytes   = 12000
-	maxBodyRunes         = 4000
-	maxSnapshotBodyRunes = 2500
-	maxFinalToolLogBytes = 24000
-	maxDraftBodyRunes    = 20000
+	MaxToolRounds             = 5
+	MaxToolCallsPerRound      = 8
+	MaxTotalToolCalls         = 24
+	MaxProposalsPerRun        = 3
+	MaxToolResultBytes        = 12000
+	maxBodyRunes              = 4000
+	maxSnapshotBodyRunes      = 2500
+	maxFinalToolLogBytes      = 24000
+	maxDraftBodyRunes         = 20000
 	maxRecipients             = 20
 	maxMarkReadTargets        = 20
 	MaxCheckedContextMessages = 10

@@ -9,8 +9,21 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 )
+
+// machineKeyFallback is set while the Linux store seals secrets with the machine+user key
+// (no secret-tool, unreadable keyring, or the keyring refused to store a key).
+var machineKeyFallback atomic.Bool
+
+// MachineKeyFallbackActive reports whether the secrets file is sealed with the Linux
+// machine+user key instead of a random key kept in the system keyring. That key is derived from
+// inputs readable on the machine (/etc/machine-id, uid, user name, path), so it only obfuscates:
+// anyone with a copy of the home directory and the machine ID can open the secrets. The UI should
+// warn while it is true; the next start with a working keyring re-seals under a keyring key.
+// It reflects the last time the store chose its sealing key (first secret access).
+func MachineKeyFallbackActive() bool { return machineKeyFallback.Load() }
 
 type secretToolLookupResult int
 
@@ -111,6 +124,7 @@ func newLinuxSecretStoreWithRunner(appName, sealedPath, plainPath string, hasSec
 	machineSeal := func(why error) ([]byte, error) {
 		keys := machine()
 		if len(keys) > 0 && (!sealedFileExistsNonEmpty(sealedPath) || canDecryptSealedFile(sealedPath, keys)) {
+			machineKeyFallback.Store(true)
 			return keys[0], nil
 		}
 		return nil, why
@@ -135,6 +149,7 @@ func newLinuxSecretStoreWithRunner(appName, sealedPath, plainPath string, hasSec
 				if derr != nil || len(raw) != 32 {
 					return nil, fmt.Errorf("%w: system keyring entry %s is invalid (left untouched)", ErrKeyringUnavailable, svc)
 				}
+				machineKeyFallback.Store(false)
 				return raw, nil
 			case secretToolNotFound:
 				continue
@@ -157,6 +172,7 @@ func newLinuxSecretStoreWithRunner(appName, sealedPath, plainPath string, hasSec
 			// As before libsecret was required: the machine key seals until the keyring works.
 			return machineSeal(fmt.Errorf("%w: could not store the master key in the system keyring (%v)", ErrKeyringUnavailable, serr))
 		}
+		machineKeyFallback.Store(false)
 		return key, nil
 	}, fallbacks, plainPath)
 }

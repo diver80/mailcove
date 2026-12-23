@@ -305,6 +305,7 @@ func TestICSRSVPBuildAndRespond(t *testing.T) {
 	// Test RespondMessageICS (imports event locally even when no SMTP account is configured)
 	dir := t.TempDir()
 	cfg := config.Default()
+	cfg.Mailbox.ReadOnly = false // RSVP is a write; read-only now refuses it in the engine
 	eng, err := New(Options{
 		DBPath:       filepath.Join(dir, "mailcove.db"),
 		Secrets:      secretstore.NewMemoryStore(),

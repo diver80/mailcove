@@ -39,16 +39,16 @@ func (e *Engine) rpcCalendarEvents(ctx context.Context, params any) (json.RawMes
 		Limit       int      `json:"limit"`
 	}
 	_ = decodeParams(params, &p)
-	rawEvents, err := e.store.ListRawEvents(ctx, p.CalendarIDs)
-	if err != nil {
-		return nil, err
-	}
 	var startT, endT time.Time
 	if p.Start != "" {
 		startT = parseFlexibleEventTime(p.Start, 0)
 	}
 	if p.End != "" {
 		endT = parseFlexibleEventTime(p.End, 0)
+	}
+	rawEvents, err := e.store.ListEventsForWindow(ctx, p.CalendarIDs, startT, endT)
+	if err != nil {
+		return nil, err
 	}
 	expanded := ExpandEventsInWindow(rawEvents, startT, endT, p.Limit)
 	if expanded == nil {

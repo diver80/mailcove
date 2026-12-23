@@ -98,7 +98,7 @@ func (c *AgyCLI) Complete(ctx context.Context, systemPrompt, userPrompt string, 
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, c.agyArgs()...)
 	cmd.Dir = cliWorkDir()
-	cmd.Env = sanitizedCLIEnv()
+	cmd.Env = cliEnvFor("", "agy")
 	cmd.Stdin = bytes.NewReader(append(msg, '\n'))
 	stdout := &limitedBuffer{max: cliMaxStdoutBytes}
 	stderr := &limitedBuffer{max: cliMaxStderrBytes}

@@ -18,12 +18,12 @@ import (
 // SHA-256 fingerprint and explicitly pin it for this account (e.g. Proton Mail Bridge
 // or self-signed mail servers).
 type UntrustedCertInfo struct {
-	Service     string    // "IMAP" or "SMTP"
+	Service     string // "IMAP" or "SMTP"
 	Host        string
 	Port        int
 	Subject     string
 	Issuer      string
-	Fingerprint string    // lowercase 64-char SHA-256 hex digest of leaf DER bytes
+	Fingerprint string // lowercase 64-char SHA-256 hex digest of leaf DER bytes
 	NotBefore   time.Time
 	NotAfter    time.Time
 	SelfSigned  bool

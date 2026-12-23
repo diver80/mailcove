@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -253,6 +254,9 @@ func (s *Store) migrate() error {
 		);`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_acc_folder_uid ON messages(account_id, folder_id, uid);`,
 		`CREATE INDEX IF NOT EXISTS idx_messages_folder_read ON messages(folder_id, read);`,
+		// A folder page (WHERE folder_id = ? ORDER BY date_unix DESC LIMIT n) walks this index
+		// instead of sorting the whole folder or account.
+		`CREATE INDEX IF NOT EXISTS idx_messages_folder_date ON messages(folder_id, date_unix DESC);`,
 		`CREATE INDEX IF NOT EXISTS idx_messages_date ON messages(date_unix DESC);`,
 		`CREATE INDEX IF NOT EXISTS idx_messages_unread ON messages(account_id, read, date_unix DESC);`,
 		`CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_id);`,
@@ -475,6 +479,10 @@ func (s *Store) migrate() error {
 	return err
 }
 
+// ftsMigrateBatch is how many messages migrateFTSRowID holds in memory at once (a variable for
+// tests).
+var ftsMigrateBatch = 500
+
 // migrateFTSRowID rebuilds messages_fts once so every FTS row shares its message's
 // SQLite rowid. This turns per-message FTS deletes/upserts and joins from O(N) full-table
 // scans on the unindexed id column into O(log N) rowid lookups.
@@ -491,10 +499,13 @@ func (s *Store) migrateFTSRowID() error {
 	if _, err := tx.Exec(`DELETE FROM messages_fts`); err != nil {
 		return err
 	}
-	rows, err := tx.Query(`SELECT rowid, id, subject, from_addr, to_json, body_text FROM messages`)
+	stmt, err := tx.Prepare(`INSERT INTO messages_fts(rowid, id, subject, from_addr, to_text, body_text) VALUES(?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
+	defer stmt.Close()
+	// In rowid batches: holding every body of a large mailbox at once could get a phone's app
+	// killed during OpenStore, and the rolled-back migration then repeated on every start.
 	type ftsRow struct {
 		rowid    int64
 		id       string
@@ -503,29 +514,36 @@ func (s *Store) migrateFTSRowID() error {
 		toJSON   string
 		bodyText string
 	}
-	var all []ftsRow
-	for rows.Next() {
-		var r ftsRow
-		if err := rows.Scan(&r.rowid, &r.id, &r.subject, &r.from, &r.toJSON, &r.bodyText); err != nil {
-			_ = rows.Close()
+	batch := make([]ftsRow, 0, ftsMigrateBatch)
+	last := int64(math.MinInt64)
+	for {
+		rows, err := tx.Query(`SELECT rowid, id, subject, from_addr, to_json, body_text FROM messages WHERE rowid > ? ORDER BY rowid LIMIT ?`, last, ftsMigrateBatch)
+		if err != nil {
 			return err
 		}
-		all = append(all, r)
-	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
-	stmt, err := tx.Prepare(`INSERT INTO messages_fts(rowid, id, subject, from_addr, to_text, body_text) VALUES(?, ?, ?, ?, ?, ?)`)
-	if err != nil {
-		return err
-	}
-	defer stmt.Close()
-	for _, r := range all {
-		var toList []string
-		_ = json.Unmarshal([]byte(r.toJSON), &toList)
-		if _, err := stmt.Exec(r.rowid, r.id, r.subject, r.from, strings.Join(toList, " "), r.bodyText); err != nil {
+		batch = batch[:0]
+		for rows.Next() {
+			var r ftsRow
+			if err := rows.Scan(&r.rowid, &r.id, &r.subject, &r.from, &r.toJSON, &r.bodyText); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			batch = append(batch, r)
+		}
+		if err := rows.Close(); err != nil {
 			return err
 		}
+		for _, r := range batch {
+			var toList []string
+			_ = json.Unmarshal([]byte(r.toJSON), &toList)
+			if _, err := stmt.Exec(r.rowid, r.id, r.subject, r.from, strings.Join(toList, " "), r.bodyText); err != nil {
+				return err
+			}
+		}
+		if len(batch) < ftsMigrateBatch {
+			break
+		}
+		last = batch[len(batch)-1].rowid
 	}
 	if _, err := tx.Exec(`INSERT OR REPLACE INTO kv_meta(k, v) VALUES('fts_rowid_v1', '1')`); err != nil {
 		return err

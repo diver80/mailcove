@@ -282,7 +282,10 @@ func SendSMTP(ctx context.Context, acc config.DirectAccount, password string, fr
 		if errors.As(err, &smtpErr) {
 			return fmt.Errorf("SMTP Versand fehlgeschlagen: %w", err)
 		}
-		return &SMTPOutcomeUnknownError{Err: err}
+		// The terminating "." is only sent by wc.Close(): a server cannot have accepted a
+		// message whose body upload broke off, so this is a plain (retryable) failure, not an
+		// unknown outcome.
+		return fmt.Errorf("SMTP Versand abgebrochen, Nachricht nicht übertragen: %w", err)
 	}
 
 	// Phase 3: Final dot + server acceptance reply.

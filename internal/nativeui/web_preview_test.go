@@ -188,6 +188,7 @@ func TestWebPreviewSplitPanelLifecycleAndRender(t *testing.T) {
 	jiraMsg := &backend.MessageDetail{
 		ID:      "m-jira",
 		From:    "Jira <jira@acme.atlassian.net>",
+		Headers: jiraAuthResultsHeaders, // auto-load needs an authenticated sender
 		Subject: "[DEV-108] Status geändert",
 		BodyHtml: `<p>Es gibt Änderungen an diesem Vorgang.</p>
 			<a href="https://acme.atlassian.net/browse/DEV-108">DEV-108 öffnen</a>
@@ -314,6 +315,7 @@ func TestPreviewClearsOnNilOrZeroLinkMailAndRejectsSchemes(t *testing.T) {
 	jiraMsg := &backend.MessageDetail{
 		ID:       "m1",
 		From:     "Jira <jira@acme.atlassian.net>",
+		Headers:  jiraAuthResultsHeaders, // auto-load needs an authenticated sender
 		BodyHtml: `<a href="https://acme.atlassian.net/browse/DEV-1">DEV-1</a>`,
 	}
 	app.syncPreviewForMessage(jiraMsg)

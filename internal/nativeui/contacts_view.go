@@ -39,6 +39,14 @@ type contactsUI struct {
 	editNotes   string
 	busy        bool
 
+	// Unsaved-changes guard (like compose/events): baseline is the form as opened; leaving a
+	// changed form (other contact, new contact, phone back) asks Save / Discard / Keep editing
+	// and runs pendingLeave only after Save succeeded or Discard.
+	baseline       string
+	leaveAsk       bool
+	leaveAfterSave bool
+	pendingLeave   func()
+
 	// vCard (.vcf) bar & Google Contacts sync
 	vcfOpen   bool
 	vcfPath   string
@@ -88,7 +96,7 @@ func (a *App) LoadContacts(ctx context.Context) {
 			a.contacts.loading = false
 			a.contacts.loaded = true
 			if err != nil {
-				a.contacts.statusMsg = err.Error()
+				a.contacts.statusMsg = a.tr("Kontakte konnten nicht geladen werden: ", "Could not load contacts: ") + a.errText(err)
 				a.contacts.statusErr = true
 				return
 			}
@@ -131,6 +139,7 @@ func (a *App) selectContact(rec backend.ContactRecord) {
 	ct.editNotes = rec.Notes
 	ct.statusMsg = ""
 	ct.statusErr = false
+	a.resetContactBaseline()
 	a.notifyUI()
 }
 
@@ -155,7 +164,116 @@ func (a *App) startNewContact() {
 	ct.editNotes = ""
 	ct.statusMsg = ""
 	ct.statusErr = false
+	a.resetContactBaseline()
 	a.notifyUI()
+}
+
+// contactSnapshot fingerprints the contact form (all edited fields and the address book).
+func (a *App) contactSnapshot() string {
+	ct := &a.contacts
+	return strings.Join([]string{ct.editBookID, ct.editDisplay, ct.editFirst, ct.editLast, ct.editEmail, ct.editEmail2,
+		ct.editPhone, ct.editMobile, ct.editCompany, ct.editTitle, ct.editWebsite, ct.editAddress, ct.editNotes}, "\x01")
+}
+
+// resetContactBaseline marks the form as unchanged and closes a pending leave question.
+func (a *App) resetContactBaseline() {
+	ct := &a.contacts
+	ct.baseline = a.contactSnapshot()
+	ct.leaveAsk, ct.leaveAfterSave, ct.pendingLeave = false, false, nil
+}
+
+// contactIsDirty reports whether the open contact form holds unsaved edits (typed or filled
+// by "Complete with AI").
+func (a *App) contactIsDirty() bool {
+	ct := &a.contacts
+	if !ct.editingNew && ct.selectedID == "" {
+		return false
+	}
+	return a.contactSnapshot() != ct.baseline
+}
+
+// guardContactLeave runs leave at once when the form is unchanged; otherwise it keeps the form
+// and asks Save / Discard / Keep editing, running leave only after Save or Discard. It
+// reports whether leave ran.
+func (a *App) guardContactLeave(leave func()) bool {
+	if !a.contactIsDirty() {
+		leave()
+		return true
+	}
+	ct := &a.contacts
+	ct.leaveAsk, ct.leaveAfterSave, ct.pendingLeave = true, false, leave
+	return false
+}
+
+// discardContactEdits drops the unsaved edits and runs the waiting leave action.
+func (a *App) discardContactEdits() {
+	ct := &a.contacts
+	pending := ct.pendingLeave
+	ct.baseline = a.contactSnapshot()
+	ct.leaveAsk, ct.leaveAfterSave, ct.pendingLeave = false, false, nil
+	ct.aiFilled = nil
+	if pending != nil {
+		pending()
+	}
+}
+
+// keepEditingContact closes the leave question and stays in the form.
+func (a *App) keepEditingContact() {
+	ct := &a.contacts
+	ct.leaveAsk, ct.leaveAfterSave, ct.pendingLeave = false, false, nil
+}
+
+// closeContactDetail leaves the open contact (phone back), guarded against unsaved edits.
+func (a *App) closeContactDetail() {
+	ct := &a.contacts
+	ct.dupOpen = false
+	a.guardContactLeave(func() {
+		ct.selectedID = ""
+		ct.editingNew = false
+		ct.aiFilled = nil
+	})
+}
+
+// renderContactLeaveAsk is the Save / Discard / Keep editing row shown above a changed contact
+// form when the user tries to leave it.
+func (a *App) renderContactLeaveAsk() {
+	ct := &a.contacts
+	phone := phoneTouchTargets()
+	ui.Column().Key("ct-leave-ask").Style(s.Width(s.Fill), s.Padding(8, 12), s.Gap(8), s.Background(withAlpha(s.Palette.Warning, 0.16)),
+		s.BorderColor(withAlpha(s.Palette.Warning, 0.5)), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+		ui.Text(a.tr("Ungespeicherte Änderungen an diesem Kontakt — speichern oder verwerfen?",
+			"Unsaved changes to this contact — save or discard them?")).Style(s.FontSize(12.5), s.FontWeight(s.Bold))
+		buttons := func() {
+			saveLbl := a.tr("Speichern", "Save")
+			if ct.busy {
+				saveLbl = a.tr("Speichere…", "Saving…")
+			}
+			save := ui.PrimaryButton(saveLbl).Key("ct-ask-save").Style(tapStyle(s.Padding(5, 12))...)
+			if ct.busy {
+				save.Disabled(true)
+			}
+			save.OnClick(func() {
+				defer a.notifyUI()
+				if !ct.busy {
+					ct.leaveAfterSave = true
+					a.saveContactForm(context.Background())
+				}
+			})
+			ui.Button(a.tr("Verwerfen", "Discard")).Key("ct-ask-discard").Style(tapStyle(s.Padding(5, 12))...).OnClick(func() {
+				defer a.notifyUI()
+				a.discardContactEdits()
+			})
+			ui.Button(a.tr("Weiter bearbeiten", "Keep editing")).Key("ct-ask-keep").Style(tapStyle(s.Padding(5, 12))...).OnClick(func() {
+				defer a.notifyUI()
+				a.keepEditingContact()
+			})
+		}
+		if phone {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(buttons)
+		} else {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(buttons)
+		}
+	})
 }
 
 func (a *App) saveContactForm(ctx context.Context) {
@@ -195,15 +313,20 @@ func (a *App) saveContactForm(ctx context.Context) {
 		a.emitUpdate(func() {
 			a.contacts.busy = false
 			if err != nil {
-				a.contacts.statusMsg = a.errText(err)
+				a.contacts.statusMsg = a.tr("Kontakt nicht gespeichert: ", "Contact not saved: ") + a.errText(err)
 				a.contacts.statusErr = true
+				a.contacts.leaveAfterSave = false
 				if code, _ := errorCode(err); code == "conflict" {
 					a.LoadContacts(context.Background())
 				}
 				return
 			}
+			leave, pending := a.contacts.leaveAfterSave, a.contacts.pendingLeave
 			a.selectContact(saved)
 			a.toast(a.trf("Kontakt „%s“ gespeichert", "Saved contact “%s”", saved.DisplayName), "success")
+			if leave && pending != nil {
+				pending()
+			}
 			a.LoadContacts(context.Background())
 		})
 	}()
@@ -224,7 +347,7 @@ func (a *App) deleteSelectedContact(ctx context.Context) {
 		a.emitUpdate(func() {
 			a.contacts.busy = false
 			if err != nil {
-				a.contacts.statusMsg = a.errText(err)
+				a.contacts.statusMsg = a.tr("Kontakt nicht gelöscht: ", "Contact not deleted: ") + a.errText(err)
 				a.contacts.statusErr = true
 				if code, _ := errorCode(err); code == "conflict" {
 					a.LoadContacts(context.Background())
@@ -261,7 +384,7 @@ func (a *App) importContactsVCF(ctx context.Context) {
 		a.emitUpdate(func() {
 			a.contacts.syncBusy = false
 			if err != nil {
-				a.contacts.statusMsg = err.Error()
+				a.contacts.statusMsg = a.tr("vCard-Import fehlgeschlagen: ", "vCard import failed: ") + a.errText(err)
 				a.contacts.statusErr = true
 				return
 			}
@@ -294,7 +417,7 @@ func (a *App) exportContactsVCF(ctx context.Context) {
 		a.emitUpdate(func() {
 			a.contacts.syncBusy = false
 			if err != nil {
-				a.contacts.statusMsg = err.Error()
+				a.contacts.statusMsg = a.tr("vCard-Export fehlgeschlagen: ", "vCard export failed: ") + a.errText(err)
 				a.contacts.statusErr = true
 				return
 			}
@@ -321,9 +444,9 @@ func (a *App) syncGoogleContactsNow(ctx context.Context) {
 		a.emitUpdate(func() {
 			a.contacts.syncBusy = false
 			if err != nil {
-				a.contacts.statusMsg = err.Error()
+				a.contacts.statusMsg = a.tr("Google-Kontakte: ", "Google Contacts: ") + a.errText(err)
 				a.contacts.statusErr = true
-				a.toast(a.tr("Google-Kontakte: ", "Google Contacts: ")+err.Error(), "error")
+				a.toast(a.contacts.statusMsg, "error")
 				return
 			}
 			a.contacts.statusMsg = a.trf("%d Google-Kontakt(e) synchronisiert.", "Synced %d Google contact(s).", n)
@@ -353,14 +476,15 @@ func (a *App) renderContactsWorkspace() {
 			})
 			ui.Text(a.tr("Kontakte", "Contacts")).Style(s.FontSize(15), s.FontWeight(s.Bold), s.Grow(1))
 			ui.Text(a.trf("%d Einträge", "%d entries", len(ct.list))).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-			iconLabelBtn("ct-new", iconUserPlus, a.tr("Neuer Kontakt", "New Contact"), true, a.tr("Neuen Kontakt anlegen", "Create new contact")).OnClick(func() {
-				a.startNewContact()
+			iconLabelBtn("ct-new", iconUserPlus, a.tr("Neuer Kontakt", "New Contact"), true, a.tr("Neuen Kontakt anlegen", "Create new contact")).Style(tapStyle()...).OnClick(func() {
+				defer a.notifyUI()
+				a.guardContactLeave(a.startNewContact)
 			})
-			iconLabelBtn("ct-dup-open", iconUsers, a.tr("Duplikate", "Duplicates"), false, a.tr("Kontakte mit gleichem Namen vergleichen und zusammenführen", "Compare and merge contacts with the same name")).OnClick(func() {
+			iconLabelBtn("ct-dup-open", iconUsers, a.tr("Duplikate", "Duplicates"), false, a.tr("Kontakte mit gleichem Namen vergleichen und zusammenführen", "Compare and merge contacts with the same name")).Style(tapStyle()...).OnClick(func() {
 				defer a.notifyUI() // the panel opens with its loading hint, not only once the contacts are read
 				a.openContactDuplicates(context.Background())
 			})
-			ui.Button(a.tr(".vcf Import/Export", ".vcf Import/Export")).Key("ct-vcf-tog").OnClick(func() {
+			ui.Button(a.tr(".vcf Import/Export", ".vcf Import/Export")).Key("ct-vcf-tog").Style(tapStyle()...).OnClick(func() {
 				ct.vcfOpen = !ct.vcfOpen
 				a.notifyUI()
 			})
@@ -368,7 +492,7 @@ func (a *App) renderContactsWorkspace() {
 			if ct.syncBusy {
 				gSyncLbl = a.tr("Sync…", "Syncing…")
 			}
-			gBtn := iconLabelBtn("ct-gsync", iconRefresh, gSyncLbl, false, a.tr("Google Kontakte über Google-Konto synchronisieren", "Sync Google Contacts using your Google connection"))
+			gBtn := iconLabelBtn("ct-gsync", iconRefresh, gSyncLbl, false, a.tr("Google Kontakte über Google-Konto synchronisieren", "Sync Google Contacts using your Google connection")).Style(tapStyle()...)
 			if ct.syncBusy {
 				gBtn.Disabled(true)
 			}
@@ -383,7 +507,7 @@ func (a *App) renderContactsWorkspace() {
 		if ct.vcfOpen {
 			ui.Row().Key("ct-vcf-bar").Style(s.Width(s.Fill), s.Padding(8, 14), s.Gap(8), s.Wrap(true), s.Align(s.Center), s.Background(s.Palette.Surface), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 				ui.Text("vCard (.vcf):").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-				ui.Button(a.tr("Öffnen…", "Browse…")).Key("ct-vcf-browse").OnClick(func() {
+				ui.Button(a.tr("Öffnen…", "Browse…")).Key("ct-vcf-browse").Style(tapStyle()...).OnClick(func() {
 					defer a.notifyUI()
 					if ct.syncBusy {
 						return
@@ -401,8 +525,8 @@ func (a *App) renderContactsWorkspace() {
 					})
 				})
 				a.textInput(&ct.vcfPath).Placeholder("~/Downloads/kontakte.vcf").Key("ct-vcf-path").Style(s.Grow(1))
-				impBtn := ui.Button(a.tr("Importieren", "Import")).Key("ct-vcf-imp")
-				expBtn := ui.Button(a.tr("Exportieren…", "Export…")).Key("ct-vcf-exp")
+				impBtn := ui.Button(a.tr("Importieren", "Import")).Key("ct-vcf-imp").Style(tapStyle()...)
+				expBtn := ui.Button(a.tr("Exportieren…", "Export…")).Key("ct-vcf-exp").Style(tapStyle()...)
 				if ct.syncBusy {
 					impBtn.Disabled(true)
 					expBtn.Disabled(true)
@@ -532,8 +656,11 @@ func (a *App) renderContactsWorkspace() {
 						})
 					})
 					row.OnClick(func() {
-						a.selectContact(r)
-						a.notifyUI()
+						defer a.notifyUI()
+						if r.ID == ct.selectedID && !ct.editingNew && !ct.dupOpen {
+							return // already open: keep what is being typed
+						}
+						a.guardContactLeave(func() { a.selectContact(r) })
 					})
 				}).SelectionColor(withAlpha(s.Palette.Accent, selAlpha)).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(4, 6))
 				ctIDs := make([]string, len(ct.list))
@@ -549,11 +676,9 @@ func (a *App) renderContactsWorkspace() {
 			if ct.editingNew || ct.selectedID != "" || ct.dupOpen {
 				ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 					ui.Row().Style(s.Width(s.Fill), s.Padding(6, 12), s.Gap(8), s.Align(s.Center), s.Background(s.Palette.Surface), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-						ui.Button("← " + a.tr("Alle Kontakte", "All Contacts")).Key("ct-ph-back").Style(s.Padding(4, 10)).OnClick(func() {
-							ct.selectedID = ""
-							ct.editingNew = false
-							ct.dupOpen = false
-							a.notifyUI()
+						ui.Button("← " + a.tr("Alle Kontakte", "All Contacts")).Key("ct-ph-back").Style(tapStyle(s.Padding(4, 10))...).OnClick(func() {
+							defer a.notifyUI()
+							a.closeContactDetail()
 						})
 					})
 					ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
@@ -587,15 +712,27 @@ func (a *App) renderContactDetail() {
 				"Tip: Contacts from email footers can be imported right from any email via “AI → Contacts”. All saved contacts automatically appear as autocomplete suggestions when composing.",
 			),
 			func() {
-				iconLabelBtn("ct-new-empty", iconUserPlus, a.tr("Neuer Kontakt", "New Contact"), true, "").OnClick(func() {
-					a.startNewContact()
+				iconLabelBtn("ct-new-empty", iconUserPlus, a.tr("Neuer Kontakt", "New Contact"), true, "").Style(tapStyle()...).OnClick(func() {
+					defer a.notifyUI()
+					a.guardContactLeave(a.startNewContact)
 				})
 			},
 		)
 		return
 	}
 
-	ui.ScrollView().Key("ct-detail-scroll").TrackScroll(ensureScroll(&a.widgets.contactsDetailScroll)).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		if ct.leaveAsk {
+			a.renderContactLeaveAsk()
+		}
+		a.renderContactForm()
+	})
+}
+
+// renderContactForm is the scrollable contact editor of renderContactDetail.
+func (a *App) renderContactForm() {
+	ct := &a.contacts
+	ui.ScrollView().Key("ct-detail-scroll").TrackScroll(ensureScroll(&a.widgets.contactsDetailScroll)).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(18), s.Gap(12)).Children(func() {
 			// The header shows the name, email and company as they are typed: text fields do not bump
 			// the revision, so it follows their signals (and reads the values from the key, as it may
@@ -661,7 +798,7 @@ func (a *App) renderContactDetail() {
 					})
 					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 						if strings.TrimSpace(k.email) != "" {
-							iconLabelBtn("ct-mail", iconMail, a.tr("E-Mail schreiben", "Write Email"), false, a.tr("Neue E-Mail an diesen Kontakt verfassen", "Compose a new email to this contact")).OnClick(func() {
+							iconLabelBtn("ct-mail", iconMail, a.tr("E-Mail schreiben", "Write Email"), false, a.tr("Neue E-Mail an diesen Kontakt verfassen", "Compose a new email to this contact")).Style(tapStyle()...).OnClick(func() {
 								target := formatEmailAddress(ct.editDisplay, ct.editEmail)
 								a.OpenComposeTo(target)
 							})
@@ -672,7 +809,7 @@ func (a *App) renderContactDetail() {
 							if aiBusy {
 								lbl = a.tr("KI liest…", "AI reading…")
 							}
-							aiBtn := iconLabelBtn("ct-ai", iconSparkles, lbl, false, a.tr("Leere Felder aus den Signaturen der letzten Mails dieser Person ergänzen (verschlüsselte Mails werden nicht gelesen). Danach prüfen und speichern.", "Fill empty fields from the signatures of this person's latest mails (encrypted mails are not read). Then check and save."))
+							aiBtn := iconLabelBtn("ct-ai", iconSparkles, lbl, false, a.tr("Leere Felder aus den Signaturen der letzten Mails dieser Person ergänzen (verschlüsselte Mails werden nicht gelesen). Danach prüfen und speichern.", "Fill empty fields from the signatures of this person's latest mails (encrypted mails are not read). Then check and save.")).Style(tapStyle()...)
 							if aiBusy {
 								aiBtn.Disabled(true)
 							}
@@ -685,7 +822,7 @@ func (a *App) renderContactDetail() {
 						if !ct.editingNew && ct.selectedID != "" {
 							armed := ct.delArmID == ct.selectedID && time.Since(ct.delArmAt) < 5*time.Second
 							if armed {
-								btn := ui.Button(a.tr("Wirklich löschen?", "Confirm delete?")).Key("ct-del-confirm").Style(s.Padding(4, 9), s.Background(withAlpha(s.Palette.
+								btn := ui.Button(a.tr("Wirklich löschen?", "Confirm delete?")).Key("ct-del-confirm").Style(tapStyle(s.Padding(4, 9))...).Style(s.Background(withAlpha(s.Palette.
 									Danger, 0.18)), s.BorderWidth(1), s.BorderColor(s.Palette.
 									Danger))
 								btn.OnClick(func() {
@@ -790,7 +927,7 @@ func (a *App) renderContactDetail() {
 				if ct.busy {
 					saveLbl = a.tr("Speichere…", "Saving…")
 				}
-				saveBtn := ui.PrimaryButton(saveLbl).Key("ct-save")
+				saveBtn := ui.PrimaryButton(saveLbl).Key("ct-save").Style(tapStyle()...)
 				if ct.busy {
 					saveBtn.Disabled(true)
 				}

@@ -465,7 +465,7 @@ func (a *App) openContactDuplicates(ctx context.Context) {
 			ct := &a.contacts
 			ct.dupLoading = false
 			if err != nil {
-				ct.statusMsg, ct.statusErr = err.Error(), true
+				ct.statusMsg, ct.statusErr = a.tr("Kontakte konnten nicht geladen werden: ", "Could not load contacts: ")+a.errText(err), true
 				return
 			}
 			ct.dupGroups = duplicateContactGroups(all)
@@ -516,7 +516,7 @@ func (a *App) applyContactMerge(ctx context.Context) {
 				ct.dupOpen = dupOpen
 			}
 			if err != nil {
-				ct.statusMsg, ct.statusErr = a.tr("Zusammenführen fehlgeschlagen: ", "Merge failed: ")+err.Error(), true
+				ct.statusMsg, ct.statusErr = a.tr("Zusammenführen fehlgeschlagen: ", "Merge failed: ")+a.errText(err), true
 				if savedOK {
 					a.LoadContacts(context.Background())
 					a.openContactDuplicates(context.Background())
@@ -543,7 +543,7 @@ func (a *App) renderContactDuplicates() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(18), style.Gap(12)).Children(func() {
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
 				ui.Text(a.tr("Duplikate zusammenführen", "Merge duplicates")).Style(style.FontSize(16), style.FontWeight(style.Bold), style.Grow(1))
-				ui.Button(a.tr("Schließen", "Close")).Key("ct-dup-close").OnClick(func() {
+				ui.Button(a.tr("Schließen", "Close")).Key("ct-dup-close").Style(tapStyle()...).OnClick(func() {
 					ct.dupOpen = false
 					a.notifyUI()
 				})
@@ -558,7 +558,7 @@ func (a *App) renderContactDuplicates() {
 			}
 			m := ct.dupMerge
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-				prev := ui.Button("‹").Key("ct-dup-prev").Style(style.Padding(2, 9))
+				prev := ui.Button("‹").Key("ct-dup-prev").Style(tapStyle(style.Padding(2, 9))...)
 				if ct.dupIdx == 0 {
 					prev.Disabled(true)
 				}
@@ -567,7 +567,7 @@ func (a *App) renderContactDuplicates() {
 					a.notifyUI()
 				})
 				ui.Text(a.trf("Gruppe %d von %d · %s", "Group %d of %d · %s", ct.dupIdx+1, len(ct.dupGroups), contactName(m.group[0]))).Style(style.FontSize(13), style.FontWeight(style.Bold), style.Grow(1), style.SingleLine(true))
-				next := ui.Button("›").Key("ct-dup-next").Style(style.Padding(2, 9))
+				next := ui.Button("›").Key("ct-dup-next").Style(tapStyle(style.Padding(2, 9))...)
 				if ct.dupIdx >= len(ct.dupGroups)-1 {
 					next.Disabled(true)
 				}
@@ -650,7 +650,7 @@ func (a *App) renderContactDuplicates() {
 					ui.Text(em).Style(style.FontSize(12), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 					idx := i
 					if idx != m.primary {
-						ui.Button(a.tr("Als E-Mail", "As email")).Key(fmt.Sprintf("ct-dup-em1-%d", idx)).Style(style.Padding(2, 8)).OnClick(func() {
+						ui.Button(a.tr("Als E-Mail", "As email")).Key(fmt.Sprintf("ct-dup-em1-%d", idx)).Style(tapStyle(style.Padding(2, 8))...).OnClick(func() {
 							if m.second == idx {
 								m.second = m.primary
 							}
@@ -659,7 +659,7 @@ func (a *App) renderContactDuplicates() {
 						})
 					}
 					if idx != m.second && idx != m.primary {
-						ui.Button(a.tr("Als 2. E-Mail", "As 2nd email")).Key(fmt.Sprintf("ct-dup-em2-%d", idx)).Style(style.Padding(2, 8)).OnClick(func() {
+						ui.Button(a.tr("Als 2. E-Mail", "As 2nd email")).Key(fmt.Sprintf("ct-dup-em2-%d", idx)).Style(tapStyle(style.Padding(2, 8))...).OnClick(func() {
 							m.second = idx
 							a.notifyUI()
 						})
@@ -675,7 +675,7 @@ func (a *App) renderContactDuplicates() {
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Padding(6, 0, 0, 0)).Children(func() {
 				ui.Spacer()
 				if ct.dupIdx < len(ct.dupGroups)-1 {
-					ui.Button(a.tr("Überspringen", "Skip")).Key("ct-dup-skip").OnClick(func() {
+					ui.Button(a.tr("Überspringen", "Skip")).Key("ct-dup-skip").Style(tapStyle()...).OnClick(func() {
 						a.showDuplicateGroup(ct.dupIdx + 1)
 						a.notifyUI()
 					})
@@ -684,7 +684,7 @@ func (a *App) renderContactDuplicates() {
 				if ct.busy {
 					lbl = a.tr("Führe zusammen…", "Merging…")
 				}
-				btn := ui.PrimaryButton(lbl).Key("ct-dup-merge")
+				btn := ui.PrimaryButton(lbl).Key("ct-dup-merge").Style(tapStyle()...)
 				if ct.busy {
 					btn.Disabled(true)
 				}

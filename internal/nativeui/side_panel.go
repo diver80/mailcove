@@ -159,7 +159,7 @@ func (a *App) sidePanelComposer(o sidePanelComposerOpts) {
 		}
 		ta := a.textArea(o.Text).Placeholder(o.Placeholder).
 			Lines(3, 10)
-		ta.Key(o.Key + "-in").Style(s.Width(s.Fill), s.MinHeight(0), s.CaretWidth(2), s.Padding(9, 11), s.Radius(10), s.Background(s.Palette.
+		ta.Key(o.Key+"-in").Style(s.Width(s.Fill), s.MinHeight(0), s.CaretWidth(2), s.Padding(9, 11), s.Radius(10), s.Background(s.Palette.
 			Background), s.BorderWidth(1.5), s.BorderColor(withAlpha(s.Palette.
 			Accent, 0.55)))
 		if o.Focus != nil && *o.Focus {

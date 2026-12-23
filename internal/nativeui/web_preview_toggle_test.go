@@ -28,6 +28,7 @@ func TestWebPreviewDefaultOffAndGlobalToggle(t *testing.T) {
 	jiraMsg := &backend.MessageDetail{
 		ID:       "m-jira",
 		From:     "Jira <jira@acme.atlassian.net>",
+		Headers:  jiraAuthResultsHeaders, // auto-load needs an authenticated sender
 		BodyHtml: `<a href="https://acme.atlassian.net/browse/DEV-7">DEV-7</a>`,
 	}
 	app.selectedID = jiraMsg.ID

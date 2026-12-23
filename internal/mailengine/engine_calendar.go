@@ -206,12 +206,14 @@ func (e *Engine) resolveMessageICSBody(ctx context.Context, m StoredMessage) (St
 // ImportMessageICS imports the text/calendar (.ics) invite embedded in a message into calendarID
 // (defaults to LocalCalendarID), decrypting S/MIME or OpenPGP envelopes in memory when needed.
 func (e *Engine) ImportMessageICS(ctx context.Context, msgID, calendarID string) (int, error) {
+	if err := e.requireWritable(); err != nil {
+		return 0, err
+	}
 	m, err := e.store.GetMessage(ctx, msgID)
 	if err != nil {
 		return 0, fmt.Errorf("not_found: Nachricht %q", msgID)
 	}
-	var icsBody string
-	m, icsBody = e.resolveMessageICSBody(ctx, m)
+	_, icsBody := e.resolveMessageICSBody(ctx, m)
 	if strings.TrimSpace(icsBody) == "" {
 		return 0, fmt.Errorf("Diese E-Mail enthält keine .ics-Termineinladung")
 	}
@@ -349,6 +351,11 @@ func (e *Engine) RespondMessageICS(ctx context.Context, msgID, calendarID, statu
 		status = "declined"
 	default:
 		return ICSRespondResult{}, fmt.Errorf("invalid_argument: unbekannter RSVP-Status %q", status)
+	}
+	// Read-only: an RSVP writes calendars (local delete on decline, Google/CalDAV import) and sends
+	// or queues an iTIP REPLY. Refuse before recording anything.
+	if err := e.requireWritable(); err != nil {
+		return ICSRespondResult{}, err
 	}
 
 	m, err := e.store.GetMessage(ctx, msgID)

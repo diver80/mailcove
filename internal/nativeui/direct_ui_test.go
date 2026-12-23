@@ -21,6 +21,7 @@ func TestDirectModeUIEndToEnd(t *testing.T) {
 	dir := t.TempDir()
 	cfg := config.Default()
 	cfg.Direct.Mode = config.EngineDirect
+	cfg.Mailbox.ReadOnly = false // the reader's RSVP row is hidden in read-only mode
 	cfg.Language = "de"
 
 	loadCfg := func() (config.Config, error) { return cfg, nil }

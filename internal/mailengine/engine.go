@@ -292,6 +292,20 @@ func (e *Engine) Close() error {
 	return e.store.Close()
 }
 
+// errMailboxReadOnly is returned by engine write entry points while mailbox.readOnly is set.
+// The "read_only:" prefix maps to the same localized message as backend.Client's gate.
+var errMailboxReadOnly = errors.New("read_only: mailbox is read-only")
+
+// requireWritable is the engine-level read-only gate. Direct-engine callers (the native UI's
+// DirectController) bypass backend.Client.errReadOnly, so every mutating engine entry point that
+// writes to a mail/calendar server or sends mail checks it itself (fail closed).
+func (e *Engine) requireWritable() error {
+	if e.loadConfig().Mailbox.ReadOnly {
+		return errMailboxReadOnly
+	}
+	return nil
+}
+
 // ConfigError returns the most recent config load error (e.g. corrupt config.json), if any.
 func (e *Engine) ConfigError() error {
 	e.mu.RLock()

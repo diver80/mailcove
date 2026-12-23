@@ -781,14 +781,23 @@ func (a *App) quickConnectAccount(ctx context.Context, accountID string) {
 			return
 		}
 		syCtx, syCancel := context.WithTimeout(ctx, 45*time.Second)
-		_ = dc.SyncNow(syCtx, saved.ID)
+		syncErr := dc.SyncNow(syCtx, saved.ID)
 		syCancel()
 		a.emitUpdate(func() {
 			a.direct.inlineBusyID = ""
 			delete(a.direct.inlinePasswords, accountID)
 			delete(a.direct.inlinePasswordShow, accountID)
 			delete(a.direct.inlineErr, accountID)
-			a.toast(a.trf("Konto „%s“ verbunden & synchronisiert", "Account “%s” connected & synced", saved.Name), "success")
+			// Same three outcomes as the account form: timeout, sync error, or fully synced.
+			switch {
+			case errors.Is(syncErr, context.DeadlineExceeded):
+				a.toast(a.trf("Konto „%s“ verbunden. Der erste Abgleich läuft im Hintergrund weiter.",
+					"Account “%s” connected. The first sync continues in the background.", saved.Name), "success")
+			case syncErr != nil:
+				a.toast(a.trf("Konto „%s“ gespeichert, erster Sync mit Hinweis: ", "Account “%s” saved, initial sync note: ", saved.Name)+a.errText(syncErr), "error")
+			default:
+				a.toast(a.trf("Konto „%s“ verbunden & synchronisiert", "Account “%s” connected & synced", saved.Name), "success")
+			}
 			a.reloadDirectState(context.Background())
 			a.RefreshAll(context.Background())
 		})

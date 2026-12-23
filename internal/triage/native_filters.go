@@ -213,15 +213,6 @@ func matchFilterString(candidate, canon, needle string) bool {
 	}
 }
 
-// evalStringOp evaluates op on a plain string. Unknown operators never match.
-func evalStringOp(candidate, op, needle string) bool {
-	canon, ok := canonicalFilterOp(op)
-	if !ok {
-		return false
-	}
-	return matchFilterString(candidate, canon, needle)
-}
-
 // addressParts splits one RFC 5322 address into the parts Thunderbird matches separately:
 // the mailbox address and the (decoded) display name.
 func addressParts(raw string) []string {

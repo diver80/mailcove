@@ -346,6 +346,9 @@ func (a *App) renderMovePickerRows(k moveListKey, src string) {
 			f := r.Folder
 			current := f.ID == src
 			btnAttrs := []s.Attr{s.Width(s.Fill), s.Padding(6, 8, 6, 8+float32(r.Depth)*14), s.Radius(6), s.Gap(8), s.Align(s.Center)}
+			if phoneTouchTargets() {
+				btnAttrs = append(btnAttrs, s.MinHeight(44))
+			}
 			if i == k.cursor {
 				btnAttrs = append(btnAttrs, s.Background(withAlpha(s.Palette.Accent, 0.16)))
 			}

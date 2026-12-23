@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -259,50 +260,177 @@ func verifyFileSHA256(path string, expected [32]byte) (int64, bool) {
 	return n, got == expected
 }
 
-func loadIndex(indexPath string) map[string]indexEntry {
+// loadIndex reads the dedup index (falling back to the legacy file names of earlier builds).
+// A missing index is empty. An index that exists but cannot be parsed is moved aside to
+// "<name>.corrupt-<time>" (kept for the user, never overwritten) and an empty one is used; any
+// other read error is returned, so a passing I/O problem can never get the index replaced by
+// a nearly empty one.
+func loadIndex(indexPath string) (map[string]indexEntry, error) {
 	out := map[string]indexEntry{}
+	path := indexPath
 	data, err := os.ReadFile(indexPath)
-	if err != nil {
-		// Fall back seamlessly to legacy index filenames from earlier builds (MailDiver / OmaThunder).
+	if errors.Is(err, os.ErrNotExist) {
 		found := false
 		for _, name := range legacyIndexFileNames {
 			legacyPath := filepath.Join(filepath.Dir(indexPath), name)
 			if data, err = os.ReadFile(legacyPath); err == nil {
-				found = true
+				path, found = legacyPath, true
 				break
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return nil, fmt.Errorf("read archive index: %w", err)
 			}
 		}
 		if !found {
-			return out
+			return out, nil
 		}
+	} else if err != nil {
+		return nil, fmt.Errorf("read archive index: %w", err)
 	}
-	_ = json.Unmarshal(data, &out)
+	if err := json.Unmarshal(data, &out); err != nil {
+		aside := fmt.Sprintf("%s.corrupt-%s", path, time.Now().UTC().Format("20060102T150405Z"))
+		if rerr := os.Rename(path, aside); rerr != nil {
+			return nil, fmt.Errorf("archive index %s is damaged and could not be moved aside: %w", path, rerr)
+		}
+		log.Printf("archive: damaged index moved to %s (%v); starting a new one", aside, err)
+		return map[string]indexEntry{}, nil
+	}
 	if out == nil {
-		return map[string]indexEntry{}
+		return map[string]indexEntry{}, nil
 	}
-	return out
+	return out, nil
 }
 
+// saveIndex writes the index atomically: a synced temp file renamed over the old one, then the
+// directory synced (best effort), so a crash leaves the old or the new index, never a torn one.
 func saveIndex(indexPath string, idx map[string]indexEntry) error {
 	data, err := json.MarshalIndent(idx, "", "  ")
 	if err != nil {
 		return err
 	}
 	tmp := indexPath + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, indexPath)
+	if _, err := f.Write(append(data, '\n')); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, indexPath); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if d, err := os.Open(filepath.Dir(indexPath)); err == nil {
+		_ = d.Sync() // not supported everywhere (Windows); the rename is what matters
+		_ = d.Close()
+	}
+	return nil
+}
+
+// indexFlushEvery is how many new index entries a Session collects before writing the index.
+// Entries lost to a crash only cost dedup across folders: the .eml files are on disk and
+// verified, and the same mail exported to the same place is found by its path.
+var indexFlushEvery = 50
+
+// Session exports several mails into one archive root. It reads the dedup index once and
+// writes it every indexFlushEvery new entries and on Close, instead of reading and rewriting
+// the whole index for every mail. Not safe for concurrent use; Close it when done.
+type Session struct {
+	root      string
+	indexPath string
+	idx       map[string]indexEntry // nil until first needed
+	pending   map[string]indexEntry // new entries not written yet
+}
+
+// OpenSession starts a Session for archiveDir (see ResolveRoot).
+func OpenSession(archiveDir string) (*Session, error) {
+	root, err := ResolveRoot(archiveDir)
+	if err != nil {
+		return nil, err
+	}
+	return &Session{root: root, indexPath: filepath.Join(root, indexFileName), pending: map[string]indexEntry{}}, nil
+}
+
+func (s *Session) index() (map[string]indexEntry, error) {
+	if s.idx == nil {
+		indexMu.Lock()
+		idx, err := loadIndex(s.indexPath)
+		indexMu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		s.idx = idx
+	}
+	return s.idx, nil
+}
+
+// Flush writes the pending index entries, merged into the index as it is on disk now (another
+// session may have added entries meanwhile).
+func (s *Session) Flush() error {
+	if len(s.pending) == 0 {
+		return nil
+	}
+	indexMu.Lock()
+	defer indexMu.Unlock()
+	disk, err := loadIndex(s.indexPath)
+	if err != nil {
+		return err
+	}
+	for k, v := range s.pending {
+		disk[k] = v
+	}
+	if err := saveIndex(s.indexPath, disk); err != nil {
+		return err
+	}
+	s.idx = disk
+	s.pending = map[string]indexEntry{}
+	return nil
+}
+
+// Close writes what is pending.
+func (s *Session) Close() error {
+	return s.Flush()
 }
 
 // Export writes and SHA256-verifies an .eml backup (or computes its dry-run path without touching disk).
+// For many mails use a Session.
 func Export(req ExportRequest) (ExportResult, error) {
+	s, err := OpenSession(req.ArchiveDir)
+	if err != nil {
+		return ExportResult{}, err
+	}
+	res, err := s.Export(req)
+	if cerr := s.Close(); err == nil && cerr != nil {
+		return ExportResult{}, cerr
+	}
+	return res, err
+}
+
+// Export writes and verifies one backup like the package-level Export; req.ArchiveDir must be
+// the session's archive root (or empty).
+func (s *Session) Export(req ExportRequest) (ExportResult, error) {
 	if strings.TrimSpace(req.AccountID) == "" && strings.TrimSpace(req.AccountName) == "" {
 		return ExportResult{}, errors.New("accountId is required")
 	}
-	root, err := ResolveRoot(req.ArchiveDir)
-	if err != nil {
-		return ExportResult{}, err
+	root := s.root
+	if strings.TrimSpace(req.ArchiveDir) != "" {
+		r, err := ResolveRoot(req.ArchiveDir)
+		if err != nil {
+			return ExportResult{}, err
+		}
+		if r != root {
+			return ExportResult{}, fmt.Errorf("archive dir %s is not the session's %s", r, root)
+		}
 	}
 
 	if req.DryRun {
@@ -353,9 +481,6 @@ func Export(req ExportRequest) (ExportResult, error) {
 		return ExportResult{}, err
 	}
 
-	indexMu.Lock()
-	defer indexMu.Unlock()
-
 	if n, ok := verifyFileSHA256(targetPath, expectedSum); ok && n == int64(len(rawBytes)) {
 		return ExportResult{
 			TargetPath:       targetPath,
@@ -368,9 +493,15 @@ func Export(req ExportRequest) (ExportResult, error) {
 		}, nil
 	}
 
-	indexPath := filepath.Join(root, indexFileName)
-	idx := loadIndex(indexPath)
-	if prev, ok := idx[hashHex]; ok && prev.RelativePath != "" {
+	idx, err := s.index()
+	if err != nil {
+		return ExportResult{}, err
+	}
+	prev, ok := s.pending[hashHex]
+	if !ok {
+		prev, ok = idx[hashHex]
+	}
+	if ok && prev.RelativePath != "" {
 		existingAbs := filepath.Join(root, prev.RelativePath)
 		if err := ensureWithinRoot(root, existingAbs); err == nil {
 			if n, verified := verifyFileSHA256(existingAbs, expectedSum); verified && n == int64(len(rawBytes)) {
@@ -435,14 +566,16 @@ func Export(req ExportRequest) (ExportResult, error) {
 		return ExportResult{}, errors.New("post-rename file verification failed")
 	}
 
-	idx[hashHex] = indexEntry{
+	s.pending[hashHex] = indexEntry{
 		RelativePath:    relPath,
 		Bytes:           writtenBytes,
 		HeaderMessageID: req.HeaderMessageID,
 		ExportedAt:      time.Now().UTC().Format(time.RFC3339),
 	}
-	if err := saveIndex(indexPath, idx); err != nil {
-		return ExportResult{}, err
+	if len(s.pending) >= indexFlushEvery {
+		if err := s.Flush(); err != nil {
+			return ExportResult{}, err
+		}
 	}
 
 	return ExportResult{
