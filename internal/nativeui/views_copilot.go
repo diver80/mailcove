@@ -20,14 +20,12 @@ func (a *App) renderCopilotPane() {
 			func() { a.renderCopilotHeaderActions(false) },
 			a.tr("KI-Assistent schließen (⌘J)", "Close AI Assistant (⌘J)"),
 			func() { a.showCopilot = false })
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.copilotModelOpen {
 			ui.Column().Key("cp-settings").Style(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8), s.Background(s.Palette.Background), s.BorderColor(s.Palette.
 				Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 				a.renderCopilotModelSettings()
 			})
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !a.isPhone() && isMailNav(a.navID) && a.selectedMsg != nil && a.hasInspectorAIContent() {
 			ui.ScrollView().Key("cp-insp-scroll").TrackScroll(a.scrollState("cp-insp-scroll")).Style(s.Width(s.Fill), s.MaxHeight(340), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Padding(10, 12)).Children(func() {
@@ -75,19 +73,24 @@ func (a *App) copilotModelLabel() string {
 // renderCopilotModelPill shows the active backend/model under the panel title; a click
 // unfolds the provider and model settings, which stay out of the way otherwise.
 func (a *App) renderCopilotModelPill(key string) {
-	// The header has little room: the pill names the model (the backend while it uses its
-	// default); the tooltip spells out both.
-	label := a.copilotModelLabel()
-	if m := strings.TrimSpace(a.agentModel); m != "" {
-		label = truncateText(m, 28)
-	}
-	tip := a.copilotModelLabel() + " — " + a.tr("KI-Anbieter und Modell wählen", "Choose AI provider and model")
-	if a.copilotSessionOverride() {
-		label += a.tr(" (Sitzung)", " (session)")
-		tip += a.tr(" · gerade nur für diese Sitzung gewählt", " · picked for this session only")
-	}
-	a.sidePanelPill(key, label, tip, a.copilotModelOpen, func() {
-		a.copilotModelOpen = !a.copilotModelOpen
+	// The model may be typed into a text field, which does not bump the revision: the pill
+	// follows it through its signal.
+	ui.DynamicOn(a.strSig(&a.agentModel).Get, func(model string) {
+		a.agentModel = model // this part may re-render before the field's OnChange ran
+		// The header has little room: the pill names the model (the backend while it uses its
+		// default); the tooltip spells out both.
+		label := a.copilotModelLabel()
+		if m := strings.TrimSpace(a.agentModel); m != "" {
+			label = truncateText(m, 28)
+		}
+		tip := a.copilotModelLabel() + " — " + a.tr("KI-Anbieter und Modell wählen", "Choose AI provider and model")
+		if a.copilotSessionOverride() {
+			label += a.tr(" (Sitzung)", " (session)")
+			tip += a.tr(" · gerade nur für diese Sitzung gewählt", " · picked for this session only")
+		}
+		a.sidePanelPill(key, label, tip, a.copilotModelOpen, func() {
+			a.copilotModelOpen = !a.copilotModelOpen
+		})
 	})
 }
 
@@ -132,30 +135,34 @@ func (a *App) renderCopilotModelSettings() {
 			})
 		}
 	})
-	if hasCLIHint {
-		a.renderCLIModelHintChips("cp-cli-m", &a.agentModel, cliHint)
-	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if a.modelsError != "" {
-		ui.Text(a.tr("Modelle nicht ladbar: ", "Could not load models: ")+a.modelsError).Style(s.FontSize(11), s.TextColor(s.Palette.Warning))
-	}
-	if a.copilotSessionOverride() {
-		ui.Text(a.tr("Nur für diese Sitzung: gilt bis zum Neustart für Chat und Schreiben mit KI. Gespeichert ist ", "This session only: applies to chat and writing with AI until restart. Saved is ")+a.providerSummary(a.agentSaved)+".").
-			Style(s.FontSize(11), s.TextColor(s.Palette.Warning))
-		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
-			ui.Button(a.copilotSaveLabel()).Key("cp-prov-save").OnClick(func() {
-				a.saveCopilotProvider()
-				a.notifyUI()
+	// The chips, the session hint and its Save/Reset follow a typed model name through its
+	// signal (text fields do not bump the revision): typing re-renders this part only.
+	ui.DynamicOn(a.strSig(&a.agentModel).Get, func(model string) {
+		a.agentModel = model // this part may re-render before the field's OnChange ran
+		if hasCLIHint {
+			a.renderCLIModelHintChips("cp-cli-m", &a.agentModel, cliHint)
+		}
+		if a.modelsError != "" {
+			ui.Text(a.tr("Modelle nicht ladbar: ", "Could not load models: ")+a.modelsError).Style(s.FontSize(11), s.TextColor(s.Palette.Warning))
+		}
+		if a.copilotSessionOverride() {
+			ui.Text(a.tr("Nur für diese Sitzung: gilt bis zum Neustart für Chat und Schreiben mit KI. Gespeichert ist ", "This session only: applies to chat and writing with AI until restart. Saved is ")+a.providerSummary(a.agentSaved)+".").
+				Style(s.FontSize(11), s.TextColor(s.Palette.Warning))
+			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
+				ui.Button(a.copilotSaveLabel()).Key("cp-prov-save").OnClick(func() {
+					a.saveCopilotProvider()
+					a.notifyUI()
+				})
+				ui.Button(a.tr("Zurücksetzen", "Reset")).Key("cp-prov-reset").OnClick(func() {
+					a.resetCopilotProvider(context.Background())
+					a.notifyUI()
+				})
 			})
-			ui.Button(a.tr("Zurücksetzen", "Reset")).Key("cp-prov-reset").OnClick(func() {
-				a.resetCopilotProvider(context.Background())
-				a.notifyUI()
-			})
-		})
-	} else {
-		ui.Text(a.tr("Gespeicherte Auswahl. Ein Wechsel hier gilt nur für diese Sitzung; dauerhaft unter Einstellungen → KI.", "Saved choice. Switching here applies to this session only; to keep it, use Settings → AI.")).
-			Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
-	}
+		} else {
+			ui.Text(a.tr("Gespeicherte Auswahl. Ein Wechsel hier gilt nur für diese Sitzung; dauerhaft unter Einstellungen → KI.", "Saved choice. Switching here applies to this session only; to keep it, use Settings → AI.")).
+				Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+		}
+	})
 }
 
 // renderCopilotSuggestions lists the quick prompts as full-width rows.
@@ -218,7 +225,6 @@ func (a *App) renderCopilotChat(phone bool) {
 	}
 	ui.ScrollView().Key("cp-scroll").TrackScroll(chatSc).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(10)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(a.chatEntries) == 0 {
 				ui.Column().Key("cp-empty").Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.Gap(4), s.Padding(4, 2)).Children(func() {
@@ -232,7 +238,6 @@ func (a *App) renderCopilotChat(phone bool) {
 					a.renderCopilotSuggestions()
 				})
 			}
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, entry := range a.chatEntries {
 				e := entry
 				if e.Role == "user" {
@@ -429,7 +434,6 @@ func (a *App) renderActionCard(id string, pa *pendingAction) {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.Icon(iconShieldChk).Style(s.Width(13), s.Height(13), s.TextColor(border))
 			ui.Text(title).Style(s.FontSize(12.5), s.FontWeight(s.Bold), s.Grow(1))
-			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch pa.Status {
 			case actionPending:
 				pillBadge(a.tr("Wartet auf Bestätigung", "Awaiting confirmation"), withAlpha(s.Palette.Warning, 0.18), s.Palette.Warning)
@@ -444,7 +448,6 @@ func (a *App) renderActionCard(id string, pa *pendingAction) {
 			}
 		})
 
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch act.Kind {
 		case copilot.ActionDraft:
 			if d := act.Draft; d != nil {
@@ -516,15 +519,12 @@ func (a *App) renderActionCard(id string, pa *pendingAction) {
 			}
 		}
 
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if pa.Err != "" {
 			ui.Text(pa.Err).Style(s.FontSize(11.5), s.TextColor(s.Palette.Danger))
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if pa.Result != "" {
 			ui.Text(pa.Result).Style(s.FontSize(11.5), s.TextColor(s.Palette.Success))
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if pa.Status == actionPending || pa.Status == actionFailed {
 			blocked := a.actionBlockedReason()
 			if blocked != "" {

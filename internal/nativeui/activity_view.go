@@ -323,7 +323,6 @@ func (a *App) renderActivityWorkspace() {
 			})
 			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				a.activityKinds() // makes sure the defaults are set
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for _, f := range activityFilters {
 					on := !ac.off[f.key]
 					bg, fg, border := s.Palette.Surface, s.Palette.TextMuted, s.Palette.Border
@@ -335,8 +334,8 @@ func (a *App) renderActivityWorkspace() {
 						lbl = "✓ " + lbl
 					}
 					chip := ui.Button(lbl).Key("act-chip-"+f.key).Style(s.Padding(3, 10), s.Radius(999), s.Background(bg), s.BorderWidth(1), s.BorderColor(border), s.TextColor(fg))
-					// TODO(mygo 1.0): this handler changes ac.off[f.key], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 					chip.OnClick(func() {
+						defer a.notifyUI() // the chip flips now, not only once the reload returns
 						ac.off[f.key] = on
 						a.LoadActivity(context.Background(), false)
 					})
@@ -350,6 +349,7 @@ func (a *App) renderActivityWorkspace() {
 				}
 				tchip := ui.Button(lbl).Key("act-chip-triage").Style(s.Padding(3, 10), s.Radius(999), s.Background(bg), s.BorderWidth(1), s.BorderColor(border), s.TextColor(fg))
 				tchip.OnClick(func() {
+					defer a.notifyUI()
 					ac.triageOnly = !ac.triageOnly
 					if ac.triageOnly && ac.off != nil {
 						ac.off["read"] = false // the job mostly marks mails read
@@ -359,11 +359,9 @@ func (a *App) renderActivityWorkspace() {
 			})
 		})
 
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if ac.err != "" {
 			ui.Text(ac.err).Style(s.FontSize(12), s.TextColor(s.Palette.Danger), s.Padding(10, 14))
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if ac.loaded && len(ac.list) == 0 {
 			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(28), s.Gap(8)).Children(func() {
 				ui.Icon(iconActivity).Style(s.Width(28), s.Height(28), s.TextColor(s.Palette.TextMuted))
@@ -376,7 +374,6 @@ func (a *App) renderActivityWorkspace() {
 		ui.ScrollView().Key("act-scroll").TrackScroll(ensureScroll(&a.widgets.activityScroll)).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(4, 14, 14, 14)).Children(func() {
 				day := ""
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for i, row := range activityRows(ac.list, ac.expanded) {
 					e := row[0]
 					if d := a.activityDayLabel(e.At); d != day {

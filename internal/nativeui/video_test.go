@@ -764,7 +764,6 @@ var vidWhite = style.RGB(255, 255, 255)
 
 func vidCaptionView(title, sub string) func() {
 	return func() {
-		// TODO(mygo 1.0): .Background(style.RGB(vidBG.R, vidBG.G, vidBG.B)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(vidBG.R, vidBG.G, vidBG.B)), style.Justify(style.Center), style.Align(style.Center), style.Gap(8)).Children(func() {
 			ui.Text(title).Style(style.FontSize(38), style.FontWeight(style.Bold), style.TextColor(vidWhite))
 			ui.Text(sub).Style(style.FontSize(21), style.TextColor(style.RGBA(255, 255, 255, 0.75)))
@@ -778,7 +777,6 @@ func vidTitleBar(bar color.NRGBA, dark bool) func() {
 		if dark {
 			fg = style.RGBA(255, 255, 255, 0.72)
 		}
-		// TODO(mygo 1.0): .Background(style.RGB(bar.R, bar.G, bar.B)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(bar.R, bar.G, bar.B)), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
 			ui.Text("MailCove").Style(style.FontSize(13), style.FontWeight(600), style.TextColor(fg))
 		})
@@ -801,8 +799,6 @@ func overviewCard(icon image.Image) *image.RGBA {
 	purple := style.RGB(192, 132, 252)
 
 	badge := func(text string, col style.Color) {
-		// TODO(mygo 1.0): .Background(col.Alpha(0.18)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Border(col.Alpha(0.45)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Border(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(text).Style(style.FontSize(14), style.FontWeight(600), style.Padding(5, 13), style.Radius(14), style.Background(col.Alpha(0.18)), style.BorderWidth(1), style.BorderColor(col.Alpha(0.45)), style.TextColor(col))
 	}
 	bullet := func(dotCol style.Color, title, desc string) {
@@ -816,7 +812,6 @@ func overviewCard(icon image.Image) *image.RGBA {
 	}
 
 	return vidRender(func() {
-		// TODO(mygo 1.0): .Background(style.RGB(vidBG.R, vidBG.G, vidBG.B)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(vidBG.R, vidBG.G, vidBG.B)), style.Padding(52, 72), style.Gap(32), style.Justify(style.Center)).Children(func() {
 			ui.Row().Style(style.Gap(26), style.Align(style.Center)).Children(func() {
 				ui.Image(bmp).Style(style.Width(108), style.Height(108))
@@ -885,7 +880,6 @@ func overviewCard(icon image.Image) *image.RGBA {
 func titleCard(icon image.Image, title, sub, foot string) *image.RGBA {
 	bmp := ui.NewBitmap(icon)
 	return vidRender(func() {
-		// TODO(mygo 1.0): .Background(style.RGB(vidBG.R, vidBG.G, vidBG.B)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(vidBG.R, vidBG.G, vidBG.B)), style.Justify(style.Center), style.Align(style.Center), style.Gap(22)).Children(func() {
 			ui.Image(bmp).Style(style.Width(164), style.Height(164))
 			ui.Text(title).Style(style.FontSize(64), style.FontWeight(style.Bold), style.TextColor(vidWhite))

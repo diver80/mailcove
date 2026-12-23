@@ -543,17 +543,15 @@ func (a *App) renderContactDuplicates() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(18), style.Gap(12)).Children(func() {
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
 				ui.Text(a.tr("Duplikate zusammenführen", "Merge duplicates")).Style(style.FontSize(16), style.FontWeight(style.Bold), style.Grow(1))
-				// TODO(mygo 1.0): this handler changes ct.dupOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				ui.Button(a.tr("Schließen", "Close")).Key("ct-dup-close").OnClick(func() {
 					ct.dupOpen = false
+					a.notifyUI()
 				})
 			})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if ct.dupLoading {
 				ui.Text(a.tr("Suche Kontakte mit gleichem Namen…", "Looking for contacts with the same name…")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 				return
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(ct.dupGroups) == 0 || ct.dupMerge == nil {
 				ui.Text(a.tr("Keine Kontakte mit gleichem Namen gefunden.", "No contacts with the same name found.")).Style(style.FontSize(13))
 				return
@@ -566,6 +564,7 @@ func (a *App) renderContactDuplicates() {
 				}
 				prev.OnClick(func() {
 					a.showDuplicateGroup(ct.dupIdx - 1)
+					a.notifyUI()
 				})
 				ui.Text(a.trf("Gruppe %d von %d · %s", "Group %d of %d · %s", ct.dupIdx+1, len(ct.dupGroups), contactName(m.group[0]))).Style(style.FontSize(13), style.FontWeight(style.Bold), style.Grow(1), style.SingleLine(true))
 				next := ui.Button("›").Key("ct-dup-next").Style(style.Padding(2, 9))
@@ -574,6 +573,7 @@ func (a *App) renderContactDuplicates() {
 				}
 				next.OnClick(func() {
 					a.showDuplicateGroup(ct.dupIdx + 1)
+					a.notifyUI()
 				})
 			})
 			ui.Text(a.tr(
@@ -592,7 +592,10 @@ func (a *App) renderContactDuplicates() {
 				}
 				box := ui.Box().Key(fmt.Sprintf("ct-dup-%s-%d", key, i)).Style(style.Grow(1), style.MinWidth(0), style.Basis(0), style.Padding(5, 8), style.Radius(6), style.Background(bg), style.BorderWidth(1), style.BorderColor(border))
 				if !same && strings.TrimSpace(val) != "" {
-					box.OnClick(func() { m.pick[key] = i })
+					box.OnClick(func() {
+						m.pick[key] = i
+						a.notifyUI()
+					})
 				}
 				box.Children(func() {
 					clr := style.Palette.Text
@@ -605,7 +608,6 @@ func (a *App) renderContactDuplicates() {
 			// Header: one column per entry.
 			ui.Row().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
 				ui.Box().Style(style.Width(110), style.NoShrink(true))
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for i := range m.group {
 					lbl := a.trf("Eintrag %d", "Entry %d", i+1)
 					if i == m.pick["_base"] {
@@ -614,7 +616,6 @@ func (a *App) renderContactDuplicates() {
 					ui.Text(lbl).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.Basis(0), style.MinWidth(0))
 				}
 			})
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, key := range contactMergeFields {
 				any, same := false, true
 				first := strings.TrimSpace(contactFieldValue(m.group[0], key))
@@ -636,7 +637,6 @@ func (a *App) renderContactDuplicates() {
 
 			// Email addresses: all are kept, the first two as fields, the rest in the notes.
 			ui.Text(a.tr("E-Mail-Adressen", "Email addresses")).Style(style.FontSize(13), style.FontWeight(style.Bold), style.Padding(6, 0, 0, 0))
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for i, em := range m.emails {
 				ui.Row().Key(fmt.Sprintf("ct-dup-em-%d", i)).Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 					role, clr := a.tr("→ Notizen", "→ notes"), style.Palette.TextMuted

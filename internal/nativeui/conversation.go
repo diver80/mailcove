@@ -177,7 +177,6 @@ func (a *App) renderConversationMail(m backend.ConversationMessage) {
 					}
 					ui.Text(formatRelTimeLang(m.Date, a.uiLang())).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 				})
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if it == nil && m.Snippet != "" {
 					ui.Text(m.Snippet).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.MaxLines(2))
 				}
@@ -191,7 +190,6 @@ func (a *App) renderConversationMail(m backend.ConversationMessage) {
 			return
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Padding(4, 12, 10, 12), s.Gap(6)).Children(func() {
-			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch {
 			case it.loading:
 				ui.Spinner()

@@ -155,30 +155,25 @@ func (a *App) renderSelectionSummaryCard() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 			ui.Icon(iconSparkles).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.Accent), style.NoShrink(true))
 			ui.Text(a.trf("KI: Zusammenfassung von %d Mails", "AI: Summary of %d emails", a.selSum.count)).Style(style.FontSize(12.5), style.FontWeight(style.Bold), style.TextColor(style.Palette.Accent), style.Grow(1), style.MinWidth(0))
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.selSum.loading {
 				ui.Spinner()
 			}
-			// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
-			iconBtn("", iconX, a.tr("Schließen", "Close"), style.Palette.TextMuted, false).Style(style.Padding(3, 5)).OnClick(func() {
+			iconBtn("selsum-close", iconX, a.tr("Schließen", "Close"), style.Palette.TextMuted, false).Style(style.Padding(3, 5)).OnClick(func() {
+				defer a.notifyUI()
 				a.closeSelectionSummary()
 			})
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.selSum.encrypted > 0 {
 			ui.Text(a.trf("%d verschlüsselte Mail(s): nur Betreff und Absender gesendet, Inhalt nicht entschlüsselt.",
 				"%d encrypted email(s): only subject and sender sent, content not decrypted.", a.selSum.encrypted)).Style(style.FontSize(11.5), style.TextColor(style.Palette.Warning))
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.selSum.skipped > 0 {
 			ui.Text(a.trf("%d weitere markierte Mail(s) nicht berücksichtigt (höchstens %d).", "%d more checked email(s) left out (at most %d).",
 				a.selSum.skipped, maxSelectionSummary)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.selSum.loading && a.selSum.result == "" {
 			ui.Text(a.tr("Lese Mails und frage die KI…", "Reading emails and asking the AI…")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.selSum.err != "" {
 			ui.Text(a.selSum.err).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 		}

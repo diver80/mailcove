@@ -148,6 +148,7 @@ type settingsUI struct {
 
 	// Encrypted LAN QR-code device transfer (Phase 3)
 	lanSession      *lansync.Session
+	lanRemain       int // seconds left on lanSession (drives the countdown label)
 	lanQRImg        ui.ImageSource
 	lanImportURI    string
 	lanIncludeAI    bool
@@ -750,10 +751,8 @@ func (a *App) renderSettingsModal() {
 		maxScrollH = min(560, max(220, a.winH-220))
 	}
 	a.modal(&s.open, func() {
-		// TODO(mygo 1.0): .Width(a.modalW(760)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(style.Width(a.modalW(760)), style.Padding(18), style.Radius(12), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(10)).Children(func() {
 			a.modalHeader("set-x", iconSettings, a.tr("Einstellungen", "Settings"), "", func() {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if v := a.versionTag(); v != "" {
 					ui.Text(v).Style(style.FontSize(10.5), style.TextColor(withAlpha(style.Palette.TextMuted, 0.72)), style.SingleLine(true))
 				}
@@ -866,7 +865,6 @@ func (a *App) renderSettingsBody() {
 		ui.Text(text).Style(style.FontSize(11.5), style.TextColor(color))
 	}
 
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch s.tab {
 	case settingsTabAccounts:
 		a.renderDirectContent()
@@ -1457,7 +1455,6 @@ func (a *App) renderSettingsMCPSection() {
 			})
 		})
 		targets := s.mcpTargets
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(targets) > 0 {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(4), style.Padding(4, 0, 0, 0)).Children(func() {
 				ui.Text(a.tr("1-Klick einrichten:", "One-click setup:")).Style(style.FontSize(11.5), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted))
@@ -1592,7 +1589,6 @@ func (a *App) renderSettingsModelField(
 		a.loadSettingsModels(backendName, endpointVal, models, loadedKey, loading, seqPtr, modelsErr, wantKey, false)
 	}
 	field(keyPrefix+"-m", a.tr("Modell", "Model"), func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !isCLI && len(*models) > 0 && !*customMode {
 			defLbl := a.tr("Standard (Anbieter)", "Default (Provider)")
 			customLbl := a.tr("Eigene Modell-ID…", "Custom model ID…")
@@ -1649,9 +1645,12 @@ func (a *App) renderSettingsModelField(
 			})
 		}
 	})
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if isCLI {
-		a.renderCLIModelHintChips(keyPrefix+"-cli", modelVal, hint)
+		// The model ID is typed into a text input (no rev bump): follow it so the matching
+		// chip lights up while typing.
+		ui.DynamicOn(a.strSig(modelVal).Get, func(string) {
+			a.renderCLIModelHintChips(keyPrefix+"-cli", modelVal, hint)
+		})
 	} else if strings.TrimSpace(*modelsErr) != "" {
 		ui.Text(a.tr("Modelle nicht ladbar: ", "Could not load models: ")+*modelsErr).Style(style.FontSize(11.5), style.TextColor(style.Palette.Warning))
 	}

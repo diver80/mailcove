@@ -434,7 +434,6 @@ func (a *App) renderPhoneMailboxes() {
 			// The version is in Settings, as on the desktop (☰ menu, Help).
 			ui.Text("MailCove").Style(s.FontSize(titleSz), s.FontWeight(600), s.SingleLine(true)).Role(ui.RoleHeading).Level(1)
 			ui.Spacer()
-			// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
 			phoneIconButton(iconSettings, a.tr("Einstellungen", "Settings"), s.Color{}).OnClick(func() {
 				defer a.notifyUI()
 				a.OpenSettings()
@@ -445,7 +444,6 @@ func (a *App) renderPhoneMailboxes() {
 			a.renderOfflineBanner()
 			return
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.isDirectMode() && len(a.accounts) == 0 {
 			if !a.accountsLoaded {
 				a.renderStartupLoading()
@@ -455,7 +453,6 @@ func (a *App) renderPhoneMailboxes() {
 			return
 		}
 		a.renderAccountBanners(true)
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.networkOffline {
 			ui.Row().Key("ph-offline-bar").Style(s.Width(s.Fill), s.Padding(9, 16), s.Gap(8), s.Align(s.Center), s.Background(withAlpha(s.Palette.Warning, 0.14))).Children(func() {
 				statusDot(s.Palette.Warning, 8)
@@ -483,7 +480,6 @@ func (a *App) renderPhoneMailboxes() {
 		})
 		box.Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(8, 0, 96, 0), s.Gap(4)).Children(func() {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if len(a.outboxItems) > 0 {
 					obLbl, onlyLater := a.outboxLabel()
 					obClr := s.Palette.Warning
@@ -498,7 +494,6 @@ func (a *App) renderPhoneMailboxes() {
 							ui.Icon(iconChevronRt).Style(s.Width(16), s.Height(16), s.TextColor(obClr))
 						})
 					})
-					// TODO(mygo 1.0): this handler changes a.outboxOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 					obRow.OnClick(func() {
 						defer a.notifyUI()
 						a.outboxOpen = true
@@ -518,7 +513,6 @@ func (a *App) renderPhoneMailboxes() {
 					}
 				})
 				groups := a.groupFoldersByAccount()
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for _, g := range groups {
 					gCopy := g
 					accOpen := a.accountSectionOpen(gCopy.AccountID)
@@ -571,7 +565,6 @@ func (a *App) renderPhoneMailboxes() {
 									ui.Text(gCopy.Name).Style(s.FontSize(13.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 								})
 							})
-							// TODO(mygo 1.0): this handler changes *accOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 							hdr.OnClick(func() {
 								defer a.notifyUI()
 								*accOpen = !*accOpen
@@ -628,7 +621,6 @@ func (a *App) renderPhoneMailboxes() {
 					})
 				}
 				mobile.Section(a.tr("Werkzeuge", "Tools"), func() {
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if a.cfg.Features.Triage {
 						runLbl := a.tr("KI-Triage jetzt prüfen", "Run AI triage now")
 						if a.triageRev.running {
@@ -791,12 +783,10 @@ func (a *App) phoneFolderRow(row folderRow) {
 		label = cleanFolderPath(f.Path)
 	}
 	ui.Row().Key("ph-fold-"+row.Key).Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-		// TODO(mygo 1.0): .Padding(16 + float32(row.Depth)*18) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		el := ui.Row().Key("ph-fold-open-"+row.Key).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(48), s.Padding(8, 8, 8, 16+float32(row.Depth)*18), s.Gap(14), s.Align(s.Center)).Role(ui.RoleButton).Label(label)
 		el.Children(func() {
 			ui.Icon(folderIcon(f)).Style(s.Width(20), s.Height(20), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 			ui.Text(label).Style(s.FontSize(15.5), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if f.UnreadCount > 0 && !isTrashOrJunkFolder(f) {
 				ui.Badge(fmt.Sprintf("%d", f.UnreadCount))
 			}
@@ -817,7 +807,6 @@ func (a *App) phoneFolderRow(row folderRow) {
 			if row.Collapsed {
 				icon, tip = iconChevronRt, a.tr("Unterordner ausklappen", "Expand subfolders")
 			}
-			// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
 			phoneIconButton(icon, tip, s.Palette.TextMuted).OnClick(func() {
 				defer a.notifyUI()
 				a.toggleFolderCollapsed(row.Key)
@@ -884,27 +873,24 @@ func (a *App) renderPhoneList() {
 			a.phoneBar(a.currentViewTitle(), true, func() {
 				if isMailNav(a.navID) {
 					if !a.readOnly && !a.searchActive() && a.engineReady && (a.navID == "focus" || strings.HasPrefix(a.navID, "folder:")) {
-						// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
-						phoneIconButton(iconMailOpen, a.tr("Alle gelesen", "Mark all read"), s.Color{}).OnClick(func() {
+						phoneIconButton(iconMailOpen, a.tr("Alle gelesen", "Mark all read"), s.Color{}).Key("ph-mark-all-read").OnClick(func() {
 							defer a.notifyUI()
 							a.MarkCurrentViewAllRead(context.Background())
 						})
 					}
 					if trashAcc := a.currentTrashAccountID(); trashAcc != "" && !a.searchActive() && a.isDirectMode() && len(a.messages) > 0 && !a.readOnly {
-						// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
-						phoneIconButton(iconTrash, a.tr("Papierkorb leeren", "Empty Trash"), s.Palette.Danger).OnClick(func() {
+						phoneIconButton(iconTrash, a.tr("Papierkorb leeren", "Empty Trash"), s.Palette.Danger).Key("ph-empty-trash").OnClick(func() {
 							defer a.notifyUI()
 							a.OpenEmptyFolderDialog(trashAcc, "trash")
 						})
 					}
 					if spamAcc := a.currentSpamAccountID(); spamAcc != "" && !a.searchActive() && a.isDirectMode() && len(a.messages) > 0 && !a.readOnly {
-						// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
-						phoneIconButton(iconTrash, a.tr("Spam leeren", "Empty Spam"), s.Palette.Danger).OnClick(func() {
+						phoneIconButton(iconTrash, a.tr("Spam leeren", "Empty Spam"), s.Palette.Danger).Key("ph-empty-spam").OnClick(func() {
 							defer a.notifyUI()
 							a.OpenEmptyFolderDialog(spamAcc, "spam")
 						})
 					}
-					phoneIconButton(iconSearch, a.tr("Suchen", "Search"), s.Color{}).OnClick(func() {
+					phoneIconButton(iconSearch, a.tr("Suchen", "Search"), s.Color{}).Key("ph-search-toggle").OnClick(func() {
 						a.phone.search = !a.phone.search
 						a.focusSearch = a.phone.search
 						a.notifyUI()
@@ -945,7 +931,8 @@ func (a *App) renderPhoneList() {
 					}
 				})
 				a.renderSearchScopeBar("ph-search-scope")
-				if q := strings.TrimSpace(a.searchQuery); q != "" && a.engineReady {
+				// Follows the submitted search, as on the desktop (see renderMailWorkspace).
+				if q := strings.TrimSpace(a.lastSearchQuery); q != "" && a.engineReady {
 					ui.Row().Key("ph-srv-search-bar").Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 						if a.serverSearchBusy {
 							ui.Spinner()
@@ -1214,7 +1201,6 @@ func (a *App) renderPhoneMailRow(idx int, m backend.MessageHeader, crossFolder, 
 	if isChecked {
 		rowBg = withAlpha(s.Palette.Accent, 0.14)
 	}
-	// TODO(mygo 1.0): phoneSwipeRow no longer takes a context: give the key to the element it makes with .Key
 	a.phoneSwipeRow(m.ID, leading, trailing, func() {
 		row := ui.Row().Key("ph-mail-body-"+m.ID).Style(s.Width(s.Fill), s.Background(rowBg), s.Padding(10, 16), s.Gap(12), s.Align(s.Center), s.BorderColor(s.Palette.
 			Border), s.BorderWidth(0, 0, 1, 0)).Role(ui.RoleButton).Label(m.Subject)
@@ -1365,7 +1351,6 @@ func (a *App) renderPhoneMail() {
 				a.notifyUI()
 			})
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if msg == nil {
 			if a.selectedID == "" {
 				a.phonePopMailIfOpen()
@@ -1392,7 +1377,6 @@ func (a *App) renderPhoneMail() {
 					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 						senderName := strings.TrimSpace(shortSender(msg.From))
 						senderEmail := strings.TrimSpace(extractSenderEmail(msg.From))
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						if senderName != "" && senderEmail != "" && !strings.EqualFold(senderName, senderEmail) {
 							ui.Text(senderName).Style(s.FontSize(14), s.FontWeight(s.Bold)).Selectable()
 							ui.Text("<"+senderEmail+">").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).Selectable()
@@ -1406,11 +1390,9 @@ func (a *App) renderPhoneMail() {
 							}
 							a.renderReaderPrivacyPill(msg)
 						})
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						if len(msg.To) > 0 {
 							ui.Text(a.tr("An: ", "To: ")+strings.Join(msg.To, ", ")).Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted), s.MaxLines(3)).Selectable()
 						}
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						if len(msg.CC) > 0 {
 							ui.Text("CC: "+strings.Join(msg.CC, ", ")).Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted), s.MaxLines(3)).Selectable()
 						}
@@ -1419,8 +1401,7 @@ func (a *App) renderPhoneMail() {
 				a.renderWaitingFollowUpBanner(msg)
 				a.renderSuggestionCard(msg)
 				if a.isDraftsMessage(msg) {
-					// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
-					iconLabelBtn("", iconPen, a.tr("Entwurf weiterbearbeiten", "Edit Draft"), true, "").OnClick(func() {
+					iconLabelBtn("ph-edit-draft", iconPen, a.tr("Entwurf weiterbearbeiten", "Edit Draft"), true, "").OnClick(func() {
 						a.OpenComposeFromDraft(msg)
 					})
 				}
@@ -1533,16 +1514,13 @@ func (a *App) renderPhoneAssistant() {
 func (a *App) renderPhoneMailActions(msg *backend.MessageDetail) {
 	ui.Divider()
 	ui.Row().Key("ph-m-actions").Style(s.Width(s.Fill), s.Padding(4, 8), s.Background(s.Palette.Surface), s.Justify(s.SpaceAround), s.Align(s.Center)).Children(func() {
-		// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
-		phoneIconButton(iconReply, a.tr("Antworten", "Reply"), s.Color{}).OnClick(func() {
+		phoneIconButton(iconReply, a.tr("Antworten", "Reply"), s.Color{}).Key("ph-m-reply").OnClick(func() {
 			a.OpenComposeReply(msg, a.inspectorDraft)
 		})
-		// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
-		phoneIconButton(iconReplyAll, a.tr("Allen antworten", "Reply all"), s.Color{}).OnClick(func() {
+		phoneIconButton(iconReplyAll, a.tr("Allen antworten", "Reply all"), s.Color{}).Key("ph-m-replyall").OnClick(func() {
 			a.OpenComposeReplyAll(msg, a.inspectorDraft)
 		})
-		// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
-		phoneIconButton(iconForward, a.tr("Weiterleiten", "Forward"), s.Color{}).OnClick(func() {
+		phoneIconButton(iconForward, a.tr("Weiterleiten", "Forward"), s.Color{}).Key("ph-m-forward").OnClick(func() {
 			a.OpenComposeForward(msg)
 		})
 		if a.readOnly {
@@ -1550,8 +1528,7 @@ func (a *App) renderPhoneMailActions(msg *backend.MessageDetail) {
 		}
 		// Archive and delete open the next mail once done (afterOpenMailRemoved), the list
 		// when there is none.
-		// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
-		phoneIconButton(iconArchive, a.tr("Archivieren", "Archive"), s.Color{}).OnClick(func() {
+		phoneIconButton(iconArchive, a.tr("Archivieren", "Archive"), s.Color{}).Key("ph-m-archive").OnClick(func() {
 			defer a.notifyUI()
 			a.performMessageAction(context.Background(), msg.ID, backend.MessageActionsRequest{Archive: true}, a.tr("Archiviert", "Archived"), a.neighborAfterRemoval(msg.ID))
 		})
@@ -1561,12 +1538,11 @@ func (a *App) renderPhoneMailActions(msg *backend.MessageDetail) {
 		if msg.Flagged {
 			starIcon, starClr, starLbl = iconStarFilled, s.Palette.Warning, a.tr("Stern entfernen", "Remove star")
 		}
-		phoneIconButton(starIcon, starLbl, starClr).OnClick(func() {
+		phoneIconButton(starIcon, starLbl, starClr).Key("ph-m-star").OnClick(func() {
 			defer a.notifyUI()
 			a.phoneStarAndNext(msg)
 		})
-		// TODO(mygo 1.0): phoneIconButton no longer takes a context: give the key to the element it makes with .Key
-		phoneIconButton(iconTrash, a.tr("Löschen", "Delete"), s.Palette.Danger).OnClick(func() {
+		phoneIconButton(iconTrash, a.tr("Löschen", "Delete"), s.Palette.Danger).Key("ph-m-trash").OnClick(func() {
 			defer a.notifyUI()
 			a.trashMails(context.Background(), nil, msg.ID) // in the trash: asks for a second tap
 		})

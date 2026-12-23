@@ -15,7 +15,7 @@ import (
 // touch behaviours that relies on: a tap still follows a link, and a long press offers Copy.
 func TestPhoneSelectableMarkdownKeepsLinkTapsAndOffersCopy(t *testing.T) {
 	var followed string
-	opts := &markdown.Options{OnLink: func(u string) { followed = u }}
+	opts := &markdown.Options{OnLink: func(u string) bool { followed = u; return true }}
 	tt := ui.NewTester(func() {
 		ui.Column().Children(func() {
 			markdown.View("Hallo Frank, bitte [Accept invite](https://example.com/x) klicken und diesen langen Satz markieren.", opts)

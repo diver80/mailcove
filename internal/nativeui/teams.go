@@ -153,8 +153,7 @@ func (a *App) renderEventTeamsRow() {
 	ui.Column().Key("ev-teams").Style(style.Width(style.Fill), style.Gap(6), style.Padding(8, 10), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
 			ui.Text(a.tr("Als Teams-Besprechung?", "As a Teams meeting?")).Style(style.FontSize(11.5), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted), style.Grow(1))
-			// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
-			iconLabelBtn("", iconExternal, a.tr("In Teams planen", "Plan in Teams"), false,
+			iconLabelBtn("ev-teams-plan", iconExternal, a.tr("In Teams planen", "Plan in Teams"), false,
 				a.tr("Öffnet das Teams-Formular mit Titel, Zeit, Notizen und Teilnehmern; gesendet wird in Teams", "Opens Teams' form with title, time, notes and attendees; it is sent from Teams")).OnClick(func() {
 				a.OpenTeamsScheduling()
 			})

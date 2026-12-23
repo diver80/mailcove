@@ -229,7 +229,12 @@ func (a *App) renderCalendarFilterButton() {
 // filteredCalendarEvents applies both the multi-select calendar filter and calSearchQuery
 // so Month, Week, Agenda, and Search always stay in sync.
 func (a *App) filteredCalendarEvents() []backend.CalendarEvent {
-	q := strings.ToLower(strings.TrimSpace(a.calSearchQuery))
+	return a.filteredCalendarEventsFor(a.calSearchQuery)
+}
+
+// filteredCalendarEventsFor is filteredCalendarEvents for the given search query.
+func (a *App) filteredCalendarEventsFor(query string) []backend.CalendarEvent {
+	q := strings.ToLower(strings.TrimSpace(query))
 	terms := strings.Fields(q)
 	out := make([]backend.CalendarEvent, 0, len(a.events))
 	for _, ev := range a.events {
@@ -388,22 +393,18 @@ func (a *App) renderCalendarWorkspace() {
 			ui.Text(a.calendarPeriodLabel()).Style(style.FontSize(15), style.FontWeight(style.Bold), style.MinWidth(160))
 
 			// Navigation buttons (Month / Week / Day)
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.calViewMode == 0 || a.calViewMode == 1 || a.calViewMode == 2 {
 				ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-					// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
-					iconBtn("", iconChevronLt, a.tr("Zurück", "Previous"), style.Color{}, false).Style(style.Padding(5, 7)).OnClick(func() {
+					iconBtn("cal-prev", iconChevronLt, a.tr("Zurück", "Previous"), style.Color{}, false).Style(style.Padding(5, 7)).OnClick(func() {
 						a.stepCalendar(context.Background(), -1)
 					})
-					// TODO(mygo 1.0): this handler changes a.calCursor, a.calMiniCursor, a.calDayScrolledKey, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 					ui.Button(a.tr("Heute", "Today")).Key("cal-today").Style(style.Padding(4, 10)).OnClick(func() {
 						a.calCursor = clockNow()
 						a.calMiniCursor = time.Date(a.calCursor.Year(), a.calCursor.Month(), 1, 12, 0, 0, 0, a.calCursor.Location())
 						a.calDayScrolledKey = ""
 						a.RefreshAll(context.Background())
 					})
-					// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
-					iconBtn("", iconChevronRt, a.tr("Weiter", "Next"), style.Color{}, false).Style(style.Padding(5, 7)).OnClick(func() {
+					iconBtn("cal-next", iconChevronRt, a.tr("Weiter", "Next"), style.Color{}, false).Style(style.Padding(5, 7)).OnClick(func() {
 						a.stepCalendar(context.Background(), 1)
 					})
 				})
@@ -485,66 +486,73 @@ func (a *App) renderCalendarWorkspace() {
 			})
 		}
 
-		filteredEvents := a.filteredCalendarEvents()
-		q := strings.TrimSpace(a.calSearchQuery)
-		visCal, totalCal := a.visibleCalendarCount()
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if q != "" || (totalCal > 0 && visCal < totalCal) {
-			ui.Row().Key("cal-filter-bar").Style(style.Width(style.Fill), style.Padding(6, 16), style.Gap(8), style.Align(style.Center), style.Background(style.Palette.Surface), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-				var parts []string
-				if q != "" {
-					parts = append(parts, a.trf("Suche „%s“: %d Treffer", "Search “%s”: %d matches", q, len(filteredEvents)))
-				}
-				if totalCal > 0 && visCal < totalCal {
-					parts = append(parts, a.trf("%d / %d Kalender aktiv", "%d / %d calendars shown", visCal, totalCal))
-				}
-				ui.Text(strings.Join(parts, " · ")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.SingleLine(true))
-				if q != "" {
-					// TODO(mygo 1.0): this handler changes a.calSearchQuery, a.lastCalSearch, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-					ui.Button(a.tr("Suche leeren", "Clear Search")).Key("cal-clr-q").Style(style.Padding(2, 8)).OnClick(func() {
-						a.calSearchQuery = ""
-						a.lastCalSearch = ""
-						a.RefreshAll(context.Background())
-					})
-				}
-				if totalCal > 0 && visCal < totalCal {
-					ui.Button(a.tr("Alle Kalender", "All Calendars")).Key("cal-clr-cals").Style(style.Padding(2, 8)).OnClick(func() {
-						defer a.notifyUI()
-						a.setAllCalendarsVisible(true)
-					})
-				}
-			})
-		}
-
-		// Group filtered events by every local day YYYY-MM-DD they overlap.
-		byDay := make(map[string][]backend.CalendarEvent)
-		for _, ev := range filteredEvents {
-			for _, dk := range eventDayKeys(ev) {
-				byDay[dk] = append(byDay[dk], ev)
-			}
-		}
-		for dk := range byDay {
-			evs := byDay[dk]
-			sort.SliceStable(evs, func(i, j int) bool {
-				if evs[i].AllDay != evs[j].AllDay {
-					return evs[i].AllDay
-				}
-				return evs[i].Start < evs[j].Start
-			})
-			byDay[dk] = evs
-		}
-
-		switch a.calViewMode {
-		case 0:
-			a.renderCalendarMonthGrid(byDay)
-		case 1:
-			a.renderCalendarWeekGrid(byDay)
-		case 2:
-			a.renderCalendarDayView(byDay)
-		default:
-			a.renderCalendarAgendaList(byDay)
-		}
+		// The desktop search field (views_chrome.go) does not bump the view revision while typing
+		// (to keep focus), so everything that depends on the query follows its signal.
+		ui.DynamicOn(a.strSig(&a.calSearchQuery).Get, func(query string) {
+			a.renderCalendarResults(query)
+		})
 	})
+}
+
+// renderCalendarResults is the filter bar and the active calendar view for the search query.
+func (a *App) renderCalendarResults(query string) {
+	filteredEvents := a.filteredCalendarEventsFor(query)
+	q := strings.TrimSpace(query)
+	visCal, totalCal := a.visibleCalendarCount()
+	if q != "" || (totalCal > 0 && visCal < totalCal) {
+		ui.Row().Key("cal-filter-bar").Style(style.Width(style.Fill), style.Padding(6, 16), style.Gap(8), style.Align(style.Center), style.Background(style.Palette.Surface), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			var parts []string
+			if q != "" {
+				parts = append(parts, a.trf("Suche „%s“: %d Treffer", "Search “%s”: %d matches", q, len(filteredEvents)))
+			}
+			if totalCal > 0 && visCal < totalCal {
+				parts = append(parts, a.trf("%d / %d Kalender aktiv", "%d / %d calendars shown", visCal, totalCal))
+			}
+			ui.Text(strings.Join(parts, " · ")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.SingleLine(true))
+			if q != "" {
+				ui.Button(a.tr("Suche leeren", "Clear Search")).Key("cal-clr-q").Style(style.Padding(2, 8)).OnClick(func() {
+					a.calSearchQuery = ""
+					a.lastCalSearch = ""
+					a.RefreshAll(context.Background())
+				})
+			}
+			if totalCal > 0 && visCal < totalCal {
+				ui.Button(a.tr("Alle Kalender", "All Calendars")).Key("cal-clr-cals").Style(style.Padding(2, 8)).OnClick(func() {
+					defer a.notifyUI()
+					a.setAllCalendarsVisible(true)
+				})
+			}
+		})
+	}
+
+	// Group filtered events by every local day YYYY-MM-DD they overlap.
+	byDay := make(map[string][]backend.CalendarEvent)
+	for _, ev := range filteredEvents {
+		for _, dk := range eventDayKeys(ev) {
+			byDay[dk] = append(byDay[dk], ev)
+		}
+	}
+	for dk := range byDay {
+		evs := byDay[dk]
+		sort.SliceStable(evs, func(i, j int) bool {
+			if evs[i].AllDay != evs[j].AllDay {
+				return evs[i].AllDay
+			}
+			return evs[i].Start < evs[j].Start
+		})
+		byDay[dk] = evs
+	}
+
+	switch a.calViewMode {
+	case 0:
+		a.renderCalendarMonthGrid(byDay)
+	case 1:
+		a.renderCalendarWeekGrid(byDay)
+	case 2:
+		a.renderCalendarDayView(byDay)
+	default:
+		a.renderCalendarAgendaList(byDay, q)
+	}
 }
 
 func (a *App) renderCalendarMonthGrid(byDay map[string][]backend.CalendarEvent) {
@@ -674,7 +682,6 @@ func (a *App) renderCalendarMonthGrid(byDay map[string][]backend.CalendarEvent) 
 									for idx, ev := range dayEvents {
 										if idx >= maxChips {
 											extra := len(dayEvents) - maxChips
-											// TODO(mygo 1.0): this handler changes a.calDayScrolledKey, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 											ui.Button(a.trf("+%d weitere", "+%d more", extra)).Key("cal-more-"+dk).Style(style.Padding(1, 4), style.Background(style.Transparent), style.BorderWidth(0), style.BorderColor(style.Transparent), style.TextColor(style.Palette.Accent)).OnClick(func() {
 												a.calCursor = day
 												a.calMiniCursor = time.Date(day.Year(), day.Month(), 1, 12, 0, 0, 0, loc)
@@ -696,8 +703,6 @@ func (a *App) renderCalendarMonthGrid(byDay map[string][]backend.CalendarEvent) 
 										if evCopy.IsRecurring || evCopy.RecurrenceRule != "" {
 											lbl = "↻ " + lbl
 										}
-										// TODO(mygo 1.0): .Background(withAlpha(evClr, 0.16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-										// TODO(mygo 1.0): .Border(withAlpha(evClr, 0.45)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Border(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 										chip := ui.Button(truncateText(lbl, 30)).Key(fmt.Sprintf("cal-chip-%s-%d", dk, idx)).
 											Style(style.Width(style.Fill), style.Padding(2, 5), style.Radius(4), style.Background(withAlpha(evClr, 0.16)), style.BorderWidth(1), style.BorderColor(withAlpha(evClr, 0.45)), style.TextColor(style.Palette.
 												Text))
@@ -713,7 +718,6 @@ func (a *App) renderCalendarMonthGrid(byDay map[string][]backend.CalendarEvent) 
 			})
 		})
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.isPhone() {
 		ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(8, 10)).Key("cal-month-hscroll").TrackScroll(a.scrollState("cal-month-hscroll")).Children(monthGrid)
 		return
@@ -824,7 +828,6 @@ func (a *App) renderCalendarWeekGrid(byDay map[string][]backend.CalendarEvent) {
 								ui.Textf("%d", dayCopy.Day()).Style(style.FontSize(12), style.FontWeight(style.Bold), style.FontFeatures("tnum"), style.TextColor(style.Palette.Text), style.SingleLine(true))
 							}
 						})
-						// TODO(mygo 1.0): this handler changes a.calCursor, a.calMiniCursor, a.calViewMode, a.calDayScrolledKey, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 						dayBtn.OnClick(func() {
 							a.calCursor = dayCopy
 							a.calMiniCursor = time.Date(dayCopy.Year(), dayCopy.Month(), 1, 12, 0, 0, 0, loc)
@@ -858,18 +861,15 @@ func (a *App) renderCalendarWeekGrid(byDay map[string][]backend.CalendarEvent) {
 						ui.Text(a.tr("Ganztag", "All-day")).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 					})
 					for d := 0; d < 7; d++ {
-						// TODO(mygo 1.0): .Grow(colWeight(d)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Grow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Column().Key(fmt.Sprintf("cal-wkad-%d", d)).Style(style.Grow(colWeight(d)), style.Basis(0), style.MinWidth(0), style.Padding(0, 3), style.Gap(3), style.BorderColor(withAlpha(style.Palette.
 							Border, 0.35)), style.BorderWidth(0, 0, 0, 1)).Children(func() {
 							for idx, ev := range allDay[d] {
 								evCopy := ev
 								evClr := a.calColorForEvent(evCopy, style.Palette.Accent)
-								// TODO(mygo 1.0): .Background(withAlpha(evClr, 0.18)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								chip := ui.ButtonBase().Key(fmt.Sprintf("cal-wkad-ev-%d-%d", d, idx)).
 									Style(style.Width(style.Fill), style.Radius(4), style.Background(withAlpha(evClr, 0.18)), style.Overflow(style.Clip)).Label(evCopy.Title)
 								chip.Children(func() {
 									ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
-										// TODO(mygo 1.0): .Background(evClr) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 										ui.Box().Style(style.Width(3), style.Height(20), style.Background(evClr), style.NoShrink(true))
 										ui.Text(truncateText(evCopy.Title, 22)).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(style.Palette.Text), style.Padding(2, 5), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 									})
@@ -894,11 +894,9 @@ func (a *App) renderCalendarWeekGrid(byDay map[string][]backend.CalendarEvent) {
 							if todayIdx >= 0 && y-nowY > -12 && y-nowY < 12 {
 								continue
 							}
-							// TODO(mygo 1.0): .Top(max(1, y-7)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Textf("%02d:00", h).Style(style.FontSize(10.5), style.FontFeatures("tnum"), style.TextColor(withAlpha(style.Palette.TextMuted, 0.78)), style.Position(style.Absolute), style.Top(max(1, y-7)), style.Right(7))
 						}
 						if todayIdx >= 0 {
-							// TODO(mygo 1.0): .Top(max(0, min(nowY-9, totalHeight-18))) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Box().Key("cal-wk-now-badge").
 								Style(style.Position(style.Absolute), style.Top(max(0, min(nowY-9, totalHeight-18))), style.Left(4), style.Right(4), style.ZIndex(30), style.Padding(1, 4), style.Radius(4), style.Background(nowClr), style.Align(style.Center), style.Justify(style.Center)).
 								Children(func() {
@@ -913,7 +911,6 @@ func (a *App) renderCalendarWeekGrid(byDay map[string][]backend.CalendarEvent) {
 			})
 		})
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.isPhone() {
 		ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(4, 6)).Key("cal-week-hscroll").TrackScroll(a.scrollState("cal-week-hscroll")).Children(weekGrid)
 		return
@@ -972,14 +969,9 @@ func (a *App) renderCalendarWeekColumn(day time.Time, dayKey string, blocks []da
 			if !t.Dark {
 				cardBg = withAlpha(evClr, 0.13)
 			}
-			// TODO(mygo 1.0): .Top(blk.startMin*minuteH + 1) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Height(cardH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .LeftPercent(float32(blk.col) * colW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.LeftPercent(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .WidthPercent(colW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.WidthPercent(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Key(fmt.Sprintf("cal-wk-evwrap-%s-%d", dayKey, idx)).
 				Style(style.Position(style.Absolute), style.Top(blk.startMin*minuteH+1), style.Height(cardH), style.Left(style.Percent(float32(blk.col)*colW)), style.Width(style.Percent(colW)), style.Padding(0, 2), style.ZIndex(10)).
 				Children(func() {
-					// TODO(mygo 1.0): .Background(cardBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					card := ui.Row().Key(fmt.Sprintf("cal-wk-ev-%s-%d", dayKey, idx)).
 						Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(5), style.Background(cardBg), style.Overflow(style.Clip), style.Align(style.Start)).
 						Tooltip(title + " · " + formatEventRangeLang(false, evCopy.Start, evCopy.End, a.uiLang()))
@@ -987,7 +979,6 @@ func (a *App) renderCalendarWeekColumn(day time.Time, dayKey string, blocks []da
 						a.OpenEventDetails(evCopy)
 					})
 					card.Children(func() {
-						// TODO(mygo 1.0): .Background(evClr) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Box().Style(style.Width(3), style.Height(style.Fill), style.Background(evClr), style.NoShrink(true))
 						ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Padding(2, 5), style.Gap(1)).Children(func() {
 							if cardH < 34 {
@@ -1227,8 +1218,6 @@ func (a *App) renderCalendarDayView(byDay map[string][]backend.CalendarEvent) {
 					for idx, ev := range allDay {
 						evCopy := ev
 						evClr := a.calColorForEvent(evCopy, style.Palette.Accent)
-						// TODO(mygo 1.0): .Background(withAlpha(evClr, 0.22)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .Border(withAlpha(evClr, 0.55)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Border(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Button(evCopy.Title).Key(fmt.Sprintf("cal-day-ad-%d", idx)).
 							Style(style.Padding(3, 8), style.Radius(5), style.Background(withAlpha(evClr, 0.22)), style.BorderWidth(1), style.BorderColor(withAlpha(evClr, 0.55)), style.TextColor(style.Palette.Text)).OnClick(func() {
 							a.OpenEventDetails(evCopy)
@@ -1253,11 +1242,9 @@ func (a *App) renderCalendarDayView(byDay map[string][]backend.CalendarEvent) {
 						if lblTop < 0 {
 							lblTop = 1
 						}
-						// TODO(mygo 1.0): .Top(lblTop) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Textf("%02d:00", h).
 							Style(style.FontSize(10.5), style.FontFeatures("tnum"), style.TextColor(withAlpha(style.Palette.TextMuted, 0.78)), style.Position(style.Absolute), style.Top(lblTop), style.Right(8))
 					}
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if isToday {
 						pillTop := nowY - 9
 						if pillTop < 0 {
@@ -1266,7 +1253,6 @@ func (a *App) renderCalendarDayView(byDay map[string][]backend.CalendarEvent) {
 						if pillTop > totalHeight-18 {
 							pillTop = totalHeight - 18
 						}
-						// TODO(mygo 1.0): .Top(pillTop) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Box().Key("cal-day-now-badge").
 							Style(style.Position(style.Absolute), style.Top(pillTop), style.Left(4), style.Right(6), style.ZIndex(30), style.Padding(1, 5), style.Radius(4), style.Background(nowClr), style.Align(style.Center), style.Justify(style.Center)).
 							Children(func() {
@@ -1303,7 +1289,6 @@ func (a *App) renderCalendarDayView(byDay map[string][]backend.CalendarEvent) {
 					}
 
 					// Positioned, overlap-aware event blocks
-					// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					for idx, blk := range blocks {
 						evCopy := blk.ev
 						evClr := a.calColorForEvent(evCopy, style.Palette.Accent)
@@ -1320,18 +1305,12 @@ func (a *App) renderCalendarDayView(byDay map[string][]backend.CalendarEvent) {
 							cardBg = withAlpha(evClr, 0.13)
 						}
 
-						// TODO(mygo 1.0): .Top(blk.startMin + 1) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .Height(cardH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .LeftPercent(colL) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.LeftPercent(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .WidthPercent(colW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.WidthPercent(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Box().Key(fmt.Sprintf("cal-day-evwrap-%d", idx)).
 							Style(style.Position(style.Absolute), style.Top(blk.startMin+1), style.Height(cardH), style.Left(style.Percent(colL)), style.Width(style.Percent(colW)), style.Padding(0, 4), style.ZIndex(10)).
 							Children(func() {
-								// TODO(mygo 1.0): .Background(cardBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								card := ui.Row().Key(fmt.Sprintf("cal-day-ev-%d", idx)).
 									Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(5), style.Background(cardBg), style.Overflow(style.Clip), style.Align(style.Start))
 								card.Children(func() {
-									// TODO(mygo 1.0): .Background(evClr) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 									ui.Box().Style(style.Width(3), style.Height(style.Fill), style.Background(evClr), style.NoShrink(true))
 									info := ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Padding(4, 8), style.Gap(2))
 									info.OnClick(func() {
@@ -1351,7 +1330,6 @@ func (a *App) renderCalendarDayView(byDay map[string][]backend.CalendarEvent) {
 										} else {
 											ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
 												ui.Text(titleText).Style(style.FontSize(12.5), style.FontWeight(style.Bold), style.TextColor(style.Palette.Text), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
-												// TODO(mygo 1.0): .TextColor(evClr) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 												ui.Text(timeText).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(evClr), style.SingleLine(true), style.NoShrink(true))
 											})
 											var meta []string
@@ -1373,8 +1351,7 @@ func (a *App) renderCalendarDayView(byDay map[string][]backend.CalendarEvent) {
 									})
 									if joinURL != "" && !a.isPhone() && cardH >= 38 && blk.numCols == 1 {
 										ui.Box().Style(style.Padding(4, 6), style.NoShrink(true)).Children(func() {
-											// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
-											iconLabelBtn("", iconLink, joinLabel, true, a.tr("Online-Besprechung im Browser öffnen", "Open online meeting in browser")).OnClick(func() {
+											iconLabelBtn("cal-day-join-"+calEventKey(evCopy), iconLink, joinLabel, true, a.tr("Online-Besprechung im Browser öffnen", "Open online meeting in browser")).OnClick(func() {
 												_ = openExternalURL(joinURL)
 											})
 										})
@@ -1397,13 +1374,14 @@ func (a *App) renderCalendarDayView(byDay map[string][]backend.CalendarEvent) {
 	})
 }
 
-func (a *App) renderCalendarAgendaList(byDay map[string][]backend.CalendarEvent) {
+func (a *App) renderCalendarAgendaList(byDay map[string][]backend.CalendarEvent, query string) {
 	now := clockNow()
 	loc := now.Location()
 	startKey := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc).Format("2006-01-02")
 	endKey := time.Date(now.Year(), now.Month(), now.Day()+max(a.calDays, 7), 0, 0, 0, 0, loc).Format("2006-01-02")
 
-	searching := strings.TrimSpace(a.calSearchQuery) != ""
+	query = strings.TrimSpace(query)
+	searching := query != ""
 	var keys []string
 	for dk := range byDay {
 		if searching || (dk >= startKey && dk <= endKey) {
@@ -1415,9 +1393,8 @@ func (a *App) renderCalendarAgendaList(byDay map[string][]backend.CalendarEvent)
 	ui.ScrollView().Key("cal-scroll").TrackScroll(ensureScroll(&a.widgets.calScroll)).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(16), style.Gap(14)).Children(func() {
 			if len(keys) == 0 {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if searching {
-					ui.Text(a.trf("Keine Termine für „%s“ in den ausgewählten Kalendern gefunden.", "No events matching “%s” in selected calendars.", strings.TrimSpace(a.calSearchQuery))).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
+					ui.Text(a.trf("Keine Termine für „%s“ in den ausgewählten Kalendern gefunden.", "No events matching “%s” in selected calendars.", query)).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
 				} else {
 					ui.Text(a.trf("Keine Termine in den nächsten %d Tagen.", "No events in the next %d days.", a.calDays)).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
 				}
@@ -1427,7 +1404,6 @@ func (a *App) renderCalendarAgendaList(byDay map[string][]backend.CalendarEvent)
 			for _, dk := range keys {
 				ui.Column().Key("calday-"+dk).Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
 					ui.Text(dayHeadingLang(dk, a.uiLang())).Style(style.FontSize(12.5), style.FontWeight(style.Bold), style.TextColor(style.Palette.Accent))
-					// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					for _, ev := range byDay[dk] {
 						evCopy := ev
 						evClr := a.calColorForEvent(evCopy, style.Palette.Accent)
@@ -1466,8 +1442,7 @@ func (a *App) renderCalendarAgendaList(byDay map[string][]backend.CalendarEvent)
 							}
 							actionsRow := func() {
 								if joinURL != "" {
-									// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
-									iconLabelBtn("", iconLink, joinLabel, true, a.tr("Online-Besprechung im Browser öffnen", "Open online meeting in browser")).OnClick(func() {
+									iconLabelBtn("ev-join-"+evKey, iconLink, joinLabel, true, a.tr("Online-Besprechung im Browser öffnen", "Open online meeting in browser")).OnClick(func() {
 										_ = openExternalURL(joinURL)
 									})
 								}
@@ -1481,19 +1456,16 @@ func (a *App) renderCalendarAgendaList(byDay map[string][]backend.CalendarEvent)
 									})
 								}
 								if (!a.readOnly || a.isDirectMode()) && !evCopy.ReadOnly {
-									// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
-									iconBtn("", iconPen, a.tr("Termin bearbeiten", "Edit event"), style.Color{}, false).OnClick(func() {
+									iconBtn("ev-edit-"+evKey, iconPen, a.tr("Termin bearbeiten", "Edit event"), style.Color{}, false).OnClick(func() {
 										a.OpenEditEventModal(evCopy)
 									})
-									// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
-									iconBtn("", iconTrash, a.tr("Termin löschen…", "Delete event…"), style.Palette.Danger, false).OnClick(func() {
+									iconBtn("ev-del-"+evKey, iconTrash, a.tr("Termin löschen…", "Delete event…"), style.Palette.Danger, false).OnClick(func() {
 										a.RequestDeleteCalendarEvent(evCopy)
 									})
 								}
 							}
 							if a.isPhone() {
 								ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Start)).Children(func() {
-									// TODO(mygo 1.0): .Background(evClr) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 									ui.Box().Style(style.Width(4), style.Height(38), style.Radius(2), style.Background(evClr), style.NoShrink(true))
 									ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(8)).Children(func() {
 										infoCol()
@@ -1502,7 +1474,6 @@ func (a *App) renderCalendarAgendaList(byDay map[string][]backend.CalendarEvent)
 								})
 							} else {
 								ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
-									// TODO(mygo 1.0): .Background(evClr) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 									ui.Box().Style(style.Width(4), style.Height(34), style.Radius(2), style.Background(evClr), style.NoShrink(true))
 									ui.Text(timeText).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(style.Palette.Accent), style.Width(110), style.NoShrink(true))
 									infoCol()
@@ -1797,7 +1768,6 @@ func (a *App) renderEventTimeFields() {
 		a.eventStart, a.eventEnd = curStart.Format(eventInputLayout), next.Format(eventInputLayout)
 		a.notifyUI()
 	})
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if msg := a.eventTimeError(); msg != "" {
 		ui.Text(msg).Style(style.FontSize(12), style.TextColor(style.Palette.Danger)).Role(ui.RoleAlert)
 	}

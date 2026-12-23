@@ -62,7 +62,6 @@ func (a *App) renderDirectSMIMESection() {
 		"S/MIME certificates for digital signing, verification, encryption & decryption. Private keys are stored securely in your OS keychain.",
 	)).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if d.smimeMsg != "" {
 		clr := s.Palette.Success
 		if d.smimeErr {
@@ -74,7 +73,6 @@ func (a *App) renderDirectSMIMESection() {
 	// Section 1: Personal .p12/.pfx identity certificates
 	ui.Column().Key("smime-id-sec").Style(s.Width(s.Fill), s.Padding(12), s.Radius(8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(8)).Children(func() {
 		ui.Text(a.tr("Eigene Zertifikate (.p12 / .pfx)", "Personal Certificates (.p12 / .pfx)")).Style(s.FontSize(13), s.FontWeight(s.Bold))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(d.smimeIdentities) == 0 {
 			ui.Text(a.tr("Noch kein eigenes S/MIME-Zertifikat importiert.", "No personal S/MIME certificate imported yet.")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		} else {
@@ -205,7 +203,6 @@ func (a *App) renderDirectSMIMESection() {
 			}
 		}
 
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(d.smimeContacts) == 0 {
 			ui.Text(a.tr("Noch keine Empfänger-Zertifikate gespeichert.", "No recipient certificates stored yet.")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		} else if len(filtered) == 0 {
@@ -300,7 +297,6 @@ func (a *App) renderDirectPGPTab() {
 		"Native OpenPGP (PGP/MIME & Inline PGP) with zero external gpg binary. Secret keys are stored securely in your OS keychain.",
 	)).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if d.pgpMsg != "" {
 		clr := s.Palette.Success
 		if d.pgpErr {
@@ -312,7 +308,6 @@ func (a *App) renderDirectPGPTab() {
 	// Section 1: Personal Secret Keys
 	ui.Column().Key("pgp-id-sec").Style(s.Width(s.Fill), s.Padding(12), s.Radius(8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(8)).Children(func() {
 		ui.Text(a.tr("Eigene OpenPGP-Schlüssel (Signieren & Entschlüsseln)", "Personal OpenPGP Keys (Sign & Decrypt)")).Style(s.FontSize(13), s.FontWeight(s.Bold))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(d.pgpIdentities) == 0 {
 			ui.Text(a.tr("Noch kein eigener OpenPGP-Privatschlüssel vorhanden.", "No personal OpenPGP secret key yet.")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		} else {
@@ -495,7 +490,6 @@ func (a *App) renderDirectPGPTab() {
 			})
 		})
 
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(d.pgpContacts) == 0 {
 			ui.Text(a.tr("Noch keine Empfänger-Public-Keys gespeichert.", "No recipient public keys stored yet.")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		} else {
@@ -507,8 +501,7 @@ func (a *App) renderDirectPGPTab() {
 						ui.Text(ctCopy.Email+" · "+ctCopy.UserID).Style(s.FontSize(12.5), s.FontWeight(s.Bold), s.SingleLine(true))
 						ui.Textf("%s · KeyID %s · %s", ctCopy.Algorithm, ctCopy.KeyID, truncateText(ctCopy.Fingerprint, 20)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 					})
-					// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
-					iconBtn("", iconTrash, a.tr("Schlüssel entfernen", "Remove key"), s.Palette.Danger, false).OnClick(func() {
+					iconBtn("pgp-ct-del-"+ctCopy.Email, iconTrash, a.tr("Schlüssel entfernen", "Remove key"), s.Palette.Danger, false).OnClick(func() {
 						defer a.notifyUI()
 						_ = a.opts.Direct.DeletePGPContact(ctCopy.Email)
 						a.reloadPGPKeys()

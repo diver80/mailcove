@@ -12,7 +12,6 @@ import (
 	"github.com/diver80/mailcove/internal/mailengine"
 )
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 type contactsUI struct {
 	loaded     bool
 	loading    bool
@@ -60,6 +59,11 @@ type contactsUI struct {
 	dupGroups  [][]backend.ContactRecord
 	dupIdx     int
 	dupMerge   *contactMerge
+}
+
+// contactHeroKey is what the contact detail header shows of the fields being edited.
+type contactHeroKey struct {
+	display, first, last, email, email2, company string
 }
 
 // LoadContacts fetches contacts matching the current search query (UI thread).
@@ -349,17 +353,16 @@ func (a *App) renderContactsWorkspace() {
 			})
 			ui.Text(a.tr("Kontakte", "Contacts")).Style(s.FontSize(15), s.FontWeight(s.Bold), s.Grow(1))
 			ui.Text(a.trf("%d Einträge", "%d entries", len(ct.list))).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-			// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
-			iconLabelBtn("", iconUserPlus, a.tr("Neuer Kontakt", "New Contact"), true, a.tr("Neuen Kontakt anlegen", "Create new contact")).OnClick(func() {
+			iconLabelBtn("ct-new", iconUserPlus, a.tr("Neuer Kontakt", "New Contact"), true, a.tr("Neuen Kontakt anlegen", "Create new contact")).OnClick(func() {
 				a.startNewContact()
 			})
-			// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
-			iconLabelBtn("", iconUsers, a.tr("Duplikate", "Duplicates"), false, a.tr("Kontakte mit gleichem Namen vergleichen und zusammenführen", "Compare and merge contacts with the same name")).OnClick(func() {
+			iconLabelBtn("ct-dup-open", iconUsers, a.tr("Duplikate", "Duplicates"), false, a.tr("Kontakte mit gleichem Namen vergleichen und zusammenführen", "Compare and merge contacts with the same name")).OnClick(func() {
+				defer a.notifyUI() // the panel opens with its loading hint, not only once the contacts are read
 				a.openContactDuplicates(context.Background())
 			})
-			// TODO(mygo 1.0): this handler changes ct.vcfOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			ui.Button(a.tr(".vcf Import/Export", ".vcf Import/Export")).Key("ct-vcf-tog").OnClick(func() {
 				ct.vcfOpen = !ct.vcfOpen
+				a.notifyUI()
 			})
 			gSyncLbl := a.tr("Google Sync", "Google Sync")
 			if ct.syncBusy {
@@ -584,8 +587,7 @@ func (a *App) renderContactDetail() {
 				"Tip: Contacts from email footers can be imported right from any email via “AI → Contacts”. All saved contacts automatically appear as autocomplete suggestions when composing.",
 			),
 			func() {
-				// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
-				iconLabelBtn("", iconUserPlus, a.tr("Neuer Kontakt", "New Contact"), true, "").OnClick(func() {
+				iconLabelBtn("ct-new-empty", iconUserPlus, a.tr("Neuer Kontakt", "New Contact"), true, "").OnClick(func() {
 					a.startNewContact()
 				})
 			},
@@ -595,104 +597,111 @@ func (a *App) renderContactDetail() {
 
 	ui.ScrollView().Key("ct-detail-scroll").TrackScroll(ensureScroll(&a.widgets.contactsDetailScroll)).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(18), s.Gap(12)).Children(func() {
-			displayName := strings.TrimSpace(ct.editDisplay)
-			if displayName == "" {
-				displayName = strings.TrimSpace(strings.TrimSpace(ct.editFirst) + " " + strings.TrimSpace(ct.editLast))
-			}
-			heading := displayName
-			if heading == "" {
-				if ct.editingNew {
-					heading = a.tr("Neuer Kontakt", "New Contact")
-				} else {
-					heading = strings.TrimSpace(ct.editEmail)
-					if heading == "" {
-						heading = a.tr("Kontakt bearbeiten", "Edit Contact")
+			// The header shows the name, email and company as they are typed: text fields do not bump
+			// the revision, so it follows their signals (and reads the values from the key, as it may
+			// re-render before a field's OnChange copied the text into ct).
+			heroSigs := [...]*ui.Signal[string]{a.strSig(&ct.editDisplay), a.strSig(&ct.editFirst), a.strSig(&ct.editLast),
+				a.strSig(&ct.editEmail), a.strSig(&ct.editEmail2), a.strSig(&ct.editCompany)}
+			ui.DynamicOn(func() contactHeroKey {
+				return contactHeroKey{display: heroSigs[0].Get(), first: heroSigs[1].Get(), last: heroSigs[2].Get(),
+					email: heroSigs[3].Get(), email2: heroSigs[4].Get(), company: heroSigs[5].Get()}
+			}, func(k contactHeroKey) {
+				displayName := strings.TrimSpace(k.display)
+				if displayName == "" {
+					displayName = strings.TrimSpace(strings.TrimSpace(k.first) + " " + strings.TrimSpace(k.last))
+				}
+				heading := displayName
+				if heading == "" {
+					if ct.editingNew {
+						heading = a.tr("Neuer Kontakt", "New Contact")
+					} else {
+						heading = strings.TrimSpace(k.email)
+						if heading == "" {
+							heading = a.tr("Kontakt bearbeiten", "Edit Contact")
+						}
 					}
 				}
-			}
-			var subParts []string
-			if em := strings.TrimSpace(ct.editEmail); em != "" && em != heading {
-				subParts = append(subParts, em)
-			}
-			if comp := strings.TrimSpace(ct.editCompany); comp != "" {
-				subParts = append(subParts, comp)
-			}
-			heroSub := strings.Join(subParts, " · ")
+				var subParts []string
+				if em := strings.TrimSpace(k.email); em != "" && em != heading {
+					subParts = append(subParts, em)
+				}
+				if comp := strings.TrimSpace(k.company); comp != "" {
+					subParts = append(subParts, comp)
+				}
+				heroSub := strings.Join(subParts, " · ")
 
-			ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(12), s.Align(s.Center)).Children(func() {
-					seed := strings.TrimSpace(ct.editEmail)
-					if displayName != "" && seed != "" {
-						seed = displayName + " <" + seed + ">"
-					} else if seed == "" {
-						seed = displayName
-					}
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					if ct.editingNew && seed == "" {
-						ui.Box().Style(s.Width(44), s.Height(44), s.Radius(22), s.Background(withAlpha(s.Palette.Accent, 0.14)), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
-							ui.Icon(iconUserPlus).Style(s.Width(20), s.Height(20), s.TextColor(s.Palette.Accent))
-						})
-					} else {
-						a.renderSenderAvatar(seed, 44)
-					}
-					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-						eyebrow := a.tr("Kontakt bearbeiten", "Edit Contact")
-						if ct.editingNew {
-							eyebrow = a.tr("Neuer Kontakt", "New Contact")
+				ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Wrap(true), s.Align(s.Center)).Children(func() {
+					ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(12), s.Align(s.Center)).Children(func() {
+						seed := strings.TrimSpace(k.email)
+						if displayName != "" && seed != "" {
+							seed = displayName + " <" + seed + ">"
+						} else if seed == "" {
+							seed = displayName
 						}
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-						if eyebrow != heading {
-							ui.Text(eyebrow).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(s.Palette.Accent), s.SingleLine(true))
-						}
-						ui.Text(heading).Style(s.FontSize(17), s.FontWeight(s.Bold), s.SingleLine(true))
-						if heroSub != "" {
-							ui.Text(heroSub).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
-						}
-					})
-				})
-				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-					if strings.TrimSpace(ct.editEmail) != "" {
-						// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
-						iconLabelBtn("", iconMail, a.tr("E-Mail schreiben", "Write Email"), false, a.tr("Neue E-Mail an diesen Kontakt verfassen", "Compose a new email to this contact")).OnClick(func() {
-							target := formatEmailAddress(ct.editDisplay, ct.editEmail)
-							a.OpenComposeTo(target)
-						})
-					}
-					if !ct.editingNew && ct.selectedID != "" && strings.TrimSpace(ct.editEmail+ct.editEmail2) != "" {
-						aiBusy := ct.aiBusyID == ct.selectedID
-						lbl := a.tr("Mit KI vervollständigen", "Complete with AI")
-						if aiBusy {
-							lbl = a.tr("KI liest…", "AI reading…")
-						}
-						aiBtn := iconLabelBtn("ct-ai", iconSparkles, lbl, false, a.tr("Leere Felder aus den Signaturen der letzten Mails dieser Person ergänzen (verschlüsselte Mails werden nicht gelesen). Danach prüfen und speichern.", "Fill empty fields from the signatures of this person's latest mails (encrypted mails are not read). Then check and save."))
-						if aiBusy {
-							aiBtn.Disabled(true)
-						}
-						aiBtn.OnClick(func() {
-							if !aiBusy {
-								a.enrichContactWithAI(context.Background())
-							}
-						})
-					}
-					if !ct.editingNew && ct.selectedID != "" {
-						armed := ct.delArmID == ct.selectedID && time.Since(ct.delArmAt) < 5*time.Second
-						if armed {
-							btn := ui.Button(a.tr("Wirklich löschen?", "Confirm delete?")).Key("ct-del-confirm").Style(s.Padding(4, 9), s.Background(withAlpha(s.Palette.
-								Danger, 0.18)), s.BorderWidth(1), s.BorderColor(s.Palette.
-								Danger))
-							btn.OnClick(func() {
-								ct.delArmID = ""
-								a.deleteSelectedContact(context.Background())
-								a.notifyUI()
+						if ct.editingNew && seed == "" {
+							ui.Box().Style(s.Width(44), s.Height(44), s.Radius(22), s.Background(withAlpha(s.Palette.Accent, 0.14)), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
+								ui.Icon(iconUserPlus).Style(s.Width(20), s.Height(20), s.TextColor(s.Palette.Accent))
 							})
 						} else {
-							iconBtn("ct-del", iconTrash, a.tr("Kontakt löschen", "Delete contact"), s.Palette.Danger, false).OnClick(func() {
-								ct.delArmID = ct.selectedID
-								ct.delArmAt = clockNow()
-								a.notifyUI()
+							a.renderSenderAvatar(seed, 44)
+						}
+						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+							eyebrow := a.tr("Kontakt bearbeiten", "Edit Contact")
+							if ct.editingNew {
+								eyebrow = a.tr("Neuer Kontakt", "New Contact")
+							}
+							if eyebrow != heading {
+								ui.Text(eyebrow).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(s.Palette.Accent), s.SingleLine(true))
+							}
+							ui.Text(heading).Style(s.FontSize(17), s.FontWeight(s.Bold), s.SingleLine(true))
+							if heroSub != "" {
+								ui.Text(heroSub).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+							}
+						})
+					})
+					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+						if strings.TrimSpace(k.email) != "" {
+							iconLabelBtn("ct-mail", iconMail, a.tr("E-Mail schreiben", "Write Email"), false, a.tr("Neue E-Mail an diesen Kontakt verfassen", "Compose a new email to this contact")).OnClick(func() {
+								target := formatEmailAddress(ct.editDisplay, ct.editEmail)
+								a.OpenComposeTo(target)
 							})
 						}
-					}
+						if !ct.editingNew && ct.selectedID != "" && strings.TrimSpace(k.email+k.email2) != "" {
+							aiBusy := ct.aiBusyID == ct.selectedID
+							lbl := a.tr("Mit KI vervollständigen", "Complete with AI")
+							if aiBusy {
+								lbl = a.tr("KI liest…", "AI reading…")
+							}
+							aiBtn := iconLabelBtn("ct-ai", iconSparkles, lbl, false, a.tr("Leere Felder aus den Signaturen der letzten Mails dieser Person ergänzen (verschlüsselte Mails werden nicht gelesen). Danach prüfen und speichern.", "Fill empty fields from the signatures of this person's latest mails (encrypted mails are not read). Then check and save."))
+							if aiBusy {
+								aiBtn.Disabled(true)
+							}
+							aiBtn.OnClick(func() {
+								if !aiBusy {
+									a.enrichContactWithAI(context.Background())
+								}
+							})
+						}
+						if !ct.editingNew && ct.selectedID != "" {
+							armed := ct.delArmID == ct.selectedID && time.Since(ct.delArmAt) < 5*time.Second
+							if armed {
+								btn := ui.Button(a.tr("Wirklich löschen?", "Confirm delete?")).Key("ct-del-confirm").Style(s.Padding(4, 9), s.Background(withAlpha(s.Palette.
+									Danger, 0.18)), s.BorderWidth(1), s.BorderColor(s.Palette.
+									Danger))
+								btn.OnClick(func() {
+									ct.delArmID = ""
+									a.deleteSelectedContact(context.Background())
+									a.notifyUI()
+								})
+							} else {
+								iconBtn("ct-del", iconTrash, a.tr("Kontakt löschen", "Delete contact"), s.Palette.Danger, false).OnClick(func() {
+									ct.delArmID = ct.selectedID
+									ct.delArmAt = clockNow()
+									a.notifyUI()
+								})
+							}
+						}
+					})
 				})
 			})
 			ui.Divider()

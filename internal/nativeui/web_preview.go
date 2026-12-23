@@ -724,24 +724,21 @@ func (a *App) renderWebPreviewPane() {
 		// Mini browser chrome bar
 		ui.Row().Style(style.Width(style.Fill), style.Padding(6, 10), style.Gap(6), style.Align(style.Center), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 			if p.host != nil {
-				// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
-				backBtn := iconBtn("", iconChevronLt, a.tr("Zurück", "Back"), style.Color{}, false)
+				backBtn := iconBtn("wp-back", iconChevronLt, a.tr("Zurück", "Back"), style.Color{}, false)
 				if !p.host.CanGoBack() {
 					backBtn.Disabled(true)
 				}
 				backBtn.OnClick(func() {
 					p.host.GoBack()
 				})
-				// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
-				fwdBtn := iconBtn("", iconChevronRt, a.tr("Vorwärts", "Forward"), style.Color{}, false)
+				fwdBtn := iconBtn("wp-fwd", iconChevronRt, a.tr("Vorwärts", "Forward"), style.Color{}, false)
 				if !p.host.CanGoForward() {
 					fwdBtn.Disabled(true)
 				}
 				fwdBtn.OnClick(func() {
 					p.host.GoForward()
 				})
-				// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
-				iconBtn("", iconRefresh, a.tr("Neu laden", "Reload"), style.Color{}, false).OnClick(func() {
+				iconBtn("wp-reload", iconRefresh, a.tr("Neu laden", "Reload"), style.Color{}, false).OnClick(func() {
 					p.host.Reload()
 				})
 			}
@@ -755,7 +752,6 @@ func (a *App) renderWebPreviewPane() {
 				}
 			})
 
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if p.loading {
 				ui.Spinner()
 			}
@@ -771,27 +767,23 @@ func (a *App) renderWebPreviewPane() {
 				defer a.notifyUI()
 				a.TogglePreviewLayout()
 			})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if p.activeURL != "" {
 				ui.Button(a.tr("Browser ↗", "Browser ↗")).Key("wp-ext").Style(style.Padding(3, 8)).OnClick(func() {
 					_ = openExternalURL(p.activeURL)
 				})
 			}
-			// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
-			iconBtn("", iconSettings, a.tr("Auto-Link-Regeln konfigurieren", "Configure Auto-Link rules"), style.Color{}, false).OnClick(func() {
+			iconBtn("wp-settings", iconSettings, a.tr("Auto-Link-Regeln konfigurieren", "Configure Auto-Link rules"), style.Color{}, false).OnClick(func() {
 				defer a.notifyUI()
 				a.OpenSettings()
 			})
-			// TODO(mygo 1.0): this handler changes p.open, p.autoOpened, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-			// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
-			iconBtn("", iconX, a.tr("Web-Vorschau schließen", "Close web preview"), style.Palette.TextMuted, false).OnClick(func() {
+			iconBtn("wp-close", iconX, a.tr("Web-Vorschau schließen", "Close web preview"), style.Palette.TextMuted, false).OnClick(func() {
+				defer a.notifyUI()
 				p.open = false
 				p.autoOpened = false
 			})
 		})
 
 		// Quick link switcher strip when the open email contains links to choose from
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(p.links) > 1 || (len(p.links) == 1 && p.activeURL == "") {
 			ui.Row().Key("wp-links").Style(style.Width(style.Fill), style.Padding(5, 10), style.Gap(5), style.Wrap(true), style.Align(style.Center), style.Background(style.Palette.Background), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 				ui.Text(a.tr("Links:", "Links:")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
@@ -813,7 +805,6 @@ func (a *App) renderWebPreviewPane() {
 			})
 		}
 
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.loadErr != "" {
 			ui.Row().Style(style.Width(style.Fill), style.Padding(6, 10), style.Background(withAlpha(style.Palette.Danger, 0.12)), style.BorderColor(withAlpha(style.Palette.Danger, 0.35)), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 				ui.Text(p.loadErr).Style(style.FontSize(11.5), style.TextColor(style.Palette.Danger), style.Grow(1))
@@ -821,7 +812,6 @@ func (a *App) renderWebPreviewPane() {
 		}
 
 		// Embedded native WebView (or graceful fallback when no URL / headless mode)
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.activeURL == "" {
 			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(20), style.Gap(8)).Children(func() {
 				if len(p.links) > 0 {

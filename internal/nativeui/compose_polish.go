@@ -918,8 +918,7 @@ func (a *App) renderUndoSendBar() {
 		return
 	}
 
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	for i, ps := range a.pendingSends {
+	for _, ps := range a.pendingSends {
 		if ps == nil {
 			continue
 		}
@@ -929,7 +928,7 @@ func (a *App) renderUndoSendBar() {
 			subj = a.tr("(Kein Betreff)", "(No Subject)")
 		}
 		tickSig := a.intSig(&a.undoSendTick)
-		ui.Row().Key(fmt.Sprintf("undo-send-bar-%d-%s", i, psCopy.Nonce)).Style(style.Width(style.Fill), style.Padding(7, 12), style.Gap(8), style.Align(style.Center), style.Background(withAlpha(style.Palette.
+		ui.Row().Key("undo-send-bar-"+psCopy.Nonce).Style(style.Width(style.Fill), style.Padding(7, 12), style.Gap(8), style.Align(style.Center), style.Background(withAlpha(style.Palette.
 			Accent, 0.14)), style.BorderColor(withAlpha(style.Palette.
 			Accent, 0.55)), style.NoShrink(true), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 			ui.Icon(iconSend).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.Accent), style.NoShrink(true))
