@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.10.31 (2026-12-23)
+
+### mygo 1.0.0-beta.15 & dependencies
+- **mygo `v1.0.0-beta.15`** (Gboard suggestion fix on Android, Windows touch, Wayland touchpad scrolling, faster Markdown); the mail-body link handler follows the new `OnLink` contract (`#anchors` scroll, every other link is handled by MailCove and unsafe schemes are dropped).
+- **Security updates:** `golang.org/x/net` 0.65 (IDNA CPU exhaustion, GO-2026-7051), OpenTelemetry 1.48 (GO-2026-6974), Ollama client 0.40.25.
+
+### mygo 1.0 migration completed
+- All 264 `TODO(mygo 1.0)` migration markers resolved. 18 real stale-UI bugs fixed, among them: desktop calendar search not updating while typing, accounts dialog *Close* and Thunderbird *Rescan*/*Import* not reacting, frozen LAN-QR countdown, web-preview and AI-summary close buttons, activity filter chips, contacts *.vcf* bar / duplicates view / header while typing, assistant model hints, inspector *Add Event* losing attendees. The server-search bar now follows the submitted search.
+
+### Security
+- **CalDAV/CardDAV credentials can no longer leave the configured collection:** item URLs derived from invite UIDs or server hrefs must stay under the collection (same scheme/host/port, no `..`), creates use `If-None-Match: *`, discovery children must stay under the home set.
+- **Signed mail shows exactly what was verified:** one shared `multipart/signed` splitter for S/MIME and OpenPGP that must agree with the renderer; valid badges only cover the signed part (incl. decrypted sign-then-encrypt mail and invite cards). An empty or unparseable `From` is now a signer mismatch.
+- **Read-only mode** now also blocks invite replies (RSVP), invite/ICS imports into remote calendars, folder create/rename/delete, empty trash/spam, mark-as-spam and CardDAV contact changes in the engine; saving or editing an account no longer switches read-only off (only adding the first account does). RSVP buttons are replaced by a hint in read-only mode.
+- Folder operations with an unknown account ID fail instead of falling back to the first account.
+- Decrypted attachments can no longer be put into an unencrypted mail or draft (engine guard).
+- LAN QR transfer never points an existing local API key at an imported endpoint.
+- Automatic web preview only loads for senders authenticated by a trusted signature or DMARC/aligned DKIM.
+
+### AI privacy
+- Consent is checked against the endpoint actually called (remote Ollama/OpenAI-compatible hosts need consent); quick-rule *Refine with AI* uses the consented backend.
+- CLI backends (claude-cli, agy, opencode) get an environment allow-list without provider API keys.
+- Triage keeps one card per mail (not per conversation); auto actions skip mails starred during the run; prompt fences are escaped case/whitespace-insensitively; links in AI answers go through MailCove's safe link handler.
+
+### UX
+- Confirmations naming what is lost for deleting own S/MIME/PGP keys, discarding outbox mail, removing iCal feeds / CalDAV / CardDAV accounts / filter rules, and *Mark all read* on whole folders (hidden on phone when nothing is unread). Real errors instead of "removed".
+- Unsaved-changes guard for contacts (desktop and phone back gesture); 44pt touch targets for contacts, event details, move picker, outbox, series delete and all labelled buttons on phone; localized contact errors; quick-connect reports a failed first sync; shortcuts stay off behind all dialogs; the minute ticker no longer redraws the whole UI.
+
+### Engine performance & reliability
+- Folder pages use a `(folder_id, date)` index (synthetic 100k mailbox: 47 ms → 0.75 ms per page); message list pages no longer recount unread mail per folder.
+- Calendar views load only the visible window (without raw ICS); flag changes are single targeted UPDATEs, batches in one transaction; the outbox loop reads metadata only.
+- Offline CardDAV contact edits are retried instead of being deleted by the next sync; a running CalDAV sync no longer overwrites a concurrent edit.
+- Android new-mail notifications survive a UIDVALIDITY reset; an SMTP connection drop during upload is retried instead of "outcome unknown"; the FTS migration runs in batches; archive deletes verify the Message-ID.
+
+### Code
+- The six largest files (`state.go`, `direct_ui.go`, `views.go`, `rpc.go`, `store.go`, `engine.go`, up to 5,400 lines) are split into topic files (pure moves, verified declaration-by-declaration); dead code removed (staticcheck U1000 clean).
+- `release.sh` checks all six version files, is safe to re-run and gates on `go vet` + `go test -race`.
+
 ## 0.10.30 (2026-12-22)
 
 ### Fixes
