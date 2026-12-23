@@ -183,7 +183,6 @@ func (a *App) renderAttendees(key string, atts []backend.EventAttendee, ownStatu
 			ui.Row().Key(fmt.Sprintf("%s-%d", key, i)).Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
 				if showStatus {
 					icon, col, label := a.attendeeStatusLook(t, st)
-					// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Icon(icon).Style(style.Width(12), style.Height(12), style.TextColor(col), style.NoShrink(true)).Tooltip(label)
 				} else {
 					ui.Icon(iconUser).Style(style.Width(12), style.Height(12), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
@@ -191,7 +190,6 @@ func (a *App) renderAttendees(key string, atts []backend.EventAttendee, ownStatu
 				ui.Text(at.Display()).Style(style.FontSize(11.5), style.TextColor(style.Palette.Text), style.Grow(1), style.MinWidth(0)).Selectable()
 			})
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(shown) < len(atts) {
 			ui.Button(a.trf("+%d weitere", "+%d more", len(atts)-len(shown))).Key(key + "-more").Style(style.Padding(2, 8)).OnClick(func() {
 				defer a.notifyUI()
@@ -362,7 +360,6 @@ func (a *App) renderICSNoticeBanner(inv *backend.CalendarEvent) {
 	ui.Row().Key("ics-notice").Style(style.Width(style.Fill), style.Padding(10, 12), style.Radius(8), style.Background(withAlpha(tint, 0.10)), style.BorderWidth(1), style.BorderColor(withAlpha(tint, 0.45)), style.Gap(10), style.Align(style.Center)).Children(func() {
 		ui.Icon(icon).Style(style.Width(18), style.Height(18), style.TextColor(tint), style.NoShrink(true))
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if title != "" {
 				ui.Text(title).Style(style.FontSize(12.5), style.FontWeight(style.Bold)).Selectable()
 			}

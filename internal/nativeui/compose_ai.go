@@ -415,13 +415,11 @@ func (a *App) renderComposeAIAssist() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.Icon(iconSparkles).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.Accent), s.NoShrink(true))
 			ui.Text(a.tr("KI-Hilfe beim Schreiben", "AI Writing Assistant")).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-			// TODO(mygo 1.0): this handler changes a.composeAIOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			ui.Button("✕").Key("cmp-ai-close").Style(s.Padding(2, 6)).OnClick(func() {
 				a.composeAIOpen = false
 				a.notifyUI()
 			})
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if modelHint != "" || (a.composeAIUndoReady && !a.composeAILoading) {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				if modelHint != "" {
@@ -529,7 +527,6 @@ func (a *App) renderComposeAIPanel() {
 				}
 			},
 			"", func() { a.composeAIOpen = false })
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.copilotModelOpen {
 			ui.Column().Key("cmp-ai-settings").Style(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8), s.Background(s.Palette.Background), s.BorderColor(s.Palette.
 				Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
@@ -588,7 +585,6 @@ func (a *App) renderComposeAIPanel() {
 
 // renderComposeAIOutput shows progress, errors, review notes and the suggested text.
 func (a *App) renderComposeAIOutput() {
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.composeAILoading {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Padding(4, 0)).Children(func() {
 			ui.Spinner()
@@ -596,12 +592,10 @@ func (a *App) renderComposeAIOutput() {
 		})
 	}
 
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.composeAIError != "" {
 		ui.Text(a.composeAIError).Style(s.FontSize(11.5), s.TextColor(s.Palette.Danger))
 	}
 
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(a.composeAIReview) > 0 {
 		ui.Column().Key("cmp-ai-review-box").Style(s.Width(s.Fill), s.Padding(6, 8), s.Radius(6), s.Background(withAlpha(s.Palette.
 			Warning, 0.12)), s.BorderWidth(1), s.BorderColor(withAlpha(s.Palette.
@@ -613,7 +607,6 @@ func (a *App) renderComposeAIOutput() {
 		})
 	}
 
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.composeAIResult != "" {
 		ui.Column().Key("cmp-ai-preview").Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(6), s.Background(s.Palette.
 			Background), s.BorderWidth(1), s.BorderColor(s.Palette.
@@ -634,7 +627,6 @@ func (a *App) renderComposeAIOutput() {
 					a.applyComposeAIResult(false)
 				})
 				ui.Spacer()
-				// TODO(mygo 1.0): this handler changes a.composeAIResult, a.composeAISubject, a.composeAIReview, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				ui.Button(a.tr("Verwerfen", "Dismiss")).Key("cmp-ai-discard").OnClick(func() {
 					a.composeAIResult = ""
 					a.composeAISubject = ""

@@ -114,7 +114,6 @@ func (a *App) renderSenderAvatar(from string, size float32) {
 	if fontSize < 10 {
 		fontSize = 10
 	}
-	// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Box().Style(s.Width(size), s.Height(size), s.Radius(size/2), s.Background(bg), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
 		ui.Text(initials).Style(s.FontSize(fontSize), s.FontWeight(s.Bold), s.TextColor(s.RGB(255, 255, 255)), s.SingleLine(true))
 	})
@@ -307,7 +306,6 @@ func (a *App) renderSnoozeMenuContent(msgID string, snoozedUntil int64, closeFn 
 func (a *App) renderSnoozeMenuForIDs(ids []string, anySnoozed bool, closeFn func()) {
 	ui.Column().Style(s.MinWidth(220), s.Padding(8), s.Gap(4), s.Background(s.Palette.Surface), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
 		ui.Text(a.tr("Später erinnern", "Snooze until")).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.Padding(2, 6))
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, p := range nextSnoozePresets(clockNow(), a.uiLang()) {
 			pr := p
 			ui.Button(pr.Label).Key("snz-p-"+pr.ID).Style(s.Width(s.Fill), s.Padding(4, 8)).OnClick(func() {
@@ -767,8 +765,6 @@ func (a *App) OpenSubscriptionsModal(ctx context.Context) {
 func (a *App) renderSubscriptionsModal() {
 	phone := a.isPhone()
 	a.modal(&a.subs.open, func() {
-		// TODO(mygo 1.0): .Width(a.modalW(660)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .MaxHeight(a.modalH(560)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Key("subs-modal").Style(s.Width(a.modalW(660)), s.MaxHeight(a.modalH(560)), s.Padding(18), s.Radius(12), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(10)).Children(func() {
 			a.modalHeader("subs-close", iconMailOpen,
 				a.tr("Abos & Newsletter aufräumen", "Subscriptions & Newsletter Cleanup"),
@@ -790,7 +786,6 @@ func (a *App) renderSubscriptionsModal() {
 				})
 			ui.Divider()
 
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.subs.loading {
 				ui.Row().Style(s.Width(s.Fill), s.Padding(24), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
 					ui.Spinner()
@@ -798,12 +793,10 @@ func (a *App) renderSubscriptionsModal() {
 				})
 				return
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.subs.err != "" {
 				ui.Text(a.subs.err).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
 				return
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(a.subs.items) == 0 {
 				ui.Column().Style(s.Width(s.Fill), s.Padding(24), s.Align(s.Center), s.Justify(s.Center), s.Gap(6)).Children(func() {
 					ui.Text(a.tr("Keine offenen Newsletter-Abos gefunden", "No active newsletter subscriptions found")).Style(s.FontSize(13), s.FontWeight(s.Bold))
@@ -814,7 +807,6 @@ func (a *App) renderSubscriptionsModal() {
 
 			ui.ScrollView().Key("subs-scroll").TrackScroll(a.scrollState("subs-scroll")).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(120)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
-					// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					for _, sub := range a.subs.items {
 						item := sub
 						name := strings.TrimSpace(item.SenderName)

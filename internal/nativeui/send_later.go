@@ -101,7 +101,6 @@ func (a *App) renderSendLaterModal() {
 	}
 
 	a.modal(&a.sendLater.open, func() {
-		// TODO(mygo 1.0): .Width(a.modalW(380)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(s.Width(a.modalW(380)), s.Padding(16), s.Radius(12), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(12)).Children(func() {
 			ui.Text(a.tr("Später senden", "Send later")).Style(s.FontSize(15), s.FontWeight(s.Bold))
 			ui.Row().Key("sl-when").Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {

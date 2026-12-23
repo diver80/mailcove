@@ -358,7 +358,6 @@ func humanBytes(n int64) string {
 func (a *App) renderArchiveModal() {
 	ar := &a.arch
 	a.modal(&ar.open, func() {
-		// TODO(mygo 1.0): .Width(a.modalW(600)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(s.Width(a.modalW(600)), s.Padding(18), s.Radius(12), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(10)).Children(func() {
 			a.modalHeader("ar-x", iconArchive, a.tr("Archiv & Aufräumen", "Archive & Cleanup"), "", nil, func() {
 				ar.open = false
@@ -372,7 +371,6 @@ func (a *App) renderArchiveModal() {
 			}
 			ui.Text(stats).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(ar.accountLabels) == 0 {
 				ui.Text(a.tr("Kein Konto eingerichtet. Füge zuerst unter „Einstellungen → Konten“ ein IMAP-Konto hinzu.",
 					"No account configured. Add an IMAP account under “Settings → Accounts” first.")).Style(s.FontSize(12), s.TextColor(s.Palette.Warning))
@@ -423,12 +421,10 @@ func (a *App) renderArchiveModal() {
 			if curMode == jobs.ModeExportAndDelete {
 				a.checkbox(&ar.skipTrash, a.tr("Endgültig löschen statt in den Papierkorb", "Delete for good instead of moving to the trash")).Key("ar-skiptrash")
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if curMode == jobs.ModeExportAndDelete && a.readOnly {
 				ui.Text(a.tr("Read-Only ist aktiv: Nur Simulieren und Backup sind möglich.", "Read-only is on: only simulate and backup are possible.")).Style(s.FontSize(11.5), s.TextColor(s.Palette.Warning))
 			}
 
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if p := ar.preview; p != nil {
 				line := a.trf("%d Mails (%s) in %d Ordnern", "%d emails (%s) in %d folders", p.TotalCount, humanBytes(p.TotalBytes), p.ScannedFolders)
 				if p.Truncated {
@@ -441,14 +437,12 @@ func (a *App) renderArchiveModal() {
 					}
 				})
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if ar.running {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 					ui.Spinner()
 					ui.Text(a.trf("Läuft: %d von %d", "Running: %d of %d", ar.done, ar.total)).Style(s.FontSize(12))
 				})
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if rep := ar.report; rep != nil {
 				ui.Text(a.archiveReportText(*rep)).Style(s.FontSize(12.5), s.TextColor(s.Palette.Success))
 				for i, f := range rep.Failed {
@@ -458,7 +452,6 @@ func (a *App) renderArchiveModal() {
 					ui.Text(truncateRunes(f.Subject, 50)+": "+f.Error).Key(fmt.Sprintf("ar-f-%d", i)).Style(s.FontSize(11.5), s.TextColor(s.Palette.Danger))
 				}
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if ar.err != "" {
 				ui.Text(ar.err).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
 			}

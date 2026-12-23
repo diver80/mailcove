@@ -210,7 +210,6 @@ func (a *App) renderMailMarkdownBlock(d *parser.Document, i int) bool {
 	}
 
 	ui.Row().Style(style.Wrap(true), style.Gap(7), style.AlignSelf(style.Stretch)).Children(func() {
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for k := 0; k < len(in); k = in[k].Next {
 			n := &in[k]
 			if n.Kind != parser.Image {

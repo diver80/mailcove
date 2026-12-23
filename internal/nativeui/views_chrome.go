@@ -23,7 +23,6 @@ func (a *App) renderToolbar() {
 		// Context-aware search in the middle: the calendar's in Calendar, the mail search
 		// (all mailboxes) everywhere else.
 		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.navID == "calendar" {
 				a.searchBox(&a.calSearchQuery, func() *ui.TextInputElement {
 					sf := a.searchField(&a.calSearchQuery, func(v string) {
@@ -392,7 +391,6 @@ func (a *App) renderFooter() {
 			statusDot(dot, 7)
 			ui.Text(label).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if acc, msg := a.firstSyncError(); acc != "" {
 			metaSep()
 			b := ui.Button("").Key("ft-sync-error").Style(s.Padding(1, 6)).Tooltip(msg).Label(msg)
@@ -407,7 +405,6 @@ func (a *App) renderFooter() {
 		if a.readOnly {
 			pillBadge(a.tr("Nur lesen", "Read-only"), withAlpha(s.Palette.Warning, 0.20), s.Palette.Warning)
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if checked > 0 {
 			metaSep()
 			ui.Text(a.trf("%d markiert", "%d selected", checked)).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent), s.SingleLine(true), s.NoShrink(true))

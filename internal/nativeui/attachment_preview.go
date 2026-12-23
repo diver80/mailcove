@@ -261,8 +261,6 @@ func (a *App) renderAttachmentPreviewModal() {
 	}
 
 	a.modal(&p.open, func() {
-		// TODO(mygo 1.0): .Width(a.modalW(720)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .MaxHeight(a.modalH(720)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(style.Width(a.modalW(720)), style.MaxHeight(a.modalH(720)), style.Padding(18), style.Radius(12), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(10)).Children(func() {
 			title := p.filename
 			if title == "" {
@@ -306,7 +304,6 @@ func (a *App) renderAttachmentPreviewModal() {
 				p.resetMedia()
 			})
 
-			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch {
 			case p.loading:
 				ui.Column().Style(style.Width(style.Fill), style.Height(220), style.Align(style.Center), style.Justify(style.Center), style.Gap(8)).Children(func() {

@@ -1183,13 +1183,19 @@ func (a *App) bodyMarkdownOpts() *markdown.Options {
 		a.widgets.mdBody.LoadImage = a.loadMailImage
 		a.widgets.mdBody.Block = a.renderMailMarkdownBlock
 		a.widgets.mdBody.LinkMenu = a.buildMarkdownLinkMenu
-		a.widgets.mdBody.OnLink = func(u string) {
+		// OnLink reports whether it handled the link. Only in-document #anchors fall back to
+		// mygo's own scrolling; every other link (including unsafe schemes, which are dropped)
+		// is handled here so mygo never opens it on its own.
+		a.widgets.mdBody.OnLink = func(u string) bool {
 			u = strings.TrimSpace(u)
+			if strings.HasPrefix(u, "#") {
+				return false
+			}
 			if len(u) >= 7 && strings.EqualFold(u[:7], "mailto:") {
 				a.emitUpdate(func() {
 					a.OpenComposeFromMailto(u)
 				})
-				return
+				return true
 			}
 			if isSafeWebURL(u) {
 				go func(target string) {
@@ -1200,6 +1206,7 @@ func (a *App) bodyMarkdownOpts() *markdown.Options {
 					}
 				}(u)
 			}
+			return true
 		}
 	}
 	// The body stays selectable on phones too: with mygo 1.0 finger taps still reach links, and a
@@ -1292,7 +1299,6 @@ func (a *App) renderMailBody(msg *backend.MessageDetail) {
 	// the text or source view.
 	if imagesRow || a.readerMode() != 0 {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6), style.Wrap(true)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if body.BlockedImages > 0 && !plain && !a.readerSource {
 				ui.Icon(iconImageOff).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.TextMuted))
 				ui.Text(blockedImagesLabel(a, body.BlockedImages)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted)).
@@ -1570,7 +1576,6 @@ func (a *App) renderMailSource(msg *backend.MessageDetail) {
 			})
 		})
 
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.readerSourceBusy {
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Padding(8, 0)).Children(func() {
 				ui.Spinner()
@@ -1578,7 +1583,6 @@ func (a *App) renderMailSource(msg *backend.MessageDetail) {
 			})
 			return
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.readerSourceErr != "" {
 			ui.Row().Style(style.Width(style.Fill), style.Padding(8, 10), style.Radius(6), style.Background(withAlpha(style.Palette.Danger, 0.12)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Danger, 0.35))).Children(func() {
 				ui.Text(a.tr("Quelltext konnte nicht geladen werden: ", "Could not load raw source: ")+a.readerSourceErr).Style(style.FontSize(12), style.TextColor(style.Palette.Danger), style.Grow(1))

@@ -282,8 +282,6 @@ func (a *App) renderMovePicker() {
 		src := a.moveSourceFolderID()
 		filterSig := a.strSig(&a.moveFilter)
 		cursorSig := a.intSig(&a.moveCursor)
-		// TODO(mygo 1.0): .Width(a.modalW(440)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .MaxHeight(a.modalH(560)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(s.Width(a.modalW(440)), s.MaxHeight(a.modalH(560)), s.Padding(16), s.Radius(12), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(10)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 				ui.Icon(iconFolderInput).Style(s.Width(16), s.Height(16), s.TextColor(s.Palette.Accent))

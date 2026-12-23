@@ -73,7 +73,6 @@ func (a *App) renderCalendarSidebar() {
 		}
 	}
 
-	// TODO(mygo 1.0): .Width(a.sidebarWidth()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Key("cal-sidebar").Style(s.Width(a.sidebarWidth()), s.Height(s.Fill), s.Background(s.Palette.Surface), s.NoShrink(true)).Children(func() {
 		// Mini-month calendar
 		ui.Column().Key("cal-mini").Style(s.Width(s.Fill), s.Padding(12, 12, 10, 12), s.Gap(6)).Children(func() {
@@ -102,7 +101,6 @@ func (a *App) renderCalendarSidebar() {
 			})
 
 			ui.Row().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for _, wd := range weekdays {
 					ui.Box().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 						ui.Text(wd).Style(s.FontSize(10), s.TextColor(withAlpha(s.Palette.TextMuted, 0.78)), s.SingleLine(true))
@@ -155,7 +153,6 @@ func (a *App) renderCalendarSidebar() {
 								}
 							})
 						})
-						// TODO(mygo 1.0): this handler changes a.calCursor, a.calDayScrolledKey, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 						btn.OnClick(func() {
 							a.calCursor = day
 							a.calMiniCursor = time.Date(day.Year(), day.Month(), 1, 12, 0, 0, 0, loc)
@@ -175,7 +172,6 @@ func (a *App) renderCalendarSidebar() {
 				vis, total := a.visibleCalendarCount()
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
 					ui.Text(a.tr("Kalender", "Calendars")).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.Grow(1))
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if total > 1 {
 						if vis < total {
 							ui.Button(a.tr("Alle", "All")).Key("cal-sb-all").Style(s.Padding(1, 6), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.Accent)).OnClick(func() {
@@ -191,7 +187,6 @@ func (a *App) renderCalendarSidebar() {
 					}
 				})
 
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if len(a.calendars) == 0 {
 					ui.Text(a.tr("Keine Kalender geladen.", "No calendars loaded.")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 				} else {
@@ -266,12 +261,10 @@ func (a *App) renderCalendarSidebar() {
 			})
 		})
 
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.isDirectMode() {
 			ui.Divider()
 			ui.Row().Style(s.Width(s.Fill), s.Padding(8, 12)).Children(func() {
-				// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
-				iconLabelBtn("", iconCalPlus, a.tr("Kalender verwalten", "Manage Calendars"), false, a.tr("Google Kalender, CalDAV & iCal-Abos verwalten", "Manage Google Calendar, CalDAV & iCal feeds")).Style(s.Width(s.Fill)).OnClick(func() {
+				iconLabelBtn("cal-sb-manage", iconCalPlus, a.tr("Kalender verwalten", "Manage Calendars"), false, a.tr("Google Kalender, CalDAV & iCal-Abos verwalten", "Manage Google Calendar, CalDAV & iCal feeds")).Style(s.Width(s.Fill)).OnClick(func() {
 					defer a.notifyUI()
 					a.OpenDirectModal(1)
 				})
@@ -372,7 +365,6 @@ func (a *App) renderLiveMeetingPill() {
 		info.OnClick(func() {
 			a.OpenEventDetails(ev)
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if joinURL != "" {
 			btnLbl := a.tr("Beitreten", "Join")
 			ui.Button(btnLbl).Key("tb-live-join").Style(s.Padding(2, 8), s.Radius(6), s.Background(s.Palette.
@@ -408,7 +400,6 @@ func (a *App) renderPhoneLiveMeetingBar() {
 		info.OnClick(func() {
 			a.OpenEventDetails(ev)
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if joinURL != "" {
 			ui.Button(a.tr("Beitreten", "Join")).Key("ph-live-join").Style(s.MinHeight(40), s.Padding(8, 14), s.Radius(8), s.Background(s.Palette.
 				Accent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.

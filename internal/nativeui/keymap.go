@@ -712,7 +712,6 @@ func (a *App) renderShortcutHelp() {
 			"Einzeltasten wirken nur, wenn kein Eingabefeld aktiv ist. Die wichtigsten zeigt „? Kürzel“ in der Fußleiste (h).",
 			"Single keys only act while no text field has focus. The footer's “? Shortcuts” button (h) lists the most used ones.",
 		)).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, row := range a.shortcutHelpRows() {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
 				ui.Row().Style(s.Width(110), s.NoShrink(true)).Children(func() {

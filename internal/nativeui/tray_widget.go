@@ -71,12 +71,10 @@ func (a *App) RenderStatusWidget() {
 				if a.readOnly {
 					pillBadge(a.tr("Nur lesen", "Read-Only"), withAlpha(s.Palette.Warning, 0.2), s.Palette.Warning)
 				}
-				// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
-				iconBtn("", iconRefresh, a.tr("Aktualisieren", "Refresh"), s.Color{}, false).OnClick(func() {
+				iconBtn("tw-refresh", iconRefresh, a.tr("Aktualisieren", "Refresh"), s.Color{}, false).OnClick(func() {
 					a.RefreshAll(context.Background())
 				})
-				// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
-				iconLabelBtn("", iconExternal, a.tr("Öffnen", "Open"), true, a.tr("MailCove öffnen", "Open MailCove")).OnClick(func() {
+				iconLabelBtn("tw-open", iconExternal, a.tr("Öffnen", "Open"), true, a.tr("MailCove öffnen", "Open MailCove")).OnClick(func() {
 					openMainAt(a.navID)
 				})
 			})
@@ -109,7 +107,6 @@ func (a *App) RenderStatusWidget() {
 								openMainAt("calendar")
 							})
 						})
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						if len(today) == 0 {
 							ui.Text(a.tr("Keine anstehenden Termine heute.", "No upcoming events today.")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 						} else {
@@ -132,7 +129,6 @@ func (a *App) RenderStatusWidget() {
 								openMainAt("focus")
 							})
 						})
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						if len(a.messages) == 0 {
 							msg := a.tr("Keine ungelesenen Mails geladen.", "No unread emails loaded.")
 							if !a.engineReady {
@@ -173,7 +169,6 @@ func (a *App) RenderStatusWidget() {
 							ui.Text(a.tr("Desktop-Meldungen", "Desktop Alerts")).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.Grow(1))
 							a.switchToggle(&a.notifyEnabled, "", func(bool) { a.persistLayoutPrefs() }).Key("tw-notify")
 						})
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						if len(a.recentAlerts) == 0 {
 							ui.Text(a.tr("Noch keine neuen Benachrichtigungen.", "No recent notifications yet.")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 						} else {
@@ -198,16 +193,14 @@ func (a *App) RenderStatusWidget() {
 
 			// Footer Quick Actions
 			ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-				// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
-				iconLabelBtn("", iconSparkles, a.tr("Tages-Briefing (KI)", "Daily Briefing (AI)"), true, a.tr("Tages-Briefing starten", "Start daily briefing")).Style(s.Grow(1), s.Justify(s.Center)).OnClick(func() {
+				iconLabelBtn("tw-briefing", iconSparkles, a.tr("Tages-Briefing (KI)", "Daily Briefing (AI)"), true, a.tr("Tages-Briefing starten", "Start daily briefing")).Style(s.Grow(1), s.Justify(s.Center)).OnClick(func() {
 					if a.onHideFly != nil {
 						a.onHideFly()
 					}
 					a.OpenDayBriefing(context.Background())
 				})
 				if !a.readOnly {
-					// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
-					iconBtn("", iconCompose, a.tr("Neue E-Mail verfassen", "Compose new email"), s.Color{}, false).OnClick(func() {
+					iconBtn("tw-compose", iconCompose, a.tr("Neue E-Mail verfassen", "Compose new email"), s.Color{}, false).OnClick(func() {
 						if a.onHideFly != nil {
 							a.onHideFly()
 						}

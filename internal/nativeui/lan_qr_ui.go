@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -103,6 +104,51 @@ func (a *App) startLANQRSession() {
 	a.settings.lanMsg = a.tr("Einmaliger LAN-Transfer aktiv (3 Min., AES-256-GCM verschlüsselt). Scanne den QR-Code auf dem Zielgerät im selben WLAN.",
 		"One-shot LAN transfer active (3 min, AES-256-GCM encrypted). Scan QR code on target device in the same Wi-Fi.")
 	a.settings.lanErr = false
+	a.lanQRTick(sess)
+	a.watchLANQRSession(sess)
+}
+
+// watchLANQRSession ticks once a second while sess is the active transfer: the countdown
+// follows its signal, and the section is rebuilt once when the other device fetched the
+// bundle or the session expired (neither bumps the revision by itself).
+func (a *App) watchLANQRSession(sess *lansync.Session) {
+	a.goSafe("lanQRTick", func() {
+		var done atomic.Bool
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for range ticker.C {
+			if done.Load() || clockNow().After(sess.ExpiresAt.Add(10*time.Second)) {
+				return
+			}
+			a.postUI(func() {
+				if !a.lanQRTick(sess) {
+					done.Store(true)
+				}
+			})
+		}
+	})
+}
+
+// lanQRTick updates the countdown of sess (UI thread) and reports whether it should keep
+// ticking. A completed session swaps the section back to the start button; an expired one
+// (its server is closed by then) is stopped.
+func (a *App) lanQRTick(sess *lansync.Session) bool {
+	if sess == nil || a.settings.lanSession != sess {
+		return false
+	}
+	if sess.Completed() {
+		a.notifyUI()
+		return false
+	}
+	rem := int(sess.ExpiresAt.Sub(clockNow()).Seconds())
+	if rem <= 0 {
+		a.stopLANQRSession()
+		a.notifyUI()
+		return false
+	}
+	a.settings.lanRemain = rem
+	a.intSig(&a.settings.lanRemain).Set(rem)
+	return true
 }
 
 // importLANPairingURI fetches the accounts and settings a desktop offers under the pairing link
@@ -296,18 +342,13 @@ func (a *App) renderSettingsLANQRSection() {
 			a.checkbox(&s.lanIncludeAI, a.tr("KI-Einstellungen & API-Schlüssel mit übertragen", "Include AI settings & API keys")).Key("lan-qr-ai")
 		}
 		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if s.lanSession == nil || s.lanSession.Completed() {
 				ui.PrimaryButton(a.tr("QR-Code zum Übertragen erzeugen", "Generate Transfer QR Code")).Key("lan-qr-start").OnClick(func() {
 					defer a.notifyUI()
 					a.startLANQRSession()
 				})
 			} else {
-				rem := int(time.Until(s.lanSession.ExpiresAt).Seconds())
-				if rem < 0 {
-					rem = 0
-				}
-				ui.Textf("%s (%ds)", a.tr("Transfer aktiv", "Transfer active"), rem).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(style.Palette.Success), style.Grow(1))
+				ui.Textf("%s (%ds)", a.tr("Transfer aktiv", "Transfer active"), a.intSig(&s.lanRemain)).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(style.Palette.Success), style.Grow(1))
 				ui.Button(a.tr("Beenden", "Stop")).Key("lan-qr-stop").OnClick(func() {
 					defer a.notifyUI()
 					a.stopLANQRSession()
@@ -378,7 +419,6 @@ func (a *App) renderSettingsLANQRSection() {
 			}
 		}
 
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if s.lanMsg != "" {
 			clr := style.Palette.Success
 			if s.lanErr {

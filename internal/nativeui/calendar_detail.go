@@ -228,11 +228,9 @@ func (a *App) renderEventDetails(ev backend.CalendarEvent, keyPrefix string, sho
 	links := ExtractEventLinks(ev)
 	joinURL, joinLabel := a.eventJoinLink(ev)
 
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if showPrimaryJoin && joinURL != "" {
 		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
-			iconLabelBtn("", iconLink, joinLabel, true, joinURL).OnClick(func() {
+			iconLabelBtn(keyPrefix+"-join", iconLink, joinLabel, true, joinURL).OnClick(func() {
 				_ = openExternalURL(joinURL)
 			})
 			ui.Text(truncateText(joinURL, 60)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted)).Selectable()
@@ -287,7 +285,6 @@ func (a *App) renderEventDetails(ev backend.CalendarEvent, keyPrefix string, sho
 	}
 
 	ui.Column().Key(keyPrefix+"-desc").Style(style.Width(style.Fill), style.Gap(6)).Selectable().Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if full := cleanEventFullText(ev.Description); full != "" {
 			ui.Column().Style(style.Width(style.Fill), style.Padding(10, 12), style.Radius(6), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
 				ui.Text(full).Style(style.FontSize(12), style.LineHeight(1.45), style.TextColor(style.Palette.Text))
@@ -300,11 +297,8 @@ func (a *App) renderEventDetailModal() {
 	a.modal(&a.evDetailOpen, func() {
 		ev := a.evDetail
 		evClr := a.calColorForEvent(ev, style.Palette.Accent)
-		// TODO(mygo 1.0): .Width(a.modalW(580)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .MaxHeight(a.modalH(640)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(style.Width(a.modalW(580)), style.MaxHeight(a.modalH(640)), style.Padding(18), style.Radius(12), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(12)).Children(func() {
 			ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Center)).Children(func() {
-				// TODO(mygo 1.0): .Background(evClr) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(style.Width(5), style.Height(32), style.Radius(3), style.Background(evClr), style.NoShrink(true))
 				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 					ui.Row().Style(style.Gap(6), style.Align(style.Center), style.Wrap(true)).Children(func() {
@@ -322,9 +316,7 @@ func (a *App) renderEventDetailModal() {
 					}
 					ui.Text(sub).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted)).Selectable()
 				})
-				// TODO(mygo 1.0): this handler changes a.evDetailOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-				// TODO(mygo 1.0): iconBtn no longer takes a context: give the key to the element it makes with .Key
-				iconBtn("", iconX, a.tr("Schließen", "Close"), style.Palette.TextMuted, false).OnClick(func() {
+				iconBtn("evd-x", iconX, a.tr("Schließen", "Close"), style.Palette.TextMuted, false).OnClick(func() {
 					a.evDetailOpen = false
 					a.notifyUI()
 				})
@@ -334,7 +326,6 @@ func (a *App) renderEventDetailModal() {
 
 			ui.ScrollView().Key("evd-scroll").TrackScroll(a.scrollState("evd-scroll")).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.MaxHeight(440)).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if a.eventHasDetails(ev) {
 						a.renderEventDetails(ev, "evd", true)
 					} else {
@@ -345,13 +336,15 @@ func (a *App) renderEventDetailModal() {
 
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 				if (!a.readOnly || a.isDirectMode()) && !ev.ReadOnly {
-					// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
-					iconLabelBtn("", iconPen, a.tr("Bearbeiten", "Edit"), false, a.tr("Termin bearbeiten", "Edit event")).OnClick(func() {
+					iconLabelBtn("evd-edit", iconPen, a.tr("Bearbeiten", "Edit"), false, a.tr("Termin bearbeiten", "Edit event")).OnClick(func() {
+						defer a.notifyUI()
 						a.evDetailOpen = false
 						a.OpenEditEventModal(ev)
 					})
-					// TODO(mygo 1.0): iconLabelBtn no longer takes a context: give the key to the element it makes with .Key
-					iconLabelBtn("", iconTrash, a.tr("Löschen", "Delete"), false, a.tr("Termin löschen…", "Delete event…")).OnClick(func() {
+					iconLabelBtn("evd-del", iconTrash, a.tr("Löschen", "Delete"), false, a.tr("Termin löschen…", "Delete event…")).OnClick(func() {
+						// RequestDeleteCalendarEvent returns early (no view update) while a delete runs:
+						// the modal must still close.
+						defer a.notifyUI()
 						a.evDetailOpen = false
 						a.RequestDeleteCalendarEvent(ev)
 					})
