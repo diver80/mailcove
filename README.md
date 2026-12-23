@@ -133,7 +133,7 @@ Open **Settings → Accounts → Email → Add New Email Account** and type your
 claude mcp add mailcove -- mailcove --mcp
 ```
 
-Full setup snippets, tool list, and security guarantees: **[docs/MCP.md](docs/MCP.md)** (also available with 1-click copy inside **MailCove → Settings → AI & Sync**).
+Full setup snippets, tool list, and security guarantees: **[docs/MCP.md](docs/MCP.md)** (also available with 1-click copy inside **MailCove → Settings → Devices & MCP**).
 
 ### GitHub Releases or Build from Source
 
