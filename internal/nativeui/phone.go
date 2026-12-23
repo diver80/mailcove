@@ -56,7 +56,6 @@ type phoneUI struct {
 	swipes  phoneSwipes // mail rows slid aside
 	more    bool        // the open mail's sheet of further actions
 	search  bool        // the search field above the list
-	openID  string      // the row tapped while the list is drawn; opened once it is done
 
 	// stepAfter is the mail whose next one opens once the list's next page arrived (the next
 	// button at the end of what is loaded).
@@ -374,7 +373,9 @@ func (a *App) phoneSyncDetailRoute() {
 		// Back left the state's entry: leave the state too.
 		switch a.phone.detail {
 		case "contact":
-			a.contacts.selectedID, a.contacts.editingNew = "", false
+			// A changed contact form stays open (its entry is pushed again below) and asks
+			// Save / Discard / Keep editing; leaving waits for the answer.
+			a.closeContactDetail()
 		case "select":
 			a.ClearMailSelection()
 		}
@@ -872,7 +873,7 @@ func (a *App) renderPhoneList() {
 		} else {
 			a.phoneBar(a.currentViewTitle(), true, func() {
 				if isMailNav(a.navID) {
-					if !a.readOnly && !a.searchActive() && a.engineReady && (a.navID == "focus" || strings.HasPrefix(a.navID, "folder:")) {
+					if !a.readOnly && !a.searchActive() && a.engineReady && (a.navID == "focus" || strings.HasPrefix(a.navID, "folder:")) && a.currentViewUnreadCount() > 0 {
 						phoneIconButton(iconMailOpen, a.tr("Alle gelesen", "Mark all read"), s.Color{}).Key("ph-mark-all-read").OnClick(func() {
 							defer a.notifyUI()
 							a.MarkCurrentViewAllRead(context.Background())

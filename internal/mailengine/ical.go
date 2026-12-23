@@ -404,10 +404,6 @@ func addICalReminder(ev *ical.Event, title string, minutes int) {
 	}
 }
 
-func parseICalPropTime(p *ical.Prop) (time.Time, bool, error) {
-	return parseICalPropTimeWithTZ(p, nil)
-}
-
 func parseICalPropTimeWithTZ(p *ical.Prop, vtz vtimezoneMap) (time.Time, bool, error) {
 	val := strings.TrimSpace(p.Value)
 	if val == "" {
@@ -1572,6 +1568,13 @@ func (e *Engine) ImportICSBytes(ctx context.Context, calendarID string, data []b
 	}
 	if cal.ReadOnly {
 		return 0, fmt.Errorf("Kalender %q ist schreibgeschützt", cal.Name)
+	}
+	// Read-only mailbox: Google/CalDAV imports write to a server. Imports into the purely local
+	// calendar (e.g. an .ics file) change nothing remote and stay allowed.
+	if cal.Source == "google" || cal.Source == "caldav" {
+		if err := e.requireWritable(); err != nil {
+			return 0, err
+		}
 	}
 	events, err := ParseICS(cal.ID, cal.Name, cal.ReadOnly, bytes.NewReader(data))
 	if err != nil {

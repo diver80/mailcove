@@ -206,11 +206,6 @@ func (e *Engine) mailEventToAttendees(ctx context.Context, ev StoredEvent, metho
 	if org.Name != "" {
 		name = org.Name
 	}
-	var rcpts, toHdr []string
-	for _, a := range to {
-		rcpts = append(rcpts, a.Email)
-		toHdr = append(toHdr, (&mail.Address{Name: a.Name, Address: a.Email}).String())
-	}
 	subject := "Einladung: " + ev.Title
 	switch {
 	case method == "CANCEL":

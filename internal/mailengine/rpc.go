@@ -292,8 +292,11 @@ func (e *Engine) rpcMessagesList(ctx context.Context, params any) (json.RawMessa
 		return nil, err
 	}
 
+	// Only the inbox folder IDs are needed here; use the metadata-only folder
+	// listing so a page fetch does not re-run the per-folder unread-count
+	// aggregation over all messages of the account (03-engine M3).
 	inboxIDs := map[string]bool{}
-	if folders, ferr := e.store.ListFolders(ctx, p.AccountID); ferr == nil {
+	if folders, ferr := e.store.listFoldersMeta(ctx, p.AccountID); ferr == nil {
 		for _, f := range folders {
 			if f.Type == "inbox" || strings.EqualFold(f.Path, "INBOX") {
 				inboxIDs[f.ID] = true
@@ -408,9 +411,36 @@ func (e *Engine) applyDecryptedPayload(ctx context.Context, dp ParsedMessage, fo
 		detail.BodyHtml = dp.BodyHTML
 	}
 	detail.Attachments = dp.Attachments
+	// The invite card must come from the same (decrypted or signature-covered) bytes as the body,
+	// never from the stored parse of the whole raw mail.
+	detail.HasICS = false
+	detail.ICSInvite = nil
 	if strings.TrimSpace(dp.ICSBody) != "" {
 		detail.HasICS = true
 		detail.ICSInvite = e.icsInviteOf(ctx, *detail, dp.ICSBody)
+	}
+}
+
+// applyPGPSignedEntity renders only the MIME entity an OpenPGP multipart/signed signature covers.
+// Attachments are later fetched from the raw mail, where that entity is body part "1", so their
+// part names are re-based onto it.
+func (e *Engine) applyPGPSignedEntity(ctx context.Context, entity []byte, format string, detail *backend.MessageDetail) {
+	dp, err := ParseRawMessage(entity)
+	if err != nil {
+		detail.BodyText = string(entity)
+		detail.BodyHtml = ""
+		detail.Attachments = nil
+		detail.HasICS = false
+		detail.ICSInvite = nil
+		return
+	}
+	e.applyDecryptedPayload(ctx, dp, format, detail)
+	for i := range detail.Attachments {
+		if pn := detail.Attachments[i].PartName; pn == "" {
+			detail.Attachments[i].PartName = "1"
+		} else {
+			detail.Attachments[i].PartName = "1." + pn
+		}
 	}
 }
 
@@ -469,10 +499,17 @@ func (e *Engine) applySMIMERead(ctx context.Context, rawEML []byte, allowDecrypt
 				} else {
 					detail.Security.Signed = true
 				}
-				if len(plain) > 0 {
+				switch {
+				case vr != nil && vr.Valid && len(vr.SignedEntity) > 0:
+					// Show exactly the bytes the signature was verified over (RFC 3156 part 1).
+					e.applyPGPSignedEntity(ctx, vr.SignedEntity, format, detail)
+				case len(plain) > 0:
+					// Clearsigned: only the signed text; no unsigned attachments or invite card.
 					detail.BodyText = string(plain)
 					detail.BodyHtml = ""
 					detail.Attachments = nil
+					detail.HasICS = false
+					detail.ICSInvite = nil
 				}
 				return
 			}
@@ -539,13 +576,7 @@ func (e *Engine) applySMIMERead(ctx context.Context, rawEML []byte, allowDecrypt
 			// under a valid signature badge.
 			if len(signedInner) > 0 && (vr.Valid || strings.TrimSpace(detail.BodyText) == "") {
 				if dp, perr := ParseRawMessage(signedInner); perr == nil {
-					detail.BodyText = dp.BodyText
-					if format == "html" || format == "both" {
-						detail.BodyHtml = dp.BodyHTML
-					} else {
-						detail.BodyHtml = ""
-					}
-					detail.Attachments = dp.Attachments
+					e.applyDecryptedPayload(ctx, dp, format, detail)
 				}
 			}
 		} else if parsed.Signed {
@@ -580,9 +611,11 @@ func applySMIMEVerifyToSecurity(vr *smime.VerifyResult, fromAddr string, sec *ba
 	sec.SignerSubject = vr.SignerSubject
 	sec.SignerIssuer = vr.Issuer
 	sec.SignatureError = vr.Error
-	if vr.Valid && fromAddr != "" {
-		matched := strings.EqualFold(strings.TrimSpace(vr.SignerEmail), fromAddr)
-		if !matched && vr.SignerCert != nil {
+	if vr.Valid {
+		// An empty or unparseable From (display name only, "Name <>") can never be bound to the
+		// signer: fail closed as a mismatch instead of skipping the check.
+		matched := fromAddr != "" && strings.EqualFold(strings.TrimSpace(vr.SignerEmail), fromAddr)
+		if !matched && fromAddr != "" && vr.SignerCert != nil {
 			for _, em := range vr.SignerCert.EmailAddresses {
 				if strings.EqualFold(strings.TrimSpace(em), fromAddr) {
 					matched = true

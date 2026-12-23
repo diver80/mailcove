@@ -126,7 +126,7 @@ func TestStoreSaveScanBatchDropsReadDone(t *testing.T) {
 	s := NewStoreAt(t.TempDir())
 	// Seed an unread newsletter in Done and a pinned read newsletter in Action.
 	_, err := s.SaveScanBatch([]Classification{
-		{MessageID: "nl-unread", ThreadID: "<nl1@x>", Bucket: BucketNewsletter, KanbanColumn: "done"},
+		{MessageID: "nl-unread", ThreadID: "<nl1@x>", HeaderMessageID: "<nl1@x>", Bucket: BucketNewsletter, KanbanColumn: "done"},
 		{MessageID: "nl-pinned", ThreadID: "<nl2@x>", Bucket: BucketAction, KanbanColumn: "action", PinnedColumn: true, NeedsAttention: true},
 		{MessageID: "act-read", ThreadID: "<act@x>", Bucket: BucketAction, KanbanColumn: "action", NeedsAttention: true},
 	}, map[string]bool{
@@ -138,10 +138,10 @@ func TestStoreSaveScanBatchDropsReadDone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Re-scan: nl-unread is now read -> removed from Done; nl-pinned stays in Action even though read;
+	// Re-scan: nl-unread (same RFC Message-ID, new local ID after a resync) is now read -> removed from Done; nl-pinned stays in Action even though read;
 	// brand new already-read nl-new-read is not added at all.
 	st, err := s.SaveScanBatch([]Classification{
-		{MessageID: "nl-unread-newid", ThreadID: "<nl1@x>", Bucket: BucketNewsletter, KanbanColumn: "done"},
+		{MessageID: "nl-unread-newid", ThreadID: "<nl1@x>", HeaderMessageID: "<nl1@x>", Bucket: BucketNewsletter, KanbanColumn: "done"},
 		{MessageID: "nl-pinned", ThreadID: "<nl2@x>", Bucket: BucketNewsletter, KanbanColumn: "done"},
 		{MessageID: "nl-new-read", ThreadID: "<nl3@x>", Bucket: BucketNewsletter, KanbanColumn: "done"},
 		{MessageID: "act-read", ThreadID: "<act@x>", Bucket: BucketAction, KanbanColumn: "action", NeedsAttention: true},

@@ -845,8 +845,29 @@ func (a *App) renderSettingsModal() {
 	}
 }
 
+// syncSettingsReadOnly keeps the open Settings dialog's read-only checkbox in step with the real
+// mailbox state (UI thread). The flag can change underneath an open dialog (first account added
+// in the accounts tab, LAN import, another process): an untouched checkbox follows it, a toggled
+// one keeps the user's choice but compares against the new state when saving.
+func (a *App) syncSettingsReadOnly() {
+	s := &a.settings
+	if s.readOnlyWas == a.readOnly {
+		return
+	}
+	wasClean := !a.settingsDirty()
+	if s.readOnlyOn == s.readOnlyWas {
+		s.readOnlyOn = a.readOnly
+	}
+	s.readOnlyWas = a.readOnly
+	if wasClean && s.baseline != "" {
+		// Following the real state is not an unsaved edit.
+		s.baseline = settingsFingerprint(s)
+	}
+}
+
 func (a *App) renderSettingsBody() {
 	s := &a.settings
+	a.syncSettingsReadOnly()
 	field := func(key, label string, body func()) {
 		if a.isPhone() {
 			// Too narrow for label and control side by side: the control goes below.

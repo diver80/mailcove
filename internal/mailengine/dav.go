@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/diver80/mailcove/internal/backend"
@@ -77,7 +78,61 @@ func isSameDAVOrigin(baseRaw, targetRaw string) bool {
 	if err != nil || tu.Scheme == "" || tu.Host == "" {
 		return false
 	}
-	return strings.EqualFold(bu.Scheme, tu.Scheme) && strings.EqualFold(bu.Host, tu.Host)
+	return strings.EqualFold(bu.Scheme, tu.Scheme) && strings.EqualFold(davHostPort(bu), davHostPort(tu))
+}
+
+// davHostPort returns host:port with the scheme's default port made explicit, so
+// https://h and https://h:443 compare equal while any other port stays distinct.
+func davHostPort(u *url.URL) string {
+	port := u.Port()
+	if port == "" {
+		switch strings.ToLower(u.Scheme) {
+		case "https":
+			port = "443"
+		case "http":
+			port = "80"
+		}
+	}
+	return net.JoinHostPort(strings.ToLower(u.Hostname()), port)
+}
+
+// davPathHasDotSegment reports whether a decoded URL path contains "." or ".." segments
+// (including percent-encoded ones, which url.Parse has already decoded into p).
+func davPathHasDotSegment(p string) bool {
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "." || seg == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+// davURLUnder reports whether targetRaw is a URL that may receive this account's credentials:
+// same scheme and host(:port) as baseRaw, https unless baseRaw itself is a validated loopback
+// http URL, no dot segments, and — when strict — a path strictly below baseRaw's
+// path (a resource inside the collection); otherwise the path may equal baseRaw's path too.
+func davURLUnder(baseRaw, targetRaw string, strict bool) bool {
+	bu, err := url.Parse(strings.TrimSpace(baseRaw))
+	if err != nil || bu.Host == "" {
+		return false
+	}
+	tu, err := url.Parse(strings.TrimSpace(targetRaw))
+	if err != nil || tu.Host == "" {
+		return false
+	}
+	if !isSameDAVOrigin(baseRaw, targetRaw) {
+		return false
+	}
+	if davPathHasDotSegment(tu.Path) || davPathHasDotSegment(tu.RawPath) || strings.Contains(tu.Path, "//") {
+		return false
+	}
+	basePath := strings.TrimRight(bu.Path, "/")
+	tp := tu.Path
+	if !strict && strings.TrimRight(tp, "/") == basePath {
+		return true
+	}
+	rest, ok := strings.CutPrefix(tp, basePath+"/")
+	return ok && strings.Trim(rest, "/") != ""
 }
 
 func isBlockedDAVIP(ip net.IP, allowLoopback bool) bool {
@@ -495,15 +550,24 @@ func (e *Engine) SyncAllDAV(ctx context.Context) error {
 			continue
 		}
 		pass, _ := e.secrets.Get(davPasswordKey(acc.ID))
-		evs, ferr := FetchCalDAVEvents(ctx, nil, acc.ID, acc.Name, acc.URL, acc.Username, pass, e.allowLoopbackICal)
-		if ferr != nil {
-			if firstErr == nil {
-				firstErr = ferr
+		// The REPORT snapshot may predate a PUT/DELETE made while it was in flight. Replace the
+		// local table only when no CalDAV write to this calendar began or finished during the
+		// fetch; otherwise fetch once more (the local rows already reflect the write).
+		guard := e.calDAVGuard(acc.ID)
+		for attempt := 0; attempt < 2; attempt++ {
+			gen0 := guard.snapshot()
+			evs, ferr := FetchCalDAVEvents(ctx, nil, acc.ID, acc.Name, acc.URL, acc.Username, pass, e.allowLoopbackICal)
+			if ferr != nil {
+				if firstErr == nil {
+					firstErr = ferr
+				}
+				break
 			}
-			continue
+			if guard.runIfQuiet(gen0, func() { _ = e.store.ReplaceCalendarEvents(ctx, acc.ID, evs) }) {
+				calChanged = true
+				break
+			}
 		}
-		_ = e.store.ReplaceCalendarEvents(ctx, acc.ID, evs)
-		calChanged = true
 	}
 	if calChanged {
 		e.emitCalendarChanged()
@@ -513,6 +577,8 @@ func (e *Engine) SyncAllDAV(ctx context.Context) error {
 			continue
 		}
 		pass, _ := e.secrets.Get(davPasswordKey(acc.ID))
+		// Upload contacts saved or edited while offline before taking the server snapshot.
+		e.retryDirtyCardDAVContacts(ctx, "carddav:"+acc.ID)
 		cts, ferr := FetchCardDAVContactsWithMeta(ctx, nil, acc.URL, acc.Username, pass, e.allowLoopbackICal)
 		if ferr != nil {
 			if firstErr == nil {
@@ -530,4 +596,58 @@ func (e *Engine) SyncAllDAV(ctx context.Context) error {
 		_ = e.store.DeleteMissingAddressBookContacts(ctx, bookID, keep)
 	}
 	return firstErr
+}
+
+// calDAVWriteGuard tracks CalDAV writes per calendar so a sync never replaces the local table
+// with a REPORT snapshot taken while a PUT/DELETE to the same calendar was in flight.
+type calDAVWriteGuard struct {
+	mu       sync.Mutex
+	gen      uint64
+	inflight int
+}
+
+type calDAVGuardKey struct {
+	e   *Engine
+	cal string
+}
+
+var calDAVWriteGuards sync.Map // calDAVGuardKey -> *calDAVWriteGuard
+
+func (e *Engine) calDAVGuard(calID string) *calDAVWriteGuard {
+	v, _ := calDAVWriteGuards.LoadOrStore(calDAVGuardKey{e: e, cal: calID}, &calDAVWriteGuard{})
+	return v.(*calDAVWriteGuard)
+}
+
+// begin marks the start of a write (network request plus local store update).
+func (g *calDAVWriteGuard) begin() {
+	g.mu.Lock()
+	g.inflight++
+	g.gen++
+	g.mu.Unlock()
+}
+
+// end marks the end of a write started with begin.
+func (g *calDAVWriteGuard) end() {
+	g.mu.Lock()
+	g.inflight--
+	g.gen++
+	g.mu.Unlock()
+}
+
+func (g *calDAVWriteGuard) snapshot() uint64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.gen
+}
+
+// runIfQuiet runs fn (under the guard lock, so no write can begin meanwhile) only when no write
+// began or ended since gen0 and none is in flight. It reports whether fn ran.
+func (g *calDAVWriteGuard) runIfQuiet(gen0 uint64, fn func()) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.gen != gen0 || g.inflight != 0 {
+		return false
+	}
+	fn()
+	return true
 }

@@ -340,9 +340,19 @@ func (a *App) renderDirectRulesTab() {
 						a.notifyUI()
 					})
 					iconBtn(fmt.Sprintf("dir-rdel-%d", i), iconTrash, a.tr("Regel löschen", "Delete rule"), style.Palette.Danger, false).OnClick(func() {
-						a.deleteDirectRule(context.Background(), fCopy.AccountID, fCopy.Name)
+						a.armDestructive("rule", fCopy.AccountID+"\x00"+fCopy.Name)
+						a.notifyUI()
 					})
 				})
+				if a.destructiveArmed("rule", fCopy.AccountID+"\x00"+fCopy.Name) {
+					a.renderDestructiveConfirm(fmt.Sprintf("dir-rdel-box-%d", i), a.trf(
+						"Filterregel „%s“ löschen? Ihre Bedingungen und Aktionen gehen verloren und können nicht wiederhergestellt werden. Bereits sortierte E-Mails bleiben, wo sie sind.",
+						"Delete filter rule “%s”? Its conditions and actions are lost and cannot be restored. Emails it already sorted stay where they are.",
+						fCopy.Name,
+					), a.tr("Regel endgültig löschen", "Delete rule for good"), func() {
+						a.deleteDirectRule(context.Background(), fCopy.AccountID, fCopy.Name)
+					})
+				}
 				if condSummary != "" {
 					ui.Text(condSummary).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 				}

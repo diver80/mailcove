@@ -6,6 +6,10 @@ import (
 	"time"
 )
 
+// traceListMessagesSQL, when set (tests only), receives the page query ListMessages runs, so
+// its query plan can be checked.
+var traceListMessagesSQL func(query string, args []any)
+
 // maxMessageQueryLimit caps a single ListMessages page while allowing paged reloads past 1000 rows.
 const maxMessageQueryLimit = 5000
 
@@ -58,8 +62,27 @@ func (s *Store) ListMessages(ctx context.Context, q MessageQuery) ([]StoredMessa
 		args = append(args, q.AccountID)
 	}
 	if q.FolderID != "" {
-		where = append(where, "(m.folder_id = ? OR lower(m.folder_path) = lower(?))")
-		args = append(args, q.FolderID, strings.TrimPrefix(q.FolderID, "/"))
+		// Resolve the ID-or-path to folder IDs first (the folders table is small): an
+		// `OR lower(m.folder_path) = …` term on messages keeps SQLite off the folder indexes and
+		// made every folder page scan the whole account.
+		ids, err := s.resolveFolderIDs(ctx, q.AccountID, q.FolderID)
+		if err != nil {
+			return nil, 0, err
+		}
+		switch {
+		case len(ids) == 1:
+			where = append(where, "m.folder_id = ?")
+			args = append(args, ids[0])
+		case len(ids) > 1:
+			where = append(where, "m.folder_id IN (?"+strings.Repeat(",?", len(ids)-1)+")")
+			for _, id := range ids {
+				args = append(args, id)
+			}
+		default:
+			// No folder row (e.g. mails cached before their folder): match as before.
+			where = append(where, "(m.folder_id = ? OR lower(m.folder_path) = lower(?))")
+			args = append(args, q.FolderID, strings.TrimPrefix(q.FolderID, "/"))
+		}
 	} else {
 		// Exclude Trash/Junk from general Inbox/Recent views unless searching or explicitly viewing them.
 		if strings.TrimSpace(q.Query) == "" {
@@ -181,6 +204,9 @@ func (s *Store) ListMessages(ctx context.Context, q MessageQuery) ([]StoredMessa
 		       ` + bodyCols + `
 		` + fromClause + whereSQL + ` ` + orderClause + ` LIMIT ? OFFSET ?`
 	queryArgs := append(append([]any{}, args...), limit, q.Offset)
+	if traceListMessagesSQL != nil {
+		traceListMessagesSQL(selectSQL, queryArgs)
+	}
 	rows, err := s.db.QueryContext(ctx, selectSQL, queryArgs...)
 	if err != nil {
 		return nil, 0, err
@@ -195,6 +221,31 @@ func (s *Store) ListMessages(ctx context.Context, q MessageQuery) ([]StoredMessa
 		out = append(out, m)
 	}
 	return out, total, rows.Err()
+}
+
+// resolveFolderIDs returns the IDs of the folders whose ID is idOrPath or whose path equals it
+// case-insensitively (a leading "/" ignored), limited to accountID when set.
+func (s *Store) resolveFolderIDs(ctx context.Context, accountID, idOrPath string) ([]string, error) {
+	q := `SELECT id FROM folders WHERE (id = ? OR lower(path) = lower(?))`
+	args := []any{idOrPath, strings.TrimPrefix(idOrPath, "/")}
+	if accountID != "" {
+		q += ` AND account_id = ?`
+		args = append(args, accountID)
+	}
+	rows, err := s.db.QueryContext(ctx, q+` ORDER BY id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 type parsedSearchQuery struct {

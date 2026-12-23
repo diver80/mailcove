@@ -18,6 +18,8 @@ import (
 	"github.com/ProtonMail/go-crypto/openpgp/clearsign"
 	"github.com/ProtonMail/go-crypto/openpgp/packet"
 	"github.com/emersion/go-message"
+
+	"github.com/diver80/mailcove/internal/mimesigned"
 )
 
 const (
@@ -35,6 +37,10 @@ type VerifyResult struct {
 	SignerKeyID           string
 	SignerAddressMismatch bool
 	Error                 string
+	// SignedEntity holds, for a valid RFC 3156 multipart/signed message, the exact MIME entity
+	// (part 1) the signature covers, located with the renderer's own delimiter rules. Callers
+	// must display this entity (not a parse of the whole raw message) under a valid badge.
+	SignedEntity []byte `json:"-"`
 }
 
 func splitRawMIME(raw []byte) (outerHeaders []byte, mimeEntity []byte) {
@@ -203,7 +209,9 @@ func verifyResultFromEntity(ent *openpgp.Entity, valid bool, fromEmail string, e
 			vr.Error = reason
 			return vr
 		}
-		matched := fromEmail == ""
+		// Fail closed: an empty or unparseable From ("PayPal Security <>", display name only)
+		// can never be bound to the signer, so it is a mismatch, not a pass.
+		matched := false
 		if fromEmail != "" {
 			for _, em := range emails {
 				if strings.EqualFold(em, fromEmail) {
@@ -211,11 +219,9 @@ func verifyResultFromEntity(ent *openpgp.Entity, valid bool, fromEmail string, e
 					break
 				}
 			}
-			if !matched {
-				vr.SignerAddressMismatch = true
-			}
 		}
-		vr.Trusted = matched && !vr.SignerAddressMismatch
+		vr.SignerAddressMismatch = !matched
+		vr.Trusted = matched
 	}
 	return vr
 }
@@ -288,61 +294,31 @@ func HasInlinePGP(raw []byte) (hasEncrypted bool, hasClearsigned bool) {
 	return hasEncrypted, hasClearsigned
 }
 
-func extractMultipartSignedRawParts(raw []byte) (part1 []byte, sigAsc []byte, ok bool, extraParts bool) {
-	norm := bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
-	norm = bytes.ReplaceAll(norm, []byte("\n"), []byte("\r\n"))
-
-	msg, err := mail.ReadMessage(bytes.NewReader(norm))
+// extractMultipartSignedRawParts returns, for an RFC 3156 multipart/signed message, the exact
+// bytes of part 1 and the decoded armored signature. Part 1 is located with the renderer's MIME
+// delimiter rules (internal/mimesigned), so the verified bytes are the displayed bytes.
+// isPGPSigned is false when raw is not PGP multipart/signed; err is set for malformed or
+// ambiguous structures (including a third, unsigned part).
+func extractMultipartSignedRawParts(raw []byte) (part1 []byte, sigAsc []byte, isPGPSigned bool, err error) {
+	params, ok := mimesigned.Params(raw)
+	if !ok || !strings.Contains(strings.ToLower(params["protocol"]), "pgp-signature") {
+		return nil, nil, false, nil
+	}
+	sp, err := mimesigned.Split(raw, maxPGPSignatureBytes)
 	if err != nil {
-		return nil, nil, false, false
+		return nil, nil, true, err
 	}
-	ct := msg.Header.Get("Content-Type")
-	mt, params, err := mime.ParseMediaType(ct)
-	if err != nil || !strings.EqualFold(mt, "multipart/signed") || !strings.Contains(strings.ToLower(params["protocol"]), "pgp-signature") {
-		return nil, nil, false, false
-	}
-	boundary := params["boundary"]
-	if boundary == "" {
-		return nil, nil, false, false
-	}
-	sep := []byte("\r\n\r\n")
-	idx := bytes.Index(norm, sep)
-	if idx < 0 {
-		return nil, nil, false, false
-	}
-	bodyBytes := norm[idx+len(sep):]
-	delim := []byte("--" + boundary + "\r\n")
-	nextDelim := []byte("\r\n--" + boundary)
-
-	start1 := bytes.Index(bodyBytes, delim)
-	if start1 < 0 {
-		return nil, nil, false, false
-	}
-	rest := bodyBytes[start1+len(delim):]
-	end1 := bytes.Index(rest, nextDelim)
-	if end1 < 0 {
-		return nil, nil, false, false
-	}
-	signedRaw := rest[:end1]
-
-	// Read part 2 cleanly via multipart.Reader to handle transfer encodings (quoted-printable/base64).
-	mr := multipart.NewReader(bytes.NewReader(bodyBytes), boundary)
-	if _, err := mr.NextPart(); err != nil {
-		return nil, nil, false, false
-	}
-	p2, err := mr.NextPart()
+	sig, err := mimesigned.TransferDecode(sp.SigHeader, sp.SigBody)
 	if err != nil {
-		return nil, nil, false, false
+		return nil, nil, true, err
 	}
-	sigBytes, err := readBoundedPGP(p2, maxPGPSignatureBytes)
-	if err != nil {
-		return nil, nil, false, false
-	}
-	// RFC 3156 / RFC 1847: multipart/signed must contain exactly 2 parts; reject appended unsigned parts.
-	if _, extraErr := mr.NextPart(); extraErr != io.EOF {
-		return nil, nil, true, true
-	}
-	return signedRaw, sigBytes, true, false
+	return sp.Signed, sig, true, nil
+}
+
+// toCRLF canonicalises line endings as RFC 3156 §5 requires before hashing part 1.
+func toCRLF(b []byte) []byte {
+	n := bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))
+	return bytes.ReplaceAll(n, []byte("\n"), []byte("\r\n"))
 }
 
 func findMultipartEncryptedArmor(raw []byte) ([]byte, bool, error) {
@@ -411,6 +387,11 @@ func DecryptMIME(raw []byte, keyring openpgp.EntityList, fromEmail string) (plai
 		if vRes == nil {
 			if innerVR, _, innerSigned := VerifyMIME(plain, fromEmail, keyring); innerSigned && innerVR != nil {
 				vRes = innerVR
+				// Sign-then-encrypt: show only the verified part 1, never other content of the
+				// decrypted multipart/signed under the inner signature's badge.
+				if innerVR.Valid && len(innerVR.SignedEntity) > 0 {
+					plain = innerVR.SignedEntity
+				}
 			}
 		}
 		return plain, vRes, false, true, nil
@@ -463,20 +444,28 @@ func decryptArmoredBlock(armored []byte, keyring openpgp.EntityList, fromEmail s
 
 // VerifyMIME checks an unencrypted RFC 3156 multipart/signed OR inline clearsigned OpenPGP message.
 func VerifyMIME(raw []byte, fromEmail string, keyring openpgp.EntityList) (vr *VerifyResult, verifiedPlain []byte, isSigned bool) {
-	if part1, sigAsc, ok, extraParts := extractMultipartSignedRawParts(raw); ok {
-		if extraParts {
-			return verifyResultFromEntity(nil, false, fromEmail, "multipart/signed darf genau 2 Teile enthalten"), nil, true
+	if part1, sigAsc, isMultipart, perr := extractMultipartSignedRawParts(raw); isMultipart {
+		if perr != nil {
+			return verifyResultFromEntity(nil, false, fromEmail, perr.Error()), nil, true
 		}
-		ent, err := openpgp.CheckArmoredDetachedSignature(keyring, bytes.NewReader(part1), bytes.NewReader(sigAsc), nil)
+		canon := toCRLF(part1)
+		var vr *VerifyResult
+		ent, err := openpgp.CheckArmoredDetachedSignature(keyring, bytes.NewReader(canon), bytes.NewReader(sigAsc), nil)
 		if err != nil {
 			// Fallback: retry with normalized LF if remote sender signed without CRLF.
-			lfPart := bytes.ReplaceAll(part1, []byte("\r\n"), []byte("\n"))
+			lfPart := bytes.ReplaceAll(canon, []byte("\r\n"), []byte("\n"))
 			if ent2, err2 := openpgp.CheckArmoredDetachedSignature(keyring, bytes.NewReader(lfPart), bytes.NewReader(sigAsc), nil); err2 == nil {
-				return verifyResultFromEntity(ent2, true, fromEmail, ""), nil, true
+				vr = verifyResultFromEntity(ent2, true, fromEmail, "")
+			} else {
+				vr = verifyResultFromEntity(nil, false, fromEmail, err.Error())
 			}
-			return verifyResultFromEntity(nil, false, fromEmail, err.Error()), nil, true
+		} else {
+			vr = verifyResultFromEntity(ent, true, fromEmail, "")
 		}
-		return verifyResultFromEntity(ent, true, fromEmail, ""), nil, true
+		if vr.Valid {
+			vr.SignedEntity = part1
+		}
+		return vr, nil, true
 	}
 
 	checkClearsign := func(src []byte) (*VerifyResult, []byte, bool) {

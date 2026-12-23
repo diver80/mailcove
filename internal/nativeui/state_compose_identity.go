@@ -49,30 +49,6 @@ func (a *App) composeAccountSignature(accountID string) string {
 	return ""
 }
 
-// composeSignatureFor returns the alias-specific signature when configured, else the account signature.
-func (a *App) composeSignatureFor(accountID, email string) string {
-	em := strings.ToLower(strings.TrimSpace(email))
-	for _, acc := range a.cfg.Direct.Accounts {
-		if accountID != "" && acc.ID != accountID {
-			continue
-		}
-		if em != "" {
-			for _, al := range acc.Aliases {
-				if strings.EqualFold(strings.TrimSpace(al.Email), em) {
-					if sig := strings.TrimSpace(al.Signature); sig != "" {
-						return sig
-					}
-					break
-				}
-			}
-		}
-		if accountID != "" {
-			return strings.TrimSpace(acc.Signature)
-		}
-	}
-	return a.composeAccountSignature(accountID)
-}
-
 // stripSignatureDelim removes any leading RFC 3676 "--" separator line from a stored
 // signature so appending "-- \n" never produces a doubled "-- / --" block.
 func stripSignatureDelim(sig string) string {

@@ -410,11 +410,18 @@ func (a *App) StartTriageJobNow(ctx context.Context) {
 		return
 	}
 	job := a.cfg.Mailbox.TriageJobs[0]
-	prov := job.Provider.Backend
-	if prov == "" {
-		prov = ai.SuggestProvider(a.cfg.AI, job.Provider).Backend
-	}
+	provCfg := ai.SuggestProvider(a.cfg.AI, job.Provider)
+	prov := provCfg.Backend
 	if !a.aiGatePersist(prov, func() { a.StartTriageJobNow(ctx) }) {
+		return
+	}
+	if !ai.ConsentGivenFor(a.cfg.AI, provCfg) {
+		// The backend name looks local (e.g. the chat's Ollama), but the job's own endpoint is on
+		// another machine: ask for lasting consent for that provider before the run sends mail there.
+		ux := &a.direct.ux
+		ux.consentOpen, ux.consentBackend = true, ai.CanonicalBackend(prov)
+		ux.consentRetry = func() { a.StartTriageJobNow(ctx) }
+		ux.consentPersist = true
 		return
 	}
 	bc, err := a.client()

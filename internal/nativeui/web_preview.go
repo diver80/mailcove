@@ -487,6 +487,86 @@ func PickPrimaryLink(msg *backend.MessageDetail, links []ExtractedLink, cfg conf
 	return "", ""
 }
 
+// previewSenderAuthenticated reports whether msg's From is backed by more than the header itself:
+// a valid, trusted S/MIME/PGP signature by that address, or the receiving server's (topmost)
+// Authentication-Results showing DMARC pass for the From domain or a DKIM pass aligned with it.
+// Missing evidence means "not authenticated" (fail closed).
+func previewSenderAuthenticated(msg *backend.MessageDetail) bool {
+	if msg == nil {
+		return false
+	}
+	addr, fromDomain := extractPreviewSenderAddress(msg.From)
+	if addr == "" || fromDomain == "" {
+		return false
+	}
+	sec := msg.Security
+	if sec.Signed && sec.SignatureValid && sec.SignatureTrusted && !sec.SignerAddressMismatch &&
+		strings.EqualFold(strings.TrimSpace(sec.SignerEmail), addr) {
+		return true
+	}
+	return authResultsVouchForDomain(msg.Headers["authentication-results"], fromDomain)
+}
+
+// authResultsVouchForDomain parses one Authentication-Results header (RFC 8601) and reports
+// whether it shows dmarc=pass for fromDomain, or dkim=pass by a signing domain (header.d, else the
+// domain of header.i) that equals fromDomain or is a parent of it (relaxed alignment).
+func authResultsVouchForDomain(header, fromDomain string) bool {
+	fromDomain = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(fromDomain), "."))
+	if header == "" || fromDomain == "" {
+		return false
+	}
+	parts := strings.Split(stripAuthResComments(strings.ToLower(header)), ";")
+	if len(parts) < 2 {
+		return false
+	}
+	for _, res := range parts[1:] { // parts[0] is the authserv-id
+		fields := strings.Fields(res)
+		if len(fields) == 0 {
+			continue
+		}
+		props := make(map[string]string, len(fields))
+		for _, f := range fields[1:] {
+			if k, v, ok := strings.Cut(f, "="); ok {
+				props[k] = strings.TrimSuffix(strings.Trim(v, `"`), ".")
+			}
+		}
+		switch fields[0] {
+		case "dmarc=pass":
+			if props["header.from"] == fromDomain {
+				return true
+			}
+		case "dkim=pass":
+			d := props["header.d"]
+			if d == "" {
+				if _, dom, ok := strings.Cut(props["header.i"], "@"); ok {
+					d = dom
+				}
+			}
+			if strings.Contains(d, ".") && (fromDomain == d || strings.HasSuffix(fromDomain, "."+d)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// stripAuthResComments removes (possibly nested) RFC 5322 comments such as "(p=NONE)".
+func stripAuthResComments(s string) string {
+	var b strings.Builder
+	depth := 0
+	for _, r := range s {
+		switch {
+		case r == '(':
+			depth++
+		case r == ')' && depth > 0:
+			depth--
+		case depth == 0:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 // SetWebPreviewHost attaches the desktop shell's embedded mygo.WebView host to App.
 func (a *App) SetWebPreviewHost(host WebPreviewHost) {
 	a.preview.host = host
@@ -549,7 +629,11 @@ func (a *App) syncPreviewForMessage(msg *backend.MessageDetail) {
 	p.splitPct = clampPreviewSplitPct(p.splitPct)
 
 	lpCfg := a.cfg.App.LinkPreview
-	if lpCfg.Enabled && lpCfg.AutoLoad {
+	// A rule's sender pattern only matches the From header, which anyone can forge: a page is
+	// loaded without a click only for an authenticated sender. Otherwise the toolbar keeps its
+	// one-click "Open Web Preview" button.
+	authed := previewSenderAuthenticated(msg)
+	if lpCfg.Enabled && lpCfg.AutoLoad && authed {
 		if matchedURL, ruleName, ok := MatchPreviewLink(msg, p.links, lpCfg); ok {
 			p.open = true
 			p.autoOpened = true
@@ -570,7 +654,7 @@ func (a *App) syncPreviewForMessage(msg *backend.MessageDetail) {
 	// matches this mail; never auto-load arbitrary/tracking first links on navigation. Clear the
 	// previous mail's URL so it never leaks across emails; the user can click a link in the bar.
 	if p.open {
-		if matchedURL, ruleName, ok := MatchPreviewLink(msg, p.links, lpCfg); ok {
+		if matchedURL, ruleName, ok := MatchPreviewLink(msg, p.links, lpCfg); ok && authed {
 			a.LoadPreviewURL(matchedURL, ruleName)
 		} else {
 			p.activeURL = ""

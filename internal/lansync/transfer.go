@@ -408,7 +408,9 @@ func ImportFromPairingURI(ctx context.Context, pairURI string, curCfg config.Con
 			merged.Mailbox.TriageAccountIDs = append(merged.Mailbox.TriageAccountIDs, a.ID)
 		}
 	}
-	if added > 0 {
+	// Like onboarding: only the first accounts on a device switch read-only off; a device that
+	// already had mail accounts keeps the user's read-only choice.
+	if added > 0 && len(curCfg.Direct.Accounts) == 0 {
 		merged.Mailbox.ReadOnly = false
 	}
 
@@ -612,6 +614,8 @@ func isLocalAIConfigured(cur config.AIConfig, mobile bool) bool {
 // mergeImportedAI merges AI settings additively from a LAN transfer bundle.
 // It never enables AllowUnrestrictedCLI, never imports CLI backends (remapping to a usable API
 // backend on mobile), and never overwrites an already-configured local AI setup or existing endpoints.
+// Imported endpoints are dropped for backends whose local API key or cloud consent would follow them
+// (see importedEndpointAllowed).
 func mergeImportedAI(cur, imported config.AIConfig, envKeys map[string]string, mobile bool) config.AIConfig {
 	out := cur
 	// Never enable unrestricted CLI execution from a LAN bundle on any OS.
@@ -634,10 +638,14 @@ func mergeImportedAI(cur, imported config.AIConfig, envKeys map[string]string, m
 			// Never adopt an imported CLI backend (e.g. agy / opencode-cli / claude-cli) on desktop.
 			return curP
 		}
+		ep := strings.TrimSpace(impP.Endpoint)
+		if ep != "" && !importedEndpointAllowed(cur, b, envKeys) {
+			ep = ""
+		}
 		return config.ProviderConfig{
 			Backend:  b,
 			Model:    strings.TrimSpace(impP.Model),
-			Endpoint: strings.TrimSpace(impP.Endpoint),
+			Endpoint: ep,
 		}
 	}
 
@@ -660,15 +668,64 @@ func mergeImportedAI(cur, imported config.AIConfig, envKeys map[string]string, m
 		out.MaxAICallsPerScan = imported.MaxAICallsPerScan
 	}
 	if len(imported.Endpoints) > 0 {
-		mergedEP := make(map[string]string, len(imported.Endpoints))
-		for k, v := range imported.Endpoints {
-			if v = strings.TrimSpace(v); k != "" && v != "" {
+		// Additive only: never replace an endpoint this device already has, and never point a
+		// backend whose local API key or cloud consent stays in force at the sender's endpoint.
+		mergedEP := make(map[string]string, len(cur.Endpoints)+len(imported.Endpoints))
+		for k, v := range cur.Endpoints {
+			if k = config.CanonicalBackend(k); k != "" && strings.TrimSpace(v) != "" {
 				mergedEP[k] = v
 			}
+		}
+		for k, v := range imported.Endpoints {
+			k, v = config.CanonicalBackend(k), strings.TrimSpace(v)
+			if k == "" || v == "" || mergedEP[k] != "" {
+				continue
+			}
+			if !importedEndpointAllowed(cur, k, envKeys) {
+				continue
+			}
+			mergedEP[k] = v
 		}
 		if len(mergedEP) > 0 {
 			out.Endpoints = mergedEP
 		}
 	}
 	return out
+}
+
+// backendEnvKeys lists the API key variables a backend reads (nil for keyless backends).
+func backendEnvKeys(backend string) []string {
+	backend = config.CanonicalBackend(backend)
+	var out []string
+	for _, kn := range ai.APIKeyNames() {
+		if kn.Backend == backend {
+			out = append(out, kn.EnvKey)
+		}
+	}
+	if backend == "gemini-api" {
+		out = append(out, "GOOGLE_API_KEY")
+	}
+	return out
+}
+
+// importedEndpointAllowed reports whether a LAN bundle may set the endpoint of backend on this
+// device. A local API key stays bound to its own endpoint: when this device holds a key for the
+// backend that did not come along in the bundle (imported keys never overwrite local ones), the
+// imported endpoint would receive that local key, so it is refused. The same holds for a cloud
+// consent the user gave on this device: it was given for the device's own endpoint, not the
+// sender's. Must be called after the bundle's keys were saved.
+func importedEndpointAllowed(cur config.AIConfig, backend string, envKeys map[string]string) bool {
+	backend = config.CanonicalBackend(backend)
+	for _, c := range cur.CloudConsentProviders {
+		if config.CanonicalBackend(c) == backend {
+			return false
+		}
+	}
+	for _, k := range backendEnvKeys(backend) {
+		local := strings.TrimSpace(config.LookupAPIKey(k))
+		if local != "" && local != strings.TrimSpace(envKeys[k]) {
+			return false
+		}
+	}
+	return true
 }

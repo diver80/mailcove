@@ -139,8 +139,10 @@ func (r *Runner) RunJob(ctx context.Context, job config.TriageJob, runID, reason
 		isRead[m.ID] = !m.Unread
 		run.Scanned++
 		base, matched := triage.EvaluateStage0(m, cfg.AI.SkipNewsletters)
+		// The previous card of this very mail: same local key and the same RFC Message-ID. Every
+		// mail of a conversation keeps its own card, so a new reply gets its own suggestion.
 		p, hasPrev := prev.Classifications[m.ID]
-		hasPrev = hasPrev && p.ThreadID == m.ThreadID
+		hasPrev = hasPrev && triage.SameMail(p, m.ThreadID, m.HeaderMessageID)
 		var cls triage.Classification
 		switch {
 		case matched:
@@ -151,6 +153,7 @@ func (r *Runner) RunJob(ctx context.Context, job config.TriageJob, runID, reason
 		default:
 			cls = ai.ClassifyLocalWithBase(cfg.AI, m, base, "", "")
 		}
+		cls.HeaderMessageID = m.HeaderMessageID
 		if hasPrev && p.Suggestion != nil {
 			cls.Suggestion = p.Suggestion
 			results = append(results, cls)
@@ -205,7 +208,10 @@ func (r *Runner) RunJob(ctx context.Context, job config.TriageJob, runID, reason
 			if len(items) >= job.MaxActions {
 				break
 			}
-			items = append(items, applyItem{ID: c.MessageID, ExpectedMessageID: m.HeaderMessageID, Action: sg.Action, SnoozeUntil: snoozeUnix(sg.SnoozeUntil, now)})
+			items = append(items, applyItem{ID: c.MessageID, ExpectedMessageID: m.HeaderMessageID, Action: sg.Action, SnoozeUntil: snoozeUnix(sg.SnoozeUntil, now), Auto: true})
+		}
+		if len(items) > 0 {
+			items = r.dropStarredMeanwhile(ctx, items, &run)
 		}
 		if len(items) > 0 {
 			runItems, failed, err := r.applySuggestions(ctx, runID, run.JobName, items, true)
@@ -236,7 +242,8 @@ func (r *Runner) suggestWithModel(ctx context.Context, cfg config.Config, job co
 		run.Error = "ai_not_ready:" + code
 		return
 	}
-	if !ai.ConsentGiven(cfg.AI, provider.Backend) {
+	// Consent for the job provider's own endpoint (a remote Ollama is not local).
+	if !ai.ConsentGivenFor(cfg.AI, provider) {
 		run.Error = "ai_consent_missing"
 		return
 	}
@@ -378,6 +385,9 @@ type applyItem struct {
 	ExpectedMessageID string `json:"expectedMessageId,omitempty"`
 	Action            string `json:"action"`
 	SnoozeUntil       int64  `json:"snoozeUntil,omitempty"`
+	// Auto marks an action the job applies on its own (not a click in the review list), so the
+	// engine can refuse it when the owner starred the mail meanwhile.
+	Auto bool `json:"auto,omitempty"`
 }
 
 type applyResult struct {
@@ -395,6 +405,55 @@ type applyResult struct {
 	WasFlagged bool   `json:"wasFlagged"`
 }
 
+// dropStarredMeanwhile removes auto actions for mails the owner starred while the model worked
+// (a run can take minutes): a star always wins over the job. Their suggestions stay in the review
+// list, marked protected. When the current state cannot be read, nothing is applied on its own.
+func (r *Runner) dropStarredMeanwhile(ctx context.Context, items []applyItem, run *triage.Run) []applyItem {
+	ids := make([]string, len(items))
+	for i, it := range items {
+		ids[i] = it.ID
+	}
+	pres, err := r.SuggestionPresence(ctx, ids)
+	if err != nil {
+		if run.Error == "" {
+			run.Error = "presence_check_failed: " + err.Error()
+		}
+		return nil
+	}
+	starred := map[string]bool{}
+	keep := make([]applyItem, 0, len(items))
+	for _, it := range items {
+		if p, ok := pres[it.ID]; ok && p.Flagged {
+			starred[it.ID] = true
+			continue
+		}
+		keep = append(keep, it)
+	}
+	if len(starred) > 0 {
+		ids := make([]string, 0, len(starred))
+		for id := range starred {
+			ids = append(ids, id)
+		}
+		r.markStarred(ids)
+	}
+	return keep
+}
+
+// markStarred marks the suggestions of ids as protected by the owner's star.
+func (r *Runner) markStarred(ids []string) {
+	want := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		want[id] = true
+	}
+	_, _ = r.store.UpdateSuggestions(func(id string, c *triage.Classification) bool {
+		if !want[id] || c.Suggestion == nil || c.Suggestion.Protected != "" {
+			return false
+		}
+		c.Suggestion.Protected = "flagged"
+		return true
+	})
+}
+
 // goneErrors mean the mail left the inbox meanwhile (the owner handled it): the suggestion is moot.
 var goneErrors = map[string]bool{"not_found": true, "not_in_inbox": true, "message_changed": true}
 
@@ -406,7 +465,7 @@ func (r *Runner) applySuggestions(ctx context.Context, runID, jobName string, it
 	if err := r.call(ctx, applyTimeout, "host.triage.apply", map[string]any{"runId": runID, "jobName": jobName, "items": items}, &res); err != nil {
 		return nil, 0, err
 	}
-	var done, gone, todo []string
+	var done, gone, todo, starred []string
 	var runItems []triage.RunItem
 	failedErr := map[string][]string{}
 	for _, it := range res.Results {
@@ -421,6 +480,9 @@ func (r *Runner) applySuggestions(ctx context.Context, runID, jobName string, it
 				WasFlagged: it.WasFlagged, AppliedAuto: auto})
 		case goneErrors[it.Error]:
 			gone = append(gone, it.ID)
+		case it.Error == "protected_flagged":
+			// Starred meanwhile: the suggestion waits for the owner instead.
+			starred = append(starred, it.ID)
 		default:
 			failedErr[it.Error] = append(failedErr[it.Error], it.ID)
 		}
@@ -437,6 +499,9 @@ func (r *Runner) applySuggestions(ctx context.Context, runID, jobName string, it
 	}
 	if len(gone) > 0 {
 		_, _ = r.store.SetDecision(gone, triage.DecisionDismissed, "")
+	}
+	if len(starred) > 0 {
+		r.markStarred(starred)
 	}
 	failed := 0
 	var firstErr error

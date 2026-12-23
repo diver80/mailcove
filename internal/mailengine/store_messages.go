@@ -394,20 +394,52 @@ func (s *Store) ListThreadMessages(ctx context.Context, threadID string, limit i
 }
 
 // UpdateMessageLocal stores the read/flagged state of a cached mail (nil keeps the value).
+// It writes just the two columns: reading the whole row first (bodies, raw EML) made a
+// "mark 500 as read" allocate hundreds of MB. A missing mail is sql.ErrNoRows, as before.
 func (s *Store) UpdateMessageLocal(ctx context.Context, id string, read, flagged *bool) error {
-	m, err := s.GetMessage(ctx, id)
+	res, err := s.db.ExecContext(ctx, updateMessageFlagsSQL, nullBoolInt(read), nullBoolInt(flagged), id)
 	if err != nil {
 		return err
 	}
-	if read != nil {
-		m.Read = *read
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return sql.ErrNoRows
 	}
-	if flagged != nil {
-		m.Flagged = *flagged
+	return nil
+}
+
+// UpdateMessagesLocal stores the same read/flagged state (nil keeps the value) for many cached
+// mails in one transaction; IDs no longer cached are skipped.
+func (s *Store) UpdateMessagesLocal(ctx context.Context, ids []string, read, flagged *bool) error {
+	if len(ids) == 0 || (read == nil && flagged == nil) {
+		return nil
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE messages SET read=?, flagged=? WHERE id=?`,
-		boolInt(m.Read), boolInt(m.Flagged), id)
-	return err
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.PrepareContext(ctx, updateMessageFlagsSQL)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	r, f := nullBoolInt(read), nullBoolInt(flagged)
+	for _, id := range ids {
+		if _, err := stmt.ExecContext(ctx, r, f, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+const updateMessageFlagsSQL = `UPDATE messages SET read=COALESCE(?, read), flagged=COALESCE(?, flagged) WHERE id=?`
+
+// nullBoolInt is b as 0/1, or NULL for nil (COALESCE keeps the column).
+func nullBoolInt(b *bool) any {
+	if b == nil {
+		return nil
+	}
+	return boolInt(*b)
 }
 
 func (s *Store) DeleteMessage(ctx context.Context, id string) error {

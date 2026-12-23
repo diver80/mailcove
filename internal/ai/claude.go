@@ -409,18 +409,76 @@ func cliWorkDir() string {
 	return ""
 }
 
-// sanitizedCLIEnv returns the child CLI environment with PATH extended for standard tool
-// directories (so npm-installed CLIs using `#!/usr/bin/env node` work when launched from
-// Finder/Dock) and any deleted TMPDIR replaced by an existing temp dir.
-func sanitizedCLIEnv() []string {
-	return sanitizedCLIEnvFor("")
+// sanitizedCLIEnvFor builds the child CLI environment for bin, prepending bin's directory plus
+// /opt/homebrew/bin, /usr/local/bin, and ~/.local/bin to PATH (so npm-installed CLIs using
+// `#!/usr/bin/env node` work when launched from Finder/Dock), replacing a deleted TMPDIR, and
+// passing only the variables allowed for the CLI bin runs (cliEnvAllowed): no API key of any
+// provider reaches a CLI.
+func sanitizedCLIEnvFor(bin string) []string {
+	return cliEnvFor(bin, cliBackendForBinary(bin))
 }
 
-// sanitizedCLIEnvFor builds the child CLI environment for bin, prepending bin's directory plus
-// /opt/homebrew/bin, /usr/local/bin, and ~/.local/bin to PATH (no other env widening) and
-// fixing any deleted TMPDIR.
-func sanitizedCLIEnvFor(bin string) []string {
-	extraDirs := cliExtraPathDirs(bin)
+// cliBackendForBinary maps a CLI path ("/opt/homebrew/bin/claude") to its backend ID.
+func cliBackendForBinary(bin string) string {
+	if bin == "" {
+		return ""
+	}
+	name := strings.ToLower(filepath.Base(bin))
+	for _, ext := range []string{".exe", ".cmd", ".bat"} {
+		name = strings.TrimSuffix(name, ext)
+	}
+	for id, b := range cliBinaries {
+		if b == name {
+			return id
+		}
+	}
+	return ""
+}
+
+// cliEnvCommon are the variables every CLI may see: where it lives, locale, temp dirs, TLS trust
+// and proxies (needed to reach its service at all), and the Windows basics.
+var cliEnvCommon = map[string]bool{
+	"PATH": true, "HOME": true, "USER": true, "LOGNAME": true, "SHELL": true, "TERM": true, "TZ": true,
+	"TMPDIR": true, "TMP": true, "TEMP": true, "LANG": true, "LANGUAGE": true, "__CF_USER_TEXT_ENCODING": true,
+	"SSL_CERT_FILE": true, "SSL_CERT_DIR": true, "NODE_EXTRA_CA_CERTS": true,
+	"HTTP_PROXY": true, "HTTPS_PROXY": true, "NO_PROXY": true, "ALL_PROXY": true,
+	"SYSTEMROOT": true, "SYSTEMDRIVE": true, "WINDIR": true, "COMSPEC": true, "PATHEXT": true,
+	"APPDATA": true, "LOCALAPPDATA": true, "USERPROFILE": true, "HOMEDRIVE": true, "HOMEPATH": true,
+	"USERNAME": true, "USERDOMAIN": true, "COMPUTERNAME": true, "OS": true,
+	"PROGRAMDATA": true, "PROGRAMFILES": true, "PROGRAMFILES(X86)": true, "PROGRAMW6432": true,
+	"NUMBER_OF_PROCESSORS": true, "PROCESSOR_ARCHITECTURE": true,
+}
+
+// cliEnvPrefixes are the variable prefixes each CLI may see besides cliEnvCommon: its own
+// settings (config dir, flags), never another provider's key. claude-cli runs on the user's
+// Claude subscription, so ANTHROPIC_API_KEY (claude-api's key) is not passed: Claude Code would
+// silently bill the API account with it.
+var cliEnvPrefixes = map[string][]string{
+	"":             {"LC_", "XDG_"},
+	"claude-cli":   {"CLAUDE_"},
+	"agy":          {"AGY_", "ANTIGRAVITY_"},
+	"opencode-cli": {"OPENCODE_"},
+}
+
+// cliEnvAllowed reports whether the variable k may reach the CLI of backend.
+func cliEnvAllowed(k, backend string) bool {
+	uk := strings.ToUpper(k)
+	if cliEnvCommon[uk] {
+		return true
+	}
+	for _, list := range [][]string{cliEnvPrefixes[""], cliEnvPrefixes[backend]} {
+		for _, p := range list {
+			if strings.HasPrefix(uk, p) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// cliEnvFor builds the environment for a CLI of backend; pathBin (may be empty) is prepended to PATH.
+func cliEnvFor(pathBin, backend string) []string {
+	extraDirs := cliExtraPathDirs(pathBin)
 	tmp := os.Getenv("TMPDIR")
 	badTmp := false
 	if tmp != "" {
@@ -436,7 +494,11 @@ func sanitizedCLIEnvFor(bin string) []string {
 		if badTmp && strings.HasPrefix(kv, "TMPDIR=") {
 			continue
 		}
-		if k, v, ok := strings.Cut(kv, "="); ok && isPathEnvKey(k) {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok || !cliEnvAllowed(k, backend) {
+			continue
+		}
+		if isPathEnvKey(k) {
 			out = append(out, k+"="+prependPathDirs(v, extraDirs))
 			sawPath = true
 			continue

@@ -296,6 +296,7 @@ func (a *App) DeleteOutboxItem(ctx context.Context, id string) {
 			if len(items) == 0 {
 				a.outboxOpen = false
 			}
+			a.toast(a.tr("Ungesendete E-Mail verworfen", "Unsent email discarded"), "info")
 		})
 	}()
 }

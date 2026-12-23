@@ -9,13 +9,17 @@ import (
 	"fmt"
 	"io"
 	"mime"
-	"mime/multipart"
 	"net/mail"
 	"strings"
 	"time"
 
 	"github.com/smallstep/pkcs7"
+
+	"github.com/diver80/mailcove/internal/mimesigned"
 )
+
+// maxSMIMEPartBytes bounds decoded S/MIME payloads and signature parts.
+const maxSMIMEPartBytes = 25 * 1024 * 1024
 
 func init() {
 	// Never use legacy DES-CBC; AES-256-CBC is supported by Apple Mail, Outlook, Thunderbird & iOS.
@@ -181,12 +185,19 @@ func VerifyMIME(rawMIME []byte, roots *x509.CertPool) (*VerifyResult, []byte, er
 		if proto != "" && !strings.Contains(proto, "pkcs7-signature") {
 			return nil, nil, nil // e.g. OpenPGP multipart/signed
 		}
-		boundary := params["boundary"]
-		if boundary == "" {
+		if params["boundary"] == "" {
 			return nil, nil, nil
 		}
-		signedPart, sigDER, perr := extractMultipartSignedParts(rawMIME, boundary)
+		// Locate part 1 with the renderer's delimiter rules so the verified bytes are exactly
+		// the bytes that are displayed and indexed (preamble/boundary-prefix tricks fail closed).
+		sp, perr := mimesigned.Split(rawMIME, maxSMIMEPartBytes)
 		if perr != nil {
+			return &VerifyResult{Valid: false, Error: perr.Error()}, nil, perr
+		}
+		signedPart := sp.Signed
+		sigDER, perr := decodeMIMEBody(sp.SigHeader.Get("Content-Transfer-Encoding"), bytes.NewReader(sp.SigBody))
+		if perr != nil {
+			perr = fmt.Errorf("S/MIME-Signatur nicht dekodierbar: %w", perr)
 			return &VerifyResult{Valid: false, Error: perr.Error()}, nil, perr
 		}
 		p7, perr := pkcs7.Parse(sigDER)
@@ -273,15 +284,33 @@ func DecryptMIME(rawMIME []byte, ids []*Identity, roots *x509.CertPool) ([]byte,
 	full.Write(plainEntity)
 	decrypted := full.Bytes()
 
-	// If the decrypted inner MIME is S/MIME signed (sign-then-encrypt), verify it automatically!
-	vr, opaqueInner, _ := VerifyMIME(decrypted, roots)
-	if vr != nil && len(opaqueInner) > 0 && strings.Contains(strings.ToLower(string(decrypted[:min(len(decrypted), 1024)])), "smime-type=signed-data") {
+	// If the decrypted inner MIME is S/MIME signed (sign-then-encrypt), verify it automatically.
+	// Opaque signed-data is always unwrapped (there is nothing else to show). For multipart/signed
+	// with a valid signature only the verified part 1 is returned, so no unsigned content of the
+	// decrypted message can appear under the signature badge.
+	vr, inner, _ := VerifyMIME(decrypted, roots)
+	if vr != nil && len(inner) > 0 && (vr.Valid || isOpaqueSignedData(decrypted)) {
 		var unwrapped bytes.Buffer
 		unwrapped.Write(outer)
-		unwrapped.Write(opaqueInner)
+		unwrapped.Write(inner)
 		decrypted = unwrapped.Bytes()
 	}
 	return decrypted, vr, nil
+}
+
+// isOpaqueSignedData reports whether raw's top-level entity is application/pkcs7-mime signed-data.
+func isOpaqueSignedData(raw []byte) bool {
+	msg, err := mail.ReadMessage(bytes.NewReader(raw))
+	if err != nil {
+		return false
+	}
+	mt, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+	if err != nil {
+		return false
+	}
+	mt = strings.ToLower(mt)
+	return (mt == "application/pkcs7-mime" || mt == "application/x-pkcs7-mime") &&
+		strings.EqualFold(params["smime-type"], "signed-data")
 }
 
 func verifyPKCS7(p7 *pkcs7.PKCS7, roots *x509.CertPool) *VerifyResult {
@@ -344,7 +373,7 @@ func verifyPKCS7(p7 *pkcs7.PKCS7, roots *x509.CertPool) *VerifyResult {
 }
 
 func decodeMIMEBody(cte string, r io.Reader) ([]byte, error) {
-	raw, err := io.ReadAll(io.LimitReader(r, 25*1024*1024))
+	raw, err := io.ReadAll(io.LimitReader(r, maxSMIMEPartBytes))
 	if err != nil {
 		return nil, err
 	}
@@ -358,64 +387,4 @@ func decodeMIMEBody(cte string, r io.Reader) ([]byte, error) {
 		return base64.StdEncoding.DecodeString(string(cleaned))
 	}
 	return raw, nil
-}
-
-// extractMultipartSignedParts preserves the EXACT raw bytes of part 1 (without re-encoding
-// headers or whitespace, which would break the detached PKCS#7 hash) and decodes part 2's DER signature.
-func extractMultipartSignedParts(rawMIME []byte, boundary string) ([]byte, []byte, error) {
-	sep := []byte("\r\n\r\n")
-	idx := bytes.Index(rawMIME, sep)
-	var body []byte
-	if idx >= 0 {
-		body = rawMIME[idx+len(sep):]
-	} else {
-		sepLF := []byte("\n\n")
-		if idxLF := bytes.Index(rawMIME, sepLF); idxLF >= 0 {
-			body = rawMIME[idxLF+len(sepLF):]
-		} else {
-			return nil, nil, fmt.Errorf("ungültige multipart/signed Nachricht")
-		}
-	}
-
-	delim := []byte("--" + boundary)
-	first := bytes.Index(body, delim)
-	if first < 0 {
-		return nil, nil, fmt.Errorf("multipart/signed Boundary nicht gefunden")
-	}
-	afterFirst := body[first+len(delim):]
-	if bytes.HasPrefix(afterFirst, []byte("\r\n")) {
-		afterFirst = afterFirst[2:]
-	} else if bytes.HasPrefix(afterFirst, []byte("\n")) {
-		afterFirst = afterFirst[1:]
-	}
-	second := bytes.Index(afterFirst, delim)
-	if second < 0 {
-		return nil, nil, fmt.Errorf("zweiter Teil der S/MIME-Signatur fehlt")
-	}
-	part1Raw := afterFirst[:second]
-	// Per RFC 2046 §5.1.1, the CRLF immediately preceding the boundary belongs to the boundary, not part 1.
-	if bytes.HasSuffix(part1Raw, []byte("\r\n")) {
-		part1Raw = part1Raw[:len(part1Raw)-2]
-	} else if bytes.HasSuffix(part1Raw, []byte("\n")) {
-		part1Raw = part1Raw[:len(part1Raw)-1]
-	}
-
-	// Parse part 2 via standard multipart.Reader to safely extract the base64 signature payload.
-	mr := multipart.NewReader(bytes.NewReader(body), boundary)
-	if _, err := mr.NextPart(); err != nil {
-		return nil, nil, err
-	}
-	sigPart, err := mr.NextPart()
-	if err != nil {
-		return nil, nil, fmt.Errorf("Signatur-Teil nicht lesbar: %w", err)
-	}
-	sigDER, err := decodeMIMEBody(sigPart.Header.Get("Content-Transfer-Encoding"), sigPart)
-	if err != nil {
-		return nil, nil, fmt.Errorf("S/MIME-Signatur nicht dekodierbar: %w", err)
-	}
-	// RFC 1847 §2.1: multipart/signed must contain exactly two body parts; reject appended unsigned parts.
-	if _, extraErr := mr.NextPart(); extraErr != io.EOF {
-		return nil, nil, fmt.Errorf("multipart/signed darf genau 2 Teile enthalten")
-	}
-	return part1Raw, sigDER, nil
 }

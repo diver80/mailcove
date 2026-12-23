@@ -704,12 +704,6 @@ func (a *App) splitSig(ptr *float32) *ui.Signal[float32] {
 	return sig
 }
 
-// popover attaches a MyGo 1.0 Popover to anchor backed by a persistent *bool field.
-func (a *App) popover(anchor ui.Element, open *bool, fn func(panel ui.Element), place ...ui.Placement) {
-	sig := a.watchedBoolSig(open, true)
-	ui.Popover(anchor, sig, fn, place...)
-}
-
 // ensureScroll lazily allocates a MyGo 1.0 ScrollState so zero-valued widget structs stay safe.
 func ensureScroll(p **ui.ScrollState) *ui.ScrollState {
 	if *p == nil {
@@ -722,9 +716,4 @@ func ensureScroll(p **ui.ScrollState) *ui.ScrollState {
 // switches trigger notifyUI, so views re-run automatically without subscribing the outer owner).
 func currentTheme(c *ui.Context) *ui.Theme {
 	return ui.Untrack(func() *ui.Theme { return c.Theme() })
-}
-
-// boxSize returns a combined Width+Height style attribute for fixed-size icons and boxes.
-func boxSize(w, h float32) s.Attr {
-	return s.Of(s.Width(w), s.Height(h))
 }

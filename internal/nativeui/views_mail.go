@@ -61,25 +61,7 @@ func (a *App) renderMailWorkspace() {
 				}
 				ui.Text(title).Style(style.FontSize(13), style.FontWeight(style.Bold), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 				if !searching && !a.readOnly && a.engineReady && (a.navID == "focus" || strings.HasPrefix(a.navID, "folder:")) {
-					hasUnread := a.navID == "focus" && a.unreadCount() > 0
-					if !hasUnread {
-						for _, m := range a.messages {
-							if m.Unread {
-								hasUnread = true
-								break
-							}
-						}
-					}
-					if !hasUnread && strings.HasPrefix(a.navID, "folder:") {
-						fid := strings.TrimPrefix(a.navID, "folder:")
-						for _, f := range a.folders {
-							if f.ID == fid && f.UnreadCount > 0 {
-								hasUnread = true
-								break
-							}
-						}
-					}
-					if hasUnread {
+					if a.currentViewUnreadCount() > 0 {
 						ghostIconBtn("list-mark-all-read", iconMailOpen, a.tr("Alle in dieser Ansicht als gelesen markieren", "Mark all in this view as read"), ghostNeutral, false, false).OnClick(func() {
 							defer a.notifyUI()
 							a.MarkCurrentViewAllRead(context.Background())

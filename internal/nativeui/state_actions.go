@@ -300,6 +300,27 @@ func (a *App) PerformUndo(ctx context.Context) {
 	}()
 }
 
+// currentViewUnreadCount is the number of unread mails "Mark all read" would touch in the
+// current Focus or folder view: the loaded unread rows, or the folder's server-side unread
+// count when that is larger (the folder action marks mails that are not loaded, too).
+func (a *App) currentViewUnreadCount() int {
+	n := 0
+	for _, m := range a.messages {
+		if m.Unread {
+			n++
+		}
+	}
+	if fid, ok := strings.CutPrefix(a.navID, "folder:"); ok {
+		for _, f := range a.folders {
+			if f.ID == fid && f.UnreadCount > n {
+				n = f.UnreadCount
+				break
+			}
+		}
+	}
+	return n
+}
+
 // MarkCurrentViewAllRead marks unread messages in the active folder (or only the visible unread
 // messages in Focus view, never silently wiping other folders across all time) as read.
 func (a *App) MarkCurrentViewAllRead(ctx context.Context) {
@@ -324,12 +345,24 @@ func (a *App) MarkCurrentViewAllRead(ctx context.Context) {
 		a.PerformBatchAction(ctx, ids, backend.MessageActionsRequest{Read: &readTrue}, a.tr("Als gelesen markiert", "Marked as read"))
 		return
 	}
+	folderID := strings.TrimPrefix(a.navID, "folder:")
+	accID := a.selectedAccount
+	unread := a.currentViewUnreadCount()
+	if unread == 0 {
+		a.toast(a.tr("Keine ungelesenen Mails in diesem Ordner", "No unread emails in this folder"), "info")
+		return
+	}
+	// The server marks the whole folder (also mails not loaded in the list) and there is no undo:
+	// more than one mail needs a second press within batchKeyConfirmWindow.
+	if unread > 1 && !a.confirmKey("mark-all-read", []string{accID, folderID}) {
+		a.toast(a.trf("Nochmal klicken/tippen, um %d Mails in „%s“ als gelesen zu markieren (nicht rückgängig zu machen)",
+			"Click/tap again to mark %d emails in “%s” as read (cannot be undone)", unread, a.currentViewTitle()), "warning")
+		return
+	}
 	bc, err := a.client()
 	if err != nil {
 		return
 	}
-	folderID := strings.TrimPrefix(a.navID, "folder:")
-	accID := a.selectedAccount
 	go func() {
 		c, cancel := context.WithTimeout(ctx, 45*time.Second)
 		defer cancel()

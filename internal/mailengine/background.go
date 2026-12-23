@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -70,19 +71,20 @@ func (e *Engine) MarkInboxSeen(ctx context.Context) error {
 }
 
 func (s *Store) takeNewInboxMail(ctx context.Context, collect bool) ([]StoredMessage, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT f.id, COALESCE(MAX(m.uid), 0) FROM folders f
+	rows, err := s.db.QueryContext(ctx, `SELECT f.id, f.uid_validity, COALESCE(MAX(m.uid), 0) FROM folders f
 		LEFT JOIN messages m ON m.folder_id = f.id WHERE f.type = 'inbox' GROUP BY f.id`)
 	if err != nil {
 		return nil, err
 	}
 	type inbox struct {
-		id     string
-		maxUID int64
+		id          string
+		uidValidity int64
+		maxUID      int64
 	}
 	var inboxes []inbox
 	for rows.Next() {
 		var in inbox
-		if err := rows.Scan(&in.id, &in.maxUID); err != nil {
+		if err := rows.Scan(&in.id, &in.uidValidity, &in.maxUID); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
@@ -98,7 +100,13 @@ func (s *Store) takeNewInboxMail(ctx context.Context, collect bool) ([]StoredMes
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
-		mark, _ := strconv.ParseInt(raw, 10, 64)
+		validity, mark := parseInboxWatermark(raw)
+		if raw != "" && ((validity != 0 && in.uidValidity != 0 && validity != in.uidValidity) || in.maxUID < mark) {
+			// UIDVALIDITY changed (the server renumbered the mailbox, its UIDs start small
+			// again) or the newest mails are gone: the old mark would hide new mail for good.
+			// Restart from what is stored now, like a first run.
+			raw = ""
+		}
 		if collect && raw != "" && in.maxUID > mark && len(out) < maxNewInboxMail {
 			msgRows, err := s.db.QueryContext(ctx, `
 				SELECT id, account_id, folder_id, folder_path, uid, message_id, thread_id, in_reply_to, references_hdr,
@@ -119,14 +127,35 @@ func (s *Store) takeNewInboxMail(ctx context.Context, collect bool) ([]StoredMes
 			}
 			_ = msgRows.Close()
 		}
-		if raw == "" || in.maxUID > mark {
+		// Here maxUID >= mark (or raw is ""): move the mark up and keep the validity with it.
+		v := in.uidValidity
+		if v == 0 && raw != "" {
+			v = validity
+		}
+		if next := formatInboxWatermark(v, in.maxUID); next != raw {
 			if _, err := s.db.ExecContext(ctx, `INSERT INTO kv_meta(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`,
-				key, strconv.FormatInt(in.maxUID, 10)); err != nil {
+				key, next); err != nil {
 				return nil, err
 			}
 		}
 	}
 	return out, nil
+}
+
+// The new-mail watermark is "<uidvalidity>:<uid>"; a bare "<uid>" (older builds) has an unknown
+// validity (0).
+func formatInboxWatermark(uidValidity, uid int64) string {
+	return strconv.FormatInt(uidValidity, 10) + ":" + strconv.FormatInt(uid, 10)
+}
+
+func parseInboxWatermark(raw string) (uidValidity, uid int64) {
+	if v, u, ok := strings.Cut(raw, ":"); ok {
+		uidValidity, _ = strconv.ParseInt(v, 10, 64)
+		uid, _ = strconv.ParseInt(u, 10, 64)
+		return uidValidity, uid
+	}
+	uid, _ = strconv.ParseInt(raw, 10, 64)
+	return 0, uid
 }
 
 // Calendar reminders while the app is not open: the same wake-up reports the events about to
@@ -182,7 +211,7 @@ func (e *Engine) MarkEventsReminded(ctx context.Context, evs []backend.CalendarE
 // all-day events and those of skipCalendars are left out; events without a reminder of their
 // own use the default of the settings.
 func (e *Engine) TakeDueEventReminders(ctx context.Context, now time.Time, within time.Duration, skipCalendars []string) ([]backend.CalendarEvent, error) {
-	raw, err := e.store.ListRawEvents(ctx, nil)
+	raw, err := e.store.ListEventsForWindow(ctx, nil, now, now.Add(reminderHorizon))
 	if err != nil {
 		return nil, err
 	}

@@ -115,6 +115,7 @@ func TestImportSMIMECertPathsBulkFolderAndZip(t *testing.T) {
 func TestEncryptedSMIMEInviteAndAttachmentExtract(t *testing.T) {
 	dir := t.TempDir()
 	cfg := config.Default()
+	cfg.Mailbox.ReadOnly = false // RSVP is a write; read-only now refuses it in the engine
 	eng, err := New(Options{
 		DBPath:       filepath.Join(dir, "mailcove.db"),
 		Secrets:      secretstore.NewMemoryStore(),

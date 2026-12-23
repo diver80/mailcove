@@ -11,8 +11,7 @@ import (
 
 // SyncAccount runs a serialized IMAP sync for one account and emits live SSE events.
 func (e *Engine) SyncAccount(ctx context.Context, accountID string, inboxOnly bool) (SyncResult, error) {
-	acc, ok := e.findAccount(accountID)
-	if !ok {
+	if _, ok := e.findAccount(accountID); !ok {
 		return SyncResult{}, fmt.Errorf("not_found: account %q", accountID)
 	}
 	lk := e.accountSyncLock(accountID)
@@ -20,7 +19,7 @@ func (e *Engine) SyncAccount(ctx context.Context, accountID string, inboxOnly bo
 	defer lk.Unlock()
 
 	// Re-check account existence after acquiring lock in case DeleteAccount ran concurrently.
-	acc, ok = e.findAccount(accountID)
+	acc, ok := e.findAccount(accountID)
 	if !ok {
 		return SyncResult{}, fmt.Errorf("not_found: account %q", accountID)
 	}

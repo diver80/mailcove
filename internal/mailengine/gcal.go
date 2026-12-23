@@ -973,10 +973,6 @@ func mergeGCalRecurrence(existingRecurrence []string, rruleStr string) []string 
 	return out
 }
 
-func buildGCalWritePayload(title, startISO, endISO string, allDay bool, location, desc, rruleStr string) map[string]any {
-	return buildGCalWritePayloadWithMeta(title, startISO, endISO, allDay, location, desc, rruleStr, nil, "", "")
-}
-
 func buildGCalWritePayloadWithMeta(title, startISO, endISO string, allDay bool, location, desc, rruleStr string, existingRecurrence []string, startTZ, endTZ string) map[string]any {
 	st := parseFlexibleEventTime(startISO, time.Now().Unix())
 	en := parseFlexibleEventTime(endISO, st.Add(time.Hour).Unix())

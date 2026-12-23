@@ -43,7 +43,18 @@ func BackendKind(backend string) string {
 // default or a loopback endpoint, or an OpenAI-compatible server on a loopback endpoint.
 // An empty backend means the configured agent.
 func IsLocalBackend(aiCfg config.AIConfig, backend string) bool {
-	p := ProviderForBackend(aiCfg, backend)
+	return isLocalResolved(ProviderForBackend(aiCfg, backend))
+}
+
+// IsLocalProvider is IsLocalBackend for an exact provider config, e.g. cfg.Classifier or a triage
+// job's provider, which may carry its own endpoint: only the endpoint that CompleterFor will
+// actually call decides, never the agent's settings for the same backend name. A remote Ollama or
+// OpenAI-compatible host is not local.
+func IsLocalProvider(aiCfg config.AIConfig, p config.ProviderConfig) bool {
+	return isLocalResolved(withConfiguredEndpoint(aiCfg, p))
+}
+
+func isLocalResolved(p config.ProviderConfig) bool {
 	spec, ok := backendByID[p.Backend]
 	if !ok {
 		return false
@@ -139,4 +150,17 @@ func ConsentGiven(aiCfg config.AIConfig, backend string) bool {
 		return true
 	}
 	return slices.Contains(aiCfg.CloudConsentProviders, CanonicalBackend(backend))
+}
+
+// ConsentGivenFor is ConsentGiven for the exact provider config a background caller passes to
+// CompleterFor (the classifier, a triage job's provider): a backend counts as local only when
+// that provider's own endpoint is on this machine. An empty backend means the configured agent.
+func ConsentGivenFor(aiCfg config.AIConfig, p config.ProviderConfig) bool {
+	if strings.TrimSpace(p.Backend) == "" {
+		p = ProviderForBackend(aiCfg, "")
+	}
+	if IsLocalProvider(aiCfg, p) {
+		return true
+	}
+	return slices.Contains(aiCfg.CloudConsentProviders, CanonicalBackend(p.Backend))
 }

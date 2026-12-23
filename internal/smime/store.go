@@ -338,33 +338,6 @@ func (m *Manager) ImportPublicCerts(data []byte) ([]CertInfo, error) {
 	return imported, nil
 }
 
-func (m *Manager) saveContactCert(cert *x509.Certificate) (CertInfo, error) {
-	if cert == nil {
-		return CertInfo{}, fmt.Errorf("fehlendes Zertifikat")
-	}
-	emails := certEmails(cert)
-	if len(emails) == 0 {
-		return CertInfo{}, fmt.Errorf("Zertifikat enthält keine E-Mail-Adresse")
-	}
-	info := buildCertInfo(cert, false)
-	certPEM := encodeCertPEM(cert)
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, em := range emails {
-		recInfo := info
-		recInfo.Email = em
-		m.state.Contacts[em] = storedCertRecord{
-			Info:    recInfo,
-			CertPEM: certPEM,
-		}
-	}
-	if err := m.saveDiskLocked(); err != nil {
-		return CertInfo{}, err
-	}
-	return info, nil
-}
-
 // CacheContactCert stores a verified sender's non-expired public certificate automatically,
 // without overwriting an already-stored certificate that has a different fingerprint.
 func (m *Manager) CacheContactCert(cert *x509.Certificate) {

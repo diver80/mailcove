@@ -497,7 +497,6 @@ type App struct {
 
 	// Pending mailto: URI received before UI finished startup
 	pendingMailto string
-	threadMsgs    []triage.MessageInput
 	calendars     []backend.Calendar
 	events        []backend.CalendarEvent
 	triageState   triage.State

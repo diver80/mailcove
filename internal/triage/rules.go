@@ -89,6 +89,9 @@ type Classification struct {
 	NeedsAttention bool     `json:"needsAttention"`
 	// Suggestion is a scheduled triage job's proposed action for the mail (nil: none yet).
 	Suggestion *Suggestion `json:"suggestion,omitempty"`
+	// HeaderMessageID is the mail's RFC Message-ID. With MessageID (the local key) it identifies
+	// the mail; ThreadID never does, since every mail of a conversation shares it.
+	HeaderMessageID string `json:"headerMessageId,omitempty"`
 }
 
 var (
@@ -200,6 +203,7 @@ func EvaluateStage0(msg MessageInput, skipNewsletters bool) (Classification, boo
 		Stage:     "stage0-rule",
 		Model:     "deterministic",
 	}
+	base.HeaderMessageID = msg.HeaderMessageID
 
 	h := normalizeHeaders(msg.Headers)
 	fromLower := strings.ToLower(msg.From)

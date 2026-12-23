@@ -230,7 +230,7 @@ func (a *App) renderEventDetails(ev backend.CalendarEvent, keyPrefix string, sho
 
 	if showPrimaryJoin && joinURL != "" {
 		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-			iconLabelBtn(keyPrefix+"-join", iconLink, joinLabel, true, joinURL).OnClick(func() {
+			iconLabelBtn(keyPrefix+"-join", iconLink, joinLabel, true, joinURL).Style(tapStyle()...).OnClick(func() {
 				_ = openExternalURL(joinURL)
 			})
 			ui.Text(truncateText(joinURL, 60)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted)).Selectable()
@@ -270,12 +270,12 @@ func (a *App) renderEventDetails(ev backend.CalendarEvent, keyPrefix string, sho
 				for i, lk := range shown {
 					lkCopy := lk
 					primary := lkCopy.URL == joinURL && !showPrimaryJoin
-					iconLabelBtn(fmt.Sprintf("%s-lk-%d", linksKey, i), iconExternal, lkCopy.Label, primary, lkCopy.URL).OnClick(func() {
+					iconLabelBtn(fmt.Sprintf("%s-lk-%d", linksKey, i), iconExternal, lkCopy.Label, primary, lkCopy.URL).Style(tapStyle()...).OnClick(func() {
 						_ = openExternalURL(lkCopy.URL)
 					})
 				}
 				if len(shown) < len(others) {
-					ui.Button(a.trf("+%d weitere", "+%d more", len(others)-len(shown))).Key(linksKey + "-more").Style(style.Padding(3, 8)).OnClick(func() {
+					ui.Button(a.trf("+%d weitere", "+%d more", len(others)-len(shown))).Key(linksKey + "-more").Style(tapStyle(style.Padding(3, 8))...).OnClick(func() {
 						a.attExpanded[linksKey] = true
 						a.notifyUI()
 					})
@@ -336,12 +336,12 @@ func (a *App) renderEventDetailModal() {
 
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 				if (!a.readOnly || a.isDirectMode()) && !ev.ReadOnly {
-					iconLabelBtn("evd-edit", iconPen, a.tr("Bearbeiten", "Edit"), false, a.tr("Termin bearbeiten", "Edit event")).OnClick(func() {
+					iconLabelBtn("evd-edit", iconPen, a.tr("Bearbeiten", "Edit"), false, a.tr("Termin bearbeiten", "Edit event")).Style(tapStyle()...).OnClick(func() {
 						defer a.notifyUI()
 						a.evDetailOpen = false
 						a.OpenEditEventModal(ev)
 					})
-					iconLabelBtn("evd-del", iconTrash, a.tr("Löschen", "Delete"), false, a.tr("Termin löschen…", "Delete event…")).OnClick(func() {
+					iconLabelBtn("evd-del", iconTrash, a.tr("Löschen", "Delete"), false, a.tr("Termin löschen…", "Delete event…")).Style(tapStyle()...).OnClick(func() {
 						// RequestDeleteCalendarEvent returns early (no view update) while a delete runs:
 						// the modal must still close.
 						defer a.notifyUI()
@@ -350,7 +350,7 @@ func (a *App) renderEventDetailModal() {
 					})
 				}
 				ui.Spacer()
-				ui.PrimaryButton(a.tr("Schließen", "Close")).Key("evd-close").OnClick(func() {
+				ui.PrimaryButton(a.tr("Schließen", "Close")).Key("evd-close").Style(tapStyle()...).OnClick(func() {
 					a.evDetailOpen = false
 					a.notifyUI()
 				})

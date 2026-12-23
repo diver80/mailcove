@@ -27,8 +27,11 @@ func (s *Store) DeleteContactsByAddressBook(ctx context.Context, bookID string) 
 	return err
 }
 
+// DeleteMissingAddressBookContacts removes rows of bookID that the server no longer returned.
+// Rows with a pending local edit (local_dirty=1: saved offline or a failed PUT) are kept, so a
+// contact that never reached the server is not mistaken for one deleted remotely.
 func (s *Store) DeleteMissingAddressBookContacts(ctx context.Context, bookID string, keepIDs map[string]bool) error {
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM contacts WHERE address_book_id=?`, bookID)
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM contacts WHERE address_book_id=? AND local_dirty=0`, bookID)
 	if err != nil {
 		return err
 	}
@@ -46,6 +49,25 @@ func (s *Store) DeleteMissingAddressBookContacts(ctx context.Context, bookID str
 		}
 	}
 	return nil
+}
+
+// ListDirtyAddressBookContacts returns the contacts of bookID with a pending local edit
+// (local_dirty=1) that still need to be uploaded to the CardDAV server.
+func (s *Store) ListDirtyAddressBookContacts(ctx context.Context, bookID string) ([]backend.ContactRecord, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, address_book_id, display_name, first_name, last_name, email, second_email, phone, mobile, company, job_title, website, address, notes FROM contacts WHERE address_book_id=? AND local_dirty=1 ORDER BY id`, bookID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []backend.ContactRecord
+	for rows.Next() {
+		var c backend.ContactRecord
+		if err := rows.Scan(&c.ID, &c.AddressBookID, &c.DisplayName, &c.FirstName, &c.LastName, &c.Email, &c.SecondEmail, &c.Phone, &c.Mobile, &c.Company, &c.JobTitle, &c.Website, &c.Address, &c.Notes); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }
 
 // ListAllContacts returns all locally stored contacts without a row cap (used for VCF export).

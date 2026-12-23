@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -92,15 +93,43 @@ func (s *Store) loadLocked() (State, error) {
 	return st, nil
 }
 
-// findPrevClassificationLocked finds the stored card of the same mail. The numeric key only
-// counts when its Message-ID matches: after a Thunderbird restart the number can belong to another mail.
+// NormalizeHeaderMessageID strips angle brackets and spaces from an RFC Message-ID.
+func NormalizeHeaderMessageID(id string) string {
+	return strings.Trim(strings.TrimSpace(id), "<> ")
+}
+
+// RFCMessageID returns the card's RFC Message-ID; older cards only carry it in their suggestion.
+func (c Classification) RFCMessageID() string {
+	if id := NormalizeHeaderMessageID(c.HeaderMessageID); id != "" {
+		return id
+	}
+	if c.Suggestion != nil {
+		return NormalizeHeaderMessageID(c.Suggestion.HeaderMessageID)
+	}
+	return ""
+}
+
+// SameMail reports whether a stored card prev under the same local key belongs to mail m: same
+// conversation and, where both sides know it, the same RFC Message-ID (after a resync the local
+// number can belong to another mail of the same thread).
+func SameMail(prev Classification, threadID, headerMessageID string) bool {
+	if prev.ThreadID != threadID {
+		return false
+	}
+	a, b := prev.RFCMessageID(), NormalizeHeaderMessageID(headerMessageID)
+	return a == "" || b == "" || a == b
+}
+
+// findPrevClassificationLocked finds the stored card of the same mail: by local key when the
+// Message-ID agrees, else by RFC Message-ID (the local key changed after a resync). Never by
+// ThreadID alone: every mail of a conversation shares it, and each mail keeps its own card.
 func findPrevClassificationLocked(st State, c Classification) (string, Classification, bool) {
-	if prev, exists := st.Classifications[c.MessageID]; exists && prev.ThreadID == c.ThreadID {
+	if prev, exists := st.Classifications[c.MessageID]; exists && SameMail(prev, c.ThreadID, c.RFCMessageID()) {
 		return c.MessageID, prev, true
 	}
-	if c.ThreadID != "" {
+	if want := c.RFCMessageID(); want != "" {
 		for k, prev := range st.Classifications {
-			if prev.ThreadID == c.ThreadID {
+			if k != c.MessageID && prev.AccountID == c.AccountID && prev.RFCMessageID() == want {
 				return k, prev, true
 			}
 		}

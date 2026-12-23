@@ -95,10 +95,6 @@ func cleanupMobileAttachmentCache(wipeDecrypted bool) {
 	cleanupAttachmentCacheDir(mobileAttachmentsCacheDir(), attachmentCacheMaxAge, wipeDecrypted)
 }
 
-func writableDownloadsDir() (string, error) {
-	return writableDownloadsDirFor(false)
-}
-
 func writableDownloadsDirFor(decrypted bool) (string, error) {
 	var downloadsDir string
 	if isMobileAttachmentPlatform() {

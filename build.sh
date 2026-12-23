@@ -21,7 +21,7 @@ Usage: ./build.sh [options]
                  (macOS .dmg, Linux .tar.gz/.deb/.rpm/PKGBUILD, Windows .exe)
   --universal    Build macOS Universal binary (darwin/universal .app + .dmg)
   --android      Build Android APK/AAB (android/arm64) via mygo build (requires Android NDK)
-  --skip-tests   Skip 'go test ./...'
+  --skip-tests   Skip 'go vet ./... && go test -race -count=1 ./...'
   -h, --help     Show this help
 EOF
 }
@@ -45,8 +45,8 @@ rm -rf "$DIST_DIR"
 mkdir -p "$DIST_DIR"
 
 if [[ "$SKIP_TESTS" != "true" ]]; then
-  echo "==> Running Go unit tests..."
-  (cd "$ROOT_DIR" && go test ./...)
+  echo "==> Running go vet and Go unit tests (-race, AGENTS.md §5)..."
+  (cd "$ROOT_DIR" && go vet ./... && go test -race -count=1 ./...)
 fi
 
 TARGETS=(

@@ -363,7 +363,15 @@ func (a *App) renderICSBanner(msg *backend.MessageDetail) {
 					}
 				}
 			})
-			if a.isDirectMode() {
+			if a.isDirectMode() && a.readOnly {
+				// RSVP sends an iTIP reply and writes calendars; the engine refuses it in read-only
+				// mode, so the buttons are replaced by a hint instead of failing on click.
+				ui.Row().Key("ics-readonly-hint").Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
+					ui.Icon(iconLock).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.TextMuted))
+					ui.Text(a.tr("Read-Only-Modus: Zusagen, Absagen und Übernehmen sind gesperrt. Zum Antworten Read-Only in den Einstellungen ausschalten.",
+						"Read-only mode: accepting, declining and importing are blocked. Turn off read-only in Settings to reply.")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.Grow(1))
+				})
+			} else if a.isDirectMode() {
 				if a.icsTargetMsgID != msg.ID {
 					a.icsTargetMsgID = msg.ID
 					a.icsTargetCal = a.defaultICSTargetCalendar(msg)
@@ -455,7 +463,7 @@ func (a *App) renderInspectorAIResult(msg *backend.MessageDetail) {
 			}
 			if a.inspectorResult != "" {
 				a.widgets.mdInspector.ShareSelection = a.isPhone()
-				markdown.View(a.inspectorResult, &a.widgets.mdInspector)
+				markdown.View(a.inspectorResult, a.aiAnswerMarkdownOpts(&a.widgets.mdInspector))
 			}
 			if len(a.inspectorContacts) > 0 {
 				a.renderInspectorContacts()
@@ -599,10 +607,6 @@ func (a *App) renderAttachments(msg *backend.MessageDetail) {
 			a.renderAttachmentChips(msg)
 		})
 	}
-}
-
-func inspectorModeLabel(mode string) string {
-	return inspectorModeLabelLang(mode, "de")
 }
 
 func inspectorModeLabelLang(mode, lang string) string {

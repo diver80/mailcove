@@ -178,7 +178,7 @@ func (a *App) renderSelectionSummaryCard() {
 			ui.Text(a.selSum.err).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 		}
 		if a.selSum.result != "" {
-			markdown.View(a.selSum.result, &a.selSum.md)
+			markdown.View(a.selSum.result, a.aiAnswerMarkdownOpts(&a.selSum.md))
 		}
 	})
 }

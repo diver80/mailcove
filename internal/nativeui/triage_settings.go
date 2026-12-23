@@ -256,7 +256,7 @@ func (a *App) renderTriageJobSettings(field func(key, label string, body func())
 	}
 	aiCfg := a.settingsAIConfig()
 	if eff := ai.SuggestProvider(aiCfg, config.ProviderConfig{Backend: j.backend}); eff.Backend != "" {
-		if ai.IsLocalBackend(aiCfg, eff.Backend) {
+		if ai.IsLocalProvider(aiCfg, eff) {
 			note("✓ "+a.tr("Läuft lokal – keine Mail verlässt den Rechner.", "Runs locally – no mail leaves the computer."), style.Palette.Success)
 		} else {
 			note("⚠ "+a.tr("Cloud-KI: ", "Cloud AI: ")+ai.CloudServiceName(eff.Backend)+a.tr(" (verschlüsselte Mails gehen nie mit Inhalt an die KI)", " (encrypted email content is never sent)"), style.Palette.Warning)

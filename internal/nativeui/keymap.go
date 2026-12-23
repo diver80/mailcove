@@ -56,7 +56,8 @@ func (a *App) modalOpen() bool {
 		a.arch.open || a.settings.open || a.direct.open || a.subs.open || a.outboxOpen ||
 		a.attPreview.open || a.sendLater.open || a.shortcutsOpen || a.cmdPaletteOpen() ||
 		a.triageRev.open || a.direct.ux.consentOpen || a.direct.ux.aiSetupOpen ||
-		a.direct.ux.delFolderOpen || a.direct.ux.emptyOpen || a.direct.ux.settingsConfirmOpen
+		a.direct.ux.delFolderOpen || a.direct.ux.emptyOpen || a.direct.ux.settingsConfirmOpen ||
+		a.composeQuitAsk || a.selSum.open || a.phone.folderRename
 }
 
 func (a *App) currentKeyContext() keyContext {
@@ -182,7 +183,7 @@ func (a *App) handleShortcuts() {
 		case keyCtxContacts:
 			singleKey(0, ui.KeyN, func() {
 				if a.isDirectMode() {
-					a.startNewContact()
+					a.guardContactLeave(a.startNewContact)
 					a.notifyUI()
 				}
 			})

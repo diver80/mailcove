@@ -3,6 +3,7 @@ package nativeui
 import (
 	"fmt"
 	"net/mail"
+	"net/url"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -73,6 +74,7 @@ func (a *App) chatMarkdownOpts(id string, streaming bool) *markdown.Options {
 			ShareSelection: false,
 			LinkMenu:       a.buildMarkdownLinkMenu,
 		}
+		a.aiAnswerMarkdownOpts(opts)
 		a.widgets.mdChat[id] = opts
 	}
 	opts.ShareSelection = a.isPhone()
@@ -86,11 +88,32 @@ func (a *App) chatMarkdownOpts(id string, streaming bool) *markdown.Options {
 	return opts
 }
 
-func (a *App) ensureMailListSelectedKey() *ui.Signal[string] {
-	if a.mailList.selectedKey == nil {
-		a.mailList.selectedKey = ui.NewSignal(a.selectedID)
+// aiAnswerMarkdownOpts gives a markdown view of AI output the same link policy as mail bodies
+// (safe web links through the app's opener, mailto: to compose, other schemes dropped) instead of
+// mygo opening links on its own. Link text in an AI answer may come from a hostile mail, so a web
+// link also names its real host when it opens.
+func (a *App) aiAnswerMarkdownOpts(o *markdown.Options) *markdown.Options {
+	if o.OnLink == nil {
+		o.OnLink = a.aiAnswerLink
 	}
-	return a.mailList.selectedKey
+	if o.LinkMenu == nil {
+		o.LinkMenu = a.buildMarkdownLinkMenu
+	}
+	return o
+}
+
+// aiAnswerLink handles a click on a link in AI output (see aiAnswerMarkdownOpts).
+func (a *App) aiAnswerLink(u string) bool {
+	u = strings.TrimSpace(u)
+	if isSafeWebURL(u) {
+		if pu, err := url.Parse(u); err == nil && pu.Hostname() != "" {
+			host := pu.Hostname()
+			a.emitUpdate(func() {
+				a.toast(a.trf("Öffne %s im Browser", "Opening %s in the browser", host), "info")
+			})
+		}
+	}
+	return a.bodyMarkdownOpts().OnLink(u)
 }
 
 func pillBadge(text string, bg, fg style.Color) {
@@ -268,7 +291,7 @@ func iconLabelBtn(key string, svg *ui.SVG, label string, primary bool, tooltip s
 	if key != "" {
 		b.Key(key)
 	}
-	b.Style(style.Padding(5, 10), style.Gap(6), style.Align(style.Center)).Label(label)
+	b.Style(tapStyle(style.Padding(5, 10))...).Style(style.Gap(6), style.Align(style.Center)).Label(label)
 	if tooltip != "" {
 		b.Tooltip(tooltip)
 	}
@@ -281,22 +304,6 @@ func iconLabelBtn(key string, svg *ui.SVG, label string, primary bool, tooltip s
 	return b
 }
 
-func formatRelTime(raw string) string {
-	return formatRelTimeLang(raw, "de")
-}
-
-func formatDateTime(raw string) string {
-	return formatDateTimeLang(raw, "de")
-}
-
-func formatEventRange(evAllDay bool, startRaw, endRaw string) string {
-	return formatEventRangeLang(evAllDay, startRaw, endRaw, "de")
-}
-
-func dayHeading(dayKey string) string {
-	return dayHeadingLang(dayKey, "de")
-}
-
 func eventDayKey(raw string) string {
 	t, err := parseEventTime(raw)
 	if err != nil {
@@ -306,16 +313,6 @@ func eventDayKey(raw string) string {
 		return raw
 	}
 	return t.Local().Format("2006-01-02")
-}
-
-func markdownOptions(streaming bool) *markdown.Options {
-	opts := &markdown.Options{
-		WrapCode: true,
-	}
-	if streaming {
-		opts.Reveal = &markdown.Reveal{Unit: markdown.ByWord}
-	}
-	return opts
 }
 
 // formatEmailAddress formats a display name + email cleanly, quoting names that contain commas or RFC 5322 specials.

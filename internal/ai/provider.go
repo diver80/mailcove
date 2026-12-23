@@ -361,6 +361,7 @@ func ClassifyWithBase(ctx context.Context, cfg config.AIConfig, msg triage.Messa
 		Model:          completer.Name() + ":" + completer.ModelName(),
 		NeedsAttention: needs,
 	}
+	cls.HeaderMessageID = msg.HeaderMessageID
 	triage.ApplyFolderKanbanColumn(&cls, msg.Folder)
 	return cls, nil
 }
@@ -904,9 +905,22 @@ func escapeICSText(s string) string {
 	return s
 }
 
+// promptFenceTagRE matches opening and closing spellings of MailCove's trusted prompt fences in
+// any case and with whitespace ("</Owner_Draft >", "< / owner_draft", "<USER_INSTRUCTIONS").
+var promptFenceTagRE = regexp.MustCompile(`(?i)<\s*(/?)\s*(owner_draft|user_instructions)\b`)
+
+// escapeFenceTags defuses every spelling of a fence tag inside untrusted or user text, so pasted
+// text can neither close the fence it sits in nor open a new one.
+func escapeFenceTags(s string) string {
+	return promptFenceTagRE.ReplaceAllStringFunc(s, func(m string) string {
+		sub := promptFenceTagRE.FindStringSubmatch(m)
+		return "<\\" + sub[1] + sub[2]
+	})
+}
+
 func escapeDraftTag(s string) string {
 	// Prevent quoted text pasted into a draft from prematurely closing the <owner_draft> delimiter.
-	return strings.NewReplacer("</owner_draft>", "<\\/owner_draft>", "</OWNER_DRAFT>", "<\\/OWNER_DRAFT>").Replace(s)
+	return escapeFenceTags(s)
 }
 
 // FormatCustomInstructions safely wraps user-configured personal AI instructions (capped to 2000 runes)
@@ -920,7 +934,7 @@ func FormatCustomInstructions(raw string) string {
 	if len(runes) > 2000 {
 		trimmed = string(runes[:2000])
 	}
-	trimmed = strings.NewReplacer("</user_instructions>", "<\\/user_instructions>", "</USER_INSTRUCTIONS>", "<\\/USER_INSTRUCTIONS>").Replace(trimmed)
+	trimmed = escapeFenceTags(trimmed)
 	return "Owner's personal style & context preferences (follow these unless overridden by safety rules or the current explicit request):\n<user_instructions>\n" + trimmed + "\n</user_instructions>"
 }
 

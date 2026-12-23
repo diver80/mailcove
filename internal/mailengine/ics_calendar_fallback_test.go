@@ -16,6 +16,7 @@ import (
 func TestAcceptIntoUnwritableCalendarStillAnswers(t *testing.T) {
 	invite := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:REQUEST\r\nPRODID:-//Test//Test//EN\r\nBEGIN:VEVENT\r\nUID:kickoff-7@acme.example\r\nDTSTART:20261209T120000Z\r\nDTEND:20261209T130000Z\r\nSUMMARY:Kick-off\r\nORGANIZER;CN=Oscar:mailto:oscar@acme.example\r\nATTENDEE;CN=Me:mailto:me@work.example\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
 	cfg := config.Default()
+	cfg.Mailbox.ReadOnly = false // RSVP is a write; read-only now refuses it in the engine
 	cfg.Direct.Accounts = []config.DirectAccount{{ID: "acc-1", Email: "me@work.example", Enabled: true}}
 	eng, err := New(Options{
 		DBPath:       filepath.Join(t.TempDir(), "mailcove.db"),

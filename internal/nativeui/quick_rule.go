@@ -806,6 +806,9 @@ func (a *App) RefineQuickRuleWithAI(ctx context.Context) {
 	}
 	lang := a.uiLang()
 	account := a.quickRuleAccount
+	// The request goes to exactly the backend the consent gate above checked (the session's
+	// assistant backend), never to the saved ai.agent behind its back.
+	aiBackend, aiModel := a.agentBackend, a.agentModel
 	a.quickRuleAISeq++
 	seq := a.quickRuleAISeq
 	a.quickRuleAILoading = true
@@ -860,6 +863,8 @@ func (a *App) RefineQuickRuleWithAI(ctx context.Context) {
 		}
 		req := ai.AnalyzeRequest{
 			Mode:           "suggest_filter",
+			Backend:        aiBackend,
+			Model:          aiModel,
 			Language:       lang,
 			PrimaryMessage: marked[0],
 			ThreadMessages: marked,

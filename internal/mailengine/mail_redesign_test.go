@@ -234,7 +234,7 @@ func TestWakeExpiredSnoozedAndEncryptedThreadRedaction(t *testing.T) {
 		UID: 3, MessageID: "<pgp@example.org>", ThreadID: "th-1", InReplyTo: "<wake@example.org>",
 		Subject: "Re: Secret", From: "alice@example.org", To: []string{"me@example.org"},
 		DateISO: now.Format(time.RFC3339), DateUnix: now.Unix(),
-		BodyText: "-----BEGIN PGP MESSAGE-----\nwcBMA...\n-----END PGP MESSAGE-----",
+		BodyText:    "-----BEGIN PGP MESSAGE-----\nwcBMA...\n-----END PGP MESSAGE-----",
 		BodyFetched: true,
 	})
 	rawThread, err := eng.Call(ctx, "messages.thread", map[string]any{"id": "m-wake", "limit": 10})

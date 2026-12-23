@@ -9,6 +9,8 @@ import (
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/diver80/mailcove/internal/pgp"
 )
 
 func (a *App) reloadSMIMECerts() {
@@ -85,13 +87,19 @@ func (a *App) renderDirectSMIMESection() {
 						ui.Text(a.trf("Aussteller: %s · Gültig bis: %s", "Issuer: %s · Valid until: %s", idCopy.Issuer, truncateText(idCopy.NotAfter, 10))).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 					})
 					iconBtn(fmt.Sprintf("sm-id-del-%d", i), iconTrash, a.tr("Zertifikat entfernen", "Remove certificate"), s.Palette.Danger, false).OnClick(func() {
-						_ = a.opts.Direct.DeleteSMIMEIdentity(idCopy.Email)
-						a.reloadSMIMECerts()
-						d.smimeMsg = a.trf("Zertifikat für %s entfernt", "Removed certificate for %s", idCopy.Email)
-						d.smimeErr = false
+						a.armDestructive("smime-id", idCopy.Email)
 						a.notifyUI()
 					})
 				})
+				if a.destructiveArmed("smime-id", idCopy.Email) {
+					a.renderDestructiveConfirm(fmt.Sprintf("sm-id-confirm-%d", i), a.trf(
+						"Eigenes S/MIME-Zertifikat für %s samt privatem Schlüssel von diesem Gerät löschen? Danach kann MailCove an diese Adresse verschlüsselte E-Mails hier nicht mehr lesen und nicht mehr mit diesem Zertifikat signieren. MailCove kann private Schlüssel nicht exportieren: Bewahre die ursprüngliche .p12/.pfx-Datei auf, wenn du das Zertifikat noch brauchst.",
+						"Delete your own S/MIME certificate for %s, including its private key, from this device? MailCove will then no longer be able to read encrypted emails sent to this address here, or sign with this certificate. MailCove cannot export private keys: keep the original .p12/.pfx file if you still need the certificate.",
+						idCopy.Email,
+					), a.tr("Zertifikat und privaten Schlüssel löschen", "Delete certificate and private key"), func() {
+						a.deleteSMIMEIdentity(idCopy.Email)
+					})
+				}
 			}
 		}
 
@@ -219,7 +227,10 @@ func (a *App) renderDirectSMIMESection() {
 								ui.Text(a.trf("Aussteller: %s · Gültig bis: %s", "Issuer: %s · Valid until: %s", ctCopy.Issuer, truncateText(ctCopy.NotAfter, 10))).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 							})
 							iconBtn(fmt.Sprintf("sm-ct-del-%d", i), iconTrash, a.tr("Zertifikat entfernen", "Remove certificate"), s.Palette.Danger, false).OnClick(func() {
-								_ = a.opts.Direct.DeleteSMIMEContact(ctCopy.Email)
+								if err := a.opts.Direct.DeleteSMIMEContact(ctCopy.Email); err != nil {
+									d.smimeMsg = a.trf("Zertifikat für %s konnte nicht entfernt werden: %s", "Could not remove the certificate for %s: %s", ctCopy.Email, a.errText(err))
+									d.smimeErr = true
+								}
 								a.reloadSMIMECerts()
 								a.notifyUI()
 							})
@@ -327,13 +338,15 @@ func (a *App) renderDirectPGPTab() {
 						}
 					})
 					iconBtn(fmt.Sprintf("pgp-id-del-%d", i), iconTrash, a.tr("Schlüssel entfernen", "Remove key"), s.Palette.Danger, false).OnClick(func() {
-						_ = a.opts.Direct.DeletePGPIdentity(idCopy.Email)
-						a.reloadPGPKeys()
-						d.pgpMsg = a.trf("OpenPGP-Identität %s entfernt", "Removed OpenPGP identity %s", idCopy.Email)
-						d.pgpErr = false
+						a.armDestructive("pgp-id", idCopy.Email)
 						a.notifyUI()
 					})
 				})
+				if a.destructiveArmed("pgp-id", idCopy.Email) {
+					a.renderDestructiveConfirm(fmt.Sprintf("pgp-id-confirm-%d", i), a.pgpIdentityDeleteWarning(idCopy), a.tr("Geheimen Schlüssel löschen", "Delete secret key"), func() {
+						a.deletePGPIdentity(idCopy.Email)
+					})
+				}
 			}
 		}
 
@@ -503,11 +516,79 @@ func (a *App) renderDirectPGPTab() {
 					})
 					iconBtn("pgp-ct-del-"+ctCopy.Email, iconTrash, a.tr("Schlüssel entfernen", "Remove key"), s.Palette.Danger, false).OnClick(func() {
 						defer a.notifyUI()
-						_ = a.opts.Direct.DeletePGPContact(ctCopy.Email)
+						if err := a.opts.Direct.DeletePGPContact(ctCopy.Email); err != nil {
+							d.pgpMsg = a.trf("Schlüssel für %s konnte nicht entfernt werden: %s", "Could not remove the key for %s: %s", ctCopy.Email, a.errText(err))
+							d.pgpErr = true
+						}
 						a.reloadPGPKeys()
 					})
 				})
 			}
 		}
 	})
+}
+
+// pgpIdentityDeleteWarning names what deleting an own OpenPGP identity loses: the secret key is
+// stored once per fingerprint, so every address sharing it goes too.
+func (a *App) pgpIdentityDeleteWarning(id pgp.KeyInfo) string {
+	var others []string
+	for _, o := range a.direct.pgpIdentities {
+		if o.Email != id.Email && o.Fingerprint != "" && o.Fingerprint == id.Fingerprint {
+			others = append(others, o.Email)
+		}
+	}
+	msg := a.trf(
+		"Eigenen geheimen OpenPGP-Schlüssel für %s (KeyID %s) von diesem Gerät löschen? Danach kann MailCove an diesen Schlüssel verschlüsselte E-Mails hier nicht mehr entschlüsseln und nicht mehr damit signieren. MailCove kann geheime Schlüssel nicht exportieren: Wurde der Schlüssel in MailCove erzeugt, gibt es keine weitere Kopie.",
+		"Delete your own OpenPGP secret key for %s (KeyID %s) from this device? MailCove will then no longer be able to decrypt emails encrypted to this key here, or sign with it. MailCove cannot export secret keys: if the key was generated in MailCove, there is no other copy.",
+		id.Email, id.KeyID,
+	)
+	if len(others) > 0 {
+		msg += " " + a.trf("Derselbe Schlüssel wird auch für %s gelöscht.", "The same key is also removed for %s.", strings.Join(others, ", "))
+	}
+	return msg
+}
+
+// deleteSMIMEIdentity removes an own S/MIME identity off the UI thread (the keychain may block)
+// and reports the real outcome.
+func (a *App) deleteSMIMEIdentity(email string) {
+	dc := a.opts.Direct
+	if dc == nil || email == "" {
+		return
+	}
+	go func() {
+		err := dc.DeleteSMIMEIdentity(email)
+		a.emitUpdate(func() {
+			d := &a.direct
+			a.reloadSMIMECerts()
+			if err != nil {
+				d.smimeMsg = a.trf("Zertifikat für %s konnte nicht entfernt werden: %s", "Could not remove the certificate for %s: %s", email, a.errText(err))
+				d.smimeErr = true
+				return
+			}
+			d.smimeMsg = a.trf("Zertifikat für %s entfernt", "Removed certificate for %s", email)
+			d.smimeErr = false
+		})
+	}()
+}
+
+// deletePGPIdentity removes an own OpenPGP identity off the UI thread and reports the real outcome.
+func (a *App) deletePGPIdentity(email string) {
+	dc := a.opts.Direct
+	if dc == nil || email == "" {
+		return
+	}
+	go func() {
+		err := dc.DeletePGPIdentity(email)
+		a.emitUpdate(func() {
+			d := &a.direct
+			a.reloadPGPKeys()
+			if err != nil {
+				d.pgpMsg = a.trf("OpenPGP-Identität %s konnte nicht entfernt werden: %s", "Could not remove OpenPGP identity %s: %s", email, a.errText(err))
+				d.pgpErr = true
+				return
+			}
+			d.pgpMsg = a.trf("OpenPGP-Identität %s entfernt", "Removed OpenPGP identity %s", email)
+			d.pgpErr = false
+		})
+	}()
 }

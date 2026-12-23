@@ -2,8 +2,12 @@ package jobs
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"log"
+	"net/mail"
+	"strings"
 	"time"
 
 	"github.com/diver80/mailcove/internal/archive"
@@ -255,12 +259,22 @@ func (r *Runner) RunArchive(ctx context.Context, runID string, req ArchiveReques
 	for _, c := range list.Candidates {
 		rep.BytesEstimated += c.Size
 	}
+	// One archive session per run: the dedup index is read once and written in batches.
+	sess, err := archive.OpenSession(cfg.Mailbox.ArchiveDir)
+	if err != nil {
+		return ArchiveReport{}, err
+	}
+	defer func() {
+		if cerr := sess.Close(); cerr != nil {
+			log.Printf("archive: index not saved: %v", cerr)
+		}
+	}()
 	total := len(list.Candidates)
 	for i, c := range list.Candidates {
 		if ctx.Err() != nil {
 			return rep, ctx.Err()
 		}
-		item, err := r.archiveOne(ctx, cfg, req, c, &rep)
+		item, err := r.archiveOne(ctx, sess, req, c, &rep)
 		if err != nil {
 			rep.Failed = append(rep.Failed, ArchiveFailure{Subject: c.Subject, From: c.From, Error: err.Error()})
 		} else if len(rep.Items) < maxReportItems {
@@ -272,9 +286,8 @@ func (r *Runner) RunArchive(ctx context.Context, runID string, req ArchiveReques
 	return rep, nil
 }
 
-func (r *Runner) archiveOne(ctx context.Context, cfg config.Config, req ArchiveRequest, c ArchiveCandidate, rep *ArchiveReport) (ArchiveItem, error) {
+func (r *Runner) archiveOne(ctx context.Context, sess *archive.Session, req ArchiveRequest, c ArchiveCandidate, rep *ArchiveReport) (ArchiveItem, error) {
 	exp := archive.ExportRequest{
-		ArchiveDir:      cfg.Mailbox.ArchiveDir,
 		AccountID:       c.AccountID,
 		AccountName:     c.AccountName,
 		FolderPath:      c.FolderPath,
@@ -292,10 +305,15 @@ func (r *Runner) archiveOne(ctx context.Context, cfg config.Config, req ArchiveR
 		if err := r.call(ctx, rawTimeout, "host.archive.raw", c, &raw); err != nil {
 			return item, err
 		}
+		// The store ID (account::folder::uid) can point at another mail by now (UIDVALIDITY
+		// reset + resync): back up and delete only the mail that was found.
+		if err := checkRawMessageID(raw.Base64, c.HeaderMessageID); err != nil {
+			return item, err
+		}
 		exp.MessageID = raw.MessageID
 		exp.RawEMLBase64 = raw.Base64
 	}
-	res, err := archive.Export(exp)
+	res, err := sess.Export(exp)
 	if err != nil {
 		return item, err
 	}
@@ -319,4 +337,26 @@ func (r *Runner) archiveOne(ctx context.Context, cfg config.Config, req ArchiveR
 		rep.Deleted++
 	}
 	return item, nil
+}
+
+// checkRawMessageID returns "message_changed" when want (the candidate's Message-ID) is set and
+// the raw mail's Message-ID header differs from it.
+func checkRawMessageID(rawBase64, want string) error {
+	want = cleanMessageID(want)
+	if want == "" {
+		return nil
+	}
+	// Only the header is read (streamed): the mail itself can be tens of MB.
+	got := ""
+	if msg, err := mail.ReadMessage(base64.NewDecoder(base64.StdEncoding, strings.NewReader(rawBase64))); err == nil {
+		got = cleanMessageID(msg.Header.Get("Message-Id"))
+	}
+	if got != want {
+		return errors.New("message_changed: the mail is no longer the one that was found")
+	}
+	return nil
+}
+
+func cleanMessageID(raw string) string {
+	return strings.Trim(strings.TrimSpace(raw), "<>")
 }
