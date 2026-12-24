@@ -137,6 +137,18 @@ func dialSMTPInspect(ctx context.Context, acc config.DirectAccount, password str
 	c.CommandTimeout = smtpCommandTimeout
 	c.SubmissionTimeout = smtpSubmissionTimeout
 
+	// Greet the server now (STARTTLS already did). go-smtp's Extension() hides a failed greeting
+	// as "no such extension", which would turn a dropped connection into the permanent-looking
+	// "server does not support AUTH" and keep the mail out of the outbox retry queue.
+	if mode != "starttls" {
+		_ = rawConn.SetDeadline(smtpPhaseDeadline(ctx, smtpCommandTimeout))
+		if err := c.Hello("localhost"); err != nil {
+			_ = c.Close()
+			logAccountDiag("SMTP", "greeting_err host=%s dur=%s err=%s", addr, time.Since(started).Round(time.Millisecond), SanitizeDiagErr(err))
+			return nil, nil, fmt.Errorf("SMTP Begrüßung von %s fehlgeschlagen: %w", addr, err)
+		}
+	}
+
 	if password != "" {
 		_ = rawConn.SetDeadline(smtpPhaseDeadline(ctx, smtpCommandTimeout))
 		ok, mechs := c.Extension("AUTH")
