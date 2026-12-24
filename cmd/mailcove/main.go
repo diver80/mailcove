@@ -77,9 +77,10 @@ func run() error {
 
 	// A crash (Go panic) leaves its message and stacks in <StateDir>/crashes; started from
 	// Finder/Dock, stderr is lost otherwise.
-	var crashLogPath string
+	var crashLogPath, crashDir string
 	if dir, err := config.StateDir(); err == nil {
-		crashLogPath, endCrashLog = startCrashLog(filepath.Join(dir, "crashes"), version)
+		crashDir = filepath.Join(dir, "crashes")
+		crashLogPath, endCrashLog = startCrashLog(crashDir, version)
 	}
 
 	// Passwords on Android: sealed with a key of the Android keystore.
@@ -135,6 +136,8 @@ func run() error {
 		StartHidden:   *minimized,
 		DisableTray:   *noTray,
 		InitialMailto: initialMailto,
+		CrashDir:      crashDir,
+		CrashLogPath:  crashLogPath,
 		// Any value but "on" (e.g. "off", "false", "0") disables the update check.
 		UpdateCheckDisabled: !strings.EqualFold(strings.TrimSpace(updateCheck), "on"),
 		OnReady: func() {

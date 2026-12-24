@@ -53,6 +53,10 @@ type Options struct {
 	Version       string           // build version string (e.g. "0.7.13")
 	InitialMailto string           // optional mailto: URL passed on launch
 	OnReady       func()           // optional callback invoked once mygo.App.WhenReady fires
+	// CrashDir holds the per-run crash logs (<StateDir>/crashes); CrashLogPath is this run's own
+	// log, which is never reported as a previous crash.
+	CrashDir     string
+	CrashLogPath string
 	// UpdateCheckDisabled is the build-time switch (main.updateCheck) for package-manager
 	// builds: no update check runs and the setting is hidden.
 	UpdateCheckDisabled bool
@@ -553,8 +557,9 @@ type App struct {
 	// selSum: the AI summary of the checked mails (ai_selection.go).
 	selSum selectionSummary
 
-	// Update check (update_check.go).
-	upd updateUI
+	// Update check (update_check.go) and diagnostics report / crash hint (diagnostics_ui.go).
+	upd  updateUI
+	diag diagUI
 
 	// Help Modal
 	helpOpen  bool

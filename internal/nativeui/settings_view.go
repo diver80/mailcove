@@ -1025,6 +1025,7 @@ func (a *App) renderSettingsBody() {
 			})
 		}
 		a.renderSettingsUpdates(field, note)
+		a.renderSettingsDiagnostics(field, note)
 
 	case settingsTabCompose:
 		a.settingsSection(a.tr("Verfassen, Undo-Send & Auto-Save", "Compose, Undo Send & Auto-Save"))

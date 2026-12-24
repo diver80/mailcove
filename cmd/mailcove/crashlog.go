@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/diver80/mailcove/internal/diagnostics"
 )
 
 // crashLogKeep is how many crash logs of earlier runs are kept.
@@ -113,10 +114,5 @@ func pruneCrashLogs(dir string, keep int) {
 
 // crashLogHasCrash reports whether the runtime wrote anything after the one-line header.
 func crashLogHasCrash(path string) bool {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return false
-	}
-	_, rest, _ := bytes.Cut(b, []byte("\n"))
-	return len(bytes.TrimSpace(rest)) > 0
+	return diagnostics.CrashLogHasCrash(path)
 }

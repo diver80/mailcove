@@ -243,7 +243,7 @@ func TestUpdateCheckFieldsBackwardCompatible(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.App.EffectiveUpdateCheck() || cfg.App.UpdateLastCheck != 0 || cfg.App.UpdateSkipVersion != "" {
+	if !cfg.App.EffectiveUpdateCheck() || cfg.App.UpdateLastCheck != 0 || cfg.App.UpdateSkipVersion != "" || cfg.App.CrashHintSeen != "" {
 		t.Fatalf("old config: %+v", cfg.App)
 	}
 	off := false
@@ -251,6 +251,7 @@ func TestUpdateCheckFieldsBackwardCompatible(t *testing.T) {
 		c.App.UpdateCheck = &off
 		c.App.UpdateLastCheck = 1766563200
 		c.App.UpdateSkipVersion = "0.10.32"
+		c.App.CrashHintSeen = "crash-20261224-063100-42.log"
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -259,7 +260,7 @@ func TestUpdateCheckFieldsBackwardCompatible(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.App.EffectiveUpdateCheck() || cfg.App.UpdateLastCheck != 1766563200 || cfg.App.UpdateSkipVersion != "0.10.32" {
+	if cfg.App.EffectiveUpdateCheck() || cfg.App.UpdateLastCheck != 1766563200 || cfg.App.UpdateSkipVersion != "0.10.32" || cfg.App.CrashHintSeen != "crash-20261224-063100-42.log" {
 		t.Fatalf("round trip: %+v", cfg.App)
 	}
 }
