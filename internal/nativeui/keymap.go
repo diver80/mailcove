@@ -57,7 +57,7 @@ func (a *App) modalOpen() bool {
 		a.attPreview.open || a.sendLater.open || a.shortcutsOpen || a.cmdPaletteOpen() ||
 		a.triageRev.open || a.direct.ux.consentOpen || a.direct.ux.aiSetupOpen ||
 		a.direct.ux.delFolderOpen || a.direct.ux.emptyOpen || a.direct.ux.settingsConfirmOpen ||
-		a.composeQuitAsk || a.selSum.open || a.phone.folderRename
+		a.composeQuitAsk || a.selSum.open || a.phone.folderRename || a.upd.notesOpen
 }
 
 func (a *App) currentKeyContext() keyContext {

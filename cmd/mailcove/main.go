@@ -24,6 +24,14 @@ import (
 
 var version = "0.10.31-dev"
 
+// updateCheck is the build-time switch for the daily GitHub release check. Package-manager
+// builds that update MailCove themselves turn it off with
+//
+//	go build -ldflags "-X main.updateCheck=off" ./cmd/mailcove
+//
+// (or UPDATE_CHECK=off ./build.sh); the setting then disappears from Settings.
+var updateCheck = "on"
+
 // endCrashLog removes this run's crash log after a normal return. It must not be deferred: a
 // panic runs deferred calls before the runtime writes the crash, which would delete the log.
 var endCrashLog = func() {}
@@ -127,6 +135,8 @@ func run() error {
 		StartHidden:   *minimized,
 		DisableTray:   *noTray,
 		InitialMailto: initialMailto,
+		// Any value but "on" (e.g. "off", "false", "0") disables the update check.
+		UpdateCheckDisabled: !strings.EqualFold(strings.TrimSpace(updateCheck), "on"),
 		OnReady: func() {
 			rearmCrashLog(crashLogPath)
 		},

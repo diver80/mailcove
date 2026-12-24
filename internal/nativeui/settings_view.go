@@ -1018,6 +1018,14 @@ func (a *App) renderSettingsBody() {
 			a.textInput(&s.archiveDir).Key("set-arch-i").Style(style.Grow(1))
 		})
 
+		a.settingsSection(a.tr("Über MailCove", "About MailCove"))
+		if v := a.versionTag(); v != "" {
+			field("set-about-ver", a.tr("Version", "Version"), func() {
+				ui.Text("MailCove "+v).Key("set-about-ver-t").Style(style.FontSize(12.5), style.TextColor(style.Palette.Text)).Selectable()
+			})
+		}
+		a.renderSettingsUpdates(field, note)
+
 	case settingsTabCompose:
 		a.settingsSection(a.tr("Verfassen, Undo-Send & Auto-Save", "Compose, Undo Send & Auto-Save"))
 		field("set-undo-send", a.tr("Senden rückgängig (Verzögerung)", "Undo Send delay"), func() {

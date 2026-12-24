@@ -231,3 +231,35 @@ func TestOldConfigFieldsAndTriageExclusion(t *testing.T) {
 		t.Fatalf("exclusions not replaced: %v", next.Mailbox.TriageExcludedAccountIDs)
 	}
 }
+
+// Configs written before the update check existed keep working: the check defaults on, the
+// throttle and skip fields start empty, and the fields survive a save/load round trip.
+func TestUpdateCheckFieldsBackwardCompatible(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"mailbox":{"readOnly":true},"app":{"markRead":"delay"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.App.EffectiveUpdateCheck() || cfg.App.UpdateLastCheck != 0 || cfg.App.UpdateSkipVersion != "" {
+		t.Fatalf("old config: %+v", cfg.App)
+	}
+	off := false
+	if _, err := UpdateAt(path, func(c *Config) error {
+		c.App.UpdateCheck = &off
+		c.App.UpdateLastCheck = 1766563200
+		c.App.UpdateSkipVersion = "0.10.32"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = LoadAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.App.EffectiveUpdateCheck() || cfg.App.UpdateLastCheck != 1766563200 || cfg.App.UpdateSkipVersion != "0.10.32" {
+		t.Fatalf("round trip: %+v", cfg.App)
+	}
+}

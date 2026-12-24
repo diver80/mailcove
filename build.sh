@@ -7,6 +7,16 @@ VERSION="${VERSION:-$(cat "$ROOT_DIR/VERSION")}"
 MYGO_VERSION="${MYGO_VERSION:-$(awk '/github\.com\/egoist\/mygo / {print $2; exit}' "$ROOT_DIR/go.mod")}"
 MYGO_VERSION="${MYGO_VERSION:-v1.0.0-beta.9}"
 
+# UPDATE_CHECK=off builds MailCove without its daily GitHub release check (main.updateCheck):
+# for package-manager builds (distro packages, Homebrew from source, …) that deliver updates
+# themselves. The "Check for updates" setting then disappears from Settings. Default: on.
+UPDATE_CHECK="${UPDATE_CHECK:-on}"
+case "$UPDATE_CHECK" in
+  on|off) ;;
+  *) echo "ERROR: UPDATE_CHECK must be 'on' or 'off' (got '$UPDATE_CHECK')" >&2; exit 1 ;;
+esac
+GO_X_FLAGS="-X main.version=${VERSION} -X main.updateCheck=${UPDATE_CHECK}"
+
 BUILD_PACKAGES=false
 BUILD_UNIVERSAL=false
 BUILD_ANDROID=false
@@ -27,6 +37,9 @@ Usage: ./build.sh [options]
                  keystore; skips the tests; not combinable with other build options.
   --skip-tests   Skip 'go vet ./... && go test -race -count=1 ./...'
   -h, --help     Show this help
+
+Environment:
+  UPDATE_CHECK=off  Build without the daily GitHub release check (package-manager builds)
 EOF
 }
 
@@ -107,7 +120,7 @@ PY
   fi
   echo "==> Building Android (${ANDROID_PLATFORMS:-android/arm64}, debug key, CI) via mygo@${MYGO_VERSION}..."
   (cd "$STAGE_DIR" && env -u MYGO_ANDROID_KEYSTORE_PASSWORD -u MYGO_ANDROID_KEY_PASSWORD \
-    ANDROID_NDK_HOME="$NDK_DIR" MYGO_LDFLAGS="-X main.version=${VERSION}" \
+    ANDROID_NDK_HOME="$NDK_DIR" MYGO_LDFLAGS="${GO_X_FLAGS}" \
     go run "github.com/egoist/mygo/cmd/mygo@${MYGO_VERSION}" build \
       -platform "${ANDROID_PLATFORMS:-android/arm64}" -o "$DIST_DIR/android-ci")
   echo "==> Android CI build complete (debug-signed, not for distribution):"
@@ -140,7 +153,7 @@ for target in "${TARGETS[@]}"; do
   OUT_NAME="mailcove-${GOOS}-${GOARCH}${EXE}"
   echo "  - building $OUT_NAME"
   (cd "$ROOT_DIR" && CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" \
-    go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" \
+    go build -trimpath -ldflags="-s -w ${GO_X_FLAGS}" \
     -o "$DIST_DIR/$OUT_NAME" ./cmd/mailcove)
 done
 
@@ -163,7 +176,7 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
   fi
 
   echo "==> Building macOS .app bundle (${MAC_PLATFORM}) via mygo@${MYGO_VERSION}..."
-  (cd "$ROOT_DIR" && MYGO_LDFLAGS="-X main.version=${VERSION}" \
+  (cd "$ROOT_DIR" && MYGO_LDFLAGS="${GO_X_FLAGS}" \
     go run "github.com/egoist/mygo/cmd/mygo@${MYGO_VERSION}" build \
       -platform "${MAC_PLATFORM}" ${DMG_FLAG} -o "$DIST_DIR")
 
@@ -185,7 +198,7 @@ fi
 
 if [[ "$BUILD_PACKAGES" == "true" ]]; then
   echo "==> Building Linux (.tar.gz/.deb/.rpm/PKGBUILD) & Windows packages via mygo@${MYGO_VERSION}..."
-  (cd "$ROOT_DIR" && MYGO_LDFLAGS="-X main.version=${VERSION}" \
+  (cd "$ROOT_DIR" && MYGO_LDFLAGS="${GO_X_FLAGS}" \
     go run "github.com/egoist/mygo/cmd/mygo@${MYGO_VERSION}" build \
       -platform "linux/amd64,linux/arm64,windows/amd64,windows/arm64" -skip-installer -o "$DIST_DIR/packages")
 fi
@@ -212,7 +225,7 @@ if [[ "$BUILD_ANDROID" == "true" ]]; then
   fi
   export MYGO_ANDROID_KEYSTORE_PASSWORD
   echo "==> Building Android (${ANDROID_PLATFORMS:-android/arm64}) via mygo@${MYGO_VERSION}..."
-  (cd "$ROOT_DIR" && ANDROID_NDK_HOME="$NDK_DIR" MYGO_LDFLAGS="-X main.version=${VERSION}" \
+  (cd "$ROOT_DIR" && ANDROID_NDK_HOME="$NDK_DIR" MYGO_LDFLAGS="${GO_X_FLAGS}" \
     go run "github.com/egoist/mygo/cmd/mygo@${MYGO_VERSION}" build \
       -platform "${ANDROID_PLATFORMS:-android/arm64}" -o "$DIST_DIR/android")
 fi
