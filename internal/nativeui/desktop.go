@@ -409,6 +409,7 @@ func (s *desktopShell) ready(opts Options) {
 	s.app.RefreshAll(s.ctx)
 	s.app.StartEventLoop(s.ctx)
 	s.app.StartUpdateCheck(s.ctx)
+	s.app.CheckPreviousCrash()
 	if s.app.pendingMailto != "" {
 		u := s.app.pendingMailto
 		s.app.pendingMailto = ""

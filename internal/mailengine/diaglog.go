@@ -74,6 +74,12 @@ func PasswordMeta(pw string) string {
 		runes, bytesLen, nonASCII, norm.NFC.IsNormalString(pw), leadSpace, trailSpace, hasCtrl)
 }
 
+// ScrubDiagSecrets replaces bearer/basic/XOAUTH2 tokens and password/secret/token fields with
+// [REDACTED] using the same pattern as the account diagnostic log (for the diagnostics report).
+func ScrubDiagSecrets(s string) string {
+	return diagSecretRe.ReplaceAllString(s, "[REDACTED]")
+}
+
 // SanitizeDiagErr formats an error onto a single line while scrubbing any accidental
 // bearer/basic tokens or password query parameters.
 func SanitizeDiagErr(err error) string {

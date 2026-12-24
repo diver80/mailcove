@@ -614,6 +614,7 @@ func (a *App) accountsNeedingPasswordCount() int {
 // password and (desktop) the first failing account with a plain-language reason. Phones show the
 // sync error in their own bar (phone.go).
 func (a *App) renderAccountBanners(phone bool) {
+	a.renderCrashHintBanner(phone)
 	a.renderUpdateBanner(phone)
 	a.renderTriageBanner(phone)
 	if !a.isDirectMode() {
@@ -694,4 +695,5 @@ func (a *App) renderEverydayDialogs() {
 	a.renderAIConsentDialog()
 	a.renderTriageReviewDialog()
 	a.renderReleaseNotesDialog()
+	a.renderDiagnosticsDialog()
 }

@@ -113,6 +113,9 @@ type AppConfig struct {
 	UpdateLastCheck int64 `json:"updateLastCheck,omitempty"`
 	// UpdateSkipVersion is the release the user chose to skip ("Skip this version").
 	UpdateSkipVersion string `json:"updateSkipVersion,omitempty"`
+	// CrashHintSeen is the file name of the newest crash log the start-up hint was shown for,
+	// so an unexpected exit is pointed out only once.
+	CrashHintSeen string `json:"crashHintSeen,omitempty"`
 }
 
 // EffectiveUpdateCheck reports whether the daily update check is on (default true).
