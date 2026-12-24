@@ -64,8 +64,9 @@ func TestFirstSyncMatchesServer(t *testing.T) {
 			if folderPath(f) != path {
 				t.Errorf("%s folder: path %q, want %q", typ, f.Path, path)
 			}
-			if srv.Name == "dovecot" && typ != "inbox" && !slices.Contains(f.SpecialUse, typ) {
-				// Dovecot announces SPECIAL-USE, so the roles must come from the server, not names.
+			if srv.Name == "dovecot" && typ != "inbox" && typ != "archive" && !slices.Contains(f.SpecialUse, typ) {
+				// Dovecot announces SPECIAL-USE (its default set has no \Archive), so these roles
+				// must come from the server, not from the names.
 				t.Errorf("%s folder: special-use %v does not carry the server's \\%s attribute", typ, f.SpecialUse, typ)
 			}
 		}

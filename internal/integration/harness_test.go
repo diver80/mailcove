@@ -80,17 +80,34 @@ func newHarness(t *testing.T) *harness {
 	return h
 }
 
+// loadConfig hands out a deep copy, like config.Load reading config.json does: the engine
+// normalizes what it loads in place, so sharing slices between goroutines would race.
 func (h *harness) loadConfig() (config.Config, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.cfg, nil
+	return cloneConfig(h.t, h.cfg), nil
 }
 
 func (h *harness) saveConfig(c config.Config) error {
+	c = cloneConfig(h.t, c)
 	h.mu.Lock()
 	h.cfg = c
 	h.mu.Unlock()
 	return nil
+}
+
+func cloneConfig(t testing.TB, c config.Config) config.Config {
+	b, err := json.Marshal(c)
+	if err != nil {
+		t.Errorf("config marshal: %v", err)
+		return c
+	}
+	var out config.Config
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Errorf("config unmarshal: %v", err)
+		return c
+	}
+	return out
 }
 
 func (h *harness) config() config.Config {
@@ -100,8 +117,8 @@ func (h *harness) config() config.Config {
 
 func (h *harness) setReadOnly(on bool) {
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.cfg.Mailbox.ReadOnly = on
-	h.mu.Unlock()
 }
 
 func ctxT(t testing.TB, d time.Duration) context.Context {
