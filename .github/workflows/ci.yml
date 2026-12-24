@@ -1,0 +1,130 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOTOOLCHAIN: local
+  GOFLAGS: -mod=readonly
+
+jobs:
+  linux:
+    name: Linux (vet, race tests, cross vet)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: go vet
+        run: go vet ./...
+      - name: go test -race
+        run: go test -race -count=1 ./...
+      - name: Cross vet (CGO_ENABLED=0, linux + windows)
+        run: CGO_ENABLED=0 GOOS=linux go vet ./... && CGO_ENABLED=0 GOOS=windows go vet ./...
+
+  vulncheck:
+    name: govulncheck (informational)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+      # Fails on reachable vulnerabilities that are not on the reviewed allow-list
+      # (.github/govulncheck-allowlist.txt: Ollama server advisories without a fix; we only
+      # use the API client). Findings show up as warnings and in the job summary, but do
+      # not fail the workflow: stdlib advisories depend on the toolchain in go.mod and
+      # new advisories should not turn unrelated PRs red. Make this blocking once go.mod
+      # pins a patched toolchain.
+      - name: govulncheck
+        continue-on-error: true
+        run: scripts/ci-govulncheck.sh ./...
+
+  macos:
+    name: macOS (vet, race tests)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: go vet
+        run: go vet ./...
+      - name: go test -race
+        run: go test -race -count=1 ./...
+
+  windows:
+    name: Windows (vet, race tests)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: go vet
+        run: go vet ./...
+      # -race needs cgo; the windows-latest image ships a MinGW gcc on PATH.
+      - name: go test -race
+        env:
+          CGO_ENABLED: "1"
+        run: go test -race -count=1 ./...
+
+  android:
+    name: Android (debug-signed APK build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      # The runner image has the Android SDK and NDKs preinstalled; ANDROID_NDK_LATEST_HOME
+      # points at the newest NDK. build.sh --android-ci never reads the release keystore
+      # (none exists here) and signs with Gradle's debug key.
+      - name: Build Android (build.sh --android-ci)
+        run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" ./build.sh --android-ci
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mailcove-android-ci-debug-signed
+          path: dist/android-ci/**/*.apk
+          retention-days: 3
+          if-no-files-found: error
