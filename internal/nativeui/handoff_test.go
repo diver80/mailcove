@@ -3,6 +3,7 @@ package nativeui
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -68,7 +69,8 @@ func TestHandoffFilesArePrivateAndExpire(t *testing.T) {
 		t.Errorf("folder name: %s", filepath.Base(dir))
 	}
 	st, err := os.Stat(file)
-	if err != nil || st.Mode().Perm() != 0o600 {
+	// Windows has no Unix permission bits (os.Stat reports 0666); files there are private through the user profile ACLs.
+	if err != nil || (runtime.GOOS != "windows" && st.Mode().Perm() != 0o600) {
 		t.Fatalf("mail.md mode: %v %v", st.Mode(), err)
 	}
 	old := time.Now().Add(-2 * handoffKeep)

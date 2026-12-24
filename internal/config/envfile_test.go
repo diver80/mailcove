@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -39,7 +40,8 @@ func TestEnvFileKeys(t *testing.T) {
 		t.Fatalf("quoted key = %q", got)
 	}
 	st, _ := os.Stat(path)
-	if st.Mode().Perm() != 0o600 {
+	// Windows has no Unix permission bits (os.Stat reports 0666); files there are private through the user profile ACLs.
+	if runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
 		t.Fatalf("env file mode %o, want 600", st.Mode().Perm())
 	}
 	data, _ := os.ReadFile(path)

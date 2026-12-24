@@ -21,7 +21,7 @@ func TestDeclutteredLayoutAcceptance(t *testing.T) {
 	tt := ui.NewTester(app.RenderMain, 1280, 820)
 	tt.Frame()
 
-	for _, want := range []string{"Neue E-Mail", "Mail", "Kalender", "Menü & Einstellungen", "Befehlspalette öffnen (⌘K)", "Kürzel", "Weitere Aktionen"} {
+	for _, want := range []string{"Neue E-Mail", "Mail", "Kalender", "Menü & Einstellungen", formatShortcuts("Befehlspalette öffnen (⌘K)"), "Kürzel", "Weitere Aktionen"} {
 		if _, ok := tt.Find(want); !ok {
 			t.Fatalf("%q missing, texts=%v", want, tt.Texts())
 		}

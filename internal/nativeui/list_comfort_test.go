@@ -562,7 +562,7 @@ func TestDeleteAndBulkReadUpdateListImmediatelyAndKeepTopRowVisible(t *testing.T
 	if !ok {
 		t.Fatalf("expected top reloaded mail visible after bulk-read; texts=%v", tt.Texts())
 	}
-	undoR, okUndo := tt.Find("Rückgängig (⌘Z)")
+	undoR, okUndo := tt.Find(formatShortcuts("Rückgängig (⌘Z)"))
 	if !okUndo {
 		t.Fatalf("expected undo bar visible after bulk-read; texts=%v", tt.Texts())
 	}
