@@ -1,0 +1,34 @@
+{
+  "language": "de",
+  "features": {"theme": true, "assistant": true, "triage": true},
+  "mailbox": {
+    "readOnly": false,
+    "triageAccountIds": ["acc-work"],
+    "scanOnNewMail": true,
+    "scanLimit": 20,
+    "scanDays": 30,
+    "archiveDir": "/tmp/mailcove-fixture/MailCove-Archiv",
+    "triageJobs": [
+      {"id": "triage-default", "name": "Morning", "enabled": true, "schedule": "30 7 * * *", "provider": {"backend": "", "model": ""}, "autoActions": ["archive"], "minConfidence": 0.9, "maxActions": 25},
+      {"id": "triage-own", "name": "Evening", "enabled": false, "schedule": "0 18 * * *", "provider": {"backend": "ollama", "model": "qwen-fixture"}, "minConfidence": 0.8, "maxActions": 10}
+    ]
+  },
+  "direct": {
+    "mode": "direct",
+    "accounts": [
+      {"id": "acc-work", "name": "Work", "email": "me@work.example.net", "imapHost": "imap.work.example.net", "imapPort": 993, "imapTls": "tls", "smtpHost": "smtp.work.example.net", "smtpPort": 465, "smtpTls": "tls", "syncLimit": 500, "enabled": true}
+    ]
+  },
+  "theme": {"mode": "auto", "preset": "tokyo-night", "lightFallback": "flexoki-light", "darkFallback": "tokyo-night", "styleBody": false},
+  "ai": {
+    "classifier": {"backend": "gemini-api", "model": "gemini-fixture"},
+    "agent": {"backend": "claude-api", "model": "claude-fixture"},
+    "skipNewsletters": true,
+    "maxSnippetChars": 1600,
+    "classifyWithAi": true,
+    "maxAiCallsPerScan": 50,
+    "allowUnrestrictedCli": false,
+    "cloudConsentProviders": ["claude-api", "gemini-api"]
+  },
+  "app": {"linkPreview": {"enabled": false, "layout": "side", "autoLoad": true, "rules": []}}
+}

@@ -1,0 +1,48 @@
+{
+  "language": "de",
+  "features": {"theme": true, "assistant": true, "triage": true},
+  "mailbox": {
+    "readOnly": true,
+    "triageAccountIds": ["acc-work"],
+    "scanOnNewMail": true,
+    "scanLimit": 20,
+    "scanDays": 30,
+    "archiveDir": "/tmp/mailcove-fixture/MailCove-Archiv"
+  },
+  "direct": {
+    "mode": "direct",
+    "accounts": [
+      {
+        "id": "acc-work",
+        "name": "Work",
+        "email": "me@work.example.net",
+        "imapHost": "imap.work.example.net",
+        "imapPort": 993,
+        "imapTls": "tls",
+        "smtpHost": "smtp.work.example.net",
+        "smtpPort": 465,
+        "smtpTls": "tls",
+        "trustedCertFingerprints": ["aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99:aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99"],
+        "syncLimit": 500,
+        "enabled": true
+      }
+    ],
+    "icalFeeds": [{"id": "feed-2", "name": "Sports", "url": "https://calendar.example/sports.ics", "color": "#7aa2f7", "readOnly": true, "enabled": false}]
+  },
+  "theme": {"mode": "auto", "preset": "tokyo-night", "lightFallback": "flexoki-light", "darkFallback": "tokyo-night", "styleBody": false},
+  "ai": {
+    "default": {"backend": "gemini-api", "model": "gemini-fixture"},
+    "classifier": {"backend": "gemini-api", "model": "gemini-fixture"},
+    "agent": {"backend": "gemini-api", "model": "gemini-fixture"},
+    "skipNewsletters": true,
+    "maxSnippetChars": 1600,
+    "classifyWithAi": false,
+    "maxAiCallsPerScan": 50,
+    "allowUnrestrictedCli": false,
+    "cloudConsentProviders": ["gemini-api"]
+  },
+  "app": {
+    "linkPreview": {"enabled": false, "layout": "side", "autoLoad": true, "rules": []},
+    "markRead": "delay"
+  }
+}

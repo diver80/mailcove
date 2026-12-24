@@ -109,6 +109,7 @@ func loadAtUnlocked(path string, allowLegacy bool) (Config, error) {
 						// Reset slice defaults before Unmarshal so encoding/json allocates fresh elements
 						// instead of mutating DefaultLinkPreviewRules() entries in-place.
 						cfg.App.LinkPreview.Rules = nil
+						clearDefaultsForMigration(&cfg)
 						if uerr := json.Unmarshal(ldata, &cfg); uerr != nil {
 							qPath := quarantineBrokenConfig(legacyPath, ldata)
 							return Default(), &CorruptConfigError{Path: legacyPath, QuarantinePath: qPath, Err: uerr}
@@ -122,11 +123,21 @@ func loadAtUnlocked(path string, allowLegacy bool) (Config, error) {
 		return cfg, &CorruptConfigError{Path: path, Err: err}
 	}
 	cfg.App.LinkPreview.Rules = nil
+	clearDefaultsForMigration(&cfg)
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		qPath := quarantineBrokenConfig(path, data)
 		return Default(), &CorruptConfigError{Path: path, QuarantinePath: qPath, Err: err}
 	}
 	return Normalize(cfg), nil
+}
+
+// clearDefaultsForMigration empties defaults whose absence in a stored config.json Normalize must
+// see to migrate it. ai.default (the standard AI, 0.10.24) is prefilled by Default(); left in
+// place, a config written before it never took the assistant's provider as the standard AI, and
+// triage jobs without a provider of their own silently switched from the classifier's provider to
+// the OS default backend.
+func clearDefaultsForMigration(cfg *Config) {
+	cfg.AI.Default = ProviderConfig{}
 }
 
 func checkExistingConfigValid(path string) error {

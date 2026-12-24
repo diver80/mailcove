@@ -1,0 +1,78 @@
+{
+  "language": "en",
+  "features": {
+    "theme": true,
+    "assistant": true,
+    "triage": true
+  },
+  "mailbox": {
+    "readOnly": false,
+    "triageAccountIds": ["acc-work"],
+    "scanOnNewMail": false,
+    "scanLimit": 50,
+    "scanDays": 14,
+    "archiveDir": "/tmp/mailcove-fixture/Archive"
+  },
+  "direct": {
+    "mode": "direct",
+    "accounts": [
+      {
+        "id": "acc-work",
+        "name": "Work",
+        "email": "me@work.example.net",
+        "imapHost": "imap.work.example.net",
+        "imapPort": 993,
+        "imapTls": "tls",
+        "smtpHost": "smtp.work.example.net",
+        "smtpPort": 465,
+        "smtpTls": "tls",
+        "syncLimit": 1000,
+        "signature": "Best regards",
+        "signatureHtml": "<p>Best regards</p>",
+        "signaturePosition": "below",
+        "enabled": true
+      }
+    ],
+    "carddavAccounts": [
+      {"id": "card-1", "name": "Contacts", "url": "https://dav.example/card", "username": "me", "enabled": true}
+    ]
+  },
+  "theme": {
+    "mode": "omarchy",
+    "preset": "tokyo-night",
+    "lightFallback": "flexoki-light",
+    "darkFallback": "tokyo-night",
+    "styleBody": true
+  },
+  "ai": {
+    "classifier": {"backend": "openai-api", "model": "gpt-fixture"},
+    "agent": {"backend": "claude-api", "model": "claude-fixture"},
+    "skipNewsletters": false,
+    "maxSnippetChars": 2400,
+    "classifyWithAi": true,
+    "maxAiCallsPerScan": 120,
+    "allowUnrestrictedCli": false,
+    "customInstructions": "Prefer short answers."
+  },
+  "app": {
+    "markRead": "never",
+    "linkPreview": {"enabled": true, "layout": "bottom", "autoLoad": false, "rules": []},
+    "compactFolders": false,
+    "listSnippets": true,
+    "pinnedFolders": {"acc-work": ["Projects"]},
+    "collapsedAccounts": ["acc-old"],
+    "calendarView": "week",
+    "undoSendSeconds": 0,
+    "eventReminderMinutes": 30,
+    "draftAutoSaveSeconds": 60,
+    "composeTemplates": [
+      {"id": "tpl-1", "name": "Thanks", "subject": "Thanks", "body": "Thank you!"}
+    ],
+    "hideSidebar": false,
+    "showCopilot": true,
+    "notifyEnabled": true,
+    "sidebarSplit": 0.22,
+    "mailSplit": 0.4,
+    "copilotSplit": 0.7
+  }
+}

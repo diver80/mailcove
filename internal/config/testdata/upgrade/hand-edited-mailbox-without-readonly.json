@@ -1,0 +1,12 @@
+{
+  "language": "en",
+  "mailbox": {
+    "triageAccountIds": ["acc-min"],
+    "scanLimit": 30
+  },
+  "direct": {
+    "accounts": [
+      {"id": "acc-min", "name": "Minimal", "email": "me@min.example.net", "imapHost": "imap.min.example.net", "imapPort": 993, "imapTls": "tls", "smtpHost": "smtp.min.example.net", "smtpPort": 465, "smtpTls": "tls", "enabled": true}
+    ]
+  }
+}
