@@ -2148,11 +2148,21 @@ func (e *Engine) idleOnce(ctx context.Context, acc config.DirectAccount, backfil
 	}()
 
 	inboxPath := "INBOX"
+	var knownUIDNext, knownValidity uint32
 	if inbox, ok := e.store.FindFolderByType(ctx, acc.ID, "inbox"); ok {
 		inboxPath = inbox.Path
+		knownUIDNext, knownValidity = inbox.UIDNext, inbox.UIDValidity
 	}
-	if _, err := c.Select(inboxPath, nil).Wait(); err != nil {
+	sel, err := c.Select(inboxPath, nil).Wait()
+	if err != nil {
 		return err
+	}
+	// IDLE only reports what changes after this SELECT. Mail that arrived between the caller's
+	// sync and now would otherwise wait for the next full sync (up to 15 min): sync once more
+	// before idling when the server's UIDNEXT/UIDVALIDITY moved past what that sync stored.
+	if sel != nil && ((sel.UIDNext != 0 && uint32(sel.UIDNext) != knownUIDNext) ||
+		(sel.UIDValidity != 0 && sel.UIDValidity != knownValidity)) {
+		trigger()
 	}
 	e.setAccountState(acc.ID, "idle", "")
 
