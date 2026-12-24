@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/uniqueid"
 )
 
 // --- Calendar RPCs ---
@@ -105,7 +106,7 @@ func (e *Engine) rpcCalendarCreate(ctx context.Context, params any) (json.RawMes
 			startISO, endISO = st.Format("2006-01-02"), en.Format("2006-01-02")
 		}
 		rruleStr := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(req.RecurrenceRule), "RRULE:"))
-		uid := fmt.Sprintf("evt-%d@mailcove.local", time.Now().UnixNano())
+		uid := uniqueid.New("evt-") + "@mailcove.local"
 		se = StoredEvent{
 			ID:           cal.ID + "::" + uid,
 			CalendarID:   cal.ID,

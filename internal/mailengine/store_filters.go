@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/uniqueid"
 )
 
 // --- Filters ---
@@ -163,7 +163,7 @@ func (s *Store) UpsertFilter(ctx context.Context, req backend.FilterUpsertReques
 		name = fmt.Sprintf("%s (%d)", base, i)
 	}
 	f := StoredFilter{
-		ID:         fmt.Sprintf("flt-%d", time.Now().UnixNano()),
+		ID:         uniqueid.New("flt-"),
 		AccountID:  req.AccountID,
 		Name:       name,
 		Enabled:    req.Enabled,

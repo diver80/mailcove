@@ -16,6 +16,7 @@ import (
 	"github.com/diver80/mailcove/internal/ai"
 	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/lansync"
+	"github.com/diver80/mailcove/internal/uniqueid"
 )
 
 // The app's settings: reading behavior, embedded Web Preview auto-link rules, AI providers and keys,
@@ -1058,7 +1059,7 @@ func (a *App) renderSettingsBody() {
 					body := strings.TrimSpace(s.newTplBody)
 					if name != "" && body != "" {
 						s.templates = append(s.templates, config.ComposeTemplate{
-							ID:      fmt.Sprintf("tpl-%d", clockNow().UnixNano()),
+							ID:      uniqueid.New("tpl-"),
 							Name:    name,
 							Subject: strings.TrimSpace(s.newTplSubj),
 							Body:    body,
