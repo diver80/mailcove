@@ -53,6 +53,9 @@ type Options struct {
 	Version       string           // build version string (e.g. "0.7.13")
 	InitialMailto string           // optional mailto: URL passed on launch
 	OnReady       func()           // optional callback invoked once mygo.App.WhenReady fires
+	// UpdateCheckDisabled is the build-time switch (main.updateCheck) for package-manager
+	// builds: no update check runs and the setting is hidden.
+	UpdateCheckDisabled bool
 }
 
 type ChatEntry struct {
@@ -549,6 +552,9 @@ type App struct {
 	rowCompose rowComposeReq
 	// selSum: the AI summary of the checked mails (ai_selection.go).
 	selSum selectionSummary
+
+	// Update check (update_check.go).
+	upd updateUI
 
 	// Help Modal
 	helpOpen  bool

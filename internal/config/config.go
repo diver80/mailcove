@@ -106,6 +106,18 @@ type AppConfig struct {
 	ComposeMarkdownSplit float32 `json:"composeMarkdownSplit,omitempty"`
 	// TextScale adjusts the UI zoom factor (default 1.0, range 0.85..1.35).
 	TextScale float32 `json:"textScale,omitempty"`
+	// UpdateCheck asks GitHub at most once a day whether a newer release exists (nil: on).
+	// It only shows a hint; nothing is downloaded or installed.
+	UpdateCheck *bool `json:"updateCheck,omitempty"`
+	// UpdateLastCheck is the Unix time (seconds) of the last automatic update check.
+	UpdateLastCheck int64 `json:"updateLastCheck,omitempty"`
+	// UpdateSkipVersion is the release the user chose to skip ("Skip this version").
+	UpdateSkipVersion string `json:"updateSkipVersion,omitempty"`
+}
+
+// EffectiveUpdateCheck reports whether the daily update check is on (default true).
+func (a AppConfig) EffectiveUpdateCheck() bool {
+	return a.UpdateCheck == nil || *a.UpdateCheck
 }
 
 // EffectiveTextScale returns the UI zoom factor (default 1.0, clamped to 0.85..1.35).
