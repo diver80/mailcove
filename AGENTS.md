@@ -49,6 +49,8 @@ go vet ./... && go test -race -count=1 ./...
 ```
 Do not claim a fix is complete until `go vet` and the full `-race` suite pass cleanly.
 
+**Integration tests (Docker):** `scripts/integration-test.sh` starts throwaway GreenMail (IMAP+SMTP), Dovecot (IMAP) and Radicale (CalDAV/CardDAV) containers from `testdata/integration/compose.yml`, runs `go test -tags integration -race ./internal/integration/...` against them and tears them down (extra args go to `go test`, `--keep` leaves the containers up). Without Docker the tests skip. They run in CI (workflow *Integration*) on every push to `main` and on PRs. Run them locally after changes to sync, IDLE, sending/outbox, message actions, read-only gates, DAV or crypto; new server-facing behaviour should get a scenario there. Keep `go vet -tags integration ./...` clean. Before a release that touches accounts, sync, sending, calendars, contacts or crypto, also walk through `docs/PROVIDER-CHECKLIST.md` with real test accounts.
+
 ## 6. Release & Local macOS Install Workflow
 Only commit, push, or release when explicitly requested by the user. When the user asks to release, **always include the AUR update and the local macOS installation afterwards** unless they say otherwise:
 1. Bump version in all 6 files:
