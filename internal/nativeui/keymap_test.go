@@ -422,7 +422,7 @@ func TestSelectAllShortcutHeaderCheckboxAndSpamFolder(t *testing.T) {
 	}
 
 	// Clicking the header Select-All checkbox selects all visible mails again.
-	if err := tt.Click("Alle sichtbaren Mails auswählen (⌘A)"); err != nil {
+	if err := tt.Click(formatShortcuts("Alle sichtbaren Mails auswählen (⌘A)")); err != nil {
 		t.Fatalf("click header select-all checkbox: %v", err)
 	}
 	loop.drain()

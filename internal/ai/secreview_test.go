@@ -43,7 +43,8 @@ func TestSecReviewCLISandboxPermissionsAndSymlinkRejection(t *testing.T) {
 }
 
 func TestSecReviewSanitizedCLIEnvPrependsPathsForNodeShebang(t *testing.T) {
-	t.Setenv("PATH", "/usr/bin:/bin")
+	// launchd's minimal PATH; joined with the OS list separator (";" on Windows).
+	t.Setenv("PATH", strings.Join([]string{"/usr/bin", "/bin"}, string(os.PathListSeparator)))
 	customDir := filepath.Join(t.TempDir(), "nvm-bin")
 	bin := filepath.Join(customDir, "claude")
 
