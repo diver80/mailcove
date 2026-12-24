@@ -1,0 +1,18 @@
+# Reviewed govulncheck findings that scripts/ci-govulncheck.sh accepts.
+# Format: <OSV-ID> <module>   # reason
+#
+# github.com/ollama/ollama is pulled in by github.com/mozilla-ai/any-llm-go for its
+# Ollama provider. MailCove only uses the HTTP API client package
+# (github.com/ollama/ollama/api) to talk to a user-chosen Ollama server; the
+# advisories below concern the Ollama *server* (model loading, GGUF parsing,
+# upload/auth handlers) and have no fixed version. govulncheck reports them as
+# reachable because it matches at module level for these entries.
+# Re-review when any-llm-go or ollama is upgraded.
+GO-2025-3557 github.com/ollama/ollama
+GO-2025-3558 github.com/ollama/ollama
+GO-2025-3559 github.com/ollama/ollama
+GO-2025-3582 github.com/ollama/ollama
+GO-2025-3689 github.com/ollama/ollama
+GO-2025-3695 github.com/ollama/ollama
+GO-2025-3824 github.com/ollama/ollama
+GO-2025-4251 github.com/ollama/ollama

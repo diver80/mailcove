@@ -10,6 +10,10 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/diver80/mailcove/actions/workflows/ci.yml"><img src="https://github.com/diver80/mailcove/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
+</p>
+
+<p align="center">
   <a href="https://diver80.github.io/mailcove/?lang=en">🌐 Website (EN)</a> ·
   <a href="https://diver80.github.io/mailcove/?lang=de">🌐 Webseite (DE)</a> ·
   <a href="https://diver80.github.io/mailcove/#tour">🎬 Feature Tour</a> ·

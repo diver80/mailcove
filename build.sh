@@ -10,6 +10,7 @@ MYGO_VERSION="${MYGO_VERSION:-v1.0.0-beta.9}"
 BUILD_PACKAGES=false
 BUILD_UNIVERSAL=false
 BUILD_ANDROID=false
+BUILD_ANDROID_CI=false
 SKIP_TESTS=false
 
 usage() {
@@ -21,6 +22,9 @@ Usage: ./build.sh [options]
                  (macOS .dmg, Linux .tar.gz/.deb/.rpm/PKGBUILD, Windows .exe)
   --universal    Build macOS Universal binary (darwin/universal .app + .dmg)
   --android      Build Android APK/AAB (android/arm64) via mygo build (requires Android NDK)
+  --android-ci   CI check only: build just the Android APK/AAB, signed with the Android
+                 debug key, into dist/android-ci. Never reads or needs the release
+                 keystore; skips the tests; not combinable with other build options.
   --skip-tests   Skip 'go vet ./... && go test -race -count=1 ./...'
   -h, --help     Show this help
 EOF
@@ -31,6 +35,7 @@ for arg in "$@"; do
     --packages)   BUILD_PACKAGES=true ;;
     --universal)  BUILD_UNIVERSAL=true ;;
     --android)    BUILD_ANDROID=true ;;
+    --android-ci) BUILD_ANDROID_CI=true ;;
     --skip-tests) SKIP_TESTS=true ;;
     -h|--help)    usage; exit 0 ;;
     *)
@@ -41,8 +46,74 @@ for arg in "$@"; do
   esac
 done
 
+if [[ "$BUILD_ANDROID_CI" == "true" ]] && \
+   [[ "$BUILD_ANDROID" == "true" || "$BUILD_PACKAGES" == "true" || "$BUILD_UNIVERSAL" == "true" ]]; then
+  echo "ERROR: --android-ci builds only the debug-signed Android app; drop --android/--packages/--universal." >&2
+  exit 1
+fi
+
+# find_android_ndk sets ANDROID_SDK and NDK_DIR, or exits with a hint.
+find_android_ndk() {
+  local default_sdk="$HOME/Android/Sdk"
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    default_sdk="$HOME/Library/Android/sdk"
+  fi
+  ANDROID_SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$default_sdk}}"
+  NDK_DIR="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
+  if [[ -z "$NDK_DIR" && -d "$ANDROID_SDK/ndk" ]]; then
+    NDK_DIR="$(ls -1d "$ANDROID_SDK"/ndk/* 2>/dev/null | sort -V | tail -n 1 || true)"
+  fi
+  if [[ -z "$NDK_DIR" || ! -d "$NDK_DIR" ]]; then
+    echo "ERROR: Android NDK not found (SDK: ${ANDROID_SDK})." >&2
+    echo "Install it via Android Studio -> SDK Manager -> SDK Tools -> NDK (Side by side)," >&2
+    echo "or via: sdkmanager 'ndk;27.2.12479018' and export ANDROID_NDK_HOME." >&2
+    exit 1
+  fi
+}
+
 rm -rf "$DIST_DIR"
 mkdir -p "$DIST_DIR"
+
+if [[ "$BUILD_ANDROID_CI" == "true" ]]; then
+  # CI build check: same mygo release build as --android, but signed with the Android
+  # debug key (Gradle's ~/.android/debug.keystore). It runs in a staging copy of the
+  # source without .signing/ and with android.keystore/keyAlias removed from mygo.json,
+  # and without any keystore password in the environment, so the release key can be
+  # neither read nor required. The result is for build verification only: a
+  # debug-signed APK cannot update an installed release build. release.sh does not use
+  # this mode and still requires the release keystore.
+  find_android_ndk
+  command -v rsync >/dev/null 2>&1 || { echo "ERROR: --android-ci needs rsync." >&2; exit 1; }
+  command -v python3 >/dev/null 2>&1 || { echo "ERROR: --android-ci needs python3." >&2; exit 1; }
+  STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/mailcove-android-ci.XXXXXX")"
+  trap 'rm -rf "$STAGE_DIR"' EXIT
+  rsync -a --exclude='/.git' --exclude='/.signing' --exclude='/dist' --exclude='/.mygo' \
+    --exclude='/tmp' --exclude='/build' "$ROOT_DIR/" "$STAGE_DIR/"
+  python3 -I - "$STAGE_DIR/mygo.json" <<'PY'
+import json, sys
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    cfg = json.load(f)
+android = cfg.get("android", {})
+android.pop("keystore", None)
+android.pop("keyAlias", None)
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(cfg, f, indent=2)
+    f.write("\n")
+PY
+  if grep -q '"keystore"' "$STAGE_DIR/mygo.json" || [[ -e "$STAGE_DIR/.signing" ]]; then
+    echo "ERROR: staging copy still references a release keystore; refusing to build." >&2
+    exit 1
+  fi
+  echo "==> Building Android (${ANDROID_PLATFORMS:-android/arm64}, debug key, CI) via mygo@${MYGO_VERSION}..."
+  (cd "$STAGE_DIR" && env -u MYGO_ANDROID_KEYSTORE_PASSWORD -u MYGO_ANDROID_KEY_PASSWORD \
+    ANDROID_NDK_HOME="$NDK_DIR" MYGO_LDFLAGS="-X main.version=${VERSION}" \
+    go run "github.com/egoist/mygo/cmd/mygo@${MYGO_VERSION}" build \
+      -platform "${ANDROID_PLATFORMS:-android/arm64}" -o "$DIST_DIR/android-ci")
+  echo "==> Android CI build complete (debug-signed, not for distribution):"
+  find "$DIST_DIR/android-ci" -type f \( -name '*.apk' -o -name '*.aab' \) -exec ls -lh {} +
+  exit 0
+fi
 
 if [[ "$SKIP_TESTS" != "true" ]]; then
   echo "==> Running go vet and Go unit tests (-race, AGENTS.md §5)..."
@@ -121,21 +192,7 @@ fi
 
 if [[ "$BUILD_ANDROID" == "true" ]]; then
   echo "==> Checking Android toolchain (mygo@${MYGO_VERSION} doctor)..."
-  DEFAULT_ANDROID_SDK="$HOME/Android/Sdk"
-  if [[ "$(uname -s)" == "Darwin" ]]; then
-    DEFAULT_ANDROID_SDK="$HOME/Library/Android/sdk"
-  fi
-  ANDROID_SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$DEFAULT_ANDROID_SDK}}"
-  NDK_DIR="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
-  if [[ -z "$NDK_DIR" && -d "$ANDROID_SDK/ndk" ]]; then
-    NDK_DIR="$(ls -1d "$ANDROID_SDK"/ndk/* 2>/dev/null | sort -V | tail -n 1 || true)"
-  fi
-  if [[ -z "$NDK_DIR" || ! -d "$NDK_DIR" ]]; then
-    echo "ERROR: Android NDK not found (SDK: ${ANDROID_SDK})." >&2
-    echo "Install it via Android Studio -> SDK Manager -> SDK Tools -> NDK (Side by side)," >&2
-    echo "or via: sdkmanager 'ndk;27.2.12479018' and export ANDROID_NDK_HOME." >&2
-    exit 1
-  fi
+  find_android_ndk
   # Release signing: every APK must carry the same key, or Android refuses it as an update.
   # mygo.json points at .signing/android-release.jks (gitignored, usually a symlink to a keystore
   # kept outside the repo); its password comes from MYGO_ANDROID_KEYSTORE_PASSWORD or, on macOS,
