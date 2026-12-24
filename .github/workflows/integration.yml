@@ -5,7 +5,7 @@ name: Integration
 # scripts/integration-test.sh. No secrets: the containers only know throwaway test users.
 on:
   push:
-    branches: [main, test/integration]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
