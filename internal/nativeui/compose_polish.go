@@ -2,7 +2,6 @@ package nativeui
 
 import (
 	"context"
-	"fmt"
 	"log"
 	"path/filepath"
 	"regexp"
@@ -19,6 +18,7 @@ import (
 	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/mailengine"
 	"github.com/diver80/mailcove/internal/safe"
+	"github.com/diver80/mailcove/internal/uniqueid"
 )
 
 type outboxQueuer interface {
@@ -979,7 +979,7 @@ func (a *App) saveNewComposeTemplate(name, subject, body string) bool {
 		return false
 	}
 	tpl := config.ComposeTemplate{
-		ID:      fmt.Sprintf("tpl-%d", clockNow().UnixNano()),
+		ID:      uniqueid.New("tpl-"),
 		Name:    name,
 		Subject: strings.TrimSpace(subject),
 		Body:    body,

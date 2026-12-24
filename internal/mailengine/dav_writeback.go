@@ -17,6 +17,7 @@ import (
 
 	"github.com/diver80/mailcove/internal/backend"
 	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/uniqueid"
 )
 
 // discoverDAVCollectionURL resolves a base server URL or /.well-known/{caldav,carddav} endpoint
@@ -311,7 +312,7 @@ func davResourceURL(collectionURL, itemID, ext string) string {
 	}, raw)
 	switch {
 	case raw == "":
-		name = fmt.Sprintf("item-%d", time.Now().UnixNano())
+		name = uniqueid.New("item-")
 	case name != raw || strings.HasPrefix(name, ".") || len(name) > 120:
 		sum := sha256.Sum256([]byte(raw))
 		prefix := strings.Trim(name, "._")
