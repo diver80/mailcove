@@ -45,6 +45,7 @@ Config files never hold secrets.
 - Mails are stored once per folder copy (`id` = account + folder + UID); search uses an FTS5 index over subject, addresses and text.
 - List pages load headers only (`MessageQuery.HeadersOnly`); bodies are read when a mail opens.
 - Actions (read, star, move, archive, trash) go to the server first and then update the store; the engine publishes `mail.updated` / `mail.moved` / `mail.deleted`, and the UI reloads with a debounce.
+- Schema changes are additive and run in `Store.migrate()` on every start (idempotent `CREATE … IF NOT EXISTS` / `ALTER TABLE … ADD COLUMN`, one-off steps guarded by `kv_meta` flags such as `fts_rowid_v1` and `thread_version`). `TestUpgradeFromFixtures` opens databases written by old releases (`internal/mailengine/testdata/dbfixtures`, made with `scripts/make-db-fixture.sh <tag>`) and checks that nothing is lost, a second start changes nothing and the upgraded schema equals a fresh one. The batched FTS rowid migration on ~50k messages (crash mid-way, bounded memory) runs only with `go test -tags slow ./internal/mailengine -run Upgrade`.
 
 ## Conversations
 
