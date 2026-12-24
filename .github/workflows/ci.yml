@@ -2,8 +2,7 @@ name: CI
 
 on:
   push:
-    # TEMP: ci/github-actions only until the workflow is on main (workflow_dispatch needs it there).
-    branches: [main, ci/github-actions]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
