@@ -150,7 +150,9 @@ func snapshotMidMigration(t *testing.T, src, dst string, rowsDone int) {
 	if fi, err := os.Stat(src + "-wal"); err == nil {
 		t.Logf("crash snapshot: %d bytes of WAL (uncommitted migration pages)", fi.Size())
 	}
-	for _, suffix := range []string{"", "-wal", "-shm"} {
+	// The -shm index is left out: SQLite rebuilds it from the WAL on open, and Windows keeps
+	// it locked while this connection is open, so copying it fails there.
+	for _, suffix := range []string{"", "-wal"} {
 		copyFileIfExists(t, src+suffix, dst+suffix)
 	}
 	_ = tx.Rollback()
