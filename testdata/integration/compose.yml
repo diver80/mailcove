@@ -1,0 +1,50 @@
+# Throwaway mail, CalDAV and CardDAV servers for the integration tests (internal/integration).
+# Every port is bound to 127.0.0.1 only. All users and passwords here are test-only values that
+# exist nowhere but inside these containers. Images are pinned by digest; update tag and digest
+# together.
+#
+#   scripts/integration-test.sh            # up, wait, test, down
+#   docker compose -f testdata/integration/compose.yml up -d
+name: mailcove-it
+
+services:
+  # IMAP + SMTP in one JVM; SMTP delivers into the same mailboxes. Authentication is disabled:
+  # any user/password logs in and the mailbox is created on first use (so every test gets fresh
+  # users). IDLE, MOVE, UIDPLUS; no SPECIAL-USE, CONDSTORE or QRESYNC. In-memory only.
+  greenmail:
+    image: greenmail/standalone:2.1.18@sha256:11ba29c211422f2fcceeec22b963fa7cec888a6737a754bfefaf45ea5098a73a
+    environment:
+      GREENMAIL_OPTS: >-
+        -Dgreenmail.setup.test.all
+        -Dgreenmail.hostname=0.0.0.0
+        -Dgreenmail.tls.keystore.file=/home/greenmail/greenmail.p12
+        -Dgreenmail.tls.keystore.password=changeit
+        -Dgreenmail.auth.disabled
+    ports:
+      - "127.0.0.1:3025:3025"   # SMTP (plain, AUTH accepted)
+      - "127.0.0.1:3143:3143"   # IMAP (plain)
+      - "127.0.0.1:3993:3993"   # IMAPS (self-signed)
+
+  # Dovecot 2.4: the IMAP server many providers run (IDLE, MOVE, CONDSTORE/QRESYNC, SPECIAL-USE,
+  # IMAP4rev2, UTF8=ACCEPT). IMAP only – the tests seed mail with APPEND. Its static passdb
+  # accepts any user name with USER_PASSWORD.
+  dovecot:
+    image: dovecot/dovecot:2.4.5@sha256:9d18926dae1304cc7daff288c62bb85dbb438375bfa52ee025c47d6eed1863bd
+    environment:
+      USER_PASSWORD: "{PLAIN}mailcove-it"
+    volumes:
+      - ./dovecot/mailcove-it.conf:/etc/dovecot/conf.d/mailcove-it.conf:ro
+    tmpfs:
+      - /srv/vmail:uid=1000,gid=1000
+    ports:
+      - "127.0.0.1:31143:31143" # IMAP (plain)
+      - "127.0.0.1:31993:31993" # IMAPS (self-signed)
+
+  # Radicale: CalDAV + CardDAV with one htpasswd test user (radicale/users).
+  radicale:
+    image: tomsquest/docker-radicale:3.9.4.0@sha256:561e42aa1fd9b5c1b96f8f8066aacb717a24ae4743142e5d24627f2506d8c5c5
+    volumes:
+      - ./radicale/config:/config/config:ro
+      - ./radicale/users:/config/users:ro
+    ports:
+      - "127.0.0.1:5232:5232"
