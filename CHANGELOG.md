@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Update check
+- **Optional update check (no auto-install, no telemetry):** at most once a day, a little after start, MailCove asks GitHub's public "latest release" endpoint whether a newer stable version exists (anonymous request, `User-Agent: MailCove/<version>`, no cookies or IDs; drafts and prereleases are ignored; offline and rate limits stay silent). A newer version shows an unobtrusive hint above the mail list (phone: home screen) with **What's new** (release notes, safe link handling), **Download** (release page) and **Skip this version**.
+- **Settings → General → About MailCove:** *Check for updates* (default on) and **Check now** with the result. Homebrew and system-package installs (e.g. AUR, `/usr/bin/mailcove`) are told to update through their package manager instead of getting a download link. Package builds can drop the check entirely with `UPDATE_CHECK=off ./build.sh` (`-ldflags "-X main.updateCheck=off"`).
+
+### Diagnostics & bug reports
+- **Copy diagnostics / Report a problem …** in Settings → General → About MailCove: a preview shows the exact text first (version, OS/arch, platform, mygo version, read-only state, per account only the provider domain or "custom host", auth kind and sync state/error class, AI backend type, the newest crash log and recent account-log lines, truncated). Everything passes a scrubber that removes passwords, tokens, OAuth bearer strings, e-mail addresses, user names, home paths and IP addresses; mail subjects, bodies and addresses are never included. *Report a problem* copies the text and opens GitHub's bug form – the diagnostics are pasted by the user, never put into the URL or sent automatically.
+- After an unexpected exit, the next start shows a one-time hint *MailCove quit unexpectedly – copy diagnostics?*.
+- New GitHub issue form (`.github/ISSUE_TEMPLATE/bug_report.yml`) with a diagnostics field.
+
 ## 0.10.31 (2026-12-23)
 
 ### mygo 1.0.0-beta.15 & dependencies

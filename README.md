@@ -162,6 +162,12 @@ Additional build targets:
 MAILCOVE_RENDER=docs/screenshots go test ./internal/nativeui -run TestRenderScreens
 ```
 
+### Updates & reporting problems
+
+MailCove checks GitHub for a newer release at most once a day and only shows a hint (*What's new*, *Download*, *Skip this version*) – it never downloads or installs anything and sends no identifiers. Turn it off under **Settings → General → About MailCove → Check for updates**; package builds can remove it with `UPDATE_CHECK=off ./build.sh` (`-ldflags "-X main.updateCheck=off"`). Homebrew and distribution packages are pointed to their package manager instead of a download link. Found a bug? **Report a problem …** in the same place shows a privacy-scrubbed diagnostics text (no passwords, tokens, addresses or mail content), copies it and opens the GitHub bug form for you to paste it.
+
+**DE:** MailCove fragt höchstens einmal am Tag bei GitHub nach einer neueren Version und zeigt nur einen Hinweis (*Was ist neu*, *Download*, *Diese Version überspringen*) – es lädt oder installiert nichts und sendet keine Kennung. Abschalten unter **Einstellungen → Allgemein → Über MailCove → Nach Updates suchen**; Paket-Builds können die Prüfung mit `UPDATE_CHECK=off ./build.sh` ganz entfernen. Bei Homebrew- und Distributionspaketen verweist der Hinweis auf den Paketmanager. Einen Fehler gefunden? **Fehler melden …** an derselben Stelle zeigt einen bereinigten Diagnosetext (ohne Passwörter, Tokens, Adressen oder Mail-Inhalte), kopiert ihn und öffnet das GitHub-Fehlerformular zum Einfügen.
+
 ## Contributing & License
 
 Testers (especially on Linux, Windows, and Android), bug reports, feature discussions, and Pull Requests are warmly welcome!
