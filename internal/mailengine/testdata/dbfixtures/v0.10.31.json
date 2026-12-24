@@ -1,0 +1,531 @@
+{
+  "tag": "v0.10.31",
+  "description": "Synthetic MailCove store created by v0.10.31's OpenStore: 2 accounts, 9 folders, 200 messages with bodies in threads (read/flagged mix, 6 snoozed until 2100, newsletters with List-Unsubscribe), 3 calendars with single, all-day, multi-day and recurring events (RRULE COUNT/UNTIL, EXDATE, RECURRENCE-ID override), 25 contacts, 6 filter rules, 4 outbox items (queued, failed, scheduled), 2 ICS RSVP entries.",
+  "counts": {
+    "allDay": 6,
+    "calendars": 3,
+    "contacts": 25,
+    "events": 22,
+    "filters": 6,
+    "flagged": 37,
+    "folders": 9,
+    "fts": 200,
+    "messages": 200,
+    "outbox": 4,
+    "recurring": 5,
+    "snoozed": 6,
+    "threads": 91,
+    "unread": 73
+  },
+  "search": {
+    "kaleidoscopia": 4,
+    "marmaladeorbit": 22,
+    "obsidianfjord": 10,
+    "zephyrquartz": 20,
+    "überweisungsbeleg": 6
+  },
+  "flagsDigest": "1580355d9409d6b2254ea4c4d9b7a50217e59e8849d182199a36a8bbd7e717c0",
+  "contentDigest": "2bc65b9406785229b189993e0323f82f967291186f245646f59df4fced7af75e",
+  "threads": [
+    [
+      "acc-home::Archive::1",
+      "acc-home::Archive::2"
+    ],
+    [
+      "acc-home::Archive::3"
+    ],
+    [
+      "acc-home::Archive::4",
+      "acc-home::Archive::5"
+    ],
+    [
+      "acc-home::INBOX::1"
+    ],
+    [
+      "acc-home::INBOX::10",
+      "acc-home::INBOX::11",
+      "acc-home::INBOX::12",
+      "acc-home::INBOX::13",
+      "acc-home::INBOX::9"
+    ],
+    [
+      "acc-home::INBOX::14"
+    ],
+    [
+      "acc-home::INBOX::15",
+      "acc-home::INBOX::16",
+      "acc-home::INBOX::17"
+    ],
+    [
+      "acc-home::INBOX::18"
+    ],
+    [
+      "acc-home::INBOX::19",
+      "acc-home::INBOX::20"
+    ],
+    [
+      "acc-home::INBOX::2",
+      "acc-home::INBOX::3",
+      "acc-home::INBOX::4",
+      "acc-home::INBOX::5"
+    ],
+    [
+      "acc-home::INBOX::21",
+      "acc-home::INBOX::22",
+      "acc-home::INBOX::23"
+    ],
+    [
+      "acc-home::INBOX::24"
+    ],
+    [
+      "acc-home::INBOX::25",
+      "acc-home::INBOX::26",
+      "acc-home::INBOX::27",
+      "acc-home::INBOX::28"
+    ],
+    [
+      "acc-home::INBOX::29",
+      "acc-home::INBOX::30"
+    ],
+    [
+      "acc-home::INBOX::31"
+    ],
+    [
+      "acc-home::INBOX::32",
+      "acc-home::INBOX::33",
+      "acc-home::INBOX::34",
+      "acc-home::INBOX::35",
+      "acc-home::INBOX::36"
+    ],
+    [
+      "acc-home::INBOX::37"
+    ],
+    [
+      "acc-home::INBOX::38",
+      "acc-home::INBOX::39",
+      "acc-home::INBOX::40"
+    ],
+    [
+      "acc-home::INBOX::6",
+      "acc-home::INBOX::7"
+    ],
+    [
+      "acc-home::INBOX::8"
+    ],
+    [
+      "acc-home::Sent::1"
+    ],
+    [
+      "acc-home::Sent::10",
+      "acc-home::Sent::8",
+      "acc-home::Sent::9"
+    ],
+    [
+      "acc-home::Sent::2",
+      "acc-home::Sent::3"
+    ],
+    [
+      "acc-home::Sent::4",
+      "acc-home::Sent::5",
+      "acc-home::Sent::6"
+    ],
+    [
+      "acc-home::Sent::7"
+    ],
+    [
+      "acc-home::Trash::1"
+    ],
+    [
+      "acc-home::Trash::2",
+      "acc-home::Trash::3",
+      "acc-home::Trash::4"
+    ],
+    [
+      "acc-home::Trash::5"
+    ],
+    [
+      "acc-work::Archive::1"
+    ],
+    [
+      "acc-work::Archive::10",
+      "acc-work::Archive::8",
+      "acc-work::Archive::9"
+    ],
+    [
+      "acc-work::Archive::11"
+    ],
+    [
+      "acc-work::Archive::12",
+      "acc-work::Archive::13"
+    ],
+    [
+      "acc-work::Archive::14",
+      "acc-work::Archive::15",
+      "acc-work::Archive::16"
+    ],
+    [
+      "acc-work::Archive::17"
+    ],
+    [
+      "acc-work::Archive::18",
+      "acc-work::Archive::19",
+      "acc-work::Archive::20"
+    ],
+    [
+      "acc-work::Archive::2",
+      "acc-work::Archive::3",
+      "acc-work::Archive::4",
+      "acc-work::Archive::5",
+      "acc-work::Archive::6"
+    ],
+    [
+      "acc-work::Archive::7"
+    ],
+    [
+      "acc-work::INBOX::1"
+    ],
+    [
+      "acc-work::INBOX::10",
+      "acc-work::INBOX::11",
+      "acc-work::INBOX::8",
+      "acc-work::INBOX::9"
+    ],
+    [
+      "acc-work::INBOX::12",
+      "acc-work::INBOX::13"
+    ],
+    [
+      "acc-work::INBOX::14"
+    ],
+    [
+      "acc-work::INBOX::15",
+      "acc-work::INBOX::16",
+      "acc-work::INBOX::17",
+      "acc-work::INBOX::18",
+      "acc-work::INBOX::19"
+    ],
+    [
+      "acc-work::INBOX::2",
+      "acc-work::INBOX::3"
+    ],
+    [
+      "acc-work::INBOX::20"
+    ],
+    [
+      "acc-work::INBOX::21",
+      "acc-work::INBOX::22",
+      "acc-work::INBOX::23"
+    ],
+    [
+      "acc-work::INBOX::24"
+    ],
+    [
+      "acc-work::INBOX::25",
+      "acc-work::INBOX::26"
+    ],
+    [
+      "acc-work::INBOX::27",
+      "acc-work::INBOX::28",
+      "acc-work::INBOX::29"
+    ],
+    [
+      "acc-work::INBOX::30"
+    ],
+    [
+      "acc-work::INBOX::31",
+      "acc-work::INBOX::32",
+      "acc-work::INBOX::33",
+      "acc-work::INBOX::34"
+    ],
+    [
+      "acc-work::INBOX::35",
+      "acc-work::INBOX::36"
+    ],
+    [
+      "acc-work::INBOX::37"
+    ],
+    [
+      "acc-work::INBOX::38",
+      "acc-work::INBOX::39",
+      "acc-work::INBOX::40",
+      "acc-work::INBOX::41",
+      "acc-work::INBOX::42"
+    ],
+    [
+      "acc-work::INBOX::4",
+      "acc-work::INBOX::5",
+      "acc-work::INBOX::6"
+    ],
+    [
+      "acc-work::INBOX::43"
+    ],
+    [
+      "acc-work::INBOX::44",
+      "acc-work::INBOX::45",
+      "acc-work::INBOX::46"
+    ],
+    [
+      "acc-work::INBOX::47"
+    ],
+    [
+      "acc-work::INBOX::48",
+      "acc-work::INBOX::49"
+    ],
+    [
+      "acc-work::INBOX::50",
+      "acc-work::INBOX::51",
+      "acc-work::INBOX::52"
+    ],
+    [
+      "acc-work::INBOX::53"
+    ],
+    [
+      "acc-work::INBOX::54",
+      "acc-work::INBOX::55",
+      "acc-work::INBOX::56",
+      "acc-work::INBOX::57"
+    ],
+    [
+      "acc-work::INBOX::58",
+      "acc-work::INBOX::59"
+    ],
+    [
+      "acc-work::INBOX::60"
+    ],
+    [
+      "acc-work::INBOX::61",
+      "acc-work::INBOX::62",
+      "acc-work::INBOX::63",
+      "acc-work::INBOX::64",
+      "acc-work::INBOX::65"
+    ],
+    [
+      "acc-work::INBOX::66"
+    ],
+    [
+      "acc-work::INBOX::67",
+      "acc-work::INBOX::68",
+      "acc-work::INBOX::69"
+    ],
+    [
+      "acc-work::INBOX::7"
+    ],
+    [
+      "acc-work::INBOX::70"
+    ],
+    [
+      "acc-work::INBOX::71",
+      "acc-work::INBOX::72"
+    ],
+    [
+      "acc-work::INBOX::73",
+      "acc-work::INBOX::74",
+      "acc-work::INBOX::75"
+    ],
+    [
+      "acc-work::INBOX::76"
+    ],
+    [
+      "acc-work::INBOX::77",
+      "acc-work::INBOX::78",
+      "acc-work::INBOX::79",
+      "acc-work::INBOX::80"
+    ],
+    [
+      "acc-work::Projects/Alpha::1",
+      "acc-work::Projects/Alpha::2"
+    ],
+    [
+      "acc-work::Projects/Alpha::10"
+    ],
+    [
+      "acc-work::Projects/Alpha::3"
+    ],
+    [
+      "acc-work::Projects/Alpha::4",
+      "acc-work::Projects/Alpha::5",
+      "acc-work::Projects/Alpha::6",
+      "acc-work::Projects/Alpha::7",
+      "acc-work::Projects/Alpha::8"
+    ],
+    [
+      "acc-work::Projects/Alpha::9"
+    ],
+    [
+      "acc-work::Sent::1",
+      "acc-work::Sent::2"
+    ],
+    [
+      "acc-work::Sent::10",
+      "acc-work::Sent::11",
+      "acc-work::Sent::12"
+    ],
+    [
+      "acc-work::Sent::13"
+    ],
+    [
+      "acc-work::Sent::14",
+      "acc-work::Sent::15"
+    ],
+    [
+      "acc-work::Sent::16",
+      "acc-work::Sent::17",
+      "acc-work::Sent::18"
+    ],
+    [
+      "acc-work::Sent::19"
+    ],
+    [
+      "acc-work::Sent::20",
+      "acc-work::Sent::21",
+      "acc-work::Sent::22",
+      "acc-work::Sent::23"
+    ],
+    [
+      "acc-work::Sent::24",
+      "acc-work::Sent::25"
+    ],
+    [
+      "acc-work::Sent::3"
+    ],
+    [
+      "acc-work::Sent::4",
+      "acc-work::Sent::5",
+      "acc-work::Sent::6",
+      "acc-work::Sent::7",
+      "acc-work::Sent::8"
+    ],
+    [
+      "acc-work::Sent::9"
+    ],
+    [
+      "acc-work::Trash::1"
+    ],
+    [
+      "acc-work::Trash::2",
+      "acc-work::Trash::3"
+    ],
+    [
+      "acc-work::Trash::4",
+      "acc-work::Trash::5"
+    ]
+  ],
+  "recurring": {
+    "holidays-ical::rec-yearly@fixture": {
+      "title": "Founders day",
+      "occurrences": 3
+    },
+    "local-default::rec-daily@fixture": {
+      "title": "Daily standup",
+      "occurrences": 5
+    },
+    "local-default::rec-weekly@fixture": {
+      "title": "Weekly sync",
+      "occurrences": 10
+    },
+    "team-local::rec-monthly@fixture": {
+      "title": "Monthly review",
+      "occurrences": 5
+    },
+    "team-local::rec-override@fixture": {
+      "title": "Planning",
+      "occurrences": 8
+    }
+  },
+  "outbox": [
+    {
+      "id": "ob-queued-1",
+      "status": "queued",
+      "attempts": 0,
+      "lastError": "",
+      "scheduledAt": 0,
+      "subject": "Queued one",
+      "rawSha256": "c9da38ffb3b150895e51277d2d0764b0d8ce03e06aa0e6a16d19390d2b9a6a98"
+    },
+    {
+      "id": "ob-queued-2",
+      "status": "queued",
+      "attempts": 0,
+      "lastError": "",
+      "scheduledAt": 0,
+      "subject": "Queued two",
+      "rawSha256": "2bc2842305ee71b83695e0871fc1729d5e55e548fb6b3aff5dcbc739a1ab1df0"
+    },
+    {
+      "id": "ob-failed",
+      "status": "failed",
+      "attempts": 5,
+      "lastError": "550 mailbox unavailable",
+      "scheduledAt": 0,
+      "subject": "Failed one",
+      "rawSha256": "be6ef83f9cbae89ff551ef3cf4a3598db582723448890ae7631b2dfdd8caf2da"
+    },
+    {
+      "id": "ob-scheduled",
+      "status": "queued",
+      "attempts": 0,
+      "lastError": "",
+      "scheduledAt": 4102444800,
+      "subject": "Send later",
+      "rawSha256": "e4881c2294979b82383196574e8e8ce593047393ca4eb14c510582d85fe6ec2e"
+    }
+  ],
+  "subscriptions": {
+    "acc-home": 3,
+    "acc-work": 0
+  },
+  "icsRsvp": {
+    "invite-1@fixture|\u003cinv-1@fixture.mailcove.test\u003e": "accepted",
+    "invite-2@fixture|": "declined"
+  },
+  "filterNames": {
+    "acc-home": [
+      "Newsletters",
+      "Garden"
+    ],
+    "acc-work": [
+      "Invoices",
+      "Alpha project",
+      "Noise",
+      "Spam words"
+    ]
+  },
+  "contactEmails": [
+    "contact00@example.org",
+    "contact01@example.org",
+    "contact02@example.org",
+    "contact03@example.org",
+    "contact04@example.org",
+    "contact05@example.org",
+    "contact06@example.org",
+    "contact07@example.org",
+    "contact08@example.org",
+    "contact09@example.org",
+    "contact10@example.org",
+    "contact11@example.org",
+    "contact12@example.org",
+    "contact13@example.org",
+    "contact14@example.org",
+    "contact15@example.org",
+    "contact16@example.org",
+    "contact17@example.org",
+    "contact18@example.org",
+    "contact19@example.org",
+    "contact20@example.org",
+    "contact21@example.org",
+    "contact22@example.org",
+    "contact23@example.org",
+    "contact24@example.org"
+  ],
+  "snoozedIds": [
+    "acc-home::INBOX::18",
+    "acc-work::INBOX::3",
+    "acc-work::INBOX::34",
+    "acc-work::INBOX::65",
+    "acc-work::Projects/Alpha::2",
+    "acc-work::Sent::16"
+  ],
+  "windowStartUnix": 1767225600,
+  "windowEndUnix": 1861920000,
+  "generatorVersion": 1
+}
