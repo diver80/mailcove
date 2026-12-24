@@ -416,7 +416,9 @@ func (a *App) renderDirectMailTab() {
 		advLabel = a.tr("▾ Erweiterte Einstellungen ausblenden", "▾ Hide advanced settings")
 	}
 	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Padding(4, 0, 2, 0)).Children(func() {
-		ui.Button(advLabel).Key("dir-adv-toggle").Style(style.Padding(4, 10)).OnClick(func() {
+		// MinWidth(0)/Shrink let the label end in "…" instead of overflowing a narrow (phone)
+		// window when the platform font is wider than the macOS one.
+		ui.Button(advLabel).Key("dir-adv-toggle").Style(style.Padding(4, 10), style.MinWidth(0), style.Shrink(1)).OnClick(func() {
 			d.accShowAdvanced = !advOpen
 			a.notifyUI()
 		})
@@ -687,8 +689,12 @@ func (a *App) renderDirectMailTab() {
 		})
 	}
 
-	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-		ui.Spacer()
+	// On a phone the buttons wrap onto a second line instead of running past the window edge.
+	phone := a.isPhone()
+	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Justify(style.End), style.Wrap(phone)).Children(func() {
+		if !phone {
+			ui.Spacer()
+		}
 		testLbl := a.tr("Verbindung testen", "Test Connection")
 		if d.accTesting {
 			testLbl = a.tr("Teste…", "Testing…")
