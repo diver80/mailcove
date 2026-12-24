@@ -1,0 +1,8 @@
+{
+  "language": "de",
+  "direct": {
+    "accounts": [
+      {"id": "acc-min", "name": "Minimal", "email": "me@min.example.net", "imapHost": "imap.min.example.net", "smtpHost": "smtp.min.example.net", "enabled": true}
+    ]
+  }
+}

@@ -1,0 +1,98 @@
+{
+  "language": "de",
+  "features": {
+    "theme": true,
+    "assistant": true,
+    "triage": false
+  },
+  "mailbox": {
+    "readOnly": true,
+    "triageAccountIds": [],
+    "scanOnNewMail": true,
+    "scanLimit": 20,
+    "scanDays": 30,
+    "archiveDir": "/tmp/mailcove-fixture/MailCove-Archiv"
+  },
+  "direct": {
+    "mode": "direct",
+    "accounts": [
+      {
+        "id": "acc-work",
+        "name": "Work",
+        "email": "me@work.example.net",
+        "displayName": "Max Muster",
+        "aliases": [
+          {"email": "sales@work.example.net", "displayName": "Sales", "signature": "-- \nSales team"}
+        ],
+        "imapHost": "imap.work.example.net",
+        "imapPort": 993,
+        "imapTls": "tls",
+        "smtpHost": "smtp.work.example.net",
+        "smtpPort": 587,
+        "smtpTls": "starttls",
+        "syncDays": 60,
+        "syncLimit": 500,
+        "signature": "-- \nMax Muster",
+        "enabled": true
+      },
+      {
+        "id": "acc-home",
+        "name": "Home",
+        "email": "me@home.example.net",
+        "username": "me",
+        "imapHost": "imap.home.example.net",
+        "imapPort": 993,
+        "imapTls": "tls",
+        "smtpHost": "smtp.home.example.net",
+        "smtpPort": 465,
+        "smtpTls": "tls",
+        "authType": "xoauth2",
+        "oauthProvider": "google",
+        "oauthClientId": "fixture-client-id.apps.example",
+        "enabled": true
+      }
+    ],
+    "googleCalendar": {
+      "enabled": true,
+      "clientId": "fixture-client-id.apps.example",
+      "accountEmail": "me@home.example.net",
+      "calendarIds": ["primary", "family@group.calendar.example"]
+    },
+    "icalFeeds": [
+      {"id": "feed-1", "name": "Holidays", "url": "https://calendar.example/holidays.ics", "color": "#e0af68", "readOnly": true, "enabled": true}
+    ],
+    "caldavAccounts": [
+      {"id": "dav-1", "name": "Nextcloud", "url": "https://dav.example/remote.php/dav", "username": "me", "color": "#9ece6a", "enabled": true}
+    ]
+  },
+  "theme": {
+    "mode": "preset",
+    "preset": "catppuccin",
+    "lightFallback": "flexoki-light",
+    "darkFallback": "tokyo-night",
+    "styleBody": false
+  },
+  "ai": {
+    "classifier": {"backend": "gemini-api", "model": "gemini-4-hydrogen"},
+    "agent": {"backend": "claude-cli", "model": ""},
+    "skipNewsletters": true,
+    "maxSnippetChars": 1600,
+    "classifyWithAi": false,
+    "maxAiCallsPerScan": 50,
+    "allowUnrestrictedCli": false
+  },
+  "app": {
+    "markRead": "delay",
+    "linkPreview": {
+      "enabled": false,
+      "layout": "side",
+      "autoLoad": true,
+      "rules": [
+        {"name": "Tickets", "enabled": true, "senderPattern": "jira@", "urlPattern": "/browse/"}
+      ]
+    },
+    "expandedFolders": {"acc-work": ["INBOX", "Projects"]},
+    "hiddenCalendars": ["feed-1"],
+    "allowedImageSenders": ["news@kaleidoscopia.example"]
+  }
+}

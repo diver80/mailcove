@@ -1,0 +1,63 @@
+{
+  "language": "auto",
+  "features": {"theme": true, "assistant": false, "triage": false},
+  "mailbox": {
+    "readOnly": true,
+    "triageAccountIds": ["acc-work", "acc-home"],
+    "scanOnNewMail": true,
+    "scanLimit": 20,
+    "scanDays": 30,
+    "archiveDir": "/tmp/mailcove-fixture/MailCove-Archiv"
+  },
+  "direct": {
+    "mode": "direct",
+    "accounts": [
+      {
+        "id": "acc-work",
+        "name": "Work",
+        "email": "me@work.example.net",
+        "aliases": [{"email": "team@work.example.net", "signatureHtml": "<b>Team</b>"}],
+        "imapHost": "imap.work.example.net",
+        "imapPort": 993,
+        "imapTls": "tls",
+        "smtpHost": "smtp.work.example.net",
+        "smtpPort": 465,
+        "smtpTls": "tls",
+        "syncLimit": 500,
+        "enabled": true
+      },
+      {
+        "id": "acc-home",
+        "name": "Home",
+        "email": "me@home.example.net",
+        "imapHost": "imap.home.example.net",
+        "imapPort": 143,
+        "imapTls": "starttls",
+        "smtpHost": "smtp.home.example.net",
+        "smtpPort": 587,
+        "smtpTls": "starttls",
+        "syncLimit": 500,
+        "enabled": false,
+        "needsPassword": true
+      }
+    ]
+  },
+  "theme": {"mode": "auto", "preset": "tokyo-night", "lightFallback": "flexoki-light", "darkFallback": "tokyo-night", "styleBody": false},
+  "ai": {
+    "classifier": {"backend": "claude-cli", "model": ""},
+    "agent": {"backend": "claude-cli", "model": ""},
+    "skipNewsletters": true,
+    "maxSnippetChars": 1600,
+    "classifyWithAi": false,
+    "maxAiCallsPerScan": 50,
+    "allowUnrestrictedCli": false,
+    "cloudConsentProviders": ["gemini-api"]
+  },
+  "app": {
+    "linkPreview": {"enabled": false, "layout": "side", "autoLoad": true, "rules": [{"name": "GitHub", "enabled": true, "urlPattern": "github.com"}]},
+    "composeMarkdown": true,
+    "composeFormatBar": true,
+    "composeMarkdownSplit": 60,
+    "textScale": 1.1
+  }
+}
