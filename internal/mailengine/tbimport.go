@@ -723,9 +723,20 @@ func decodeTBSignatureBytes(raw []byte) string {
 // tbSQLiteDSN constructs a URL-escaped strictly read-only, immutable SQLite file URI
 // so SQLite never creates -shm/-wal files inside a live Thunderbird profile.
 func tbSQLiteDSN(dbPath string) string {
+	return tbSQLiteDSNFromSlash(filepath.ToSlash(dbPath))
+}
+
+// tbSQLiteDSNFromSlash builds the URI for a slash-separated path. A Windows drive path
+// ("C:/Users/…") gets a leading slash, so the URI is file:///C:/Users/… as SQLite expects;
+// without it url.URL renders file://C:/Users/…, where "C:" is the URI authority and SQLite
+// refuses to open it (so Thunderbird imports on Windows lost local events and contacts).
+func tbSQLiteDSNFromSlash(p string) string {
+	if len(p) >= 2 && p[1] == ':' && ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) {
+		p = "/" + p
+	}
 	u := url.URL{
 		Scheme:   "file",
-		Path:     filepath.ToSlash(dbPath),
+		Path:     p,
 		RawQuery: "mode=ro&immutable=1",
 	}
 	return u.String()
