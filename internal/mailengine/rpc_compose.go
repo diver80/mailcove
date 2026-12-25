@@ -558,33 +558,46 @@ func (e *Engine) rpcComposeDiscardDraft(ctx context.Context, params any) (json.R
 // on sending; taking it back out of the outbox makes a draft again.
 func (e *Engine) scheduleComposeSend(ctx context.Context, accountID, fromEmail, msgID string, recipients []string, raw []byte, req backend.ComposeRequest, compSec *backend.ComposeSecurity, idemKey string) (json.RawMessage, error) {
 	obID := "ob-" + randomHex(8)
+	undo := req.UndoSeconds > 0
+	draftID := ""
+	if undo {
+		draftID = req.DraftMessageID // stays until the mail is sent: undo goes back to it
+	}
 	if err := e.store.EnqueueOutbox(ctx, OutboxItem{
-		ID:          obID,
-		AccountID:   accountID,
-		FromEmail:   fromEmail,
-		Recipients:  recipients,
-		Subject:     req.Subject,
-		Status:      "queued",
-		RawEML:      raw,
-		NextRetryAt: req.SendAt,
-		ScheduledAt: req.SendAt,
+		ID:             obID,
+		AccountID:      accountID,
+		FromEmail:      fromEmail,
+		Recipients:     recipients,
+		Subject:        req.Subject,
+		Status:         "queued",
+		RawEML:         raw,
+		NextRetryAt:    req.SendAt,
+		ScheduledAt:    req.SendAt,
+		DraftMessageID: draftID,
+		Undo:           undo,
+		IdemKey:        idemKey,
 	}); err != nil {
 		return nil, err
 	}
 	postCtx, postCancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer postCancel()
-	if req.DraftMessageID != "" {
-		e.deleteDraftIfExists(postCtx, accountID, req.DraftMessageID)
+	if !undo {
+		if req.DraftMessageID != "" {
+			e.deleteDraftIfExists(postCtx, accountID, req.DraftMessageID)
+		}
+		e.emitMailSync(accountID)
 	}
 	e.emitOutboxChanged()
-	e.emitMailSync(accountID)
-	payload := map[string]any{"ok": true, "scheduled": true, "scheduledAt": req.SendAt, "outboxId": obID, "messageId": msgID}
+	payload := map[string]any{"ok": true, "scheduled": true, "undo": undo, "scheduledAt": req.SendAt, "outboxId": obID, "messageId": msgID}
 	if compSec != nil {
 		payload["security"] = compSec
 	}
 	res, _ := marshalJSON(payload)
 	if idemKey != "" {
 		e.store.PutIdempotency(postCtx, idemKey, res)
+	}
+	if undo {
+		e.wakeOutbox()
 	}
 	return res, nil
 }
@@ -621,9 +634,14 @@ func (e *Engine) rpcComposeSend(ctx context.Context, params any) (json.RawMessag
 		return nil, err
 	}
 	sendAct := ActivityEntry{Kind: ActivitySend, AccountID: acc.ID, MessageID: msgID, Subject: req.Subject, Peer: strings.Join(req.To, ", ")}
+	if now := time.Now(); req.SendAt > now.Unix() {
+		req.UndoSeconds = 0 // the outbox is its undo
+	} else if req.UndoSeconds > 0 {
+		req.SendAt = now.Add(time.Duration(min(req.UndoSeconds, 60))*time.Second + time.Second - 1).Unix() // rounded up
+	}
 	if req.SendAt > time.Now().Unix() {
 		res, err := e.scheduleComposeSend(ctx, acc.ID, fromEmail, msgID, recipients, raw, req, compSec, idemKey)
-		if err == nil {
+		if err == nil && req.UndoSeconds == 0 { // logged once it is sent
 			a := sendAct
 			a.Kind, a.Target = ActivitySchedule, time.Unix(req.SendAt, 0).Format(time.RFC3339)
 			e.logActivity(ctx, a)

@@ -116,9 +116,9 @@ func TestOutboxModalOutcomeUnknownUI(t *testing.T) {
 	}
 }
 
-// Finding 5: Undo-Send on quit queues pending sends into the local SQLite outbox via Direct
-// engine without rushing SMTP.
-func TestFlushPendingSendsOnQuitMovesToLocalOutbox(t *testing.T) {
+// Finding 5: a mail with an undo countdown is in the local outbox before the app quits, and is held
+// while the question about quitting is open.
+func TestPendingSendIsInOutboxBeforeQuit(t *testing.T) {
 	cfg := config.Default()
 	cfg.Mailbox.ReadOnly = false
 	var cmu sync.Mutex
@@ -150,21 +150,44 @@ func TestFlushPendingSendsOnQuitMovesToLocalOutbox(t *testing.T) {
 		Store:        triage.NewStoreAt(t.TempDir()),
 	})
 	app.readOnly = false
-	app.pendingSends = []*pendingComposeSend{{
-		Req: backend.ComposeRequest{
-			AccountID: acc.ID,
-			To:        []string{"bob@example.org"},
-			Subject:   "Saved on Quit",
-			Body:      "Must survive exit",
-		},
-		Nonce:     "quit-nonce-1",
-		CreatedAt: time.Now(),
-		Deadline:  time.Now().Add(15 * time.Second),
-	}}
-
-	app.FlushPendingSendsOnQuit()
-	if len(app.pendingSends) != 0 {
-		t.Fatal("pendingSends should be cleared after FlushPendingSendsOnQuit")
+	uiQueue := make(chan func(), 64)
+	app.SetHooks(func(fn func()) { uiQueue <- fn }, nil, nil, nil, nil)
+	run := func(what string, done func() bool) {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); !done(); {
+			select {
+			case fn := <-uiQueue:
+				fn()
+			case <-time.After(10 * time.Millisecond):
+			}
+			if time.Now().After(end) {
+				t.Fatal(what)
+			}
+		}
+	}
+	app.enqueuePendingSend(backend.ComposeRequest{
+		AccountID: acc.ID, To: []string{"bob@example.org"}, Subject: "Saved on Quit", Body: "Must survive exit",
+	}, "quit-nonce-1", composeDraftBackup{}, 15)
+	app.WaitPendingHandover()
+	if !app.AskQuitWithPendingSends() || !app.sendQuitAsk {
+		t.Fatal("quitting must ask while the countdown runs")
+	}
+	held := func(want bool) func() bool {
+		return func() bool {
+			items, _ := eng.ListOutbox(context.Background())
+			return len(items) == 1 && (items[0].HeldAt > 0) == want
+		}
+	}
+	run("the countdown goes on behind the question", held(true))
+	run("the bar knows no entry", func() bool { return len(app.pendingSends) == 1 && app.pendingSends[0].OutboxID != "" })
+	app.sendQuitAsk = false // "Don't quit"
+	ui.NewTester(app.renderQuitPendingSendsModal, 800, 600).Frame()
+	run("the countdown must go on", held(false))
+	app.AskQuitWithPendingSends()
+	run("held again", held(true))
+	app.sendQuitAsk, app.sendQuitConfirmed = false, true // "Send later & quit"
+	if app.AskQuitWithPendingSends() {
+		t.Fatal("asked twice")
 	}
 	items, err := eng.ListOutbox(context.Background())
 	if err != nil {

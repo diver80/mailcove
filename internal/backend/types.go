@@ -399,6 +399,9 @@ type ComposeRequest struct {
 	// SendAt (unix seconds) sends the mail later: the engine keeps it in its outbox until then.
 	// 0 or a past time sends at once.
 	SendAt int64 `json:"sendAt,omitempty"`
+	// UndoSeconds keeps a mail sent now in the outbox that long, so it can be taken back
+	// (OutboxReclaim). The result then has Scheduled and Undo.
+	UndoSeconds int `json:"undoSeconds,omitempty"`
 }
 
 // ComposeResult is the part of a compose.draft / compose.send result the app shows.
@@ -417,6 +420,17 @@ type ComposeResult struct {
 	// Scheduled: the mail waits in the outbox until ScheduledAt (unix seconds).
 	Scheduled   bool  `json:"scheduled,omitempty"`
 	ScheduledAt int64 `json:"scheduledAt,omitempty"`
+	Undo        bool  `json:"undo,omitempty"` // until then it can be taken back
+}
+
+// OutboxResult is the event "outbox.result": how sending a mail after its undo countdown went.
+// Status is "sent" or the outbox status it has now.
+type OutboxResult struct {
+	ID             string `json:"id"`
+	Subject        string `json:"subject"`
+	Status         string `json:"status"`
+	Error          string `json:"error,omitempty"`
+	SentCopyFailed bool   `json:"sentCopyFailed,omitempty"`
 }
 
 // OutboxEntry describes a queued or failed outgoing email in the local offline outbox.
@@ -434,6 +448,10 @@ type OutboxEntry struct {
 	NextRetryAt    int64    `json:"nextRetryAt"`
 	// ScheduledAt (unix seconds) is when a "send later" mail goes out (0: at once).
 	ScheduledAt int64 `json:"scheduledAt,omitempty"`
+	// Undo: ScheduledAt ends the undo countdown of a mail sent now. HeldAt (unix seconds) is when
+	// that countdown was stopped (0: it runs).
+	Undo   bool  `json:"undo,omitempty"`
+	HeldAt int64 `json:"heldAt,omitempty"`
 }
 
 // ComposeSecurity is what was applied: Technology "OpenPGP" or "S/MIME", "" without a key.

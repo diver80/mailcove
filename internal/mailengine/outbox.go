@@ -39,6 +39,15 @@ type OutboxItem struct {
 	// ScheduledAt (unix seconds, 0 = at once) is when a "send later" mail goes out: never before,
 	// not even with "send all now".
 	ScheduledAt int64 `json:"scheduledAt,omitempty"`
+	// Undo: ScheduledAt is the end of the undo countdown of a mail sent now. Until a flush claims
+	// the entry, ReclaimOutbox takes it back.
+	Undo bool `json:"undo,omitempty"`
+	// HeldAt (unix seconds, 0 = running) is when the countdown was stopped, e.g. by the question
+	// before quitting. A held entry is not sent.
+	HeldAt int64 `json:"heldAt,omitempty"`
+	// IdemKey is the idempotency key the entry was made with; taking the mail back frees it, so
+	// that sending the same text again is a new send.
+	IdemKey string `json:"-"`
 }
 
 func (s *Store) ensureOutboxTable() error {
@@ -64,6 +73,9 @@ func (s *Store) ensureOutboxTable() error {
 		`ALTER TABLE outbox ADD COLUMN draft_message_id TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE outbox ADD COLUMN status TEXT NOT NULL DEFAULT 'queued'`,
 		`ALTER TABLE outbox ADD COLUMN scheduled_at INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE outbox ADD COLUMN undo INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE outbox ADD COLUMN held_at INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE outbox ADD COLUMN idem_key TEXT NOT NULL DEFAULT ''`,
 	} {
 		_, _ = s.db.Exec(ddl)
 	}
@@ -83,10 +95,10 @@ func (s *Store) EnqueueOutbox(ctx context.Context, item OutboxItem) error {
 		item.Status = "queued"
 	}
 	_, err := s.db.ExecContext(ctx,
-		`INSERT OR REPLACE INTO outbox (id, account_id, from_email, recipients_json, subject, draft_message_id, status, raw_eml, attempts, last_error, created_at, next_retry_at, scheduled_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT OR REPLACE INTO outbox (id, account_id, from_email, recipients_json, subject, draft_message_id, status, raw_eml, attempts, last_error, created_at, next_retry_at, scheduled_at, undo, idem_key)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		item.ID, item.AccountID, item.FromEmail, string(rcptJSON), item.Subject, item.DraftMessageID, item.Status, item.RawEML,
-		item.Attempts, item.LastError, item.CreatedAt, item.NextRetryAt, item.ScheduledAt,
+		item.Attempts, item.LastError, item.CreatedAt, item.NextRetryAt, item.ScheduledAt, item.Undo, item.IdemKey,
 	)
 	return err
 }
@@ -111,12 +123,12 @@ func (s *Store) ListOutbox(ctx context.Context) ([]OutboxItem, error) {
 	return out, nil
 }
 
-const outboxMetaCols = `id, account_id, from_email, recipients_json, subject, draft_message_id, status, attempts, last_error, created_at, next_retry_at, scheduled_at`
+const outboxMetaCols = `id, account_id, from_email, recipients_json, subject, draft_message_id, status, attempts, last_error, created_at, next_retry_at, scheduled_at, undo, held_at`
 
 func scanOutboxMeta(row interface{ Scan(dest ...any) error }) (OutboxItem, error) {
 	var it OutboxItem
 	var rcptJSON string
-	if err := row.Scan(&it.ID, &it.AccountID, &it.FromEmail, &rcptJSON, &it.Subject, &it.DraftMessageID, &it.Status, &it.Attempts, &it.LastError, &it.CreatedAt, &it.NextRetryAt, &it.ScheduledAt); err != nil {
+	if err := row.Scan(&it.ID, &it.AccountID, &it.FromEmail, &rcptJSON, &it.Subject, &it.DraftMessageID, &it.Status, &it.Attempts, &it.LastError, &it.CreatedAt, &it.NextRetryAt, &it.ScheduledAt, &it.Undo, &it.HeldAt); err != nil {
 		return OutboxItem{}, err
 	}
 	if it.Status == "" {
@@ -159,10 +171,52 @@ func (s *Store) outboxRaw(ctx context.Context, id string) ([]byte, error) {
 }
 
 // RescheduleOutbox moves a scheduled entry's time to at (send now: at = now) and lets it be
-// tried at once.
+// tried at once. An entry being sent stays marked so: queued again, a crash would send it twice.
 func (s *Store) RescheduleOutbox(ctx context.Context, id string, at int64) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE outbox SET scheduled_at = ?, next_retry_at = ?, status = 'queued' WHERE id = ? AND scheduled_at > 0`, at, at, id)
+	_, err := s.db.ExecContext(ctx, `UPDATE outbox SET scheduled_at = ?, next_retry_at = ?, held_at = 0, status = 'queued' WHERE id = ? AND scheduled_at > 0 AND status != 'sending'`, at, at, id)
 	return err
+}
+
+// ReclaimOutbox takes an undo entry out of the outbox, unless it is on its way (or may have
+// arrived) already. It and ClaimOutboxItem decide on the same row, so exactly one of them wins.
+func (s *Store) ReclaimOutbox(ctx context.Context, id string) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var idemKey string
+	err = tx.QueryRowContext(ctx, `DELETE FROM outbox WHERE id = ? AND undo = 1 AND status IN ('queued', 'failed') RETURNING idem_key`, id).Scan(&idemKey)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if idemKey != "" {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM idempotency_keys WHERE key = ?`, idemKey); err != nil {
+			return false, err
+		}
+	}
+	return true, tx.Commit()
+}
+
+// HoldOutbox stops the countdowns of all undo entries, or lets them run on with the time they
+// had left.
+func (s *Store) HoldOutbox(ctx context.Context, hold bool, now int64) error {
+	query := `UPDATE outbox SET held_at = ?1 WHERE undo = 1 AND held_at = 0 AND status = 'queued' AND attempts = 0`
+	if !hold {
+		query = `UPDATE outbox SET scheduled_at = scheduled_at + max(0, ?1 - held_at), next_retry_at = scheduled_at + max(0, ?1 - held_at), held_at = 0 WHERE held_at > 0`
+	}
+	_, err := s.db.ExecContext(ctx, query, now)
+	return err
+}
+
+// nextUndoAt is when the next undo countdown after now ends, 0 for none.
+func (s *Store) nextUndoAt(ctx context.Context, now int64) int64 {
+	var at sql.NullInt64
+	_ = s.db.QueryRowContext(ctx, `SELECT MIN(scheduled_at) FROM outbox WHERE undo = 1 AND held_at = 0 AND status = 'queued' AND scheduled_at > ?`, now).Scan(&at)
+	return at.Int64
 }
 
 func (s *Store) DeleteOutbox(ctx context.Context, id string) error {
@@ -183,19 +237,21 @@ func (s *Store) UpdateOutboxStatus(ctx context.Context, id string, attempts int,
 }
 
 // ClaimOutboxItem atomically transitions an outbox row from one of allowedStatuses to 'sending'
-// and returns true only if this caller won the claim (RowsAffected == 1).
+// and returns true only if this caller won the claim (RowsAffected == 1). A held entry, or one
+// whose time has not come, is never claimed.
 func (s *Store) ClaimOutboxItem(ctx context.Context, id string, allowedStatuses ...string) (bool, error) {
 	if len(allowedStatuses) == 0 {
 		allowedStatuses = []string{OutboxStatusQueued}
 	}
 	placeholders := make([]string, len(allowedStatuses))
-	args := make([]any, 0, len(allowedStatuses)+2)
+	args := make([]any, 0, len(allowedStatuses)+3)
 	args = append(args, OutboxStatusSending, id)
 	for i, st := range allowedStatuses {
 		placeholders[i] = "?"
 		args = append(args, st)
 	}
-	query := fmt.Sprintf(`UPDATE outbox SET status = ? WHERE id = ? AND status IN (%s)`, strings.Join(placeholders, ","))
+	args = append(args, time.Now().Unix())
+	query := fmt.Sprintf(`UPDATE outbox SET status = ? WHERE id = ? AND status IN (%s) AND held_at = 0 AND scheduled_at <= ?`, strings.Join(placeholders, ","))
 	res, err := s.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return false, err
@@ -208,8 +264,12 @@ func (s *Store) ClaimOutboxItem(ctx context.Context, id string, allowedStatuses 
 }
 
 // RecoverInterruptedOutbox marks any rows left in 'sending' from a previous interrupted run as
-// 'outcome_unknown' so they are never automatically resent after restart.
+// 'outcome_unknown' so they are never automatically resent after restart. Countdowns the last run
+// left held, waiting for an answer, end: their mails go out.
 func (s *Store) RecoverInterruptedOutbox(ctx context.Context) (int64, error) {
+	if _, err := s.db.ExecContext(ctx, `UPDATE outbox SET held_at = 0 WHERE held_at > 0`); err != nil {
+		return 0, err
+	}
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE outbox
 		SET status = ?,
@@ -330,6 +390,9 @@ func (e *Engine) UnscheduleOutbox(ctx context.Context, id string) error {
 	if err := e.store.DeleteOutbox(ctx, id); err != nil {
 		return err
 	}
+	if it.DraftMessageID != "" { // the draft it was sent from is the older copy
+		e.deleteDraftIfExists(ctx, acc.ID, it.DraftMessageID)
+	}
 	e.emitOutboxChanged()
 	e.emitMailSync(acc.ID)
 	return nil
@@ -338,8 +401,8 @@ func (e *Engine) UnscheduleOutbox(ctx context.Context, id string) error {
 // outboxDue reports whether flushing (force: "send all now") tries item now.
 // Rows in 'sending' or 'outcome_unknown' are never eligible for automatic or bulk sends.
 func outboxDue(it OutboxItem, now int64, force bool) bool {
-	if it.ScheduledAt > now {
-		return false // "send later" waits for its time
+	if it.ScheduledAt > now || it.HeldAt > 0 {
+		return false // "send later" and undo countdowns wait for their time
 	}
 	if it.Status == OutboxStatusSending || it.Status == OutboxStatusOutcomeUnknown {
 		return false
@@ -463,7 +526,7 @@ func (e *Engine) flushOutbox(ctx context.Context, force bool, only string) (sent
 		} else {
 			// Explicit per-item SendOutboxNow can retry 'queued', 'failed', or 'outcome_unknown',
 			// but never an item actively in 'sending'.
-			if it.Status == OutboxStatusSending || it.ScheduledAt > now {
+			if it.Status == OutboxStatusSending || it.ScheduledAt > now || it.HeldAt > 0 {
 				remaining++
 				continue
 			}
@@ -500,6 +563,7 @@ func (e *Engine) flushOutbox(ctx context.Context, force bool, only string) (sent
 			postCtx, postCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			_ = e.store.UpdateOutboxStatus(postCtx, it.ID, it.Attempts+1, OutboxStatusFailed, "Konto nicht mehr vorhanden", now+3600)
 			postCancel()
+			e.emitOutboxResult(it, OutboxStatusFailed, "Konto nicht mehr vorhanden", false)
 			changed = true
 			remaining++
 			continue
@@ -509,6 +573,7 @@ func (e *Engine) flushOutbox(ctx context.Context, force bool, only string) (sent
 			postCtx, postCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			_ = e.store.UpdateOutboxStatus(postCtx, it.ID, it.Attempts+1, OutboxStatusFailed, fmt.Sprintf("Kein Passwort für %s", acc.Email), now+3600)
 			postCancel()
+			e.emitOutboxResult(it, OutboxStatusFailed, fmt.Sprintf("Kein Passwort für %s", acc.Email), false)
 			changed = true
 			remaining++
 			continue
@@ -525,6 +590,7 @@ func (e *Engine) flushOutbox(ctx context.Context, force bool, only string) (sent
 			postCtx, postCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			_ = e.store.UpdateOutboxStatus(postCtx, it.ID, attempts, status, serr.Error(), now+backoff)
 			postCancel()
+			e.emitOutboxResult(it, status, serr.Error(), false)
 			changed = true
 			remaining++
 			continue
@@ -533,12 +599,17 @@ func (e *Engine) flushOutbox(ctx context.Context, force bool, only string) (sent
 		// SIGTERM, or a background task deadline right after SMTP 250 OK cannot leave
 		// the outbox row behind and cause duplicate deliveries.
 		postCtx, postCancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
-		_ = e.appendToSentFolder(postCtx, acc, it.RawEML, "")
+		copyErr := e.appendToSentFolder(postCtx, acc, it.RawEML, "")
 		if it.DraftMessageID != "" {
 			e.deleteDraftIfExists(postCtx, acc.ID, it.DraftMessageID)
 		}
 		_ = e.store.DeleteOutbox(postCtx, it.ID)
+		if it.Undo { // others were logged when they were queued
+			parsed, _ := ParseRawMessage(it.RawEML)
+			e.logActivity(postCtx, ActivityEntry{Kind: ActivitySend, AccountID: acc.ID, MessageID: parsed.MessageID, Subject: it.Subject, Peer: strings.Join(parsed.To, ", ")})
+		}
 		postCancel()
+		e.emitOutboxResult(it, outboxResultSent, "", copyErr != nil)
 		sent++
 		changed = true
 		e.emitMailSync(acc.ID)
@@ -549,71 +620,32 @@ func (e *Engine) flushOutbox(ctx context.Context, force bool, only string) (sent
 	return sent, remaining
 }
 
-// QueueComposeOutbox builds (and signs/encrypts when requested) a compose message locally and
-// persists it into the local SQLite outbox using a detached context, without attempting SMTP.
-// Used on app quit and mobile suspend so pending Undo-Send mails (including encrypted ones) are
-// never lost or uploaded as unencrypted IMAP drafts.
-func (e *Engine) QueueComposeOutbox(ctx context.Context, req backend.ComposeRequest) (string, error) {
-	qCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
-	defer cancel()
+// ReclaimOutbox takes a mail sent with an undo countdown back and reports whether it was still
+// there to take: false means it is being sent or was sent.
+func (e *Engine) ReclaimOutbox(ctx context.Context, id string) (bool, error) {
+	ok, err := e.store.ReclaimOutbox(ctx, id) // no outboxMu: a slow send of another mail must not eat the countdown
+	if ok {
+		e.emitOutboxChanged()
+	}
+	return ok, err
+}
 
-	idemKey := ""
-	if strings.TrimSpace(req.IdempotencyKey) != "" {
-		idemKey = "send:" + strings.TrimSpace(req.IdempotencyKey)
-		if prev, ok := e.store.GetIdempotency(qCtx, idemKey); ok {
-			res := backend.ParseComposeResult(prev)
-			return res.OutboxID, nil
-		}
+// HoldOutbox stops all undo countdowns (hold), or lets them run on.
+func (e *Engine) HoldOutbox(ctx context.Context, hold bool) error {
+	if err := e.store.HoldOutbox(ctx, hold, time.Now().Unix()); err != nil {
+		return err
 	}
-	acc, err := e.pickOutgoingAccount(req.AccountID)
-	if err != nil {
-		return "", err
-	}
-	if bad := InvalidAddresses(req.To, req.CC, req.BCC); len(bad) > 0 {
-		return "", fmt.Errorf("invalid_argument: keine gültige E-Mail-Adresse: %s", strings.Join(bad, ", "))
-	}
-	recipients := ExtractAddresses(req.To, req.CC, req.BCC)
-	if len(recipients) == 0 {
-		return "", fmt.Errorf("invalid_argument: bitte mindestens einen Empfänger angeben")
-	}
-	fromEmail, msgID, raw, compSec, err := e.buildComposeRaw(qCtx, acc, req, false)
-	if err != nil {
-		return "", err
-	}
-	obID := "ob-" + randomHex(8)
-	now := time.Now().Unix()
-	if err := e.store.EnqueueOutbox(qCtx, OutboxItem{
-		ID:             obID,
-		AccountID:      acc.ID,
-		FromEmail:      fromEmail,
-		Recipients:     recipients,
-		Subject:        req.Subject,
-		DraftMessageID: req.DraftMessageID,
-		Status:         OutboxStatusQueued,
-		RawEML:         raw,
-		CreatedAt:      now,
-		NextRetryAt:    now,
-	}); err != nil {
-		return "", err
-	}
-	act := ActivityEntry{
-		Kind:      ActivitySend,
-		AccountID: acc.ID,
-		MessageID: msgID,
-		Subject:   req.Subject,
-		Peer:      strings.Join(req.To, ", "),
-		Target:    "outbox",
-	}
-	e.logActivity(qCtx, act)
 	e.emitOutboxChanged()
-	if idemKey != "" {
-		resPayload := map[string]any{"ok": true, "queued": true, "outboxId": obID, "messageId": msgID}
-		if compSec != nil {
-			resPayload["security"] = compSec
-		}
-		if res, merr := marshalJSON(resPayload); merr == nil {
-			e.store.PutIdempotency(qCtx, idemKey, res)
-		}
+	e.wakeOutbox()
+	return nil
+}
+
+const outboxResultSent = "sent"
+
+// emitOutboxResult tells the app how the first try to send a mail after its undo countdown went.
+func (e *Engine) emitOutboxResult(it OutboxItem, status, errText string, copyFailed bool) {
+	if e.events == nil || !it.Undo || it.Attempts > 0 {
+		return
 	}
-	return obID, nil
+	e.events.Publish("outbox.result", backend.OutboxResult{ID: it.ID, Subject: it.Subject, Status: status, Error: errText, SentCopyFailed: copyFailed})
 }

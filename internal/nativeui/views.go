@@ -244,6 +244,7 @@ func (a *App) renderComposeContactMatches(filter string) {
 // renderDialogs shows the dialogs over the main window (desktop and phone).
 func (a *App) renderDialogs() {
 	a.renderQuitEncryptedComposeModal()
+	a.renderQuitPendingSendsModal()
 	a.renderEventModal()
 	a.renderEventDetailModal()
 	a.renderQuickRuleModal()

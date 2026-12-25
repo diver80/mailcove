@@ -187,11 +187,9 @@ func (s *desktopShell) setupBackgroundMail(ctx context.Context, opts Options) {
 			seen()
 		}
 		if mobile {
-			// Undo-Send and unsaved non-encrypted compose drafts live in memory only: move
-			// pending sends to the local outbox and force a draft auto-save before Android may
-			// kill the backgrounded app.
+			// An unsaved compose draft lives in memory only: save it before Android may kill the
+			// backgrounded app. Mails with a running undo countdown are in the outbox already.
 			s.app.emitUpdate(func() {
-				s.app.FlushPendingSendsOnSuspend()
 				s.app.FlushComposeDraftOnSuspend()
 			})
 		}

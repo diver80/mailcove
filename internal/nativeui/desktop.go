@@ -162,12 +162,19 @@ func Run(ctx context.Context, opts Options) error {
 		if ev != nil && !ev.SessionEnding && !app.composeQuitConfirmed && app.HasDirtyEncryptedCompose() {
 			ev.PreventDefault()
 			app.composeQuitAsk = true
+			app.HoldPendingSends()
+			s.showMain()
+			app.notifyUI()
+			return
+		}
+		if ev != nil && !ev.SessionEnding && !isMobile && app.AskQuitWithPendingSends() {
+			ev.PreventDefault()
 			s.showMain()
 			app.notifyUI()
 			return
 		}
 		s.quitting = true
-		app.FlushPendingSendsOnQuit()
+		app.WaitPendingHandover()
 		app.FlushComposeDraftOnQuit()
 	})
 	// With a tray the app keeps running in the menu bar; without one (--no-tray or tray
@@ -205,7 +212,7 @@ func Run(ctx context.Context, opts Options) error {
 		<-ctx.Done()
 		mygo.RunOnMain(func() {
 			s.quitting = true
-			app.FlushPendingSendsOnQuit()
+			app.WaitPendingHandover()
 			app.FlushComposeDraftOnQuit()
 			if s.tray != nil {
 				s.tray.Destroy()

@@ -515,6 +515,24 @@ func (c *Client) OutboxToDrafts(ctx context.Context, id string) error {
 	return c.call(ctx, ComposeSendTimeout, "outbox.toDrafts", map[string]any{"id": id}, nil)
 }
 
+// OutboxReclaim takes a mail sent with UndoSeconds back out of the outbox; false means it is on
+// its way already.
+func (c *Client) OutboxReclaim(ctx context.Context, id string) (bool, error) {
+	if err := c.errReadOnly(); err != nil {
+		return false, err
+	}
+	var res struct {
+		Reclaimed bool `json:"reclaimed"`
+	}
+	err := c.call(ctx, DefaultRequestTimeout, "outbox.reclaim", map[string]any{"id": id}, &res)
+	return res.Reclaimed, err
+}
+
+// OutboxHold stops all undo countdowns, or lets them run on with the time they had left.
+func (c *Client) OutboxHold(ctx context.Context, hold bool) error {
+	return c.call(ctx, DefaultRequestTimeout, "outbox.hold", map[string]any{"hold": hold}, nil)
+}
+
 func (c *Client) OutboxDelete(ctx context.Context, id string) error {
 	if err := c.errReadOnly(); err != nil {
 		return err

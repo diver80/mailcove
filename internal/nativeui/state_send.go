@@ -94,15 +94,20 @@ func (a *App) SendCompose(ctx context.Context, req backend.ComposeRequest) {
 	a.cancelComposeAutoSave()
 	a.markComposeSessionSent(a.composeSessionSeq)
 	a.sendPreparedCompose(ctx, req, a.composeNonce, a.composeForwardMsgID, a.composeForwardHTML, a.composeKeepHTML,
-		a.composeForwardFrom, a.composeForwardDate, a.composeForwardSubj, a.composeForwardSep, a.composeSessionSeq, nil)
+		a.composeForwardFrom, a.composeForwardDate, a.composeForwardSubj, a.composeForwardSep, a.composeSessionSeq, nil, nil)
 }
 
-func (a *App) sendPreparedCompose(ctx context.Context, req backend.ComposeRequest, composeNonce, fwdMsgID, fwdHTML string, keepHTML bool, fwdFrom, fwdDate, fwdSubj, fwdSep string, fromSessionSeq uint64, restoreOnErr *composeDraftBackup) {
+// sendPreparedCompose builds and sends a mail off the UI thread. ps is its bar when it is sent with
+// an undo countdown.
+func (a *App) sendPreparedCompose(ctx context.Context, req backend.ComposeRequest, composeNonce, fwdMsgID, fwdHTML string, keepHTML bool, fwdFrom, fwdDate, fwdSubj, fwdSep string, fromSessionSeq uint64, restoreOnErr *composeDraftBackup, ps *pendingComposeSend) {
 	if fromSessionSeq != 0 && a.composeBusy {
 		return
 	}
 	bc, err := a.client()
 	if err != nil || a.readOnly {
+		if ps != nil {
+			a.popPendingSend(ps.Nonce)
+		}
 		a.toast(a.tr("Senden nicht erlaubt (Read-Only oder Offline)", "Sending not allowed (read-only or offline)"), "error")
 		if restoreOnErr != nil && !a.composeOpen {
 			a.restoreComposeFromBackup(*restoreOnErr)
@@ -123,7 +128,9 @@ func (a *App) sendPreparedCompose(ctx context.Context, req backend.ComposeReques
 	if fromSessionSeq != 0 {
 		a.composeBusy = true
 	}
+	a.sendHandovers.Add(1)
 	go func() {
+		defer a.sendHandovers.Done()
 		defer safe.Recover("ui.composeSend")
 		c, cancel := context.WithTimeout(ctx, backend.ComposeSendTimeout)
 		defer cancel()
@@ -150,6 +157,14 @@ func (a *App) sendPreparedCompose(ctx context.Context, req backend.ComposeReques
 		a.emitUpdate(func() {
 			if fromSessionSeq != 0 {
 				a.composeBusy = false
+			}
+			res := backend.ParseComposeResult(raw)
+			if ps != nil {
+				if err == nil && res.Undo {
+					a.pendingSendQueued(ps, res)
+					return
+				}
+				a.popPendingSend(ps.Nonce)
 			}
 			if err != nil {
 				if fromSessionSeq != 0 {
@@ -196,7 +211,6 @@ func (a *App) sendPreparedCompose(ctx context.Context, req backend.ComposeReques
 			if fromSessionSeq != 0 {
 				a.disarmComposeSend()
 			}
-			res := backend.ParseComposeResult(raw)
 			if req.DraftMessageID != "" {
 				a.startMessageLoad(ctx)
 				a.refreshFoldersBackground(ctx)
@@ -234,7 +248,7 @@ func (a *App) LoadOutbox(ctx context.Context) {
 			return
 		}
 		a.emitUpdate(func() {
-			a.outboxItems = items
+			a.setOutboxItems(items)
 		})
 	}()
 }
@@ -257,7 +271,7 @@ func (a *App) FlushOutbox(ctx context.Context) {
 		a.emitUpdate(func() {
 			a.outboxBusy = false
 			if items != nil || ferr == nil {
-				a.outboxItems = items
+				a.setOutboxItems(items)
 			}
 			if ferr != nil {
 				a.toast(a.tr("Postausgang-Versand fehlgeschlagen: ", "Outbox send failed: ")+a.errText(ferr), "error")
@@ -292,7 +306,7 @@ func (a *App) DeleteOutboxItem(ctx context.Context, id string) {
 		}
 		items, _ := bc.OutboxList(c)
 		a.emitUpdate(func() {
-			a.outboxItems = items
+			a.setOutboxItems(items)
 			if len(items) == 0 {
 				a.outboxOpen = false
 			}

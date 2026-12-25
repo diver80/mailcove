@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -20,10 +19,6 @@ import (
 	"github.com/diver80/mailcove/internal/safe"
 	"github.com/diver80/mailcove/internal/uniqueid"
 )
-
-type outboxQueuer interface {
-	QueueComposeOutbox(ctx context.Context, req backend.ComposeRequest) (string, error)
-}
 
 func (a *App) markComposeSessionSent(seq uint64) {
 	if seq == 0 {
@@ -53,28 +48,6 @@ func (a *App) cancelComposeAutoSave() {
 }
 
 var missingAttachmentKeywordRE = regexp.MustCompile(`(?i)(^|[^\p{L}\p{N}_])(anhang|anhänge|anhängen|angehängt|angehangen|anbei|beigefügt|beigefuegt|beiliegend|dateianhang|attached|attachment|attachments|enclosed|enclosing)([^\p{L}\p{N}_]|$)`)
-
-type pendingComposeSend struct {
-	Req       backend.ComposeRequest
-	Nonce     string
-	Restore   composeDraftBackup
-	CreatedAt time.Time
-	Deadline  time.Time
-	Busy      bool
-	stop      chan struct{}
-	stopOnce  sync.Once
-}
-
-func (ps *pendingComposeSend) stopTicker() {
-	if ps == nil {
-		return
-	}
-	ps.stopOnce.Do(func() {
-		if ps.stop != nil {
-			close(ps.stop)
-		}
-	})
-}
 
 type composeDraftBackup struct {
 	AccountID         string
@@ -433,223 +406,6 @@ func (a *App) finalizeComposeSend(ctx context.Context, sessSeq uint64, req backe
 	a.enqueuePendingSend(req, nonce, backup, delaySec)
 }
 
-func (a *App) enqueuePendingSend(req backend.ComposeRequest, nonce string, backup composeDraftBackup, delaySec int) {
-	if nonce == "" {
-		nonce = backend.NewIdempotencyKey()
-	}
-	now := clockNow()
-	stopCh := make(chan struct{})
-	ps := &pendingComposeSend{
-		Req:       req,
-		Nonce:     nonce,
-		Restore:   backup,
-		CreatedAt: now,
-		Deadline:  now.Add(time.Duration(delaySec) * time.Second),
-		stop:      stopCh,
-	}
-	a.pendingSends = append(a.pendingSends, ps)
-
-	go func(ps *pendingComposeSend, nonce string, deadline time.Time, stopCh <-chan struct{}) {
-		defer safe.Recover("ui.undoSendTicker")
-		var done atomic.Bool
-		ticker := time.NewTicker(500 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			if done.Load() {
-				return
-			}
-			select {
-			case <-stopCh:
-				return
-			case <-ticker.C:
-			}
-			if done.Load() || clockNow().After(deadline.Add(10*time.Second)) {
-				return
-			}
-			// Countdown ticks only redraw the Undo-Send label (signal); the whole view is
-			// rebuilt once, when the mail is actually handed to the outbox.
-			a.postUI(func() {
-				cur := a.findPendingSend(nonce)
-				if cur == nil {
-					done.Store(true)
-					return
-				}
-				if !clockNow().Before(deadline) {
-					done.Store(true)
-					a.commitPendingSend(context.Background(), nonce)
-					a.notifyUI()
-					return
-				}
-				a.undoSendTick++
-				a.intSig(&a.undoSendTick).Set(a.undoSendTick)
-			})
-		}
-	}(ps, ps.Nonce, ps.Deadline, stopCh)
-}
-
-func (a *App) findPendingSend(nonce string) *pendingComposeSend {
-	if len(a.pendingSends) == 0 {
-		return nil
-	}
-	if nonce == "" {
-		return a.pendingSends[0]
-	}
-	for _, ps := range a.pendingSends {
-		if ps != nil && ps.Nonce == nonce {
-			return ps
-		}
-	}
-	return nil
-}
-
-func (a *App) popPendingSend(nonce string) *pendingComposeSend {
-	for i, ps := range a.pendingSends {
-		if ps != nil && (nonce == "" || ps.Nonce == nonce) {
-			a.pendingSends = append(a.pendingSends[:i], a.pendingSends[i+1:]...)
-			ps.stopTicker()
-			return ps
-		}
-	}
-	return nil
-}
-
-func (a *App) cancelPendingSend(nonces ...string) {
-	nonce := ""
-	if len(nonces) > 0 {
-		nonce = nonces[0]
-	}
-	ps := a.findPendingSend(nonce)
-	if ps == nil || ps.Busy {
-		return
-	}
-	a.popPendingSend(ps.Nonce)
-	restore := ps.Restore
-	// A compose with unsaved edits is never wiped: it asks first, and the undone mail waits.
-	a.guardComposeOpenSticky(func() { a.restoreComposeFromBackup(restore) })
-	a.toast(a.tr("Senden abgebrochen — E-Mail wieder im Editor", "Send cancelled — email restored in compose"), "info")
-}
-
-// undoNewestPendingSend cancels the most recently queued send that is not on its way yet (⌘Z
-// takes it before any mail action) and reports whether there was one.
-func (a *App) undoNewestPendingSend() bool {
-	for i := len(a.pendingSends) - 1; i >= 0; i-- {
-		if ps := a.pendingSends[i]; ps != nil && !ps.Busy {
-			a.cancelPendingSend(ps.Nonce)
-			return true
-		}
-	}
-	return false
-}
-
-func (a *App) commitPendingSend(ctx context.Context, nonces ...string) {
-	nonce := ""
-	if len(nonces) > 0 {
-		nonce = nonces[0]
-	}
-	ps := a.findPendingSend(nonce)
-	if ps == nil || ps.Busy {
-		return
-	}
-	ps.Busy = true
-	a.popPendingSend(ps.Nonce)
-	restoreCopy := ps.Restore
-	a.sendPreparedCompose(ctx, ps.Req, ps.Nonce, ps.Restore.ForwardMsgID, ps.Restore.ForwardHTML, ps.Restore.KeepHTML,
-		ps.Restore.ForwardFrom, ps.Restore.ForwardDate, ps.Restore.ForwardSubj, ps.Restore.ForwardSep, 0, &restoreCopy)
-}
-
-// FlushPendingSendsOnQuit synchronously moves any queued Undo-Send emails into the local
-// SQLite outbox (already-encrypted MIME for encrypted sessions, never an unencrypted IMAP draft)
-// using a detached context before the app exits, instead of rushing SMTP under a short deadline.
-func (a *App) FlushPendingSendsOnQuit() {
-	oq, bc, queue := a.takePendingSends()
-	for _, ps := range queue {
-		flushPendingSend(oq, bc, ps)
-	}
-}
-
-// FlushPendingSendsOnSuspend moves the Undo-Send queue into the local SQLite outbox at once
-// when a phone app goes to the background (UI thread): the queue lives in memory only, and
-// Android may kill a background app without a quit. Runs off the UI thread so pause is not blocked.
-func (a *App) FlushPendingSendsOnSuspend() {
-	oq, bc, queue := a.takePendingSends()
-	if len(queue) == 0 {
-		return
-	}
-	a.goSafe("suspendPendingSends", func() {
-		failed := 0
-		for _, ps := range queue {
-			if !flushPendingSend(oq, bc, ps) {
-				failed++
-			}
-		}
-		if failed > 0 {
-			a.emitUpdate(func() {
-				a.toast(a.trf("%d E-Mail(s) konnten beim Wechsel in den Hintergrund nicht in den Postausgang gelegt werden", "%d email(s) could not be queued in Outbox on backgrounding", failed), "warning")
-			})
-		}
-	})
-}
-
-// takePendingSends empties the Undo-Send queue for a flush (UI thread).
-func (a *App) takePendingSends() (outboxQueuer, *backend.Client, []*pendingComposeSend) {
-	if len(a.pendingSends) == 0 || a.readOnly {
-		return nil, nil, nil
-	}
-	oq, _ := a.opts.Direct.(outboxQueuer)
-	bc, err := a.client()
-	if oq == nil && err != nil {
-		return nil, nil, nil
-	}
-	var queue []*pendingComposeSend
-	for _, ps := range a.pendingSends {
-		if ps != nil && !ps.Busy {
-			ps.Busy = true
-			ps.stopTicker()
-			queue = append(queue, ps)
-		}
-	}
-	a.pendingSends = nil
-	return oq, bc, queue
-}
-
-// flushPendingSend persists one pending Undo-Send mail into the local SQLite outbox when the
-// direct engine is available (safe for encrypted mail and resilient to shutdown cancellation),
-// falling back to bc.ComposeSend only for non-direct/mock RPC clients.
-func flushPendingSend(oq outboxQueuer, bc *backend.Client, ps *pendingComposeSend) bool {
-	req := ps.Req
-	var srcAttKeys []string
-	for _, sa := range req.SourceAttachments {
-		srcAttKeys = append(srcAttKeys, sa.MessageID+":"+sa.PartName+":"+sa.Name)
-	}
-	req.IdempotencyKey = backend.ContentIdempotencyKey(ps.Nonce, "send",
-		req.AccountID, req.IdentityID, req.FromEmail, req.DraftMessageID,
-		strings.Join(req.To, ","), strings.Join(req.CC, ","), strings.Join(req.BCC, ","),
-		req.Subject, req.Body, req.BodyHTML, req.ReplyToMessageID, req.ReplyType, req.Sign,
-		strings.Join(req.Attachments, ","), strings.Join(srcAttKeys, ","))
-	if oq != nil {
-		_, err := oq.QueueComposeOutbox(context.Background(), req)
-		return err == nil
-	}
-	if bc == nil {
-		return false
-	}
-	c, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	_, err := bc.ComposeSend(c, req)
-	cancel()
-	if err != nil {
-		// Never silently upload an encrypted mail or decrypted reply as an unencrypted IMAP draft.
-		if req.Encrypt || ps.Restore.HasDecrypted {
-			return false
-		}
-		dc, dcancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer dcancel()
-		req.IdempotencyKey = backend.NewIdempotencyKey()
-		_, _ = bc.ComposeDraft(dc, req)
-		return false
-	}
-	return true
-}
-
 func (a *App) composeIsSensitive() bool {
 	return a.composeEncrypt || a.composeHasDecrypted || a.composeReplyEncrypted
 }
@@ -910,52 +666,6 @@ func (a *App) renderComposeAutoSaveStatus() {
 			ui.Text(a.trf("Entwurf auto-gespeichert (%s)", "Draft auto-saved (%s)", v.savedAt.Format("15:04"))).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		}
 	})
-}
-
-// renderUndoSendBar displays timed Undo-Send banners for all queued outgoing emails.
-func (a *App) renderUndoSendBar() {
-	if len(a.pendingSends) == 0 {
-		return
-	}
-
-	for _, ps := range a.pendingSends {
-		if ps == nil {
-			continue
-		}
-		psCopy := ps
-		subj := strings.TrimSpace(psCopy.Req.Subject)
-		if subj == "" {
-			subj = a.tr("(Kein Betreff)", "(No Subject)")
-		}
-		tickSig := a.intSig(&a.undoSendTick)
-		ui.Row().Key("undo-send-bar-"+psCopy.Nonce).Style(style.Width(style.Fill), style.Padding(7, 12), style.Gap(8), style.Align(style.Center), style.Background(withAlpha(style.Palette.
-			Accent, 0.14)), style.BorderColor(withAlpha(style.Palette.
-			Accent, 0.55)), style.NoShrink(true), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-			ui.Icon(iconSend).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.Accent), style.NoShrink(true))
-			ui.Row().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-				ui.DynamicOn(tickSig.Get, func(int) {
-					rem := int(time.Until(psCopy.Deadline).Seconds()) + 1
-					if rem < 0 {
-						rem = 0
-					}
-					msg := a.trf("Sende „%s“ in %d s…", "Sending “%s” in %d s…", subj, rem)
-					ui.Text(msg).Style(style.FontSize(12), style.FontWeight(style.Bold), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-				})
-			})
-			ui.Button(a.tr("Jetzt senden", "Send now")).Key("undo-send-now-" + psCopy.Nonce).Style(style.Padding(3, 9)).OnClick(func() {
-				if !psCopy.Busy {
-					a.commitPendingSend(context.Background(), psCopy.Nonce)
-					a.notifyUI()
-				}
-			})
-			ui.PrimaryButton(a.tr("Senden abbrechen", "Undo send")).Key("undo-send-cancel-" + psCopy.Nonce).OnClick(func() {
-				if !psCopy.Busy {
-					a.cancelPendingSend(psCopy.Nonce)
-					a.notifyUI()
-				}
-			})
-		})
-	}
 }
 
 func (a *App) insertComposeTemplate(tpl config.ComposeTemplate) {
