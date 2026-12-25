@@ -17,6 +17,7 @@ import (
 
 func TestBackupFileThereAndBack(t *testing.T) {
 	app, loop, _ := keymapApp(t)
+	app.OpenSettings()
 	b := &app.settings.backup
 	idle := func() {
 		t.Helper()
@@ -110,5 +111,67 @@ func TestBackupFileThereAndBack(t *testing.T) {
 			_ = png.Encode(f, tt.Image())
 			_ = f.Close()
 		}
+	}
+}
+
+// The import changes what the open settings form shows: saving the form must not undo it.
+func TestSavingSettingsKeepsTheImport(t *testing.T) {
+	app, loop, _ := keymapApp(t)
+	b := &app.settings.backup
+	idle := func() {
+		t.Helper()
+		if !loop.waitUntil(t, 20*time.Second, func() bool { return !b.busy && b.msg != "" }) {
+			t.Fatal("no result")
+		}
+	}
+	path := filepath.Join(t.TempDir(), "x.mcbackup")
+	app.SetFilePickerHook(func(_ FilePickRequest, done func([]string)) { done([]string{path}) })
+	from := config.Default()
+	undo, off := 20, false
+	from.App.UndoSendSeconds, from.App.NotifyEnabled = &undo, &off
+	from.App.ComposeTemplates = []config.ComposeTemplate{{ID: "tpl-9", Name: "Danke", Body: "Vielen Dank"}}
+	from.App.AllowedImageSenders = []string{"news@example.org"}
+	from.App.HiddenCalendars = []string{"cal-1"}
+	from.Theme = config.ThemeConfig{Mode: "preset", Preset: "diver-light"}
+	contents, _, err := backup.Build(from, nil, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := backup.Seal(contents, "vier zufällige Wörter")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg, err := app.updateConfig(func(c *config.Config) error { c.Theme = config.Default().Theme; return nil }); err != nil {
+		t.Fatal(err)
+	} else {
+		app.applyConfig(cfg)
+	}
+	app.OpenSettings()
+	app.settings.tab = settingsTabIntegrations
+	app.settings.templates = append(app.settings.templates, config.ComposeTemplate{ID: "new", Name: "Ungespeichert"})
+	b.passphrase = "vier zufällige Wörter"
+	app.ImportBackup()
+	if !b.err || b.busy {
+		t.Fatalf("unsaved settings: %q", b.msg)
+	}
+	app.OpenSettings()
+	app.settings.tab = settingsTabIntegrations
+	b.passphrase = "vier zufällige Wörter"
+	app.ImportBackup()
+	idle()
+	if b.err || app.settings.tab != settingsTabIntegrations || app.settingsDirty() {
+		t.Fatalf("import: %q, tab %d", b.msg, app.settings.tab)
+	}
+	if app.notifyEnabled || !app.isCalendarHidden("cal-1") || app.activePalette.Name != "diver-light" {
+		t.Fatalf("live: notify %v, hidden %v, palette %q", app.notifyEnabled, app.hiddenCalendars, app.activePalette.Name)
+	}
+	app.SaveSettings()
+	got := app.cfg.App
+	if len(got.ComposeTemplates) != 1 || len(got.AllowedImageSenders) != 1 || got.EffectiveUndoSendSeconds() != 20 || got.NotifyEnabled == nil || *got.NotifyEnabled {
+		t.Fatalf("after saving the form: %+v", got)
 	}
 }

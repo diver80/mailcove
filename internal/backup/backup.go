@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/diver80/mailcove/internal/backend"
 	"github.com/diver80/mailcove/internal/config"
@@ -38,6 +39,7 @@ const (
 	// MinPassphrase is the length a passphrase needs, in characters.
 	MinPassphrase      = 12
 	minDifferentLetter = 6
+	minSurprise        = 8
 )
 
 var (
@@ -45,6 +47,7 @@ var (
 	ErrNotABackup     = errors.New("not a MailCove backup file")
 	ErrNewerVersion   = errors.New("the backup was made by a newer MailCove")
 	ErrPassphrase     = errors.New("wrong passphrase or damaged file")
+	ErrSecrets        = errors.New("the stored credentials cannot be read")
 )
 
 // Contents is what a backup file holds.
@@ -52,6 +55,9 @@ type Contents struct {
 	lansync.Bundle
 	ReadOnly bool                   `json:"readOnly"`
 	Filters  []backend.BackupFilter `json:"filters,omitempty"`
+	// What limits agents and triage to some of the accounts.
+	MCP            config.MCPConfig `json:"mcp,omitzero"`
+	TriageExcluded []string         `json:"triageExcluded,omitempty"`
 }
 
 // header stands in front of the ciphertext, readable, and is authenticated with it.
@@ -72,24 +78,113 @@ func CheckPassphrase(p string) error {
 	for _, r := range p {
 		letters[r] = true
 	}
-	if utf8.RuneCountInString(strings.TrimSpace(p)) < MinPassphrase || len(letters) < minDifferentLetter {
+	if utf8.RuneCountInString(strings.TrimSpace(p)) < MinPassphrase || len(letters) < minDifferentLetter || surprise(p) < minSurprise {
 		return ErrWeakPassphrase
 	}
 	return nil
 }
 
-// Build collects what goes into a backup of cfg. Without credentials, accounts ask for their
-// password after the import.
-func Build(cfg config.Config, secrets secretstore.Store, filters []backend.BackupFilter, credentials bool) Contents {
-	if !credentials {
-		secrets = nil
+// surprise counts the characters of p that are not part of a well-known word or of a run on the
+// keyboard or in the alphabet; each of those counts as one.
+func surprise(p string) int {
+	p = strings.ToLower(p)
+	for _, w := range []string{"passwort", "password", "passw0rd", "kennwort", "mailcove", "willkommen", "welcome", "geheim", "secret", "letmein", "iloveyou", "admin", "hallo"} {
+		p = strings.ReplaceAll(p, w, "\x00")
 	}
-	b := lansync.BuildBundleWithOptions(cfg, secrets, lansync.BundleOptions{IncludeAI: true})
-	if !credentials {
+	rs := []rune(p)
+	n := 0
+	for i := 0; i < len(rs); {
+		run := 1
+		for _, row := range []string{"01234567890", "qwertzuiopü", "qwertyuiop", "asdfghjklöä", "yxcvbnm", "zxcvbnm", "abcdefghijklmnopqrstuvwxyz"} {
+			for _, line := range []string{row, reversed(row)} {
+				at := strings.IndexRune(line, rs[i])
+				if at < 0 {
+					continue
+				}
+				k := 0
+				for _, r := range line[at:] {
+					if i+k >= len(rs) || rs[i+k] != r {
+						break
+					}
+					k++
+				}
+				run = max(run, k)
+			}
+		}
+		same := 1
+		for i+same < len(rs) && rs[i+same] == rs[i] {
+			same++
+		}
+		if run = max(run, same); run < 4 { // shorter ones are in ordinary words
+			run = 1
+		}
+		n++
+		i += run
+	}
+	return n
+}
+
+func reversed(s string) string {
+	rs := []rune(s)
+	slices.Reverse(rs)
+	return string(rs)
+}
+
+func accountKeys(id string) []string {
+	return []string{"account:" + id, "oauth:mail:" + id, "oauth:mail_secret:" + id}
+}
+
+func davKeys(id string) []string { return []string{"dav:" + id} }
+
+// read returns the credentials there are for keys. Only "not found" means there is none: a locked
+// keyring must neither look like an account without a password nor get one written over it.
+func read(secrets secretstore.Store, keys []string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, k := range keys {
+		v, err := secrets.Get(k)
+		if err != nil && !errors.Is(err, secretstore.ErrNotFound) {
+			return nil, fmt.Errorf("%w: %w", ErrSecrets, err)
+		}
+		if err == nil && v != "" {
+			out[k] = v
+		}
+	}
+	return out, nil
+}
+
+// Build collects what goes into a backup of cfg, and counts the accounts in use whose credentials
+// were asked for but are not there. Without credentials, accounts ask for their password after the
+// import.
+func Build(cfg config.Config, secrets secretstore.Store, filters []backend.BackupFilter, credentials bool) (Contents, int, error) {
+	b := lansync.BuildBundleWithOptions(cfg, nil, lansync.BundleOptions{IncludeAI: true})
+	missing := 0
+	if credentials {
+		add := func(enabled bool, keys []string) error {
+			have, err := read(secrets, keys)
+			if err != nil {
+				return err
+			}
+			if len(have) == 0 && enabled {
+				missing++
+			}
+			maps.Copy(b.Secrets, have)
+			return nil
+		}
+		for _, a := range cfg.Direct.Accounts {
+			if err := add(a.Enabled, accountKeys(a.ID)); err != nil {
+				return Contents{}, 0, err
+			}
+		}
+		for _, d := range slices.Concat(cfg.Direct.CalDAVAccounts, cfg.Direct.CardDAVAccounts) {
+			if err := add(d.Enabled, davKeys(d.ID)); err != nil {
+				return Contents{}, 0, err
+			}
+		}
+	} else {
 		b.EnvKeys = nil
 	}
 	b.App = portable(b.App)
-	return Contents{Bundle: b, ReadOnly: cfg.Mailbox.ReadOnly, Filters: filters}
+	return Contents{Bundle: b, ReadOnly: cfg.Mailbox.ReadOnly, Filters: filters, MCP: cfg.MCP, TriageExcluded: cfg.Mailbox.TriageExcludedAccountIDs}, missing, nil
 }
 
 // portable leaves out what belongs to one device: window layout, zoom, update and crash hints.
@@ -100,8 +195,10 @@ func portable(app config.AppConfig) config.AppConfig {
 	return app
 }
 
+// cipher makes the key. The passphrase is normalized: "ü" has two spellings, and which one a
+// keyboard sends depends on the system.
 func (h header) cipher(passphrase string) (cipher.AEAD, error) {
-	block, err := aes.NewCipher(argon2.IDKey([]byte(passphrase), h.Salt, h.Time, h.Memory, h.Threads, 32))
+	block, err := aes.NewCipher(argon2.IDKey(norm.NFC.Bytes([]byte(passphrase)), h.Salt, h.Time, h.Memory, h.Threads, 32))
 	if err != nil {
 		return nil, err
 	}
@@ -175,13 +272,17 @@ func Open(data []byte, passphrase string) (Contents, error) {
 // Result says what an import added.
 type Result struct {
 	Accounts, Calendars, Templates, Settings, Filters int
-	// NeedPassword is how many of the accounts came without credentials.
-	NeedPassword int
+	// NeedPassword is how many of the added accounts, calendars and contact sources came without
+	// credentials, Credentials how many that were here got theirs.
+	NeedPassword, Credentials int
+	// Skipped is how many accounts of the file, and their rules, were left out: this device has
+	// their ID or address for something else.
+	Skipped int
 }
 
 // Nothing reports whether everything was there already.
 func (r Result) Nothing() bool {
-	return r.Accounts+r.Calendars+r.Templates+r.Settings+r.Filters == 0
+	return r.Accounts+r.Calendars+r.Templates+r.Settings+r.Filters+r.Credentials+r.Skipped == 0
 }
 
 // Merge adds to cfg and secrets what c has and they lack. What is there stays as it is, so merging
@@ -189,87 +290,158 @@ func (r Result) Nothing() bool {
 // the engine keeps them.
 func Merge(c Contents, cfg config.Config, secrets secretstore.Store) (config.Config, Result, []backend.BackupFilter, error) {
 	var res Result
-	fresh := len(cfg.Direct.Accounts) == 0
-	calendars := func(d config.DirectConfig) int {
-		return len(d.CalDAVAccounts) + len(d.CardDAVAccounts) + len(d.ICalFeeds)
-	}
 	cfg = config.Normalize(cfg)
-	had, hadApp, hadLang := calendars(cfg.Direct), cfg.App, cfg.Language
-	known := map[string]bool{}
-	for _, a := range cfg.Direct.Accounts {
-		known[a.ID] = true
+	fresh := len(cfg.Direct.Accounts) == 0
+	merged := cfg
+	merged.Direct.Accounts = slices.Clone(cfg.Direct.Accounts)
+	merged.Mailbox.TriageAccountIDs = slices.Clone(cfg.Mailbox.TriageAccountIDs)
+	merged.Mailbox.TriageExcludedAccountIDs = slices.Clone(cfg.Mailbox.TriageExcludedAccountIDs)
+	write := map[string]string{} // credentials, written once everything could be read
+
+	// credentials takes those of an entry that has none here, and reports whether it has any now.
+	credentials := func(keys, theirKeys []string, isNew bool) (bool, error) {
+		have, err := read(secrets, keys)
+		if err != nil || len(have) > 0 {
+			return len(have) > 0, err
+		}
+		found := false
+		for i, k := range theirKeys {
+			if v := c.Secrets[k]; v != "" {
+				write[keys[i]] = v
+				found = true
+			}
+		}
+		switch {
+		case found && !isNew:
+			res.Credentials++
+		case !found && isNew:
+			res.NeedPassword++
+		}
+		return found, nil
 	}
-	hadAI := cfg.AI
+
+	ids := map[string]string{} // account in the file -> here
+	added := map[string]bool{}
+	for _, theirs := range c.Accounts {
+		if strings.TrimSpace(theirs.ID) == "" || strings.TrimSpace(theirs.Email) == "" || ids[theirs.ID] != "" {
+			continue
+		}
+		i, clash := findAccount(cfg.Direct.Accounts, c.Accounts, theirs)
+		if clash {
+			res.Skipped++
+			continue
+		}
+		if i < 0 {
+			i = len(merged.Direct.Accounts)
+			merged.Direct.Accounts = append(merged.Direct.Accounts, theirs)
+			added[theirs.ID] = true
+			res.Accounts++
+			// As an account added in the accounts dialog: MailCove may act on it.
+			if !merged.Mailbox.AccountEnabled(theirs.ID) {
+				merged.Mailbox.TriageAccountIDs = append(merged.Mailbox.TriageAccountIDs, theirs.ID)
+			}
+			if slices.Contains(c.TriageExcluded, theirs.ID) && !slices.Contains(merged.Mailbox.TriageExcludedAccountIDs, theirs.ID) {
+				merged.Mailbox.TriageExcludedAccountIDs = append(merged.Mailbox.TriageExcludedAccountIDs, theirs.ID)
+			}
+		}
+		ours := &merged.Direct.Accounts[i]
+		ids[theirs.ID] = ours.ID
+		if !added[ours.ID] && !sameSignIn(*ours, theirs) {
+			continue // a password goes only to the server it is for
+		}
+		has, err := credentials(accountKeys(ours.ID), accountKeys(theirs.ID), added[ours.ID])
+		if err != nil {
+			return cfg, Result{}, nil, err
+		}
+		if has {
+			ours.NeedsPassword = false
+		} else if added[ours.ID] {
+			ours.NeedsPassword = ours.AuthType != "xoauth2"
+		}
+	}
+	if fresh && res.Accounts > 0 {
+		merged.Mailbox.ReadOnly = c.ReadOnly
+		if c.MCP.RestrictAccounts {
+			merged.MCP.RestrictAccounts, merged.MCP.AllowedAccounts = true, mapped(c.MCP.AllowedAccounts, ids)
+		}
+	}
+
+	davIDs := map[string]bool{}
+	for _, d := range slices.Concat(cfg.Direct.CalDAVAccounts, cfg.Direct.CardDAVAccounts) {
+		davIDs[d.ID] = true
+	}
+	addDAV := func(ours, theirs []config.DAVAccountConfig) ([]config.DAVAccountConfig, error) {
+		out := slices.Clone(ours)
+		for _, d := range theirs {
+			if strings.TrimSpace(d.ID) == "" || strings.TrimSpace(d.URL) == "" {
+				continue
+			}
+			i := slices.IndexFunc(out, func(o config.DAVAccountConfig) bool {
+				return strings.EqualFold(strings.TrimSpace(o.URL), strings.TrimSpace(d.URL)) && strings.EqualFold(strings.TrimSpace(o.Username), strings.TrimSpace(d.Username))
+			})
+			isNew := i < 0
+			if isNew {
+				if davIDs[d.ID] {
+					continue // the same entry, changed here
+				}
+				i = len(out)
+				out = append(out, d)
+				davIDs[d.ID] = true
+				res.Calendars++
+			}
+			if _, err := credentials(davKeys(out[i].ID), davKeys(d.ID), isNew); err != nil {
+				return nil, err
+			}
+		}
+		return out, nil
+	}
+	var err error
+	if merged.Direct.CalDAVAccounts, err = addDAV(cfg.Direct.CalDAVAccounts, c.CalDAV); err != nil {
+		return cfg, Result{}, nil, err
+	}
+	if merged.Direct.CardDAVAccounts, err = addDAV(cfg.Direct.CardDAVAccounts, c.CardDAV); err != nil {
+		return cfg, Result{}, nil, err
+	}
+	for k, v := range write {
+		if err := secrets.Set(k, v); err != nil {
+			return cfg, Result{}, nil, fmt.Errorf("%w: %w", ErrSecrets, err)
+		}
+	}
+
+	// Calendar feeds, API keys and AI settings follow the rules of the LAN transfer.
 	var newKeys []string
 	for k, v := range c.EnvKeys {
 		if strings.TrimSpace(v) != "" && strings.TrimSpace(config.LookupAPIKey(k)) == "" {
 			newKeys = append(newKeys, k)
 		}
 	}
-	merged, added, err := lansync.MergeBundle(c.Bundle, cfg, secrets, true)
+	rest, _, err := lansync.MergeBundle(lansync.Bundle{ICalFeeds: c.ICalFeeds, AI: c.AI, EnvKeys: c.EnvKeys}, merged, nil, true)
 	if err != nil {
-		return cfg, res, nil, err
+		return cfg, Result{}, nil, err
 	}
-	if !reflect.DeepEqual(hadAI, config.Normalize(config.Default()).AI) {
-		merged.AI = hadAI // set up here already
-	} else if !reflect.DeepEqual(merged.AI, hadAI) {
+	res.Calendars += len(rest.Direct.ICalFeeds) - len(merged.Direct.ICalFeeds)
+	merged = rest
+	if !reflect.DeepEqual(cfg.AI, config.Normalize(config.Default()).AI) {
+		merged.AI = cfg.AI // set up here already
+	} else if !reflect.DeepEqual(merged.AI, cfg.AI) {
 		res.Settings++
 	}
 	if slices.ContainsFunc(newKeys, func(k string) bool { return strings.TrimSpace(config.LookupAPIKey(k)) != "" }) {
 		res.Settings++
 	}
-	res.Accounts, res.Calendars = added, calendars(merged.Direct)-had
-	if fresh && added > 0 {
-		merged.Mailbox.ReadOnly = c.ReadOnly
-	}
 
-	hasSecret := func(key string) bool {
-		v, err := secrets.Get(key)
-		return err == nil && v != ""
-	}
-	ids := map[string]string{} // account in the file -> here
-	for _, theirs := range c.Accounts {
-		i := slices.IndexFunc(merged.Direct.Accounts, func(a config.DirectAccount) bool {
-			return strings.EqualFold(strings.TrimSpace(a.Email), strings.TrimSpace(theirs.Email))
-		})
-		if i < 0 {
-			continue
-		}
-		ours := &merged.Direct.Accounts[i]
-		ids[theirs.ID] = ours.ID
-		if secrets == nil || ours.ID != theirs.ID || ours.IMAPHost != theirs.IMAPHost || ours.SMTPHost != theirs.SMTPHost {
-			continue
-		}
-		// An account that still waits for its password gets it, e.g. from a second file.
-		if keys := []string{"account:" + ours.ID, "oauth:mail:" + ours.ID, "oauth:mail_secret:" + ours.ID}; !slices.ContainsFunc(keys, hasSecret) {
-			for _, k := range keys {
-				if v := c.Secrets[k]; v != "" {
-					if err := secrets.Set(k, v); err != nil {
-						return cfg, res, nil, err
-					}
-				}
-			}
-			if slices.ContainsFunc(keys, hasSecret) {
-				if known[ours.ID] {
-					res.Settings++
-				}
-				ours.NeedsPassword = false
-			} else if !known[ours.ID] {
-				ours.NeedsPassword = ours.AuthType != "xoauth2"
-				res.NeedPassword++
-			}
-		}
-	}
-
-	merged.App = hadApp
-	res.Templates = addTemplates(&merged.App, c.App.ComposeTemplates)
-	res.Settings += addSenders(&merged.App, c.App.AllowedImageSenders)
-	res.Settings += addSettings(&merged.App, portable(forAccounts(c.App, ids)))
+	merged.App = cfg.App
+	theirApp := portable(forAccounts(c.App, ids))
+	res.Templates = addTemplates(&merged.App, theirApp.ComposeTemplates)
+	res.Settings += addSenders(&merged.App, theirApp.AllowedImageSenders)
+	res.Settings += addFolders(&merged.App.ExpandedFolders, theirApp.ExpandedFolders)
+	res.Settings += addFolders(&merged.App.PinnedFolders, theirApp.PinnedFolders)
+	res.Settings += addSettings(&merged.App, theirApp)
 	if def := config.Normalize(config.Default()); merged.Theme == def.Theme && c.Theme != def.Theme && c.Theme != (config.ThemeConfig{}) {
 		merged.Theme = c.Theme
 		res.Settings++
 	}
-	if (hadLang == "" || hadLang == "auto") && c.Language != "" && c.Language != "auto" {
+	if (cfg.Language == "" || cfg.Language == "auto") && c.Language != "" && c.Language != "auto" {
 		merged.Language = c.Language
 		res.Settings++
 	}
@@ -282,6 +454,79 @@ func Merge(c Contents, cfg config.Config, secrets secretstore.Store) (config.Con
 		}
 	}
 	return config.Normalize(merged), res, filters, nil
+}
+
+func sameFold(a, b string) bool { return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b)) }
+
+func username(a config.DirectAccount) string {
+	if u := strings.TrimSpace(a.Username); u != "" {
+		return u
+	}
+	return strings.TrimSpace(a.Email)
+}
+
+// sameMailbox reports whether a and b are the same mailbox: two accounts may have one address on
+// different servers.
+func sameMailbox(a, b config.DirectAccount) bool {
+	return sameFold(a.Email, b.Email) && sameFold(a.IMAPHost, b.IMAPHost) && sameFold(username(a), username(b))
+}
+
+// sameSignIn reports whether a password or token of b is one for a, sent to the same place.
+func sameSignIn(a, b config.DirectAccount) bool {
+	return sameMailbox(a, b) && a.IMAPPort == b.IMAPPort && a.IMAPTLS == b.IMAPTLS && sameFold(a.SMTPHost, b.SMTPHost) && a.SMTPPort == b.SMTPPort &&
+		a.SMTPTLS == b.SMTPTLS && a.AuthType == b.AuthType && a.OAuthProvider == b.OAuthProvider && a.OAuthClientID == b.OAuthClientID && a.OAuthTenant == b.OAuthTenant
+}
+
+// findAccount returns where theirs is in ours, -1 when it is new. clash: its ID belongs to another
+// account here.
+func findAccount(ours, all []config.DirectAccount, theirs config.DirectAccount) (at int, clash bool) {
+	if i := slices.IndexFunc(ours, func(a config.DirectAccount) bool { return a.ID == theirs.ID }); i >= 0 {
+		same := sameFold(ours[i].Email, theirs.Email) || sameFold(ours[i].IMAPHost, theirs.IMAPHost)
+		return i, !same
+	}
+	if i := slices.IndexFunc(ours, func(a config.DirectAccount) bool { return sameMailbox(a, theirs) }); i >= 0 {
+		return i, false
+	}
+	// The same address with other servers is the same account only when there is no other choice.
+	byAddress := func(in []config.DirectAccount) (at, n int) {
+		at = -1
+		for i, a := range in {
+			if sameFold(a.Email, theirs.Email) {
+				at, n = i, n+1
+			}
+		}
+		return at, n
+	}
+	i, here := byAddress(ours)
+	if _, there := byAddress(all); here == 1 && there == 1 {
+		return i, false
+	}
+	return -1, false
+}
+
+// addFolders adds the folder choices of accounts that have none here.
+func addFolders(ours *map[string][]string, theirs map[string][]string) (changed int) {
+	out := maps.Clone(*ours)
+	for id, paths := range theirs {
+		if _, ok := out[id]; !ok && len(paths) > 0 {
+			if out == nil {
+				out = map[string][]string{}
+			}
+			out[id] = paths
+			changed = 1
+		}
+	}
+	*ours = out
+	return changed
+}
+
+func mapped(list []string, ids map[string]string) (out []string) {
+	for _, id := range list {
+		if ids[id] != "" {
+			out = append(out, ids[id])
+		}
+	}
+	return out
 }
 
 func addTemplates(app *config.AppConfig, theirs []config.ComposeTemplate) (added int) {
@@ -317,7 +562,7 @@ func addSettings(ours *config.AppConfig, theirs config.AppConfig) (changed int) 
 	o, t := reflect.ValueOf(ours).Elem(), reflect.ValueOf(theirs)
 	for i := range o.NumField() {
 		switch o.Type().Field(i).Name {
-		case "ComposeTemplates", "AllowedImageSenders":
+		case "ComposeTemplates", "AllowedImageSenders", "ExpandedFolders", "PinnedFolders":
 			continue // added one by one
 		}
 		same := func(a, b reflect.Value) bool { return reflect.DeepEqual(a.Interface(), b.Interface()) }
@@ -339,14 +584,6 @@ func empty(v reflect.Value) bool {
 
 // forAccounts names the accounts in app's settings as this device does, and drops those it lacks.
 func forAccounts(app config.AppConfig, ids map[string]string) config.AppConfig {
-	list := func(in []string) (out []string) {
-		for _, id := range in {
-			if ids[id] != "" {
-				out = append(out, ids[id])
-			}
-		}
-		return out
-	}
 	folders := func(in map[string][]string) map[string][]string {
 		out := map[string][]string{}
 		for id, paths := range maps.All(in) {
@@ -357,8 +594,8 @@ func forAccounts(app config.AppConfig, ids map[string]string) config.AppConfig {
 		return out
 	}
 	app.ExpandedFolders, app.PinnedFolders = folders(app.ExpandedFolders), folders(app.PinnedFolders)
-	app.CollapsedAccounts = list(app.CollapsedAccounts)
-	app.QuietHours.SkipAccounts = list(app.QuietHours.SkipAccounts)
+	app.CollapsedAccounts = mapped(app.CollapsedAccounts, ids)
+	app.QuietHours.SkipAccounts = mapped(app.QuietHours.SkipAccounts, ids)
 	return app
 }
 

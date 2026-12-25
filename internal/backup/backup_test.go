@@ -2,6 +2,7 @@ package backup
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -23,7 +24,7 @@ func filled() (config.Config, secretstore.Store, []backend.BackupFilter) {
 		{ID: "acc-1", Name: "Work", Email: "work@example.org", IMAPHost: "imap.example.org", SMTPHost: "smtp.example.org", Signature: "Gruß", Enabled: true},
 		{ID: "acc-2", Name: "Home", Email: "home@example.org", IMAPHost: "imap.example.org", SMTPHost: "smtp.example.org", Enabled: true},
 	}
-	cfg.Direct.CalDAVAccounts = []config.DAVAccountConfig{{ID: "dav-1", URL: "https://dav.example.org/", Username: "me"}}
+	cfg.Direct.CalDAVAccounts = []config.DAVAccountConfig{{ID: "dav-1", URL: "https://dav.example.org/", Username: "me", Enabled: true}}
 	undo := 20
 	cfg.App.UndoSendSeconds = &undo
 	cfg.App.SidebarSplit = 33
@@ -39,10 +40,28 @@ func filled() (config.Config, secretstore.Store, []backend.BackupFilter) {
 	return cfg, sec, []backend.BackupFilter{{ID: "flt-1", AccountID: "acc-1", Name: "Alt", Enabled: true}}
 }
 
-func roundTrip(t *testing.T, credentials bool) Contents {
+var opened = map[bool][]byte{} // making the key takes a while
+
+// roundTrip is a backup of filled, written and read again.
+func roundTrip(t *testing.T, credentials bool) (c Contents) {
+	t.Helper()
+	if opened[credentials] == nil {
+		opened[credentials], _ = json.Marshal(sealAndOpen(t, credentials))
+	}
+	if err := json.Unmarshal(opened[credentials], &c); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func sealAndOpen(t *testing.T, credentials bool) Contents {
 	t.Helper()
 	cfg, sec, filters := filled()
-	data, err := Seal(Build(cfg, sec, filters, credentials), pass)
+	contents, missing, err := Build(cfg, sec, filters, credentials)
+	if err != nil || missing != 0 {
+		t.Fatalf("%d without credentials (%v)", missing, err)
+	}
+	data, err := Seal(contents, pass)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +78,7 @@ func roundTrip(t *testing.T, credentials bool) Contents {
 }
 
 func TestPassphraseAndDamage(t *testing.T) {
-	for _, weak := range []string{"", "kurz", "elf Zeichen", "aaaaaaaaaaaaaaaaaaaa", "            "} {
+	for _, weak := range []string{"", "kurz", "elf Zeichen", "aaaaaaaaaaaaaaaaaaaa", "            ", "123456789012", "passwort1234", "qwertzuiopas", "abcdefghijkl", "Password!2026"} {
 		if _, err := Seal(Contents{}, weak); !errors.Is(err, ErrWeakPassphrase) {
 			t.Errorf("%q: %v", weak, err)
 		}
@@ -67,6 +86,9 @@ func TestPassphraseAndDamage(t *testing.T) {
 	data, err := Seal(Contents{}, pass)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := Open(data, strings.ReplaceAll(pass, "ü", "u\u0308")); err != nil {
+		t.Errorf("the other spelling of ü: %v", err)
 	}
 	again, _ := Seal(Contents{}, pass)
 	if bytes.Equal(data, again) {
@@ -168,12 +190,12 @@ func TestBackupWithoutCredentials(t *testing.T) {
 	}
 	sec := secretstore.NewMemoryStore()
 	got, res, _, err := Merge(c, config.Default(), sec)
-	if err != nil || res.NeedPassword != 2 || !got.Direct.Accounts[0].NeedsPassword {
+	if err != nil || res.NeedPassword != 3 || !got.Direct.Accounts[0].NeedsPassword {
 		t.Fatalf("%+v (%v)", res, err)
 	}
 	// A second file with credentials fills in the passwords, for these very accounts only.
 	got, res, _, err = Merge(roundTrip(t, true), got, sec)
-	if v, _ := sec.Get("account:acc-1"); err != nil || v != "geheim-1" || got.Direct.Accounts[0].NeedsPassword || res.Accounts != 0 || res.Nothing() {
+	if v, _ := sec.Get("account:acc-1"); err != nil || v != "geheim-1" || res.Credentials != 3 || got.Direct.Accounts[0].NeedsPassword || res.Accounts != 0 || res.Nothing() {
 		t.Fatalf("password %q, %+v (%v)", v, res, err)
 	}
 	elsewhere := roundTrip(t, true)
@@ -192,5 +214,109 @@ func TestBackupWithoutCredentials(t *testing.T) {
 func TestFileName(t *testing.T) {
 	if n := FileName(time.Now()); !strings.HasSuffix(n, "."+Extension) || strings.ContainsAny(n, `/\: `) {
 		t.Fatal(n)
+	}
+}
+
+// lockedStore is a keyring that cannot be read.
+type lockedStore struct{ sets int }
+
+func (*lockedStore) Get(string) (string, error) { return "", secretstore.ErrKeyringUnavailable }
+func (s *lockedStore) Set(string, string) error { s.sets++; return nil }
+func (*lockedStore) Delete(string) error        { return nil }
+
+func TestLockedKeyringStopsBothWays(t *testing.T) {
+	cfg, _, filters := filled()
+	if _, _, err := Build(cfg, &lockedStore{}, filters, true); !errors.Is(err, ErrSecrets) {
+		t.Errorf("a backup without the passwords asked for: %v", err)
+	}
+	if _, _, err := Build(cfg, &lockedStore{}, filters, false); err != nil {
+		t.Errorf("without credentials: %v", err)
+	}
+	if _, missing, err := Build(cfg, secretstore.NewMemoryStore(), filters, true); missing != 3 || err != nil {
+		t.Errorf("%d without credentials (%v)", missing, err)
+	}
+	locked := &lockedStore{}
+	if _, _, _, err := Merge(roundTrip(t, true), cfg, locked); !errors.Is(err, ErrSecrets) || locked.sets != 0 {
+		t.Errorf("import: %v, %d passwords overwritten", err, locked.sets)
+	}
+}
+
+func TestTwoAccountsWithOneAddress(t *testing.T) {
+	c := roundTrip(t, true)
+	c.Accounts[1].Email, c.Accounts[1].IMAPHost = c.Accounts[0].Email, "imap.other.org"
+	c.Filters = append(c.Filters, backend.BackupFilter{ID: "flt-2", AccountID: "acc-2", Name: "Zwei"})
+	got, res, filters, err := Merge(c, config.Default(), secretstore.NewMemoryStore())
+	if err != nil || res.Accounts != 2 || len(filters) != 2 || filters[1].AccountID != "acc-2" {
+		t.Fatalf("%+v, %+v (%v)", res, filters, err)
+	}
+	if again, res, _, err := Merge(c, got, secretstore.NewMemoryStore()); err != nil || len(again.Direct.Accounts) != 2 || res.Accounts != 0 {
+		t.Fatalf("twice: %+v (%v)", res, err)
+	}
+	// Only the second one is here, under another ID: the first is new, the rules find theirs.
+	cur := got
+	cur.Direct.Accounts = []config.DirectAccount{got.Direct.Accounts[1]}
+	cur.Direct.Accounts[0].ID = "mine"
+	_, res, filters, err = Merge(c, cur, secretstore.NewMemoryStore())
+	if err != nil || res.Accounts != 1 || filters[0].AccountID != "acc-1" || filters[1].AccountID != "mine" {
+		t.Fatalf("%+v, %+v (%v)", res, filters, err)
+	}
+}
+
+func TestIDOfAnotherAccountIsLeftOut(t *testing.T) {
+	c := roundTrip(t, true)
+	cur := config.Default()
+	cur.Direct.Accounts = []config.DirectAccount{{ID: "acc-1", Email: "else@example.net", IMAPHost: "imap.example.net", Enabled: true}}
+	sec := secretstore.NewMemoryStore()
+	got, res, filters, err := Merge(c, cur, sec)
+	if err != nil || res.Skipped != 1 || res.Accounts != 1 || len(filters) != 0 || got.Direct.Accounts[0].Email != "else@example.net" {
+		t.Fatalf("%+v, %+v (%v)", res, filters, err)
+	}
+	if v, _ := sec.Get("account:acc-1"); v != "" {
+		t.Fatal("password of another account")
+	}
+}
+
+func TestPasswordOnlyForTheSameSignIn(t *testing.T) {
+	for name, change := range map[string]func(*config.DirectAccount){
+		"user":     func(a *config.DirectAccount) { a.Username = "somebody" },
+		"port":     func(a *config.DirectAccount) { a.IMAPPort = 1143 },
+		"security": func(a *config.DirectAccount) { a.SMTPTLS = "starttls" },
+		"token":    func(a *config.DirectAccount) { a.AuthType = "xoauth2" },
+	} {
+		c := roundTrip(t, true)
+		cur, _, _ := filled()
+		change(&cur.Direct.Accounts[0])
+		sec := secretstore.NewMemoryStore()
+		if _, _, _, err := Merge(c, cur, sec); err != nil {
+			t.Fatal(err)
+		}
+		if v, _ := sec.Get("account:acc-1"); v != "" {
+			t.Errorf("%s: the password went to a changed account", name)
+		}
+	}
+}
+
+func TestLimitsForAgentsAndTriageComeAlong(t *testing.T) {
+	cfg, sec, _ := filled()
+	cfg.MCP = config.MCPConfig{RestrictAccounts: true, AllowedAccounts: []string{"acc-2"}}
+	cfg.Mailbox.TriageExcludedAccountIDs = []string{"acc-1"}
+	c, _, err := Build(cfg, sec, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _, _, err := Merge(c, config.Default(), secretstore.NewMemoryStore())
+	if err != nil || got.MCP.AccountAllowed("acc-1") || !got.MCP.AccountAllowed("acc-2") || got.Mailbox.TriageIncludes("acc-1") || !got.Mailbox.TriageIncludes("acc-2") {
+		t.Fatalf("%+v %+v (%v)", got.MCP, got.Mailbox, err)
+	}
+}
+
+func TestFolderChoicesOfNewAccounts(t *testing.T) {
+	c := roundTrip(t, true)
+	cur, _, _ := filled()
+	cur.Direct.Accounts = cur.Direct.Accounts[1:]
+	cur.App.PinnedFolders = map[string][]string{"acc-2": {"Meins"}}
+	got, _, _, err := Merge(c, cur, secretstore.NewMemoryStore())
+	if p := got.App.PinnedFolders; err != nil || len(p["acc-1"]) != 1 || p["acc-2"][0] != "Meins" {
+		t.Fatalf("%v (%v)", p, err)
 	}
 }

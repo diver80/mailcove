@@ -15,6 +15,7 @@ import (
 	"github.com/diver80/mailcove/internal/backup"
 	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/secretstore"
+	"github.com/diver80/mailcove/internal/theme"
 )
 
 // backupUI is Settings → Devices & MCP → backup file.
@@ -30,6 +31,9 @@ type backupUI struct {
 func (a *App) backupSay(msg string, isErr bool) {
 	b := &a.settings.backup
 	b.busy, b.msg, b.err = false, msg, isErr
+	if !a.settings.open {
+		b.passphrase, b.repeat = "", "" // closed meanwhile
+	}
 }
 
 func (a *App) backupErrText(err error) string {
@@ -43,6 +47,8 @@ func (a *App) backupErrText(err error) string {
 		return a.tr("Die Sicherung stammt von einer neueren MailCove-Version. Bitte zuerst MailCove aktualisieren.", "The backup was made by a newer MailCove. Please update MailCove first.")
 	case errors.Is(err, backup.ErrPassphrase):
 		return a.tr("Falsches Kennwort, oder die Datei ist beschädigt.", "Wrong passphrase, or the file is damaged.")
+	case errors.Is(err, backup.ErrSecrets):
+		return a.tr("Der Schlüsselbund ist gesperrt oder nicht lesbar. Bitte entsperren und noch einmal versuchen. ", "The keyring is locked or cannot be read. Please unlock it and try again. ") + "(" + a.errText(err) + ")"
 	}
 	return a.errText(err)
 }
@@ -92,6 +98,7 @@ func (a *App) writeBackup(path, name string) {
 	}
 	b.busy, b.msg = true, ""
 	a.goSafe("backupExport", func() {
+		missing := 0
 		saved, err := func() (string, error) {
 			var filters []backend.BackupFilter
 			if dc != nil {
@@ -102,7 +109,12 @@ func (a *App) writeBackup(path, name string) {
 					return "", err
 				}
 			}
-			data, err := backup.Seal(backup.Build(cfg, secretstore.Default(), filters, credentials), passphrase)
+			contents, n, err := backup.Build(cfg, secretstore.Default(), filters, credentials)
+			if err != nil {
+				return "", err
+			}
+			missing = n
+			data, err := backup.Seal(contents, passphrase)
 			if err != nil {
 				return "", err
 			}
@@ -128,7 +140,11 @@ func (a *App) writeBackup(path, name string) {
 				a.backupSay("", false)
 			default:
 				a.settings.backup.passphrase, a.settings.backup.repeat = "", ""
-				a.backupSay(a.tr("Gesichert: ", "Saved: ")+filepath.Base(saved)+a.tr(". Ohne das Kennwort lässt sich die Datei nicht öffnen.", ". The file cannot be opened without the passphrase."), false)
+				msg := a.tr("Gesichert: ", "Saved: ") + filepath.Base(saved) + a.tr(". Ohne das Kennwort lässt sich die Datei nicht öffnen.", ". The file cannot be opened without the passphrase.")
+				if missing > 0 {
+					msg += " " + a.trf("Achtung: Für %d Konten oder Kalender war kein Passwort gespeichert, es fehlt in der Datei.", "Note: no password was stored for %d accounts or calendars, so it is not in the file.", missing)
+				}
+				a.backupSay(msg, missing > 0)
 			}
 		})
 	})
@@ -166,6 +182,11 @@ func (a *App) ImportBackup() {
 	}
 	if a.configLoadErr != "" {
 		a.backupSay(a.configLoadErr, true)
+		return
+	}
+	if a.settings.open && a.settingsDirty() {
+		// The form is filled again after the import.
+		a.backupSay(a.tr("Bitte zuerst die geänderten Einstellungen speichern oder verwerfen.", "Please save or discard the changed settings first."), true)
 		return
 	}
 	a.pickFile(FilePickRequest{
@@ -207,13 +228,22 @@ func (a *App) importBackupFile(path string) {
 			if err != nil {
 				return err
 			}
+			// Once without the lock on the configuration, as the system may ask the user to open the
+			// keyring; the second time everything is there, and only the configuration changes.
+			current, err := load()
+			if err != nil {
+				return err
+			}
+			if _, res, _, err = backup.Merge(contents, current, secretstore.Default()); err != nil {
+				return err
+			}
 			var filters []backend.BackupFilter
 			merge := func(c *config.Config) error {
-				merged, r, fs, err := backup.Merge(contents, *c, secretstore.Default())
+				merged, _, fs, err := backup.Merge(contents, *c, secretstore.Default())
 				if err != nil {
 					return err
 				}
-				*c, res, filters = merged, r, fs
+				*c, filters = merged, fs
 				return nil
 			}
 			if useDefault {
@@ -241,7 +271,7 @@ func (a *App) importBackupFile(path string) {
 		}()
 		a.emitUpdate(func() {
 			if saved {
-				a.applyConfig(cfg)
+				a.applyImportedConfig(cfg)
 				if r, ok := dc.(interface{ ReloadAccounts() }); ok {
 					r.ReloadAccounts()
 				}
@@ -249,6 +279,10 @@ func (a *App) importBackupFile(path string) {
 					a.reloadDirectState(context.Background())
 				}
 				a.RefreshAll(context.Background())
+			}
+			if err != nil && saved {
+				a.backupSay(a.tr("Konten und Einstellungen sind übernommen, die Filterregeln noch nicht. Ein zweiter Import holt sie nach: ", "Accounts and settings are here, the filter rules are not yet. Importing again adds them: ")+a.errText(err), true)
+				return
 			}
 			if err != nil {
 				a.backupSay(a.tr("Import fehlgeschlagen: ", "Import failed: ")+a.backupErrText(err), true)
@@ -260,6 +294,22 @@ func (a *App) importBackupFile(path string) {
 	})
 }
 
+// applyImportedConfig takes over a config that an import changed, also where the app keeps a copy
+// of its own that it would write back: the open settings form, notifications, calendars, theme.
+func (a *App) applyImportedConfig(cfg config.Config) {
+	a.hiddenCalsLoaded, a.hiddenCalendars = false, nil
+	a.applyConfig(cfg)
+	a.notifyEnabled = cfg.App.NotifyEnabled == nil || *cfg.App.NotifyEnabled
+	a.themeLabel = matchThemeLabel(cfg.Theme, a.themeChoices)
+	a.applyPalette(theme.ResolveActive(cfg.Theme))
+	if a.settings.open {
+		tab, b := a.settings.tab, a.settings.backup
+		a.stopLANQRSession()
+		a.OpenSettings()
+		a.settings.tab, a.settings.backup = tab, b
+	}
+}
+
 func (a *App) backupResultText(r backup.Result) string {
 	if r.Nothing() {
 		return a.tr("Alles aus der Sicherung ist schon da. Nichts geändert.", "Everything in the backup is here already. Nothing changed.")
@@ -267,8 +317,14 @@ func (a *App) backupResultText(r backup.Result) string {
 	msg := a.trf("Hinzugefügt: %d Konten, %d Kalender/Kontaktquellen, %d Filterregeln, %d Vorlagen, %d Einstellungen. Vorhandenes blieb unverändert.",
 		"Added: %d accounts, %d calendar/contact sources, %d filter rules, %d templates, %d settings. What was here stayed as it was.",
 		r.Accounts, r.Calendars, r.Filters, r.Templates, r.Settings)
+	if r.Credentials > 0 {
+		msg += " " + a.trf("%d vorhandene bekamen ihr fehlendes Passwort.", "%d that were here got their missing password.", r.Credentials)
+	}
 	if r.NeedPassword > 0 {
-		msg += " " + a.trf("%d Konten brauchen noch ihr Passwort oder eine Anmeldung.", "%d accounts still need their password or a sign-in.", r.NeedPassword)
+		msg += " " + a.trf("%d Konten oder Kalender brauchen noch ihr Passwort oder eine Anmeldung.", "%d accounts or calendars still need their password or a sign-in.", r.NeedPassword)
+	}
+	if r.Skipped > 0 {
+		msg += " " + a.trf("%d Konten samt Regeln blieben außen vor, weil ihre Kennung hier zu einem anderen Konto gehört.", "%d accounts and their rules were left out, as their ID belongs to another account here.", r.Skipped)
 	}
 	return msg
 }
@@ -277,8 +333,8 @@ func (a *App) renderSettingsBackupSection() {
 	b := &a.settings.backup
 	a.settingsSection(a.tr("Sicherungsdatei", "Backup File"))
 	ui.Text(a.tr(
-		"Konten, Einstellungen, Filterregeln, Signaturen und Vorlagen in einer verschlüsselten Datei, zum Aufheben oder für einen neuen Computer. Mails sowie S/MIME- und PGP-Schlüssel sind nicht enthalten. Ein Import ergänzt nur, was hier fehlt.",
-		"Accounts, settings, filter rules, signatures and templates in one encrypted file, to keep or for a new computer. Emails and S/MIME or PGP keys are not in it. An import only adds what is missing here.",
+		"Konten, Einstellungen, Filterregeln, Signaturen und Vorlagen in einer verschlüsselten Datei, zum Aufheben oder für einen neuen Computer. Nicht enthalten: Mails, S/MIME- und PGP-Schlüssel, die Google-Kalender-Anmeldung und die Triage-Aufträge. Ein Import ergänzt nur, was hier fehlt.",
+		"Accounts, settings, filter rules, signatures and templates in one encrypted file, to keep or for a new computer. Not in it: emails, S/MIME and PGP keys, the Google Calendar sign-in and triage jobs. An import only adds what is missing here.",
 	)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 	ui.Column().Key("set-backup").Style(style.Width(style.Fill), style.Padding(10), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(8)).Children(func() {
 		field := func(key string, value *string, label string) {

@@ -24,8 +24,9 @@ func (e *Engine) ExportFilters(ctx context.Context) ([]backend.BackupFilter, err
 	return out, nil
 }
 
-// ImportFilters adds the rules of a backup file after the account's own and returns how many are
-// new. A rule that is there stays as it is, also when it was renamed or changed since.
+// ImportFilters adds the rules of a backup file after the account's own (blocked senders before
+// them) and returns how many are new. A rule that is there – the same rule, also renamed or changed
+// since, or another one that does the same – stays as it is.
 func (e *Engine) ImportFilters(ctx context.Context, filters []backend.BackupFilter) (int, error) {
 	e.store.blockMu.Lock()
 	defer e.store.blockMu.Unlock()
@@ -33,11 +34,12 @@ func (e *Engine) ImportFilters(ctx context.Context, filters []backend.BackupFilt
 	if err != nil {
 		return 0, err
 	}
-	ids, names, last := map[string]bool{}, map[string]bool{}, map[string]int{}
+	ids, names, last, first := map[string]bool{}, map[string]bool{}, map[string]int{}, map[string]int{}
 	key := func(account, name string) string { return account + "\x00" + strings.ToLower(name) }
 	for _, f := range existing {
 		ids[f.ID], names[key(f.AccountID, f.Name)] = true, true
 		last[f.AccountID] = max(last[f.AccountID], f.Position)
+		first[f.AccountID] = min(first[f.AccountID], f.Position)
 	}
 	tx, err := e.store.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -70,9 +72,17 @@ next:
 		if err != nil {
 			return 0, err
 		}
-		last[f.AccountID]++
+		var pos int
+		if strings.HasPrefix(f.ID, blockedFilterID) {
+			// No other rule files the mail elsewhere before.
+			first[f.AccountID]--
+			pos = first[f.AccountID]
+		} else {
+			last[f.AccountID]++
+			pos = last[f.AccountID]
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO filters(id, account_id, name, enabled, match_all, conditions_json, actions_json, position) VALUES(?,?,?,?,?,?,?,?)`,
-			f.ID, f.AccountID, name, boolInt(f.Enabled), boolInt(f.MatchAll), string(cj), string(aj), last[f.AccountID]); err != nil {
+			f.ID, f.AccountID, name, boolInt(f.Enabled), boolInt(f.MatchAll), string(cj), string(aj), pos); err != nil {
 			return 0, err
 		}
 		ids[f.ID], names[key(f.AccountID, name)] = true, true

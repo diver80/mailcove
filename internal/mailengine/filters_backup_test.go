@@ -52,7 +52,7 @@ func TestFilterBackupAddsEachRuleOnce(t *testing.T) {
 	for _, f := range fs {
 		names = append(names, f.Name)
 	}
-	if len(fs) != 4 || names[0] != "Eins" || names[1] != "Umbenannt" || names[2] != "Blocked senders" || names[3] != "Eins (2)" {
+	if len(fs) != 4 || names[0] != "Blocked senders" || names[1] != "Eins" || names[2] != "Umbenannt" || names[3] != "Eins (2)" {
 		t.Fatalf("rules: %q", names)
 	}
 	if !eng.store.SenderBlocked(ctx, acc.ID, "spam@example.org") {
