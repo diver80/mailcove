@@ -64,3 +64,12 @@ func TestMessagesGetCarriesTrustedAuthResults(t *testing.T) {
 		}
 	}
 }
+
+// Servers that check DKIM and DMARC with separate programs write a header for each.
+func TestAuthResultsOfSeveralHeaders(t *testing.T) {
+	raw := "Authentication-Results: mx.b; dkim=pass header.d=a.example\r\nAuthentication-Results: mx.b; dmarc=fail header.from=a.example\r\n" +
+		"Received: from x by mx.b; date\r\nAuthentication-Results: mx.b; dmarc=pass header.from=a.example\r\n\r\n"
+	if got := authResultsOf([]byte(raw), false); got != "mx.b; dkim=pass header.d=a.example; dmarc=fail header.from=a.example" {
+		t.Errorf("%q", got)
+	}
+}

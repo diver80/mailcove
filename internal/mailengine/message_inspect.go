@@ -9,10 +9,12 @@ import (
 	"net/mail"
 	"net/netip"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/emersion/go-message"
 )
@@ -20,8 +22,11 @@ import (
 // MessageInspection is what the message inspector shows beside a mail's source.
 type MessageInspection struct {
 	MessageID string
-	Parts     []MailPart
-	Hops      []MailHop // in the order they happened, the sender's server first
+	HasRaw    bool       // false: only the parsed mail is there
+	Parts     []MailPart // empty when the structure cannot be read
+	PartsCut  bool       // there are more
+	Hops      []MailHop  // in the order they happened, the sender's server first
+	HopsCut   bool       // there are older ones
 	// AuthResults is the Authentication-Results header of the user's own mail server, "" when none is
 	// certain to be. UntrustedAuth says that the mail holds others, which anyone could have written.
 	AuthResults   string
@@ -43,14 +48,16 @@ type MailPart struct {
 
 // MailHop is one server that passed a mail on, from its Received header.
 type MailHop struct {
-	From, FromIP string // who handed the mail over, as this server wrote it down
-	By           string
-	With         string
-	Time         time.Time     // zero when the header has no readable one
-	Delay        time.Duration // since the last hop before that has a time; negative when clocks differ
-	HasDelay     bool
-	// Verified says that the header is certain to come from the user's own mail system. Everything
-	// before could have been made up by whoever sent the mail.
+	// Name is what the machine that handed the mail over calls itself, which can be anything. Host and
+	// IP are what this server found out about it.
+	Name, Host, IP string
+	By             string
+	With           string
+	Time           time.Time     // zero when the header has no readable one
+	Delay          time.Duration // since the last hop before that has a time; negative when clocks differ
+	HasDelay       bool
+	// Verified says that the header is from the user's own mail system, as far as the headers above
+	// show. Everything before could have been made up by whoever sent the mail.
 	Verified bool
 }
 
@@ -59,29 +66,31 @@ const (
 	maxInspectDepth = 12
 	maxInspectHops  = 60
 	maxPartBytes    = 32 << 20
+	maxInspectText  = 200 // of a name or type, which is a line of the view
 )
 
 var errStopWalk = errors.New("stop")
 
 // walkParts calls fn for every part of a mail in order, with the numbering of attachments' PartName.
 // Reading r gives the decoded content of a part that is no container.
-func walkParts(raw []byte, fn func(p MailPart, r io.Reader) error) error {
+func walkParts(raw []byte, fn func(p MailPart, r io.Reader) error) (cut bool, err error) {
 	root, err := message.Read(bytes.NewReader(raw))
 	if root == nil {
-		return fmt.Errorf("MIME lesen: %w", err)
+		return false, fmt.Errorf("MIME lesen: %w", err)
 	}
 	seen := 0
 	var walk func(e *message.Entity, path string, depth int) error
 	walk = func(e *message.Entity, path string, depth int) error {
 		if seen++; seen > maxInspectParts {
+			cut = true
 			return errStopWalk
 		}
 		ct, params := parseMIMEContentType(e.Header)
 		disp, name := parseMIMEDisposition(e.Header, params)
 		p := MailPart{
-			Path: path, Depth: depth, ContentType: ct, Charset: strings.ToLower(params["charset"]),
-			Encoding:    strings.ToLower(strings.TrimSpace(e.Header.Get("Content-Transfer-Encoding"))),
-			Disposition: disp, Name: name,
+			Path: path, Depth: depth, ContentType: ct, Charset: shortText(strings.ToLower(params["charset"])),
+			Encoding:    shortText(strings.ToLower(strings.TrimSpace(e.Header.Get("Content-Transfer-Encoding")))),
+			Disposition: shortText(disp), Name: name,
 		}
 		var mr message.MultipartReader
 		if depth < maxInspectDepth {
@@ -91,9 +100,11 @@ func walkParts(raw []byte, fn func(p MailPart, r io.Reader) error) error {
 			if p.Path == "" {
 				p.Path = "1"
 			}
+			p.ContentType = shortText(ct)
 			return fn(p, e.Body)
 		}
 		p.Container = true
+		p.ContentType = shortText(ct)
 		if err := fn(p, nil); err != nil {
 			return err
 		}
@@ -112,21 +123,24 @@ func walkParts(raw []byte, fn func(p MailPart, r io.Reader) error) error {
 		}
 	}
 	if err := walk(root, "", 0); err != nil && !errors.Is(err, errStopWalk) {
-		return err
+		return cut, err
 	}
-	return nil
+	return cut, nil
 }
 
-func listMailParts(raw []byte) []MailPart {
-	var out []MailPart
-	_ = walkParts(raw, func(p MailPart, r io.Reader) error {
+func listMailParts(raw []byte) (out []MailPart, cut bool) {
+	cut, _ = walkParts(raw, func(p MailPart, r io.Reader) error {
 		if r != nil {
 			p.Size, _ = io.Copy(io.Discard, r)
 		}
+		if len(p.Name) > maxInspectText {
+			p.Name = SanitizeDownloadFilename(p.Name) // keeps the extension
+		}
+		p.Name = printable(p.Name)
 		out = append(out, p)
 		return nil
 	})
-	return out
+	return out, cut
 }
 
 // readMailPart returns the part at path and its decoded content.
@@ -134,7 +148,7 @@ func readMailPart(raw []byte, path string) (MailPart, []byte, error) {
 	var part MailPart
 	var data []byte
 	found := false
-	err := walkParts(raw, func(p MailPart, r io.Reader) error {
+	_, err := walkParts(raw, func(p MailPart, r io.Reader) error {
 		if p.Path != path || r == nil {
 			return nil
 		}
@@ -198,9 +212,10 @@ func (e *Engine) InspectMessage(ctx context.Context, msgID string) (MessageInspe
 	if len(m.RawEML) == 0 {
 		return out, nil
 	}
-	headers := ExtractRawHeaderLines(m.RawEML)
-	out.Parts = listMailParts(m.RawEML)
-	out.Hops = parseHops(headers)
+	out.HasRaw = true
+	headers := rawHeaderLines(m.RawEML)
+	out.Parts, out.PartsCut = listMailParts(m.RawEML)
+	out.Hops, out.HopsCut = parseHops(headers)
 	out.AuthResults = e.trustedAuthResults(m)
 	out.UntrustedAuth = out.AuthResults == "" && slices.ContainsFunc(headers, func(h MessageHeaderLine) bool {
 		return strings.EqualFold(h.Name, "Authentication-Results")
@@ -241,18 +256,23 @@ func (e *Engine) SaveMessagePart(ctx context.Context, msgID, path string) (strin
 	if err != nil {
 		return "", err
 	}
+	if p.ContentType == "text/html" && p.Charset != "" && p.Charset != "utf-8" && utf8.Valid(data) {
+		// Reading made it UTF-8, but its own <meta> may still name the old charset. The mark wins.
+		data = append([]byte("\uFEFF"), data...)
+	}
 	return writeBytesToDownloads(sanitizeDownloadFilename(p.FileName()), data)
 }
 
-// parseHops reads the Received headers, which every server puts above those it got.
-func parseHops(headers []MessageHeaderLine) []MailHop {
-	var hops []MailHop
+// parseHops reads the Received headers, which every server puts above those it got. headers must not
+// be decoded: an encoded word in the name a sender gives itself could bring in a whole entry.
+func parseHops(headers []MessageHeaderLine) (hops []MailHop, cut bool) {
 	verified := true // the topmost is the user's own server's
 	for _, h := range headers {
 		if !strings.EqualFold(h.Name, "Received") {
 			continue
 		}
 		if len(hops) == maxInspectHops {
+			cut = true
 			break
 		}
 		hop, internal := parseReceived(h.Value)
@@ -271,62 +291,101 @@ func parseHops(headers []MessageHeaderLine) []MailHop {
 		}
 		last = hops[i].Time
 	}
-	return hops
+	return hops, cut
 }
 
+var (
+	// receivedPeerRe matches what a server writes about the machine it got the mail from:
+	// "host.example [192.0.2.1]" and "[192.0.2.1]", with more after it at some servers, or the address
+	// alone.
+	receivedPeerRe = regexp.MustCompile(`^(?:(\S+) )?\[([^\]\s]+)\](.*)$`)
+	// relayProtocols pass mail on between servers. Others, such as ESMTPSA, are for people's devices,
+	// which can hand over any headers.
+	relayProtocols = map[string]bool{"smtp": true, "esmtp": true, "esmtps": true, "lmtp": true, "lmtps": true, "utf8smtp": true, "utf8smtps": true, "microsoft": true}
+)
+
 // parseReceived reads one Received header (RFC 5321, section 4.4). internal says that the server got
-// the mail from its own network, so that the header below is its mail system's, too. A sender can
-// choose the name it introduces itself with, also one like an address, so every address that the
-// header names has to be a private one.
+// the mail from its own network, so that the header below is its mail system's, too. It is false for
+// every form that is not known to keep what the server found out apart from what the sender says.
 func parseReceived(v string) (hop MailHop, internal bool) {
 	words, date := receivedWords(v)
 	hop.Time = parseReceivedDate(date)
-	var ips []netip.Addr
-	clause, hasFrom := "", false
+	clause := ""
+	count := map[string]int{}
+	var peers []string // the comments of the from clause
 	for _, w := range words {
 		if w.comment {
 			if clause == "from" {
-				ips = append(ips, addrsIn(w.text)...)
+				peers = append(peers, w.text)
 			}
 			continue
 		}
 		switch k := strings.ToLower(w.text); k {
 		case "from", "by", "with", "via", "id", "for":
-			if clause != "" || k == "from" || k == "by" {
-				clause = k
-				hasFrom = hasFrom || k == "from"
-				continue
-			}
+			clause = k
+			count[k]++
+			continue
 		}
-		text := printable(w.text)
-		switch clause {
-		case "from":
-			if hop.From == "" {
-				hop.From = strings.Trim(text, "[]")
-			}
-			ips = append(ips, addrsIn(w.text)...)
-		case "by":
-			if hop.By == "" {
-				hop.By = strings.Trim(text, "[]")
-			}
-		case "with":
-			if hop.With == "" {
-				hop.With = text
-			}
+		text := strings.Trim(shortText(w.text), "[]")
+		switch {
+		case clause == "from" && hop.Name == "":
+			hop.Name = text
+		case clause == "by" && hop.By == "":
+			hop.By = text
+		case clause == "with" && hop.With == "":
+			hop.With = text
 		}
 	}
-	internal = hop.By != "" && (!hasFrom || len(ips) > 0)
-	for _, ip := range ips {
-		if hop.FromIP == "" || !isOwnNet(ip) {
-			hop.FromIP = ip.String()
+	plain := false
+	var ip netip.Addr
+	if len(peers) > 0 {
+		hop.Host, ip, plain = receivedPeer(peers[0])
+		if ip.IsValid() {
+			hop.IP = ip.String()
 		}
-		internal = internal && isOwnNet(ip)
+	}
+	internal = len(words) > 0 && !words[0].comment && hop.By != "" && count["by"] == 1 && relayProtocols[strings.ToLower(hop.With)]
+	switch strings.ToLower(firstWord(words)) {
+	case "by":
+		internal = internal && count["from"] == 0
+	case "from":
+		internal = internal && count["from"] == 1 && len(peers) == 1 && plain && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast())
+	default:
+		internal = false
 	}
 	return hop, internal
 }
 
-func isOwnNet(ip netip.Addr) bool {
-	return ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast()
+func firstWord(words []receivedWord) string {
+	if len(words) == 0 {
+		return ""
+	}
+	return words[0].text
+}
+
+// receivedPeer reads the comment about the machine that handed the mail over. plain says that it
+// holds nothing else, such as the name that machine gave.
+func receivedPeer(s string) (host string, ip netip.Addr, plain bool) {
+	s = strings.TrimSpace(s)
+	addr := s
+	plain = true
+	if m := receivedPeerRe.FindStringSubmatch(s); m != nil {
+		if strings.EqualFold(m[1], "HELO") || strings.EqualFold(m[1], "EHLO") {
+			return "", ip, false // qmail: the name, not the address
+		}
+		host, addr, plain = strings.TrimSuffix(m[1], "."), m[2], m[3] == ""
+	}
+	if len(addr) > 5 && strings.EqualFold(addr[:5], "IPv6:") {
+		addr = addr[5:]
+	}
+	ip, err := netip.ParseAddr(addr)
+	if err != nil {
+		return "", netip.Addr{}, false
+	}
+	if strings.EqualFold(host, "unknown") {
+		host = ""
+	}
+	return shortText(host), ip.Unmap().WithZone(""), plain
 }
 
 type receivedWord struct {
@@ -391,20 +450,16 @@ func parseReceivedDate(s string) time.Time {
 	return time.Time{}
 }
 
-// addrsIn returns the IP addresses in s, such as "mail.example.org [192.0.2.1]".
-func addrsIn(s string) []netip.Addr {
-	var out []netip.Addr
-	for _, f := range strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune("[]()<>,;=\"'", r) }) {
-		if len(f) > 5 && strings.EqualFold(f[:5], "IPv6:") {
-			f = f[5:]
-		}
-		if ip, err := netip.ParseAddr(f); err == nil {
-			out = append(out, ip.Unmap().WithZone(""))
-		} else if ap, err := netip.ParseAddrPort(f); err == nil {
-			out = append(out, ap.Addr().Unmap())
-		}
+// shortText makes s fit for one line of the view.
+func shortText(s string) string {
+	if len(s) > 4*maxInspectText {
+		s = s[:4*maxInspectText]
 	}
-	return out
+	r := []rune(printable(strings.ToValidUTF8(s, "")))
+	if len(r) > maxInspectText {
+		return string(r[:maxInspectText]) + "…"
+	}
+	return string(r)
 }
 
 // printable drops characters that could disguise a name, such as those that reverse its direction.

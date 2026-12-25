@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -15,10 +16,15 @@ import (
 type fakeInspectDirect struct {
 	DirectController
 	in    mailengine.MessageInspection
+	fail  bool // once
 	saved []string
 }
 
 func (f *fakeInspectDirect) InspectMessage(_ context.Context, id string) (mailengine.MessageInspection, error) {
+	if f.fail {
+		f.fail = false
+		return mailengine.MessageInspection{}, errors.New("offline")
+	}
 	f.in.MessageID = id
 	return f.in, nil
 }
@@ -43,15 +49,16 @@ func TestMessageInspectorTabs(t *testing.T) {
 	revealLocalFileFn = func(string) error { return nil }
 
 	at := time.Date(2026, 12, 25, 10, 0, 0, 0, time.Local)
-	dc := &fakeInspectDirect{in: mailengine.MessageInspection{
+	dc := &fakeInspectDirect{fail: true, in: mailengine.MessageInspection{
+		HasRaw: true,
 		Parts: []mailengine.MailPart{
 			{ContentType: "multipart/mixed", Container: true},
 			{Path: "1", Depth: 1, ContentType: "text/html", Encoding: "quoted-printable", Size: 2048},
 			{Path: "2", Depth: 1, ContentType: "application/x-msdownload", Name: "setup.exe", Size: 9},
 		},
 		Hops: []mailengine.MailHop{
-			{From: "laptop", FromIP: "192.0.2.7", By: "mail.a.example", Time: at},
-			{From: "mail.a.example", FromIP: "192.0.2.1", By: "mx.b.example", Time: at.Add(90 * time.Minute), Delay: 90 * time.Minute, HasDelay: true, Verified: true},
+			{Name: "laptop", IP: "192.0.2.7", By: "mail.a.example", Time: at},
+			{Name: "bank.example", Host: "mail.a.example", IP: "192.0.2.1", By: "mx.b.example", Time: at.Add(90 * time.Minute), Delay: 90 * time.Minute, HasDelay: true, Verified: true},
 		},
 		AuthResults: "mx.b.example; spf=softfail smtp.mailfrom=x@a.example; dkim=pass header.d=a.example; dmarc=pass header.from=a.example",
 	}}
@@ -76,7 +83,11 @@ func TestMessageInspectorTabs(t *testing.T) {
 		}
 		assertNoClipping(t, tt, 380, tab)
 	}
-	show("Zustellweg", "mx.b.example", "Nicht belegt", "von laptop (192.0.2.7)", "nach 1 h 30 min", "Insgesamt unterwegs: 1 h 30 min")
+	show("Zustellweg", "offline")
+	mustClick(t, tt, "Erneut versuchen")
+	app.waitFor(t, "the second try", func() bool { tt.Frame(); return hasTextContaining(tt, "mx.b.example") })
+	show("Zustellweg", "Nicht belegt", "von 192.0.2.7, nennt sich laptop", "von mail.a.example (192.0.2.1), nennt sich bank.example",
+		"nach 1 h 30 min (laut nicht belegter Uhrzeit)", "Insgesamt unterwegs: 1 h 30 min (laut")
 	show("Echtheit", "Der Absender a.example ist bestätigt.", "softfail", "darf nicht für a.example senden", "Die Signatur von a.example ist gültig")
 	show("Teile", "1 · text/html", "setup.exe", "2.0 KB", "quoted-printable")
 
@@ -101,6 +112,9 @@ func TestMessageInspectorWithoutProof(t *testing.T) {
 	}{
 		{mailengine.MessageInspection{UntrustedAuth: true}, "nicht sicher"},
 		{mailengine.MessageInspection{}, "kein Prüfergebnis"},
+		{mailengine.MessageInspection{AuthResults: "mx; none"}, "kein lesbares Ergebnis"},
+		{mailengine.MessageInspection{AuthResults: "mx; dmarc/1 = fail header.from=bank.example; dkim=pass header.d=bank.example"}, "ist nicht bestätigt."},
+		{mailengine.MessageInspection{AuthResults: "mx; dkim=timeout header.d=bank.example"}, "Kein klares Ergebnis"},
 		{mailengine.MessageInspection{AuthResults: "mx; dmarc=fail header.from=bank.example"}, "Der Absender bank.example ist nicht bestätigt."},
 		{mailengine.MessageInspection{AuthResults: "mx; dmarc=pass header.from=evil.example"}, "Der Absender bank.example ist nicht bestätigt."},
 	} {
