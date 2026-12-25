@@ -35,6 +35,7 @@ func authResultsOf(raw []byte, gmail bool) string {
 		return ""
 	}
 	own, ownID, gmailOnly := "", "", false
+	ownReadable, more := false, 0
 	for f := h.Fields(); f.Next(); {
 		switch strings.ToLower(f.Key()) {
 		case "received":
@@ -54,14 +55,19 @@ func authResultsOf(raw []byte, gmail bool) string {
 				return "" // only the topmost can be the server's
 			case own == "":
 				own, ownID = v, id
+				_, ownReadable = splitAuthHeader(v)
 			case strings.EqualFold(id, ownID):
+				if more++; more > 20 || !ownReadable || len(own)+len(v) > 64<<10 {
+					return "" // no server writes that, or it could be read in more than one way
+				}
 				results, ok := splitAuthHeader(v)
-				if _, first := splitAuthHeader(own); !ok || !first || len(own) > 64<<10 {
-					return "" // could be read in more than one way
+				if !ok {
+					return ""
 				}
 				for _, r := range results[1:] {
-					if !authPassRe.MatchString(r) {
-						own += "; " + r
+					if authNoPassRe.MatchString(r) {
+						r, _, _ = strings.Cut(r, `"`)
+						own += "; " + strings.TrimSpace(r)
 					}
 				}
 			}
@@ -70,7 +76,8 @@ func authResultsOf(raw []byte, gmail bool) string {
 	return own
 }
 
-var authPassRe = regexp.MustCompile(`(?i)=\s*"?pass`)
+// authNoPassRe matches the results that speak for nobody.
+var authNoPassRe = regexp.MustCompile(`(?i)^[a-z0-9-]+(?:\s*/\s*\d+)?\s*=\s*(?:fail|hardfail|softfail|none|neutral|policy|temperror|permerror)(?:\s|$)`)
 
 // splitAuthHeader splits an Authentication-Results value at its semicolons and leaves out comments.
 // ok is false when a quote or comment is open at the end, or a quote is inside a comment.

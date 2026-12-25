@@ -305,6 +305,9 @@ var (
 	receivedPeerRe = regexp.MustCompile(`^(?:(\S+) )?\[([^\]\s]+)\](.*)$`)
 	// relayProtocols pass mail on between servers. Others, such as ESMTPSA, are for people's devices,
 	// which can hand over any headers.
+	// relayRe matches the entry of a server that got the mail from another: "from name (host [address]) by
+	// host". It is compared as a whole, so that no name can bring in a part of its own.
+	relayRe        = regexp.MustCompile(`(?i)^from [^\s()\\]+ \([^()\\]+\) by [^\s()\\]+ `)
 	relayProtocols = map[string]bool{"smtp": true, "esmtp": true, "esmtps": true, "lmtp": true, "lmtps": true, "utf8smtp": true, "utf8smtps": true, "microsoft": true}
 )
 
@@ -312,7 +315,7 @@ var (
 // the mail from its own network, so that the header below is its mail system's, too. It is false for
 // every form that is not known to keep what the server found out apart from what the sender says.
 func parseReceived(v string) (hop MailHop, internal bool) {
-	words, date := receivedWords(v)
+	words, date, open := receivedWords(v)
 	hop.Time = parseReceivedDate(date)
 	clause := ""
 	count := map[string]int{}
@@ -352,12 +355,12 @@ func parseReceived(v string) (hop MailHop, internal bool) {
 	is := func(i int, keyword string) bool {
 		return i < len(words) && !words[i].comment && strings.EqualFold(words[i].text, keyword)
 	}
-	internal = hop.By != "" && count["by"] == 1 && relayProtocols[strings.ToLower(hop.With)]
+	internal = !open && hop.By != "" && count["by"] == 1 && relayProtocols[strings.ToLower(hop.With)]
 	switch {
 	case is(0, "by"):
 		internal = internal && count["from"] == 0
 	case is(0, "from"): // "from name (host [address]) by"
-		internal = internal && count["from"] == 1 && len(peers) == 1 && plain && !words[1].comment && words[2].comment && !words[2].odd && is(3, "by") &&
+		internal = internal && count["from"] == 1 && len(peers) == 1 && plain && relayRe.MatchString(strings.Join(strings.Fields(v), " ")) &&
 			(ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast())
 	default:
 		internal = false
@@ -374,7 +377,7 @@ func (h *MailHop) takeHelo(peers []string) {
 	if m == nil || len(peers) > 2 || len(peers) == 2 && strings.HasSuffix(m[1], "=") {
 		return
 	}
-	found := h.Name
+	found, _, _ := strings.Cut(h.Name, "]") // "[address]:port"
 	h.Name = shortText(m[2])
 	if ip, err := netip.ParseAddr(found); err == nil {
 		h.IP = ip.Unmap().String()
@@ -417,19 +420,18 @@ func receivedPeer(s string) (host string, ip netip.Addr, plain bool) {
 type receivedWord struct {
 	text    string
 	comment bool
-	odd     bool // a comment with escaped characters or another one in it
 }
 
-// receivedWords splits a Received header into words and comments and cuts off the date.
-func receivedWords(v string) (words []receivedWord, date string) {
+// receivedWords splits a Received header into words and comments and cuts off the date. open says that
+// the last comment does not end.
+func receivedWords(v string) (words []receivedWord, date string, open bool) {
 	var b strings.Builder
-	depth, odd := 0, false
+	depth := 0
 	flush := func(comment bool) {
 		if b.Len() > 0 {
-			words = append(words, receivedWord{b.String(), comment, comment && odd})
+			words = append(words, receivedWord{b.String(), comment})
 			b.Reset()
 		}
-		odd = false
 	}
 	cut := -1 // the words before the last ";"
 	for i := 0; i < len(v); i++ {
@@ -438,13 +440,11 @@ func receivedWords(v string) (words []receivedWord, date string) {
 		case c == '\\' && depth > 0 && i+1 < len(v):
 			i++
 			b.WriteByte(v[i])
-			odd = true
 		case c == '(':
 			if depth == 0 {
 				flush(false)
 			} else {
 				b.WriteByte(c)
-				odd = true
 			}
 			depth++
 		case c == ')' && depth > 0:
@@ -468,7 +468,7 @@ func receivedWords(v string) (words []receivedWord, date string) {
 	if cut >= 0 {
 		words = words[:cut]
 	}
-	return words, date
+	return words, date, depth > 0
 }
 
 func parseReceivedDate(s string) time.Time {

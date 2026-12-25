@@ -26,6 +26,10 @@ func TestParseReceived(t *testing.T) {
 		{"from [127.0.0.1] (evil.example [198.51.100.6]) by mx.b.example with ESMTP", "127.0.0.1", "evil.example", "198.51.100.6", "mx.b.example", "ESMTP", false},
 		{"from a([10.0.0.1])with (evil.example [198.51.100.6]) by mx.b.example with ESMTP id 1", "a", "", "10.0.0.1", "mx.b.example", "ESMTP", false},
 		{`from x (evil.example\) [10.0.0.1]) by mx.b.example with ESMTP`, "x", "evil.example)", "10.0.0.1", "mx.b.example", "ESMTP", false},
+		{"from a([10.0.0.1])by()mx.b.example()with()ESMTP( (evil.example [198.51.100.6]) by mx.b.example with ESMTP id 1", "a", "", "10.0.0.1", "mx.b.example", "ESMTP", false},
+		{"from a ([10.0.0.1]) by mx.b.example with ESMTP ( (evil.example [198.51.100.6]) by mx.b.example with ESMTP id 1", "a", "", "10.0.0.1", "mx.b.example", "ESMTP", false},
+		{"from\tmx.b.example  (mx.b.example [10.0.0.4])\tby store.b.example (Postfix) with ESMTPS id x", "mx.b.example", "mx.b.example", "10.0.0.4", "store.b.example", "ESMTPS", true},
+		{"from [198.51.100.6]:2525 (helo=mail.x) by mx.b.example with esmtp", "mail.x", "", "198.51.100.6", "mx.b.example", "esmtp", false},
 		{"from x ((a) [10.0.0.1]) by mx.b.example with ESMTP", "x", "(a)", "10.0.0.1", "mx.b.example", "ESMTP", false},
 		{"from [198.51.100.6] (port=1 helo=[10.0.0.1]) by mx.b.example with esmtp (Exim 4.9)", "10.0.0.1", "", "198.51.100.6", "mx.b.example", "esmtp", false},
 		{"from evil.example ([198.51.100.6] helo=[8.8.8.8]) by mx.b.example with esmtp", "8.8.8.8", "evil.example", "198.51.100.6", "mx.b.example", "esmtp", false},
@@ -49,7 +53,7 @@ func TestParseReceived(t *testing.T) {
 		if h.Name != c.name || h.Host != c.host || h.IP != c.ip || h.By != c.by || h.With != c.with || internal != c.internal {
 			t.Errorf("%s\n got %+v internal=%v", c.in, h, internal)
 		}
-		if h.Time.IsZero() != strings.Contains(c.in, "(((") {
+		if h.Time.IsZero() != (strings.Contains(c.in, "(((") || strings.Contains(c.in, "( (")) {
 			t.Errorf("%s: time %v", c.in, h.Time)
 		}
 	}
