@@ -389,6 +389,10 @@ func (e *Engine) rpcMessagesGet(ctx context.Context, params any) (json.RawMessag
 	if m.References != "" && hdrs["references"] == "" {
 		hdrs["references"] = m.References
 	}
+	delete(hdrs, "authentication-results")
+	if v := e.trustedAuthResults(m); v != "" {
+		hdrs["authentication-results"] = v
+	}
 	detail := backend.MessageDetail{
 		MessageHeader: storedToHeader(m, strings.EqualFold(m.FolderPath, "INBOX")),
 		BCC:           parseAddressList(m.Headers["bcc"]),

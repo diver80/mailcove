@@ -1460,6 +1460,7 @@ func (a *App) renderPhoneMail() {
 						}
 					})
 				})
+				a.renderSignInCard(msg)
 				a.renderWaitingFollowUpBanner(msg)
 				a.renderSuggestionCard(msg)
 				if a.isDraftsMessage(msg) {

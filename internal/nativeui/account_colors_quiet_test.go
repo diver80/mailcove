@@ -115,7 +115,7 @@ func TestQuietAccountSuppressesForegroundAndBackgroundNotifications(t *testing.T
 	quietMsgs := []mailengine.StoredMessage{
 		{ID: "bg-q1", AccountID: "acc-news", From: "Shop <promo@example.org>", Subject: "Quiet BG"},
 	}
-	if opts, ok := app.backgroundMailNotification(quietMsgs); ok {
+	if opts, ok := app.backgroundMailNotification(context.Background(), quietMsgs); ok {
 		t.Fatalf("quiet-only background messages must not notify, got %+v", opts)
 	}
 
@@ -124,7 +124,7 @@ func TestQuietAccountSuppressesForegroundAndBackgroundNotifications(t *testing.T
 		{ID: "bg-q2", AccountID: "acc-news", From: "Shop <promo@example.org>", Subject: "Quiet BG"},
 		{ID: "bg-w1", AccountID: "acc-work", From: "Boss <boss@example.org>", Subject: "Important BG"},
 	}
-	opts, ok := app.backgroundMailNotification(mixedBG)
+	opts, ok := app.backgroundMailNotification(context.Background(), mixedBG)
 	if !ok || opts.ID != alertMailPrefix+"bg-w1" || opts.Body != "Important BG" {
 		t.Fatalf("expected single background notification for normal mail, got %+v ok=%v", opts, ok)
 	}

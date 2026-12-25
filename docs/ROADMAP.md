@@ -11,7 +11,6 @@ GitHub Issues are the single source of truth for scope, progress, and discussion
 | Issue | Area | Summary |
 |---|---|---|
 | [#3](https://github.com/diver80/mailcove/issues/3) | Engine / Perf | **Local-first mail action queue & IMAP connection pooling** — reuse warm per-account IMAP connections and apply read/star/move/archive/trash optimistically offline with background sync |
-| [#8](https://github.com/diver80/mailcove/issues/8) | UX / Security | **2FA sign-in code & verified magic-link banner** — local OTP detection with 1-click Copy, and 1-click Open Link only when sender passes DMARC or aligned DKIM |
 
 ---
 

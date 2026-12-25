@@ -2,6 +2,7 @@ package config
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -438,6 +439,8 @@ func LegacyDirectDBPaths() []string {
 
 func normalizeDirect(d DirectConfig) DirectConfig {
 	d.Mode = EngineDirect
+	// The lists belong to the caller, whose other goroutines may be reading them.
+	d.Accounts, d.ICalFeeds = slices.Clone(d.Accounts), slices.Clone(d.ICalFeeds)
 	for i := range d.Accounts {
 		a := &d.Accounts[i]
 		a.ID = strings.TrimSpace(a.ID)

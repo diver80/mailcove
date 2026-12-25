@@ -31,6 +31,7 @@ type parityRPC struct {
 	hidden  map[string]bool
 	flagged map[string]bool // the last star each mail was given
 	calls   []string
+	detail  map[string]any // added to every messages.get answer
 }
 
 func (s *parityRPC) flag(id string) (bool, bool) {
@@ -79,7 +80,11 @@ func (s *parityRPC) Call(_ context.Context, method string, params any) (json.Raw
 		return b, nil
 	case "messages.get":
 		id, _ := p["id"].(string)
-		b, _ := json.Marshal(header(0, id))
+		m := header(0, id)
+		for k, v := range s.detail {
+			m[k] = v
+		}
+		b, _ := json.Marshal(m)
 		return b, nil
 	case "messages.actions":
 		id, _ := p["id"].(string)

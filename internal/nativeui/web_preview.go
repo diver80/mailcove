@@ -515,10 +515,11 @@ func authResultsVouchForDomain(header, fromDomain string) bool {
 	if header == "" || fromDomain == "" {
 		return false
 	}
-	parts := strings.Split(stripAuthResComments(strings.ToLower(header)), ";")
+	parts := splitAuthResults(strings.ToLower(header))
 	if len(parts) < 2 {
 		return false
 	}
+	vouched := false
 	for _, res := range parts[1:] { // parts[0] is the authserv-id
 		fields := strings.Fields(res)
 		if len(fields) == 0 {
@@ -531,9 +532,11 @@ func authResultsVouchForDomain(header, fromDomain string) bool {
 			}
 		}
 		switch fields[0] {
+		case "dmarc=fail":
+			return false
 		case "dmarc=pass":
 			if props["header.from"] == fromDomain {
-				return true
+				vouched = true
 			}
 		case "dkim=pass":
 			d := props["header.d"]
@@ -543,28 +546,60 @@ func authResultsVouchForDomain(header, fromDomain string) bool {
 				}
 			}
 			if strings.Contains(d, ".") && (fromDomain == d || strings.HasSuffix(fromDomain, "."+d)) {
-				return true
+				vouched = true
 			}
 		}
 	}
-	return false
+	return vouched
 }
 
-// stripAuthResComments removes (possibly nested) RFC 5322 comments such as "(p=NONE)".
-func stripAuthResComments(s string) string {
-	var b strings.Builder
-	depth := 0
-	for _, r := range s {
+// splitAuthResults splits an Authentication-Results value at its semicolons, without RFC 5322
+// comments such as "(p=NONE)". Quoted strings may echo what the sender wrote (the local part of
+// MAIL FROM), so nothing in them can start a new result: one with other than address characters
+// becomes "_". It returns nil for a value two readers could split differently: an open quote or
+// comment, or a quote inside a comment.
+func splitAuthResults(s string) []string {
+	var out []string
+	var b, quoted strings.Builder
+	depth, inQuote := 0, false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
 		switch {
-		case r == '(':
+		case c == '\\' && (inQuote || depth > 0):
+			i++
+			if inQuote {
+				quoted.WriteByte(' ') // an escaped character: not an address character
+			}
+		case inQuote && c == '"':
+			inQuote = false
+			q := quoted.String()
+			if strings.Trim(q, "abcdefghijklmnopqrstuvwxyz0123456789.@_-+") != "" {
+				q = "_"
+			}
+			b.WriteString(q)
+		case inQuote:
+			quoted.WriteByte(c)
+		case c == '"' && depth > 0:
+			return nil
+		case c == '"':
+			inQuote = true
+			quoted.Reset()
+		case c == '(':
 			depth++
-		case r == ')' && depth > 0:
+		case c == ')' && depth > 0:
 			depth--
-		case depth == 0:
-			b.WriteRune(r)
+		case depth > 0:
+		case c == ';':
+			out = append(out, b.String())
+			b.Reset()
+		default:
+			b.WriteByte(c)
 		}
 	}
-	return b.String()
+	if inQuote || depth > 0 {
+		return nil
+	}
+	return append(out, b.String())
 }
 
 // SetWebPreviewHost attaches the desktop shell's embedded mygo.WebView host to App.
