@@ -105,9 +105,9 @@ func (r *Runner) resolveBackend() *backend.Client {
 		return nil
 	}
 	if r.ClientFunc != nil {
-		return r.ClientFunc()
+		return r.ClientFunc().ForAgents()
 	}
-	return r.Backend
+	return r.Backend.ForAgents()
 }
 
 func trLang(lang, de, en string) string {
@@ -596,6 +596,7 @@ type triageCard struct {
 
 // compactTriage returns counters plus the newest cards instead of the whole store.
 func compactTriage(st triage.State, limit int) map[string]any {
+	st = triage.HideSignInCards(st)
 	cards := make([]triageCard, 0, len(st.Classifications))
 	for id, c := range st.Classifications {
 		cards = append(cards, triageCard{
@@ -1366,7 +1367,7 @@ func buildDraftProposal(ctx context.Context, bc *backend.Client, rawArgs string)
 		if err != nil {
 			return nil, fmt.Errorf("reply target %q not found: %v", d.ReplyToMessageID, err)
 		}
-		d.ReplyToSubject = detail.Subject
+		d.ReplyToSubject = bc.RealSubject(ctx, d.ReplyToMessageID, detail.Subject)
 		d.ReplyToFrom = detail.From
 	} else if len(d.To) == 0 {
 		return nil, fmt.Errorf("either to or replyToMessageId is required")
@@ -1468,7 +1469,7 @@ func resolveMessageTargets(ctx context.Context, bc *backend.Client, ids []string
 			missing = append(missing, id)
 			continue
 		}
-		targets = append(targets, MarkReadTarget{ID: id, MessageID: d.MessageID, Subject: d.Subject, From: d.From, AccountID: d.AccountID})
+		targets = append(targets, MarkReadTarget{ID: id, MessageID: d.MessageID, Subject: bc.RealSubject(ctx, id, d.Subject), From: d.From, AccountID: d.AccountID})
 	}
 	if len(targets) == 0 {
 		if len(missing) > 0 {
