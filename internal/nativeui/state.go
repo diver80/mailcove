@@ -534,6 +534,7 @@ type App struct {
 	// the transfer (pairLinkOpen shows the dialog).
 	pairLinkURI  string
 	pairLinkOpen bool
+	linkWarn     linkWarnState
 
 	// Widget states
 	sigs        uiSignalsState

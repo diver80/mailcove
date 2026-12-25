@@ -1215,16 +1215,21 @@ func (a *App) openSafeMailLink(rawURL string) bool {
 		return true
 	}
 	if isSafeWebURL(u) {
-		go func(target string) {
-			if err := openExternalURLFn(target); err != nil {
-				a.emitUpdate(func() {
-					a.toast(a.tr("Link konnte nicht geöffnet werden: ", "Could not open link: ")+err.Error(), "error")
-				})
-			}
-		}(u)
+		a.emitUpdate(func() { a.checkedMailLink(u, func() { a.openInBrowser(u) }) })
 		return true
 	}
 	return false
+}
+
+// openInBrowser opens a web address in the system's browser, off the UI thread.
+func (a *App) openInBrowser(target string) {
+	go func() {
+		if err := openExternalURLFn(target); err != nil {
+			a.emitUpdate(func() {
+				a.toast(a.tr("Link konnte nicht geöffnet werden: ", "Could not open link: ")+err.Error(), "error")
+			})
+		}
+	}()
 }
 
 // mailtoAddressForCopy extracts the clean recipient email address(es) from a mailto: URI.
@@ -1271,18 +1276,14 @@ func (a *App) buildMarkdownLinkMenu(m *ui.Menu, rawURL string) {
 			a.notifyUI()
 		})
 		m.Item(a.tr("Im Browser öffnen", "Open in Browser")).OnClick(func() {
-			go func(target string) {
-				if err := openExternalURLFn(target); err != nil {
-					a.emitUpdate(func() {
-						a.toast(a.tr("Link konnte nicht geöffnet werden: ", "Could not open link: ")+err.Error(), "error")
-					})
-				}
-			}(u)
+			a.checkedMailLink(u, func() { a.openInBrowser(u) })
 		})
 		if !a.isPhone() && a.preview.host != nil {
 			m.Item(a.tr("In Web-Vorschau öffnen", "Open in Web Preview")).OnClick(func() {
-				a.preview.open = true
-				a.LoadPreviewURL(u, "")
+				a.checkedMailLink(u, func() {
+					a.preview.open = true
+					a.LoadPreviewURL(u, "")
+				})
 				a.notifyUI()
 			})
 		}
