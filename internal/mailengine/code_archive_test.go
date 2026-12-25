@@ -151,7 +151,7 @@ func TestArchiveCopiedCodes(t *testing.T) {
 
 	// Snoozed; starred or answered elsewhere, which the local copy does not know yet.
 	note(4)
-	if err := eng.store.SetMessageSnooze(ctx, id(4), later.Add(time.Hour).Unix()); err != nil {
+	if err := eng.SnoozeMessage(ctx, id(4), later.Add(time.Hour).Unix()); err != nil {
 		t.Fatal(err)
 	}
 	run("snoozed", later, "", 0)

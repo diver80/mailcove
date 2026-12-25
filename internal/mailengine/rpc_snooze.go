@@ -98,6 +98,11 @@ func (e *Engine) SnoozeMessage(ctx context.Context, msgID string, untilUnix int6
 	if untilUnix < 0 {
 		untilUnix = 0
 	}
+	if untilUnix > 0 { // it has to be there when the time is up
+		if err := e.forgetCodeCopied(ctx, m.ID); err != nil {
+			return err
+		}
+	}
 	if err := e.store.SetMessageSnooze(ctx, m.ID, untilUnix); err != nil {
 		return err
 	}
