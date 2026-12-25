@@ -519,7 +519,9 @@ func (a *App) selectMessage(ctx context.Context, id string, userOpened bool) {
 		// Opening a mail is an explicit action: encrypted mails are decrypted for the reading pane.
 		detail, err := bc.MessageWithOptions(c, id, backend.MessageOptions{Format: "both", Decrypt: true})
 		var body readerBody
+		var signIn readerSignIn
 		if err == nil {
+			signIn = readerSignIn{signInFind: findSignIn(&detail), msgID: detail.ID}
 			showRemote := a.readerRemoteImagesAllowed(id)
 			body = buildReaderBodyWithImages(&detail, showRemote) // off the UI thread: large HTML takes a moment
 		}
@@ -534,6 +536,7 @@ func (a *App) selectMessage(ctx context.Context, id string, userOpened bool) {
 			a.resetReaderImages(id)
 			a.selectedMsg = &detail
 			a.readerBody = body
+			a.readerSignIn = signIn
 			a.syncPreviewForMessage(a.selectedMsg)
 			a.loadConversation(ctx, id)
 			if userOpened {

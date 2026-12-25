@@ -59,8 +59,6 @@ type readerBody struct {
 	// MarkdownSig / PlainSig cut Markdown / Plain around the sender's signature (empty when
 	// none was recognized), so the view shows it smaller and muted.
 	MarkdownSig, PlainSig sigSplit
-
-	SignIn signInFind // one-time code or sign-in link this mail offers
 }
 
 func buildReaderBody(msg *backend.MessageDetail) readerBody {
@@ -68,7 +66,7 @@ func buildReaderBody(msg *backend.MessageDetail) readerBody {
 }
 
 func buildReaderBodyWithImages(msg *backend.MessageDetail, showRemote bool) readerBody {
-	b := readerBody{MsgID: msg.ID, Plain: plainMailMarkdown(msg.BodyText), ShowRemote: showRemote, SignIn: findSignIn(msg)}
+	b := readerBody{MsgID: msg.ID, Plain: plainMailMarkdown(msg.BodyText), ShowRemote: showRemote}
 	b.PlainSig = plainMailSigSplit(msg.BodyText)
 	b.Markdown, b.MarkdownSig = b.Plain, b.PlainSig
 	if h := msg.BodyHtml; strings.TrimSpace(h) != "" && len(h) <= maxBodyHTMLBytes {

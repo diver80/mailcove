@@ -127,7 +127,11 @@ func (a *App) notifyNewMail(msgs []backend.MessageHeader) {
 		looks++
 		if single {
 			// One alert, once it is known whether a click can copy a code.
-			a.lookForSignIn(m, func(f signInFind) { a.pushMailAlert(m, f.Code != "") })
+			a.lookForSignIn(m, func(f signInFind) {
+				if a.notifyEnabled { // may have been switched off meanwhile
+					a.pushMailAlert(m, f.Code != "")
+				}
+			})
 			return
 		}
 		a.lookForSignIn(m, nil)
@@ -161,7 +165,7 @@ func (a *App) pushMailAlert(m backend.MessageHeader, hasCode bool) {
 		CreatedAt: clockNow(),
 	}
 	if hasCode {
-		al.ID, al.Subtitle = alertCodePrefix+m.ID, a.signInAlertText()
+		al.ID, al.Subtitle, al.Body = alertCodePrefix+m.ID, a.tr("Anmeldecode", "Sign-in code"), a.signInAlertText()
 	}
 	a.pushAlert(al)
 }

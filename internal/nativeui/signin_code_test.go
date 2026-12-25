@@ -25,10 +25,33 @@ func TestSignInCode(t *testing.T) {
 		{"de before", "Anmeldung", "334455 ist dein Bestätigungscode.", "334455"},
 		{"code beside an order number", "Verification code", "Order number: 778899\nYour code: 112233", "112233"},
 		{"atlassian", "Verify your identity", "To log in to your Atlassian account, enter this code:\n\n482913\n\nThis code expires in 30 minutes.", "482913"},
+		{"atlassian subject", "444412 is your verification code", "Hi Alex,\n\nWe noticed a login to your Atlassian account. Use this code to continue.\n\nAtlassian, Level 6, 341 George Street, Sydney NSW 2000", "444412"},
 		{"mixed line", "Verify your identity", "Enter this code:\n\nX7K2QP\n", "X7K2QP"},
 		{"mixed inline", "Verify", "Your verification code is XK4-P9Q.", "XK4-P9Q"},
 		{"mixed de", "Anmeldung", "Dein Anmeldecode lautet: 7QZ2KD", "7QZ2KD"},
 
+		{"next line starts like a unit", "Verify", "Your verification code is\n482913\nSecurity tip: do not share it", "482913"},
+		{"next line minimum", "Verify", "Your verification code is\n482913\nMinimum version 3", "482913"},
+		{"for your account", "Verify", "Verification code for your account: 482913", "482913"},
+		{"de konto", "Anmeldung", "Verifizierungscode für dein Konto: 482913", "482913"},
+		{"like a year", "Verify", "Your verification code is 2048.\nExample Inc., CA 94107", "2048"},
+		{"mixed before a zip", "Verify your identity", "Your verification code is X7K2QP.\n\nExample Inc., San Francisco, CA 94107", "X7K2QP"},
+		{"pin de", "Anmeldung", "Ihre PIN lautet 4829", "4829"},
+		{"pin en", "Log in", "Your PIN is 4829", "4829"},
+		{"tan", "Anmeldung", "Ihre TAN lautet 482913", "482913"},
+		{"verb de", "Anmeldung", "Gib den Code 482913 ein.", "482913"},
+		{"verb en", "Log in to Example", "Enter code 482913 to log in.", "482913"},
+		{"spaced digits", "Verify", "Your verification code is\n4 8 2 9 1 3\n", "482913"},
+		{"do not share", "Verify", "Do not share this code: 482913", "482913"},
+
+		{"zip en", "New sign-in to your account", "We never ask for your verification code.\nExample Inc., Mountain View, CA 94043", ""},
+		{"zip de", "Neue Anmeldung bei Musterbank", "Wir fragen nie nach Ihrem Sicherheitscode.\nMusterbank AG, 60311 Frankfurt", ""},
+		{"never, number alone", "New sign-in", "We never ask for your verification code.\n94043\n", ""},
+		{"sale", "Sale", "Your code: SUMMER24", ""},
+		{"checkout", "Hello", "Use the code: SAVE20 at checkout. Log in now.", ""},
+		{"euro", "Zugang", "Ihr Zugangscode bleibt gleich. Rechnungsbetrag 4999 Euro", ""},
+		{"customer number", "Login", "Your access code was sent. Customer number is 482913", ""},
+		{"expiry", "Login", "Your login code expires in: 1800 seconds", ""},
 		{"issue key", "Access code", "The access code change is tracked in OPS-4103.", ""},
 		{"product", "Security code", "Your security code works on the HX200B too.", ""},
 		{"order", "Your order 445566", "Order number 445566 has shipped. Total: 1299 EUR", ""},
@@ -110,15 +133,15 @@ func signInApp(t *testing.T) (*parityApp, *[]string) {
 	t.Cleanup(app.msgReload.stop)
 	app.rpc.detail = map[string]any{"subject": "Your sign-in code", "from": "Example <no-reply@example.org>", "bodyText": "Your sign-in code is 482913."}
 	var copied []string
-	orig := clipboardWriteTextFn
-	clipboardWriteTextFn = func(s string) { copied = append(copied, s) }
-	t.Cleanup(func() { clipboardWriteTextFn = orig })
+	orig := clipboardWriteSecretFn
+	clipboardWriteSecretFn = func(s string) error { copied = append(copied, s); return nil }
+	t.Cleanup(func() { clipboardWriteSecretFn = orig })
 	return app, &copied
 }
 
 func TestNewSignInMailOffersItsCode(t *testing.T) {
 	app, copied := signInApp(t)
-	payload, _ := json.Marshal(newMailPayload{AccountID: "acc1", Messages: []backend.MessageHeader{{ID: "m1", From: "Example <no-reply@example.org>", Subject: "Your sign-in code"}}})
+	payload, _ := json.Marshal(newMailPayload{AccountID: "acc1", Messages: []backend.MessageHeader{{ID: "m1", From: "Example <no-reply@example.org>", Subject: "482913 is your sign-in code"}}})
 	app.handleNewMail(context.Background(), payload)
 	app.waitFor(t, "the alert", func() bool { return len(app.ai) == 1 })
 	if al := app.ai[0]; al.ID != alertCodePrefix+"m1" || strings.Contains(al.Title+al.Subtitle+al.Body, "482913") {
@@ -153,12 +176,33 @@ func TestSignInNotificationClickCopies(t *testing.T) {
 
 func TestBackgroundSignInNotification(t *testing.T) {
 	app, _ := signInApp(t)
-	opts, ok := app.backgroundMailNotification([]mailengine.StoredMessage{{ID: "m1", From: "Example <no-reply@example.org>", Subject: "Your sign-in code"}})
+	opts, ok := app.backgroundMailNotification(context.Background(), []mailengine.StoredMessage{{ID: "m1", From: "Example <no-reply@example.org>", Subject: "482913 is your sign-in code"}})
 	if !ok || opts.ID != alertCodePrefix+"m1" || strings.Contains(opts.Title+opts.Subtitle+opts.Body, "482913") {
 		t.Fatalf("%+v", opts)
 	}
-	opts, _ = app.backgroundMailNotification([]mailengine.StoredMessage{{ID: "m1", From: "Max", Subject: "Lunch"}})
+	opts, _ = app.backgroundMailNotification(context.Background(), []mailengine.StoredMessage{{ID: "m1", From: "Max", Subject: "Lunch"}})
 	if opts.ID != alertMailPrefix+"m1" {
 		t.Fatalf("ordinary mail: %+v", opts)
+	}
+}
+
+func TestSignInCodeFromHTMLBehindAPlaceholder(t *testing.T) {
+	m := signInMail("a@example.org", "Verify", "<p>Your verification code is</p><h1><span>4</span><span>8</span><span>2</span><span>9</span><span>1</span><span>3</span></h1>", "")
+	m.BodyText = "Please view this email in an HTML client."
+	if f := findSignIn(m); f.Code != "482913" {
+		t.Fatalf("%+v", f)
+	}
+}
+
+func TestOlderSignInDoesNotReplaceANewerOne(t *testing.T) {
+	app, _ := signInApp(t)
+	now := time.Now()
+	mail := func(id string, at time.Time) backend.MessageHeader {
+		return backend.MessageHeader{ID: id, From: "Pay <a@example.org>", Date: at.Format(time.RFC3339)}
+	}
+	app.offerSignIn(mail("new", now), signInFind{Code: "222222"})
+	app.offerSignIn(mail("old", now.Add(-time.Minute)), signInFind{Code: "111111"})
+	if app.signIn.Code != "222222" || app.signIn.From != "a@example.org" {
+		t.Fatalf("offers %+v", app.signIn)
 	}
 }

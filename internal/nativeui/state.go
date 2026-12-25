@@ -586,6 +586,7 @@ type App struct {
 	seenMails      map[string]bool
 	notifiedEvents map[string]bool
 	recentAlerts   []AlertItem
+	readerSignIn   readerSignIn
 	signIn         *signInOffer // banner with the newest sign-in code or link
 
 	// Config persistence guard & load-error state.
