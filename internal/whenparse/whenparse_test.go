@@ -35,6 +35,9 @@ func TestParseWhen(t *testing.T) {
 		"tomorrow evening at 12": "2026-09-18 00:00", "heute Nacht": "2026-09-16 22:00", "tonight 1am": "2026-09-17 01:00", "tonight at 5": "2026-09-16 17:00", "samstag nacht 1:00": "2026-09-20 01:00",
 		"Freitag 24 Uhr": "2026-09-19 00:00", "31.12. 24 Uhr": "2027-01-01 00:00", "heute 24 Uhr": "2026-09-17 00:00", "tonight at midnight": "2026-09-17 00:00", "Freitag 0 Uhr": "2026-09-18 00:00",
 		"morgen Mittag um 1": "2026-09-17 13:00", "morgen mittag halb 2": "2026-09-17 13:30", "mittags halb 1": "2026-09-16 12:30", "halb 1 nachts": "2026-09-17 00:30",
+		// "nachts" says which hour, "Samstag Nacht" which night.
+		"morgen 3 Uhr nachts": "2026-09-17 03:00", "am 5.10. um 2 Uhr nachts": "2026-10-05 02:00", "morgen 0:30 Uhr nachts": "2026-09-17 00:30", "2 Uhr nachts": "2026-09-17 02:00", "12 Uhr nachts": "2026-09-17 00:00", "heute 2 Uhr nachts": "2026-09-17 02:00",
+		"tomorrow 3:30": "2026-09-17 15:30", "morgen 3:30": "2026-09-17 03:30", "24.12. 2027": "2027-12-24 08:00", "10/20/2026 2pm": "2026-10-20 14:00",
 		// "N Uhr" is the 24-hour form, a bare number a guess.
 		"morgen 5 Uhr": "2026-09-17 05:00", "morgen 5:30 Uhr": "2026-09-17 05:30", "morgen um 5": "2026-09-17 17:00", "morgen um halb 7": "2026-09-17 18:30", "morgen um 7": "2026-09-17 07:00",
 		"Freitagabend 20 Uhr": "2026-09-18 20:00", "Freitagabend": "2026-09-18 19:00", "Sonntagmorgen 9 Uhr": "2026-09-20 09:00", "this evening at 8": "2026-09-16 20:00", "this afternoon": "2026-09-16 15:00",
@@ -85,6 +88,12 @@ func TestParseEvent(t *testing.T) {
 		{"Release 2.10.4 am Freitag", "Release 2.10.4", "2026-09-18 00:00", "2026-09-18 00:00", true, Once},
 		{"Mittagessen morgen 12 Uhr", "Mittagessen", "2026-09-17 12:00", "2026-09-17 13:00", false, Once},
 		{"Sync https://x.org/2026-12-24 friday", "Sync https://x.org/2026-12-24", "2026-09-18 00:00", "2026-09-18 00:00", true, Once},
+		{"Dentist 10/20 at 2pm", "Dentist", "2026-10-20 14:00", "2026-10-20 15:00", false, Once},
+		{"Dentist 10/20/26 2pm", "Dentist", "2026-10-20 14:00", "2026-10-20 15:00", false, Once},
+		{"Treffen um 5 am Marktplatz am Freitag", "Treffen um 5 am Marktplatz", "2026-09-18 00:00", "2026-09-18 00:00", true, Once},
+		{"Call friday 2:30-3:30", "Call", "2026-09-18 14:30", "2026-09-18 15:30", false, Once},
+		{"Things to do friday", "Things to do", "2026-09-18 00:00", "2026-09-18 00:00", true, Once},
+		{"The Daily Show friday 8pm", "The Daily Show", "2026-09-18 20:00", "2026-09-18 21:00", false, Once},
 		{"Kino Freitagabend 20 Uhr", "Kino", "2026-09-18 20:00", "2026-09-18 21:00", false, Once},
 		{"Montagabend 19 Uhr Chor", "Chor", "2026-09-21 19:00", "2026-09-21 20:00", false, Once},
 		{"Party Samstag Nacht um 1", "Party", "2026-09-20 01:00", "2026-09-20 02:00", false, Once},
@@ -125,6 +134,9 @@ func TestParseEvent(t *testing.T) {
 		// Only half understood.
 		"Urlaub vom 3. bis 10. August", "Urlaub 24.12. bis 31.12.", "Urlaub Montag bis Freitag", "Holiday Dec 24 - Jan 2", "Urlaub 24.12.-31.12. ab morgen", "Büro morgen bis 14 Uhr", "Büro zwischen 8 und 12 Uhr",
 		"Gym every other Monday", "Sync every 2 weeks monday", "Jeden zweiten Montag Chor", "Mo-Fr 9 Uhr Stand-up", "every monday and wednesday 9am gym", "Report due last friday", "Montag Treffen Freitag",
+		"Dentist 10/3/2026 2pm", "Meeting 10/3 9am", "Training Mo, Mi, Fr 18 Uhr", "Training Mo Mi 18 Uhr", "Gym mon, wed 6pm", "Gym Mon/Wed 6pm", "Montag/Mittwoch 9 Uhr Chor",
+		"Konzert 5.10. 2000 Leute", "Oct 5 2000 people", "Sync alle 2 Wochen Montag 10 Uhr", "Bi-weekly sync monday", "Büro werktags 9 Uhr", "Treffen Mitte Oktober 10 Uhr", "yesterday 3pm", "Ostermontag 10 Uhr", "Mittwochabends Yoga 19 Uhr",
+		"täglich außer Sonntag 9 Uhr", "Meeting 15:00 UTC", "Raum 2.10 um 10 Uhr", "Treffen um 5 am Bahnhof",
 		// Numbers and words of their own.
 		"Preis um 20 Prozent senken", "Gehalt um 5 % erhöhen", "Kinderbetreuung ab 6 Jahren", "Treffen Gleis 5 am Bahnhof", "Haus 3 am See mieten", "Was ich tue", "Tue Gutes und rede darüber", "Check in every so often", "Essen 2h", "Morning run"} {
 		if ev, ok := ParseEvent(text, now, time.Time{}); ok {
@@ -163,7 +175,7 @@ func FuzzParse(f *testing.F) {
 func TestTheDayGivenIsUsedWhenTheTextNamesNone(t *testing.T) {
 	oct := time.Date(2026, 10, 5, 0, 0, 0, 0, now.Location())
 	for text, want := range map[string]string{
-		"Meeting 15 Uhr": "2026-10-05 15:00", "Meeting 9 Uhr": "2026-10-05 09:00", "Zahnarzt jährlich": "2026-10-05 12:00", "Meeting morgen 9 Uhr": "2026-09-17 09:00",
+		"Meeting 15 Uhr": "2026-10-05 15:00", "Meeting 9 Uhr": "2026-10-05 09:00", "Zahnarzt jährlich": "2026-10-05 12:00", "Chor montags 19 Uhr": "2026-10-05 19:00", "Chor dienstags 19 Uhr": "2026-10-06 19:00", "Backup 2 Uhr nachts": "2026-10-05 02:00", "Meeting morgen 9 Uhr": "2026-09-17 09:00",
 	} {
 		if ev, ok := ParseEvent(text, now, oct); !ok || ev.Start.Format(form) != want {
 			t.Errorf("%q = %s (%v), want %s", text, ev.Start.Format(form), ok, want)
@@ -185,6 +197,13 @@ func TestClocksThatChangeAtMidnight(t *testing.T) {
 		if got, ok := ParseWhen(text, wed); !ok || got.Format(form) != want {
 			t.Errorf("%q = %s %v", text, got.Format(form), ok)
 		}
+	}
+}
+
+func TestNextTwoAtNight(t *testing.T) {
+	late := time.Date(2026, 9, 16, 0, 30, 0, 0, time.UTC)
+	if got, _ := ParseWhen("2 Uhr nachts", late); got.Format(form) != "2026-09-16 02:00" {
+		t.Errorf("%v", got)
 	}
 }
 

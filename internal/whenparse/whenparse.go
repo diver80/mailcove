@@ -68,6 +68,9 @@ func ParseEvent(text string, now, day time.Time) (Event, bool) {
 				continue // "Jan 3 Uhr"
 			}
 			p, ok := parse(phrase, now, i+n == len(words), false)
+			if ok && p.repeat != Once && n == 1 && i > 0 && i+1 < len(words) {
+				ok = false // "The Daily Show"
+			}
 			if ok && p.hasDay() || ok && (p.clock != nil && (!p.weak || i+n == len(words)) || !p.exact.IsZero() || p.repeat != Once) {
 				phrases, spans = append(phrases, phrase), append(spans, [2]int{i, i + n})
 				break
@@ -87,6 +90,15 @@ func ParseEvent(text string, now, day time.Time) (Event, bool) {
 		if s[0] > 0 && slices.Contains(partBefore, words[s[0]-1].s) || s[1] < len(words) && slices.Contains(partAfter, words[s[1]].s) {
 			return Event{}, false // "vom 3. bis 10. August"
 		}
+		if s[0] > 0 && slices.Contains(numbered, words[s[0]-1].s) && isDigit(words[s[0]].s[0]) {
+			return Event{}, false // "Raum 2.10 um 10 Uhr"
+		}
+		if s[1] < len(words) && yearLike.MatchString(words[s[1]].s) {
+			return Event{}, false // "5.10. 2000 Leute"
+		}
+		if p.week >= 0 && (s[0] > 0 && otherDay(words[s[0]-1].s) || s[1] < len(words) && otherDay(words[s[1]].s)) {
+			return Event{}, false // "Mo, Mi, Fr 18 Uhr"
+		}
 		title += text[at:words[s[0]].a] + " "
 		at = words[s[1]-1].b
 		for at < len(text) && strings.ContainsRune(",;.", rune(text[at])) {
@@ -96,6 +108,9 @@ func ParseEvent(text string, now, day time.Time) (Event, bool) {
 	title = strings.Trim(spaces.ReplaceAllString(emptyBrackets.ReplaceAllString(title+text[at:], " "), " "), " ,;:–-")
 	if looksLikeTime.MatchString(" " + strings.ToLower(title) + " ") {
 		return Event{}, false
+	}
+	if !p.hasDay() && slashDate.MatchString(title) {
+		return Event{}, false // "Dentist 10/3 at 2pm"
 	}
 	if !day.IsZero() {
 		p.base = noonOf(day.In(now.Location()))
@@ -124,6 +139,14 @@ func ParseWhen(text string, now time.Time) (time.Time, bool) {
 		start = time.Date(start.Year(), start.Month(), start.Day(), MorningHour, 0, 0, 0, start.Location())
 	}
 	return start, true
+}
+
+func isDigit(b byte) bool { return b >= '0' && b <= '9' }
+
+// otherDay reports whether w is a short weekday and hardly anything else, unlike "do" and "so".
+func otherDay(w string) bool {
+	_, ok := weekdays[w]
+	return ok && w != "do" && w != "so"
 }
 
 type word struct {
@@ -183,6 +206,7 @@ type clock struct {
 	h, m  int
 	exact bool // 24-hour, am or pm: a part of the day changes nothing
 	guess bool // "at 3": the afternoon, unless a part of the day says otherwise
+	colon bool // "3:30", which is a guess in English and the small hours in German
 }
 
 // at is the time of day meant in part p, and 1 when it falls on the day after ("Saturday night
@@ -221,9 +245,11 @@ type phrase struct {
 	part   part
 	length time.Duration
 	repeat Repeat
-	weeks  int // 1: next week
-	week   int // the weekday, -1: none
-	here   bool
+	weeks  int  // 1: next week
+	week   int  // the weekday, -1: none
+	here   bool // "today", "tonight"
+	adverb bool // "nachts": which 3 o'clock is meant, not another night
+	en     bool // the phrase is English
 }
 
 func (p *phrase) hasDay() bool {
@@ -246,12 +272,20 @@ func (p *phrase) start() (t time.Time, timed bool) {
 	timed = p.clock != nil || p.part != noPart
 	h, m, days := p.part.hour(), 0, 0
 	if p.clock != nil {
-		h, m, days = p.clock.at(p.part)
+		c := *p.clock
+		c.guess = c.guess || c.colon && p.en
+		h, m, days = c.at(p.part)
+		if p.adverb && c.h != 24 && (c.h != 12 || c.m > 0) {
+			days = 0
+		}
 	}
 	monday := p.today().AddDate(0, 0, 7*p.weeks-(int(p.now.Weekday())+6)%7)
 	day, step := p.day, 0
 	switch {
 	case !p.day.IsZero():
+		if p.here && p.adverb && days == 0 && h < 6 && h*60+m <= p.now.Hour()*60+p.now.Minute() {
+			days = 1 // "heute 2 Uhr nachts" in the evening
+		}
 		// Between midnight and dawn "tonight" is still going on.
 		if p.here && days == 1 && p.now.Hour() < 5 && h*60+m > p.now.Hour()*60+p.now.Minute() {
 			days = 0
@@ -259,7 +293,11 @@ func (p *phrase) start() (t time.Time, timed bool) {
 	case p.week >= 0 && p.weeks > 0:
 		day = monday.AddDate(0, 0, (p.week+6)%7)
 	case p.week >= 0:
-		day, step = p.today().AddDate(0, 0, (p.week-int(p.now.Weekday())+7)%7), 7
+		from := p.today()
+		if p.repeat != Once && p.base.After(from) {
+			from = p.base // the series starts where the form was opened
+		}
+		day, step = from.AddDate(0, 0, (p.week-int(from.Weekday())+7)%7), 7
 		if !timed && day.Equal(p.today()) && p.repeat == Once {
 			day = day.AddDate(0, 0, 7)
 		}
@@ -311,6 +349,7 @@ var (
 func parse(text string, now time.Time, last, alone bool) (*phrase, bool) {
 	p := &phrase{now: now, last: last, alone: alone, week: -1}
 	rest := strings.TrimSpace(strings.ToLower(text))
+	p.en = english.MatchString(rest)
 	n := 0
 next:
 	for ; rest != ""; n++ {

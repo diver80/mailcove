@@ -168,6 +168,9 @@ func (a *App) applyQuickEvent() {
 	if ev.HasDay || ev.HasTime {
 		a.eventStart, a.eventEnd = ev.Start.Format(eventInputLayout), ev.End.Format(eventInputLayout)
 		a.eventAllDay = !ev.HasTime
+		if a.eventAllDay { // the hour that shows when all-day is unticked
+			a.eventEnd = ev.End.Add(time.Hour).Format(eventInputLayout)
+		}
 	}
 	if ev.Repeat != whenparse.Once {
 		a.eventRecurrence = int(ev.Repeat) // the form's choices have the same order

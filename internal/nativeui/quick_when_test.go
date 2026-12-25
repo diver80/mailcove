@@ -138,6 +138,10 @@ func TestEventTimeFromTheTitle(t *testing.T) {
 	if !app.eventAllDay || app.eventTimeError() != "" {
 		t.Fatalf("all day %v, %q", app.eventAllDay, app.eventTimeError())
 	}
+	app.eventAllDay = false // unticked again: still a valid event
+	if app.eventTimeError() != "" {
+		t.Fatal(app.eventTimeError())
+	}
 	app.eventEditingID, app.eventTitle = "ev-1", "Treffen morgen"
 	app.applyQuickEvent()
 	if app.eventTitle != "Treffen morgen" {
@@ -178,6 +182,14 @@ func TestSendLaterIsAskedInTheComposeWindow(t *testing.T) {
 		t.Fatalf("not asked in the compose window: %v", win.Texts())
 	}
 	shot(t, win, "compose-when")
+	// Escape closes the question, not the window.
+	real := ui.NewTester(func() { app.RenderComposeWindow() }, 760, 700)
+	real.Frame()
+	real.Key(0, ui.KeyEscape)
+	if app.when.open || !app.composeOpen {
+		t.Fatalf("Escape: question %v, compose %v", app.when.open, app.composeOpen)
+	}
+	app.when = whenUI{open: true, at: time.Now().Add(24 * time.Hour)}
 	app.closeCompose()
 	if app.when.open {
 		t.Fatal("the question outlived the mail")

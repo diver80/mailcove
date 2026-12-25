@@ -87,7 +87,11 @@ func TestBackgroundRunShownInSettings(t *testing.T) {
 	tt.Frame()
 	(<-updates)()
 	tt.Frame()
-	want := "Zuletzt " + at.Format("15:04") + " (vor 10 Min.) · Fehler: "
+	shown := at.Format("15:04")
+	if at.Day() != time.Now().Day() { // just after midnight
+		shown = at.Format("02.01. 15:04")
+	}
+	want := "Zuletzt " + shown + " (vor 10 Min.) · Fehler: "
 	if !strings.Contains(strings.Join(tt.Texts(), " "), want) {
 		t.Fatalf("want %q; texts=%v", want, tt.Texts())
 	}

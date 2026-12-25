@@ -58,12 +58,20 @@ var (
 	// partBefore and partAfter next to a phrase say that it is only a part of what is meant.
 	partBefore = strings.Fields("bis until till von vom from zwischen between und and oder or & + - – nach after vor before by seit since alle every each jede jeden jeder jedes other zweiten letzten letzte letzter last gestern übernächsten übernächste")
 	partAfter  = strings.Fields("bis to until till und and oder or & + - – / through thru")
+	// numbered things have numbers that are no dates.
+	numbered   = strings.Fields("raum room zimmer version v release kapitel chapter gleis haus gate platz seite page punkt § nr no")
+	yearLike   = regexp.MustCompile(`^(?:19|20)\d\d$`)
+	slashDate  = regexp.MustCompile(`(?:^|[\s(])\d{1,2}/\d{1,2}(?:/\d{2,4})?(?:$|[\s,;)])`)
+	english    = regexp.MustCompile(`\b(?:` + dayEN + `|` + shortEN + `|today|tonight|tomorrow|tmrw|next|this|on|at|every|each|daily|weekly)\b`)
 	clockAfter = strings.Fields("uhr am pm a.m p.m")
 	// looksLikeTime finds in a title what was not understood.
 	looksLikeTime = regexp.MustCompile(`[\s(](?:` +
 		`(?:` + dayDE + `)(?:s|morgen|` + partDE + `)?|sunday|monday|tuesday|wednesday|thursday|friday|saturday|heute|morgen|übermorgen|today|tomorrow|tonight|` +
+		`oster(?:sonntag|montag)|pfingst(?:sonntag|montag)|gestern|yesterday|werktags|wochentags|weekdays|weekends|bi-?weekly|(?:alle|every)\s+(?:\d|zwei|drei|two|three)[^\s]*|außer|except|` +
+		`utc|gmt|cet|cest|mez|mesz|est|edt|cst|cdt|pst|pdt|(?:anfang|mitte|ende|mid|early|late)\s+(?:` + monthNames + `)|` +
+		`(?:` + dayDE + `)(?:` + partDE + `)s|` +
 		`jeden|every|täglich|wöchentlich|monatlich|jährlich|\d{1,2}[:.]\d{2}\s*(?:uhr|am|pm)?|\d{1,2}\s*(?:uhr|pm)|\d{1,2}\.\d{1,2}\.(?:\s*[-–]\s*[\d.]+)?|` +
-		`(?:` + shortDE + `|` + shortEN + `)\.?\s*[-–]\s*(?:` + shortDE + `|` + shortEN + `)\.?|` +
+		`(?:` + dayDE + `|` + dayEN + `|` + shortDE + `|` + shortEN + `)\.?\s*[-–/&+]\s*(?:` + dayDE + `|` + dayEN + `|` + shortDE + `|` + shortEN + `)\.?|` +
 		`\d{1,2}\.\s*(?:` + monthNames + `)` +
 		`)[\s,;)]`)
 )
@@ -169,8 +177,11 @@ var rules = []rule{
 
 	// --- Dates ---
 	on(`(?:(?:am|on)\s+)?(\d{4})-(\d{2})-(\d{2})`, func(p *phrase, g []string) bool { return p.ymd(g[1], g[2], g[3]) }),
-	on(`(?:(?:am|on|den|ab)\s+)?(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4}|\d{2})`, func(p *phrase, g []string) bool {
-		return !clockNext.MatchString(p.after) && p.ymd(g[3], g[2], g[1])
+	on(`(?:(?:am|on|den|ab)\s+)?(\d{1,2})\.\s?(\d{1,2})\.(\s?)(\d{4}|\d{2})`, func(p *phrase, g []string) bool {
+		if g[3] != "" && !p.alone { // "5.10. 2000 Leute"
+			return false
+		}
+		return !clockNext.MatchString(p.after) && p.ymd(g[4], g[2], g[1])
 	}),
 	on(`(?:(?:am|on|den|ab)\s+)?(\d{1,2})\.\s?(\d{1,2})\.`, func(p *phrase, g []string) bool { return p.ymd("", g[2], g[1]) }),
 	on(`(?:(?:am|on|den|the)\s+){0,2}(\d{1,2})(?:\.|st|nd|rd|th)?\s*(?:of\s+)?(`+monthNames+`)\.?(?:,?\s+(\d{4}))?`, func(p *phrase, g []string) bool {
@@ -180,11 +191,11 @@ var rules = []rule{
 		// "August 15 Uhr"
 		return !clockNext.MatchString(p.after) && p.ymd(g[3], strconv.Itoa(int(month(g[1]))), g[2])
 	}),
-	on(`(on\s+)?(\d{1,2})/(\d{1,2})(?:/(\d{4}))?`, func(p *phrase, g []string) bool {
+	on(`(on\s+)?(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?`, func(p *phrase, g []string) bool {
 		a, _ := strconv.Atoi(g[2])
 		b, _ := strconv.Atoi(g[3])
 		switch {
-		case g[1] == "" && g[4] == "" && !p.alone: // "24/7", "1/2"
+		case g[1] == "" && g[4] == "" && !p.alone && !timeNext.MatchString(p.after): // "24/7", "1/2"
 		case a > 12 && b <= 12:
 			return p.ymd(g[4], g[3], g[2])
 		case b > 12 || a == b:
@@ -201,6 +212,10 @@ var rules = []rule{
 	on(`(?:at\s+)?half\s+past\s+(\d{1,2})`, func(p *phrase, g []string) bool { return p.quarter(g[1], 30) }),
 	on(`(?:(`+atWord+`)\s*)?(\d{1,2})\s+uhr\s+(\d{2})`, func(p *phrase, g []string) bool { return p.setClock(g[1], g[2], g[3], "uhr") }),
 	on(`(?:(`+atWord+`)\s*)?`+clockForm+`(\s*)(`+suffix+`)`, func(p *phrase, g []string) bool {
+		if g[5] == "am" && g[4] != "" && (g[1] == "um" || g[1] == "gegen" || g[1] == "ab") {
+			p.after, p.weak = "am "+p.after, true // "um 5 am Bahnhof"
+			return p.setClock("um", g[2], g[3], "")
+		}
 		if g[5] == "am" && g[4] != "" {
 			// "8 am Freitag" and "Gleis 5 am Bahnhof" are German.
 			if notAM.MatchString(p.after) {
@@ -270,7 +285,10 @@ var rules = []rule{
 
 	// --- Parts of the day ---
 	on(`(?:am\s+|in\s+the\s+|at\s+)(morgen|`+partDE+`|`+partEN+`)`, func(p *phrase, g []string) bool { return p.setPart(g[1]) }),
-	on(`morgens|vormittags|mittags|nachmittags|abends|nachts`, func(p *phrase, g []string) bool { return p.setPart(g[0]) }),
+	on(`morgens|vormittags|mittags|nachmittags|abends|nachts`, func(p *phrase, g []string) bool {
+		p.adverb = true
+		return p.setPart(g[0])
+	}),
 	on(partDE+`|`+partEN, func(p *phrase, g []string) bool { return (p.alone || p.hasDay()) && p.setPart(g[0]) }),
 
 	// --- A bare hour with a day: "fri 3", "morgen 8" ---
@@ -365,7 +383,7 @@ func (p *phrase) ymd(year, mon, day string) bool {
 			y += 2000
 		}
 		t := p.date(y, time.Month(m), d)
-		if !valid(t) || len(year) == 2 && t.Before(p.today()) { // "Release 2.10.24"
+		if !valid(t) || !p.alone && t.Before(p.today()) { // "Release 2.10.24"
 			return false
 		}
 		return p.onDate(t)
@@ -405,7 +423,7 @@ func newClock(at, hour, minute, suf string) (clock, bool) {
 		}
 	case "uhr": // the 24-hour form
 	default:
-		c.guess = minute == "" || at == "at"
+		c.guess, c.colon = minute == "" || at == "at", minute != "" && !c.exact
 	}
 	return c, true
 }

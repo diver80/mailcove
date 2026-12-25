@@ -41,6 +41,11 @@ func (a *App) RenderComposeWindow() {
 			a.composeBaseline = a.composeSnapshot()
 		}
 		ui.Shortcut(0, ui.KeyEscape, func() {
+			if a.when.open && a.when.ids == nil { // only the question about the time
+				a.when = whenUI{}
+				a.notifyUI()
+				return
+			}
 			a.TryCloseComposeWindow()
 			a.notifyUI()
 		})
