@@ -70,15 +70,17 @@ type Keyboard struct {
 // key list must not make the whole config.json unreadable.
 func (k *Keyboard) UnmarshalJSON(b []byte) error {
 	var raw struct {
-		Preset json.RawMessage            `json:"preset"`
-		Custom map[string]json.RawMessage `json:"custom"`
+		Preset json.RawMessage `json:"preset"`
+		Custom json.RawMessage `json:"custom"`
 	}
 	*k = Keyboard{}
 	if json.Unmarshal(b, &raw) != nil {
 		return nil
 	}
 	_ = json.Unmarshal(raw.Preset, &k.Preset)
-	for id, v := range raw.Custom {
+	var custom map[string]json.RawMessage
+	_ = json.Unmarshal(raw.Custom, &custom)
+	for id, v := range custom {
 		var keys []string
 		if json.Unmarshal(v, &keys) != nil {
 			var one string

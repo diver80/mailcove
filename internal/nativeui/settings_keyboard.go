@@ -165,23 +165,39 @@ func (a *App) renderKeyRow(act *keyAction, km *keymap) {
 	recording := st.recording == act.id
 	_, custom := st.keyboard.Custom[act.id]
 	keys := km.keys[act.id]
+	rec := ui.NewSignal(recording)
 	ui.Column().Key("set-key-"+act.id).Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.Text(label).Style(s.FontSize(12), s.Grow(1), s.MinWidth(0))
 			text, fg, border := a.keyTexts(keys, "  ·  "), s.Palette.Text, s.Palette.Border
 			switch {
-			case recording:
-				text, fg, border = a.tr("Taste drücken…", "Press a key…"), s.Palette.Accent, s.Palette.Accent
 			case text == "":
 				text, fg = a.tr("keine", "none"), s.Palette.TextMuted
 			case custom:
 				border = s.Palette.Accent
 			}
 			btn := ui.ButtonBase().Key("set-key-rec-"+act.id).Style(s.MinWidth(130), s.NoShrink(true), s.Justify(s.Center), s.Padding(3, 8), s.Radius(5),
-				s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(border), s.TextColor(fg), s.Hover(s.Background(s.Palette.SurfaceHover))).
+				s.Background(s.Palette.Background), s.BorderWidth(1),
+				s.BorderColor(func() s.Color {
+					if rec.Get() {
+						return s.Palette.Accent
+					}
+					return border
+				}),
+				s.TextColor(func() s.Color {
+					if rec.Get() {
+						return s.Palette.Accent
+					}
+					return fg
+				}), s.Hover(s.Background(s.Palette.SurfaceHover))).
 				Label(a.trf("Taste ändern: %s (%s)", "Change key: %s (%s)", label, text))
 			btn.Children(func() {
-				ui.Text(text).Style(s.Font("monospace"), s.FontSize(11), s.FontWeight(s.Bold), s.SingleLine(true))
+				ui.Text(func() string {
+					if rec.Get() {
+						return a.tr("Taste drücken…", "Press a key…")
+					}
+					return text
+				}).Style(s.Font("monospace"), s.FontSize(11), s.FontWeight(s.Bold), s.SingleLine(true))
 			})
 			btn.OnClick(func() {
 				again := st.recording == act.id
@@ -198,7 +214,7 @@ func (a *App) renderKeyRow(act *keyAction, km *keymap) {
 				btn.OnFocus(func(in bool) {
 					if !in && st.recording == act.id && render == st.recordRender {
 						st.stopRecordingKey()
-						a.notifyUI()
+						rec.Set(false) // a redraw here would swallow the click that took the focus
 					}
 				})
 				btn.Focus()
@@ -224,11 +240,19 @@ func (a *App) renderKeyRow(act *keyAction, km *keymap) {
 			})
 		})
 		if recording && st.keyRefused != "" {
-			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			// Hidden, not removed, when recording ends: the rows below stay under the pointer.
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Opacity(func() float32 {
+				if rec.Get() {
+					return 1
+				}
+				return 0
+			})).Children(func() {
 				ui.Text(st.keyRefused).Style(s.FontSize(11.5), s.TextColor(s.Palette.Danger), s.Grow(1), s.MinWidth(0))
 				if st.keyClashFor != "" {
 					ui.Button(a.tr("Trotzdem hier verwenden (↩)", "Use it here instead (↩)")).Key("set-key-take").KeepFocus().OnClick(func() {
-						a.assignKey(act, st.keyClash)
+						if st.recording == act.id && st.keyClashFor != "" {
+							a.assignKey(act, st.keyClash)
+						}
 						a.notifyUI()
 					})
 				}

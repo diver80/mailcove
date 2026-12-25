@@ -265,6 +265,38 @@ func TestSettingsKeyboardHeadless(t *testing.T) {
 	if km := resolveKeymap(app.settings.keyboard, runtime.GOOS); app.keyTexts(km.keys["mail.check"], " ") != "s" || app.settings.recording != "" {
 		t.Fatalf("Enter must take s over: %v", app.settings.keyboard)
 	}
+	// A real click has frames between press and release: the one that ends a recording still counts.
+	slowClick := func(s string) {
+		t.Helper()
+		r, ok := tt.Find(s)
+		if !ok {
+			t.Fatalf("no %q: %v", s, tt.Texts())
+		}
+		at := ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+		tt.Press(at, 0)
+		loop.drain()
+		tt.Frame()
+		tt.Release(at)
+		loop.drain()
+		tt.Frame()
+	}
+	click("Taste ändern: Bereich markieren (⇧X)")
+	slowClick("Voreinstellung")
+	if app.settings.recording != "" || tt.HasText("Taste drücken…") {
+		t.Fatal("a click on blank space must end the recording")
+	}
+	click("Taste ändern: Bereich markieren (⇧X)")
+	slowClick("Taste ändern: Vorige Mail öffnen (k)")
+	if app.settings.recording != "mail.previous" {
+		t.Fatalf("the click on another key was lost: %q", app.settings.recording)
+	}
+	slowClick("Allgemein")
+	if app.settings.tab != settingsTabGeneral {
+		t.Fatal("the click on a tab was lost")
+	}
+	app.settings.tab = settingsTabKeyboard
+	app.NotifyUI()
+	tt.Frame()
 	// Taking it back leaves the loser without a key, and the archive with a key that wins.
 	app.assignKey(keyActionByID("mail.archive"), ui.KeyShortcut{Key: ui.KeyE})
 	km = resolveKeymap(app.settings.keyboard, runtime.GOOS)
@@ -304,7 +336,7 @@ func TestNoFixedKeysInTexts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hint := regexp.MustCompile(`"[^"\n]*(?:[⌘⇧]+[A-Z0-9,/]\b| \([a-z]\)|\([a-z] / )[^"\n]*"`)
+	hint := regexp.MustCompile(`"[^"\n]*(?:[⌘⇧]+(?:[A-Z0-9]\b|[,/][^a-z])| \([a-z]\)|\([a-z] / )[^"\n]*"`)
 	fixed := map[string]string{ // keys that never change
 		"handoff.go": "⌘V", "views_compose.go": "⌘J", "views_copilot.go": "⌘Enter", "keymap.go": "", "i18n.go": "", "compose_editor.go": "",
 	}

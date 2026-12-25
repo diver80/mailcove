@@ -19,6 +19,7 @@ func TestKeyboardJSON(t *testing.T) {
 	for in, want := range map[string]Keyboard{
 		`{"custom":{"a":"D","b":7,"c":null,"d":["J"],"e":[1]}}`: {Custom: map[string][]string{"a": {"D"}, "d": {"J"}}},
 		`{"preset":3,"custom":{"a":"D"}}`:                       {Custom: map[string][]string{"a": {"D"}}},
+		`{"preset":"gmail","custom":[]}`:                        {Preset: "gmail"},
 		`"gmail"`:                                               {},
 		`null`:                                                  {},
 	} {
