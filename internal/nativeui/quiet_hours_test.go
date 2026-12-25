@@ -33,7 +33,7 @@ func TestQuietHoursHoldMailsForOneSummary(t *testing.T) {
 	app := newAuditApp(t, direct)
 	app.cfg.App.QuietHours = config.QuietHours{Enabled: true, Start: "22:00", End: "07:00", SkipAccounts: []string{"work"}}
 	mail := func(id, acc string) backend.MessageHeader {
-		return backend.MessageHeader{ID: id, AccountID: acc, From: "Erika <e@example.org>", Subject: "Mail " + id}
+		return backend.MessageHeader{ID: id, AccountID: acc, From: "Erika <e@example.org>", Subject: "Mail " + id, Date: "2026-12-25T2" + id[1:] + ":00:00Z"}
 	}
 
 	setClock(t, 23)
@@ -51,7 +51,7 @@ func TestQuietHoursHoldMailsForOneSummary(t *testing.T) {
 	setClock(t, 7)
 	app.releaseHeldMails()
 	app.waitFor(t, "summary", func() bool { return len(app.recentAlerts) == 2 })
-	if al := app.recentAlerts[0]; al.Title != "2 neue E-Mails" || al.Body != "Mail m1" {
+	if al := app.recentAlerts[0]; al.Title != "2 neue E-Mails" || al.Body != "Mail m3" {
 		t.Errorf("only what is still unread: %+v", al)
 	}
 	app.releaseHeldMails()
@@ -89,7 +89,10 @@ func TestQuietHoursSettings(t *testing.T) {
 		if strings.Contains(strings.Join(tt.Texts(), "|"), "Beginnt am") {
 			t.Error("details are shown while quiet hours are off")
 		}
-		for _, label := range []string{"Zu bestimmten Zeiten nicht über neue Mails benachrichtigen", "Mi", "Arbeit"} {
+		for _, label := range []string{"Neue Mails zu festen Zeiten nicht melden", "Mi", "Arbeit"} {
+			if r, ok := tt.Find(label); !ok || r.X+r.W > float32(w) {
+				t.Errorf("%d: %q is cut off: %+v", w, label, r)
+			}
 			if err := tt.Click(label); err != nil {
 				t.Fatalf("%d: %v (%v)", w, err, tt.Texts())
 			}

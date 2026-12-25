@@ -17,7 +17,8 @@ import (
 // Quiet hours: no new-mail notifications at night or on weekends. Mails that arrive meanwhile are
 // kept here (desktop) and announced together afterwards. Phones need no list: with the app open
 // the user sees the mails, and the background task leaves its watermark where it is until the
-// quiet time is over (mailengine.TakeNewInboxMail).
+// quiet time is over (mailengine.TakeNewInboxMail). The desktop list is lost when the app is
+// closed meanwhile; the mails still count as unread.
 
 // maxHeldMails bounds the mails kept for the summary.
 const maxHeldMails = 500
@@ -90,15 +91,21 @@ func (a *App) announceMails(msgs []backend.MessageHeader) {
 	case 1:
 		a.pushMailAlert(msgs[0], false)
 	default:
+		newest := slices.MaxFunc(msgs, func(x, y backend.MessageHeader) int { return mailTime(x).Compare(mailTime(y)) })
 		a.pushAlert(AlertItem{
 			ID:        fmt.Sprintf("%s%d", alertMailBatchPrefix, clockNow().UnixNano()),
 			Kind:      "mail",
 			Title:     a.trf("%d neue E-Mails", "%d new emails", len(msgs)),
-			Subtitle:  shortSender(msgs[0].From),
-			Body:      msgs[0].Subject,
+			Subtitle:  shortSender(newest.From),
+			Body:      newest.Subject,
 			CreatedAt: clockNow(),
 		})
 	}
+}
+
+func mailTime(m backend.MessageHeader) time.Time {
+	t, _ := time.Parse(time.RFC3339, m.Date)
+	return t
 }
 
 // changeQuietHours saves a change of the quiet hours at once, like the other notification
@@ -134,7 +141,7 @@ func (a *App) renderQuietHoursSettings(field func(key, label string, body func()
 	q := a.cfg.App.QuietHours
 	field("set-quiet", a.tr("Ruhezeiten", "Quiet hours"), func() {
 		on := q.Enabled
-		quietCheckbox(on, a.tr("Zu bestimmten Zeiten nicht über neue Mails benachrichtigen", "No new-mail notifications at certain times"), func(v bool) {
+		quietCheckbox(on, a.tr("Neue Mails zu festen Zeiten nicht melden", "No new-mail notifications at certain times"), func(v bool) {
 			a.changeQuietHours(func(q *config.QuietHours) { q.Enabled = v })
 		}).Key("set-quiet-c")
 	})
