@@ -347,13 +347,7 @@ func (s *Store) migrate() error {
 		`CREATE INDEX IF NOT EXISTS idx_messages_msgid ON messages(message_id);`,
 		`CREATE INDEX IF NOT EXISTS idx_messages_inreplyto ON messages(in_reply_to);`,
 
-		`CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
-			id UNINDEXED,
-			subject,
-			from_addr,
-			to_text,
-			body_text
-		);`,
+		createFTS,
 
 		`CREATE TABLE IF NOT EXISTS calendars (
 			id TEXT PRIMARY KEY,
@@ -554,8 +548,8 @@ func (s *Store) migrate() error {
 	if err := s.ensureOutboxTable(); err != nil {
 		return fmt.Errorf("migrate outbox: %w", err)
 	}
-	if err := s.migrateFTSRowID(); err != nil {
-		return fmt.Errorf("migrate fts rowid: %w", err)
+	if err := s.migrateFTS(); err != nil {
+		return fmt.Errorf("migrate fts: %w", err)
 	}
 	// Ensure default local writable calendar always exists.
 	_, err := s.db.Exec(
@@ -565,16 +559,16 @@ func (s *Store) migrate() error {
 	return err
 }
 
-// ftsMigrateBatch is how many messages migrateFTSRowID holds in memory at once (a variable for
+// ftsMigrateBatch is how many messages migrateFTS holds in memory at once (a variable for
 // tests).
 var ftsMigrateBatch = 500
 
-// migrateFTSRowID rebuilds messages_fts once so every FTS row shares its message's
-// SQLite rowid. This turns per-message FTS deletes/upserts and joins from O(N) full-table
+// migrateFTS rebuilds messages_fts once for each change of its form. fts_fold_v1: foldSearch and
+// the tokenizer of createFTS. fts_rowid_v1: every FTS row shares its message's SQLite rowid. This turns per-message FTS deletes/upserts and joins from O(N) full-table
 // scans on the unindexed id column into O(log N) rowid lookups.
-func (s *Store) migrateFTSRowID() error {
-	var done string
-	if err := s.db.QueryRow(`SELECT v FROM kv_meta WHERE k='fts_rowid_v1'`).Scan(&done); err == nil && done == "1" {
+func (s *Store) migrateFTS() error {
+	var done int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM kv_meta WHERE k IN ('fts_rowid_v1', 'fts_fold_v1') AND v='1'`).Scan(&done); err == nil && done == 2 {
 		return nil
 	}
 	tx, err := s.db.Begin()
@@ -582,7 +576,10 @@ func (s *Store) migrateFTSRowID() error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`DELETE FROM messages_fts`); err != nil {
+	if _, err := tx.Exec(`DROP TABLE IF EXISTS messages_fts`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(createFTS); err != nil {
 		return err
 	}
 	stmt, err := tx.Prepare(`INSERT INTO messages_fts(rowid, id, subject, from_addr, to_text, body_text) VALUES(?, ?, ?, ?, ?, ?)`)
@@ -622,7 +619,7 @@ func (s *Store) migrateFTSRowID() error {
 		for _, r := range batch {
 			var toList []string
 			_ = json.Unmarshal([]byte(r.toJSON), &toList)
-			if _, err := stmt.Exec(r.rowid, r.id, r.subject, r.from, strings.Join(toList, " "), r.bodyText); err != nil {
+			if _, err := stmt.Exec(r.rowid, r.id, foldSearch(r.subject), foldSearch(r.from), foldSearch(strings.Join(toList, " ")), foldSearch(r.bodyText)); err != nil {
 				return err
 			}
 		}
@@ -631,7 +628,7 @@ func (s *Store) migrateFTSRowID() error {
 		}
 		last = batch[len(batch)-1].rowid
 	}
-	if _, err := tx.Exec(`INSERT OR REPLACE INTO kv_meta(k, v) VALUES('fts_rowid_v1', '1')`); err != nil {
+	if _, err := tx.Exec(`INSERT OR REPLACE INTO kv_meta(k, v) VALUES('fts_rowid_v1', '1'), ('fts_fold_v1', '1')`); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -75,11 +75,13 @@ func (a *App) viewLoad() messageLoad {
 	if query != "" {
 		// A search looks where the scope bar says, not only in the view on screen.
 		req.filter.AccountID, req.filter.FolderID = a.searchScopeIDs()
+		req.filter.NoTotal = true // not shown
 		return req
 	}
 	switch {
 	case strings.HasPrefix(req.navID, "folder:"):
 		req.filter.FolderID = strings.TrimPrefix(req.navID, "folder:")
+		req.filter.NoTotal = true // not shown
 	case req.navID == "recent" && query == "":
 		// "Recent mail" across all folders; searches and folders reach back to the first mail.
 		req.filter.Days = 30

@@ -13,7 +13,7 @@ var traceListMessagesSQL func(query string, args []any)
 // maxMessageQueryLimit caps a single ListMessages page while allowing paged reloads past 1000 rows.
 const maxMessageQueryLimit = 5000
 
-// ListMessages queries local SQLite (+ FTS5 when Query is set) in milliseconds.
+// MessageQuery selects mails for ListMessages.
 type MessageQuery struct {
 	AccountID       string
 	AccountIDs      []string
@@ -42,8 +42,13 @@ type MessageQuery struct {
 	// HeadersOnly leaves bodies, attachments and headers out: lists don't show them, and
 	// loading every body of a page was the slowest part of opening a folder.
 	HeadersOnly bool
+	// NoTotal saves counting all matches, which takes as long as the page itself or longer in a
+	// search. The total then only says whether there is more: it is one above the mails up to the
+	// end of this page.
+	NoTotal bool
 }
 
+// ListMessages queries local SQLite (+ FTS5 when Query is set). It returns a page of mails and how many match in all (see MessageQuery.NoTotal).
 func (s *Store) ListMessages(ctx context.Context, q MessageQuery) ([]StoredMessage, int, error) {
 	limit := q.Limit
 	if limit <= 0 {
@@ -191,7 +196,10 @@ func (s *Store) ListMessages(ctx context.Context, q MessageQuery) ([]StoredMessa
 	}
 
 	var total int
-	if err := s.readDB().QueryRowContext(ctx, "SELECT COUNT(*) "+fromClause+whereSQL, args...).Scan(&total); err != nil {
+	fetch := limit
+	if q.NoTotal {
+		fetch++
+	} else if err := s.readDB().QueryRowContext(ctx, "SELECT COUNT(*) "+fromClause+whereSQL, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
@@ -210,7 +218,7 @@ func (s *Store) ListMessages(ctx context.Context, q MessageQuery) ([]StoredMessa
 		       m.subject, m.from_addr, m.to_json, m.cc_json, m.date_iso, m.date_unix, m.read, m.flagged, m.size,
 		       ` + bodyCols + `
 		` + fromClause + whereSQL + ` ` + orderClause + ` LIMIT ? OFFSET ?`
-	queryArgs := append(append([]any{}, args...), limit, q.Offset)
+	queryArgs := append(append([]any{}, args...), fetch, q.Offset)
 	if traceListMessagesSQL != nil {
 		traceListMessagesSQL(selectSQL, queryArgs)
 	}
@@ -226,6 +234,10 @@ func (s *Store) ListMessages(ctx context.Context, q MessageQuery) ([]StoredMessa
 			return nil, 0, err
 		}
 		out = append(out, m)
+	}
+	if q.NoTotal {
+		total = q.Offset + len(out)
+		out = out[:min(len(out), limit)]
 	}
 	return out, total, rows.Err()
 }
@@ -364,6 +376,7 @@ func parseLocalSearchDate(val string) (time.Time, bool) {
 }
 
 func ftsTermsForToken(colPrefix, val string, quoted bool) []string {
+	val = foldSearch(val)
 	if quoted {
 		phrase := strings.TrimSpace(strings.Map(func(r rune) rune {
 			if r < 32 {
