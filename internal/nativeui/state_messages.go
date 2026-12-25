@@ -518,10 +518,9 @@ func (a *App) selectMessage(ctx context.Context, id string, userOpened bool) {
 		defer cancel()
 		// Opening a mail is an explicit action: encrypted mails are decrypted for the reading pane.
 		detail, err := bc.MessageWithOptions(c, id, backend.MessageOptions{Format: "both", Decrypt: true})
+		scan := detail // the UI thread owns detail once it is shown
 		var body readerBody
-		var signIn readerSignIn
 		if err == nil {
-			signIn = readerSignIn{signInFind: findSignIn(&detail), msgID: detail.ID}
 			showRemote := a.readerRemoteImagesAllowed(id)
 			body = buildReaderBodyWithImages(&detail, showRemote) // off the UI thread: large HTML takes a moment
 		}
@@ -536,7 +535,6 @@ func (a *App) selectMessage(ctx context.Context, id string, userOpened bool) {
 			a.resetReaderImages(id)
 			a.selectedMsg = &detail
 			a.readerBody = body
-			a.readerSignIn = signIn
 			a.syncPreviewForMessage(a.selectedMsg)
 			a.loadConversation(ctx, id)
 			if userOpened {
@@ -544,5 +542,12 @@ func (a *App) selectMessage(ctx context.Context, id string, userOpened bool) {
 			}
 			a.takeRowCompose(a.selectedMsg)
 		})
+		if err != nil {
+			return
+		}
+		// After the mail itself: looking for a code must not delay it.
+		if find := findSignIn(&scan); !find.empty() {
+			a.emitUpdate(func() { a.readerSignIn = readerSignIn{signInFind: find, msgID: id} })
+		}
 	}()
 }

@@ -27,8 +27,9 @@ const (
 	signInOfferFor   = 10 * time.Minute // how long the banner stays
 	signInMaxAge     = 24 * time.Hour   // older mails offer nothing: their codes have expired
 	signInLookWithin = 8 * time.Second
-	signInMaxLooks   = 3 // mails of one batch whose body is read
-	signInScanBytes  = 64 * 1024
+	signInMaxLooks   = 3         // mails of one batch whose body is read
+	signInScanBytes  = 16 * 1024 // a code stands near the top
+	signInMaxTokens  = 60
 )
 
 // signInFind is what a sign-in mail offers. LinkURL is only set for an authenticated sender.
@@ -58,31 +59,36 @@ type signInOffer struct {
 var (
 	// codePhraseRe names a one-time code.
 	codePhraseRe = regexp.MustCompile(`(?i)(?:verification|verify|security|sign[- ]?in|log[- ]?in|access|authentication|authorization|confirmation|one[- ]?time|single[- ]use|2fa|two[- ]factor)[- ]?(?:pass)?(?:code|pin)s?\b` +
-		`|\bone[- ]?time[- ]pass(?:word|code)\b|\bpasscode\b|\botp\b` +
+		`|\bone[- ]?time[- ]pass(?:word|code)\b|\botp\b` +
 		`|(?:bestätigungs|sicherheits|verifizierungs|verifikations|anmelde|einmal|zugangs|zugriffs|login|prüf|authentifizierungs|aktivierungs|freigabe)-?(?:code|pin)\b` +
-		`|\beinmal-?(?:passwort|kennwort)\b|\b(?:sms-?|mobile?)tan\b`)
+		`|\beinmal-?(?:passwort|kennwort)\b|\b(?:sms-?|m-?|mobile?)tan\b`)
 	// weakPhraseRe may name any code: it only counts in a mail about signing in that sells nothing.
-	weakPhraseRe  = regexp.MustCompile(`(?i)\b(?:your|this|the|following|dein|deinen|ihr|ihren|diesen|den|der|folgenden|folgende) (?:code|pin|tan)\b|\b(?:ihre|deine|die) (?:pin|tan)\b|\b(?:code|pin|tan)\b`)
+	weakPhraseRe = regexp.MustCompile(`(?i)\b(?:your|this|the|following|dein|deinen|ihr|ihren|diesen|den|der|folgenden|folgende) (?:code|pin|tan)\b|\b(?:ihre|deine|die) (?:pin|tan)\b|\b(?:code|passcode|pin|tan)\b`)
+	// brandPhraseRe is "Your ChatGPT code is".
+	brandPhraseRe = regexp.MustCompile(`(?i)\b(?:your|dein|ihr) [\pL\d]+[ -]code (?:is|ist|lautet)\b`)
+	bookingRe     = regexp.MustCompile(`(?i)reservation|booking|itinerary|your stay|\bflight\b|reservierung|buchung|\bflug\b`)
 	signInTopicRe = regexp.MustCompile(`(?i)\bsign(?:ing)?[- ]?in\b|\blog(?:ging)?[- ]?in\b|\bverif|authenticat|identit|\b2fa\b|two[- ]factor|anmeld|einlogg|bestätig|zugang|\bfreigabe`)
 	promoRe       = regexp.MustCompile(`(?i)promo|discount|coupon|voucher|gift ?card|referral|checkout|% off|\bsale\b|rabatt|gutschein|warenkorb|geschenk|\d ?%`)
 	// notSignInCodeRe names codes that are no sign-in codes.
-	notSignInCodeRe = regexp.MustCompile(`(?i)(?:promo|discount|coupon|voucher|gift|referral|rabatt|gutschein|aktions|geschenk|empfehlungs|vorteils|qr|bar|zip|postal|area|dress|source|error|tracking|booking|buchungs|abhol|pickup)[- ]?code`)
+	notSignInCodeRe = regexp.MustCompile(`(?i)(?:promo|discount|coupon|voucher|gift|referral|rabatt|gutschein|aktions|geschenk|empfehlungs|vorteils|qr|bar|zip|postal|area|dress|source|error|tracking|booking|buchungs|abhol|pickup|exit|status|swift|reservation|country|vor?wahl)[- ]?code`)
 
 	// codeTokenRe finds what a code looks like: digits, also grouped or spaced, and capitals with
 	// digits ("G-123456" is how Google writes its codes).
 	codeTokenRe = regexp.MustCompile(`(?:\bG-)?(?:\d{3}[ -]\d{3}|\d{4}[ -]\d{4}|(?:\d ){3,7}\d|\d{4,8})|\b(?:[A-Z0-9]{3,4}-[A-Z0-9]{3,4}|[A-Z0-9]{5,8})\b`)
-	codeYearRe  = regexp.MustCompile(`^(?:19|20)\d\d$`)
+	// codeDateRe is a year or a date without dots.
+	codeDateRe = regexp.MustCompile(`^(?:(?:19|20)\d\d(?:[01]\d[0-3]\d)?|[0-3]\d[01]\d(?:19|20)\d\d)$`)
 	// codeUnitRe after a number says it is an amount, a date or part of something longer.
 	codeUnitRe = regexp.MustCompile(`(?i)^(?:[ \t]?(?:€|\$|£|%|(?:euro?|usd|chf|gbp|min(?:ute[ns]?|s)?|se[ck](?:ond[s]?|unden?|s)?|stunden?|hours?|tagen?|tage|days?|punkte?|points?|km|kg|mb|gb)\b)|[.,/:-]\d|[ -]\d|[@=_/]|\w)`)
-	// codeOtherNumberRe between phrase and number says the number is something else.
-	codeOtherNumberRe = regexp.MustCompile(`(?i)\b(?:order|invoice|ticket|case|reference|customer|tracking|booking|phone|tel|call|fax|ending in|amount|total|bestell\w*|auftrag\w*|rechnung\w*|kunden\w*|vorgang\w*|buchung\w*|sendung\w*|telefon\w*|hotline|endet auf|betrag\w*|gültig bis|valid until|expires|läuft)\b`)
+	// codeOtherNumberRe right before a number says the number is something else.
+	codeOtherNumberRe = regexp.MustCompile(`(?i)\b(?:order|invoice|ticket|case|reference|customer|tracking|booking|phone|tel|call|fax|ending in|amount|total|expires?|valid until|bestellung|auftrag|rechnung|vorgang|buchung|sendung|telefon|hotline|endet auf|betrag|gültig bis|läuft ab|(?:bestell|auftrags|rechnungs|kunden|vorgangs|buchungs|sendungs|telefon)-?(?:nummer|nr))\.?(?:[ -](?:number|no|nr|id|at|in|on|um|am)\.?)?\s*(?:is|ist|lautet)?\s*:?\s*$`)
 
 	// The ways a mail states its code: after the phrase ("… code for your account: 482913"),
 	// before it ("482913 is your … code"), after a verb ("enter code 482913 to …"), or on a line
 	// of its own below it.
-	codeAfterRe  = regexp.MustCompile(`(?i)^(?:[^.\n!?]{0,60}?(?:\bis|\bist|\blautet|:))?\s*$`)
-	codeBeforeRe = regexp.MustCompile(`(?i)^[ \t]*(?:(?:is|ist)\b[^.\n!?]{0,40}|[-–:|][ \t]*(?:your|dein|ihr)?[^.\n!?\d]{0,20})$`)
-	codeVerbRe   = regexp.MustCompile(`(?i)\b(?:enter|use|type|gib|geben sie|nutze|nutzen sie|verwende|verwenden sie)[ \t]+(?:(?:the|this|den|diesen)[ \t]+)?(?:(?:code|pin|tan|otp)[ \t]*:?[ \t]*)?$`)
+	codeAfterRe  = regexp.MustCompile(`(?i)^(?:[^.\n!?]{0,90}?(?:\bis|\bist|\blautet|:))?\s*$`)
+	codeBeforeRe = regexp.MustCompile(`(?i)^\]?[ \t]*(?:(?:is|ist)\b[^.\n!?]{0,40}|(?:[-–:|][ \t]*)?(?:your|dein|ihr)?[^.\n!?\d\pL]{0,3})$`)
+	codeVerbRe   = regexp.MustCompile(`(?i)\b(?:enter|use|type|gib|geben sie|nutze|nutzen sie|verwende|verwenden sie)[ \t]+(?:(?:the|this|den|diesen)[ \t]+)?(code|pin|tan|otp)?[ \t]*:?[ \t]*$`)
+	codeVerbToRe = regexp.MustCompile(`(?i)^[ \t]*(?:to (?:verify|sign|log|confirm|continue|complete)|as your [^.\n]{0,20}(?:code|pin)|als [^.\n]{0,20}(?:code|pin)|zum (?:anmelden|einloggen)|,? um )`)
 	codeNeverRe  = regexp.MustCompile(`(?i)\b(?:never|not|don't|nie|niemals|nicht|keine?n?)\b[^.\n!?]*$`)
 
 	// signInSubjectRe is the gate for reading a new mail's body right away, and for links.
@@ -92,31 +98,66 @@ var (
 	signInLinkTextRe = regexp.MustCompile(`(?i)magic link|(?:sign|log)[- ]?in link|link (?:below )?to (?:sign|log) in|anmelde-?link|login-?link|(?:sign|log) in (?:by|using|with) (?:clicking|the|this)|(?:link|button|schaltfläche)[^.\n]{0,60}(?:anmeld|einlogg|sign in|log in|verify|confirm|bestätig)|(?:confirm|verify) (?:your |the )?(?:sign[- ]?in|log[- ]?in|email)|(?:anmeldung|login|e-mail(?:-adresse)?)[^.\n]{0,40}bestätig`)
 )
 
+var signInSpaces = strings.NewReplacer("\u00a0", " ", "\u202f", " ", "\r", "",
+	"\u200b", "", "\u200c", "", "\u200d", "", "\u2060", "", "\ufeff", "", "\u00ad", "")
+
 // signInCode finds the one-time code in a mail's subject and text, "" when none is certain. A
 // number merely near the word "code" is not enough: footers carry postal codes and amounts.
+// It runs for every opened mail, so only the surroundings of possible codes are searched.
 func signInCode(subject, text string) string {
-	if len(text) > signInScanBytes {
-		text = strings.ToValidUTF8(text[:signInScanBytes], "")
+	hay := signInSpaces.Replace(truncateBytes(subject, 1024) + "\n" + truncateBytes(text, signInScanBytes))
+	var toks [][]int
+	for _, tok := range codeTokenRe.FindAllStringIndex(hay, 400) {
+		if strings.ContainsAny(hay[tok[0]:tok[1]], "0123456789") && codeStandsAlone(hay, tok) {
+			if toks = append(toks, tok); len(toks) == signInMaxTokens {
+				break
+			}
+		}
 	}
-	hay := subject + "\n" + strings.ReplaceAll(text, "\r", "")
-	phrases := codePhraseRe.FindAllStringIndex(hay, 50)
-	if signInTopicRe.MatchString(hay) && !promoRe.MatchString(hay) {
-		phrases = append(phrases, weakPhraseRe.FindAllStringIndex(hay, 50)...)
-	}
-	other := notSignInCodeRe.FindAllStringIndex(hay, 50)
-	phrases = slices.DeleteFunc(phrases, func(p []int) bool { // the "code:" of "voucher code:"
-		return slices.ContainsFunc(other, func(o []int) bool { return p[0] < o[1] && o[0] < p[1] })
-	})
-	if len(phrases) == 0 {
+	if len(toks) == 0 {
 		return ""
 	}
+	selling := promoRe.MatchString(hay)
+	topic := !selling && signInTopicRe.MatchString(hay)
+	booking := bookingRe.MatchString(hay)
 	best, bestRank := "", 4
-	for _, tok := range codeTokenRe.FindAllStringIndex(hay, 400) {
-		if rank := codeRank(hay, phrases, tok); rank < bestRank {
-			best, bestRank = cleanCode(hay[tok[0]:tok[1]]), rank
+	for _, tok := range toks {
+		// The phrase stands within 120 bytes before the code or 50 after it.
+		from, to := max(0, tok[0]-160), min(len(hay), tok[1]+90)
+		near, at := hay[from:to], []int{tok[0] - from, tok[1] - from}
+		phrases := codePhraseRe.FindAllStringIndex(near, -1)
+		if booking {
+			phrases = slices.DeleteFunc(phrases, func(p []int) bool {
+				w := strings.ToLower(near[p[0]:p[1]])
+				return strings.HasPrefix(w, "confirmation") || strings.HasPrefix(w, "bestätigung")
+			})
+		}
+		if topic {
+			phrases = append(phrases, weakPhraseRe.FindAllStringIndex(near, -1)...)
+		}
+		if !selling {
+			phrases = append(phrases, brandPhraseRe.FindAllStringIndex(near, -1)...)
+		}
+		if len(phrases) > 0 {
+			other := notSignInCodeRe.FindAllStringIndex(near, -1)
+			phrases = slices.DeleteFunc(phrases, func(p []int) bool { // the "code:" of "voucher code:"
+				return slices.ContainsFunc(other, func(o []int) bool { return p[0] < o[1] && o[0] < p[1] })
+			})
+		}
+		if rank := codeRank(near, phrases, at, topic); rank < bestRank {
+			if best, bestRank = cleanCode(near[at[0]:at[1]]), rank; rank == 1 {
+				break
+			}
 		}
 	}
 	return best
+}
+
+func truncateBytes(s string, n int) string {
+	if len(s) > n {
+		s = strings.ToValidUTF8(s[:n], "")
+	}
+	return s
 }
 
 // cleanCode is the code as it is typed: digits without grouping, mixed ones as written.
@@ -128,41 +169,41 @@ func cleanCode(raw string) string {
 	return raw
 }
 
-// codeRank says how clearly the mail states that tok is its code: 1 best, 4 not at all.
-func codeRank(hay string, phrases [][]int, tok []int) int {
-	raw := hay[tok[0]:tok[1]]
-	code := cleanCode(raw)
-	if !strings.ContainsAny(code, "0123456789") {
-		return 4 // a word in capitals
+// codeStandsAlone rejects parts of longer numbers, URLs, amounts and dates.
+func codeStandsAlone(hay string, tok []int) bool {
+	if before := hay[:tok[0]]; before != "" && !strings.ContainsRune(" \t\n:*\"'([>", rune(before[len(before)-1])) &&
+		!strings.HasSuffix(before, "„") && !strings.HasSuffix(before, "“") {
+		return false
 	}
-	if tok[0] > 0 && !strings.ContainsRune(" \t\n:*\"'([>", rune(hay[tok[0]-1])) && !strings.HasSuffix(hay[:tok[0]], "\u00a0") && !strings.HasSuffix(hay[:tok[0]], "„") && !strings.HasSuffix(hay[:tok[0]], "“") {
-		return 4 // part of a longer number, a URL, an amount, …
-	}
-	if codeUnitRe.MatchString(hay[tok[1]:min(len(hay), tok[1]+16)]) {
-		return 4
-	}
-	lineStart := strings.LastIndexByte(hay[:tok[0]], '\n') + 1
-	line, _, _ := strings.Cut(hay[lineStart:], "\n")
-	alone := strings.Trim(line, " \t*") == raw && !codeYearRe.MatchString(code)
+	return !codeUnitRe.MatchString(hay[tok[1]:min(len(hay), tok[1]+16)])
+}
+
+// codeRank says how clearly the text states that tok is its code: 1 best, 4 not at all.
+func codeRank(text string, phrases [][]int, tok []int, topic bool) int {
+	raw := text[tok[0]:tok[1]]
+	lineStart := strings.LastIndexByte(text[:tok[0]], '\n') + 1
+	line, _, _ := strings.Cut(text[lineStart:], "\n")
+	alone := strings.Trim(line, " \t*") == raw && !codeDateRe.MatchString(cleanCode(raw))
 	best := 4
 	for _, p := range phrases {
 		switch {
 		case p[1] <= tok[0] && tok[0]-p[1] <= 120:
-			gap := hay[p[1]:tok[0]]
-			sentence := hay[strings.LastIndexAny(hay[:p[0]], ".!?\n")+1 : p[0]]
+			gap := text[p[1]:tok[0]]
 			switch {
 			case codeOtherNumberRe.MatchString(gap):
 			case codeAfterRe.MatchString(gap):
-				best = min(best, 1)
-			case alone && !codeNeverRe.MatchString(sentence):
-				best = min(best, 3)
+				return 1
+			case alone && !codeNeverRe.MatchString(text[strings.LastIndexAny(text[:p[0]], ".!?\n")+1:p[0]]):
+				best = 3
 			}
-		case tok[1] <= p[0] && p[0]-tok[1] <= 50 && codeBeforeRe.MatchString(hay[tok[1]:p[0]]):
-			best = min(best, 1)
+		case tok[1] <= p[0] && p[0]-tok[1] <= 50 && codeBeforeRe.MatchString(text[tok[1]:p[0]]):
+			return 1
 		}
 	}
-	if best > 2 && codeVerbRe.MatchString(hay[max(lineStart, tok[0]-40):tok[0]]) {
-		best = 2
+	if topic {
+		if m := codeVerbRe.FindStringSubmatchIndex(text[lineStart:tok[0]]); m != nil && (m[2] >= 0 || codeVerbToRe.MatchString(text[tok[1]:])) {
+			return 2
+		}
 	}
 	return best
 }
@@ -195,10 +236,7 @@ func signInLink(msg *backend.MessageDetail, text string) (link, host string) {
 	if !signInSubjectRe.MatchString(msg.Subject) || signInNoticeRe.MatchString(msg.Subject) || !previewSenderAuthenticated(msg) {
 		return "", ""
 	}
-	if len(text) > signInScanBytes {
-		text = strings.ToValidUTF8(text[:signInScanBytes], "")
-	}
-	if !signInLinkTextRe.MatchString(msg.Subject + "\n" + text) {
+	if !signInLinkTextRe.MatchString(msg.Subject + "\n" + truncateBytes(text, signInScanBytes)) {
 		return "", ""
 	}
 	_, domain := extractPreviewSenderAddress(msg.From)
@@ -296,7 +334,10 @@ func readSignIn(ctx context.Context, bc *backend.Client, id string) signInFind {
 
 // offerSignIn shows the banner for a while (UI thread).
 func (a *App) offerSignIn(m backend.MessageHeader, find signInFind) {
-	sent, _ := parseEventTime(m.Date)
+	sent, err := parseEventTime(m.Date)
+	if now := clockNow(); err != nil || sent.After(now) {
+		sent = now // the sender's clock must not keep later codes away
+	}
 	if a.signIn != nil && a.signIn.Sent.After(sent) {
 		return
 	}

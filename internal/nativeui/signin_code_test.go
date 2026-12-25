@@ -44,6 +44,26 @@ func TestSignInCode(t *testing.T) {
 		{"spaced digits", "Verify", "Your verification code is\n4 8 2 9 1 3\n", "482913"},
 		{"do not share", "Verify", "Do not share this code: 482913", "482913"},
 
+		{"nbsp", "Verify", "Your verification code is\u00a0482913", "482913"},
+		{"zero width", "Verify", "Your verification code\n\n\u200b482913\u200b\n", "482913"},
+		{"expiry between", "Verify", "Your verification code (expires in 10 min):\n482913", "482913"},
+		{"which expires", "Verify", "Your one-time code, which expires in 10 minutes, is 482913", "482913"},
+		{"de gültig bis", "Anmeldung", "Ihr Einmalcode (gültig bis 14:30 Uhr) lautet: 482913", "482913"},
+		{"de kundenkonto", "Anmeldung", "Bestätigungscode für Ihr Kundenkonto: 482913", "482913"},
+		{"customer account", "Verify", "Your verification code to access your customer account is 482913", "482913"},
+		{"brand", "Your ChatGPT code is 482913", "", "482913"},
+		{"brand de", "Instagram", "Dein Instagram-Code lautet 482913", "482913"},
+		{"brackets", "[482913] Verification code", "", "482913"},
+		{"use to verify", "Example", "Use 482913 to verify your account.", "482913"},
+		{"mtan", "Freigabe", "Ihre mTAN: 482913", "482913"},
+
+		{"miles", "Login", "Your access code stays. Use 4829133 miles to book.", ""},
+		{"use a year", "Login", "Use 2026 as the year. Your access code stays.", ""},
+		{"date alone", "Zugang", "Ihr Zugangscode wurde geändert.\n\n26122025\n", ""},
+		{"zoom", "Meeting", "Join Zoom Meeting\nPasscode: 482913", ""},
+		{"exit code", "Login job failed", "Process ended, exit code: 1234", ""},
+		{"booking", "Your reservation", "Your confirmation code: HM4829X", ""},
+
 		{"zip en", "New sign-in to your account", "We never ask for your verification code.\nExample Inc., Mountain View, CA 94043", ""},
 		{"zip de", "Neue Anmeldung bei Musterbank", "Wir fragen nie nach Ihrem Sicherheitscode.\nMusterbank AG, 60311 Frankfurt", ""},
 		{"never, number alone", "New sign-in", "We never ask for your verification code.\n94043\n", ""},
@@ -204,5 +224,43 @@ func TestOlderSignInDoesNotReplaceANewerOne(t *testing.T) {
 	app.offerSignIn(mail("old", now.Add(-time.Minute)), signInFind{Code: "111111"})
 	if app.signIn.Code != "222222" || app.signIn.From != "a@example.org" {
 		t.Fatalf("offers %+v", app.signIn)
+	}
+}
+
+// A mail made to be slow must not hold up the reader. The limit is generous: CI runs with -race.
+func TestSignInCodeIsQuickOnHostileText(t *testing.T) {
+	for name, text := range map[string]string{
+		"never": strings.Repeat("nicht ", 10000) + strings.Repeat("code ", 40) + strings.Repeat("\n1234", 400),
+		"codes": strings.Repeat("your verification code 1234 ", 4000),
+		"bytes": strings.Repeat("\xff1234\xe2 code ", 5000),
+	} {
+		start := time.Now()
+		signInCode("Your code", text)
+		if d := time.Since(start); d > 3*time.Second {
+			t.Errorf("%s: %v", name, d)
+		} else {
+			t.Logf("%s: %v", name, d)
+		}
+	}
+}
+
+func TestAuthResultsQuotedTextCannotVouch(t *testing.T) {
+	for name, tc := range map[string]struct {
+		header string
+		want   bool
+	}{
+		"plain":            {`mx.example.net; dkim=pass (2048-bit key) header.d=bank.example; dmarc=pass (p=REJECT) header.from=bank.example`, true},
+		"quoted domain":    {`mx.example.net; dkim=pass header.d="bank.example"`, true},
+		"quoted local":     {`mx.example.net; spf=pass smtp.mailfrom="a b"@bank.example; dmarc=pass header.from=bank.example`, true},
+		"result in quotes": {`mx.example.net; spf=pass smtp.mailfrom="a; dmarc=pass header.from=bank.example x"@evil.example; dmarc=none header.from=bank.example`, false},
+		"escaped quote":    {`mx.example.net; spf=pass smtp.mailfrom="a\"; dmarc=pass header.from=bank.example x"@evil.example`, false},
+		"parens in quotes": {`mx.example.net; spf=pass smtp.mailfrom="a(b"@evil.example; dkim=none; x="c); dmarc=pass header.from=bank.example ("`, false},
+		"quote in comment": {`mx.google.com; spf=pass (google.com: domain of "a); dmarc=pass header.from=bank.example (" designates) smtp.mailfrom=x`, false},
+		"open quote":       {`mx.example.net; dmarc=pass header.from=bank.example; x="`, false},
+		"pass and fail":    {`mx.example.net; dkim=pass header.d=bank.example; dmarc=fail header.from=bank.example`, false},
+	} {
+		if got := authResultsVouchForDomain(tc.header, "bank.example"); got != tc.want {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
 	}
 }
