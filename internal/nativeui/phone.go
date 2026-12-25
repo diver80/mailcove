@@ -110,7 +110,10 @@ func (a *App) modalH(h float32) float32 {
 // modal shows a dialog centered over a dimmed backdrop. Every caller renders its own styled
 // Surface card (Radius 12 + Border), so we use DialogBase directly instead of ui.Modal's outer
 // 20pt padded Background slab + heavy shadow, avoiding a clunky double frame around dialogs.
+//
+// The dialog is tracked from the first call on (trackDialog), so call it whether it is open or not.
 func (a *App) modal(open *bool, fn func(), onClose ...func()) {
+	a.trackDialog(open)
 	if open == nil || !*open {
 		return
 	}

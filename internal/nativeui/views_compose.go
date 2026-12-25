@@ -61,6 +61,7 @@ func (a *App) RenderComposeWindow() {
 
 func (a *App) renderComposeModal() {
 	if a.detachedAuxWindows {
+		a.untrackDialog(&a.composeOpen)
 		return
 	}
 

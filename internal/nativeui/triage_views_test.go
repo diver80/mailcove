@@ -166,6 +166,7 @@ func TestTriageReviewFixes(t *testing.T) {
 	app.direct.ux.consentOpen = false
 
 	// 2. modalOpen covers triage review and everyday UX dialogs.
+	drawOnce(app, 1380, 1000)
 	if app.modalOpen() {
 		t.Fatal("expected modalOpen false initially")
 	}

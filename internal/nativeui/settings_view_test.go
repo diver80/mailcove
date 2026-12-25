@@ -19,6 +19,7 @@ func TestSettingsDialogSavesAIAndKeys(t *testing.T) {
 	st.box.cfg.Mailbox.TriageAccountIDs = []string{"acc1"}
 	st.box.mu.Unlock()
 
+	drawOnce(app, 1380, 1000)
 	app.OpenSettings()
 	if !app.modalOpen() || len(app.settings.providers) == 0 || len(app.settings.keys) == 0 {
 		t.Fatalf("dialog not filled: %+v", app.settings)

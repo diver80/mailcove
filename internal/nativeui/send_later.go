@@ -92,6 +92,7 @@ func (a *App) renderSendLaterButton() {
 
 // renderSendLaterModal picks a custom send time with the date and time inputs of the event form.
 func (a *App) renderSendLaterModal() {
+	a.trackDialog(&a.sendLater.open)
 	if !a.sendLater.open {
 		return
 	}

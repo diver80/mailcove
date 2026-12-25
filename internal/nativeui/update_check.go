@@ -279,6 +279,7 @@ func (a *App) renderUpdateBanner(phone bool) {
 // renderReleaseNotesDialog shows the release notes as markdown with the app's link policy
 // (safe web links through the app's opener, other schemes dropped).
 func (a *App) renderReleaseNotesDialog() {
+	a.trackDialog(&a.upd.notesOpen)
 	if a.upd.latest == nil {
 		a.upd.notesOpen = false
 		return
