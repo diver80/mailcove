@@ -724,7 +724,7 @@ func (a *App) ToggleWebPreview() {
 		}
 		p.activeURL, p.urlInput, p.matchedRule = "", "", "" // never the previous mail's page
 		if u, rule := PickPrimaryLink(a.selectedMsg, p.links, a.cfg.App.LinkPreview); u != "" {
-			a.checkedMailLink(u, func() { a.LoadPreviewURL(u, rule) })
+			a.checkedMailLink(u, func(link string) { a.LoadPreviewURL(link, rule) })
 		}
 	}
 }
@@ -906,7 +906,7 @@ func (a *App) renderWebPreviewPane() {
 				limit := min(len(p.links), 6)
 				for i := 0; i < limit; i++ {
 					lk := p.links[i]
-					active := lk.URL == p.activeURL
+					active := lk.URL == p.activeURL || cleanLink(lk.URL) == p.activeURL
 					bg := style.Palette.Surface
 					bd := style.Palette.Border
 					if active {
@@ -915,7 +915,7 @@ func (a *App) renderWebPreviewPane() {
 					}
 					ui.Button(lk.Label).Key(fmt.Sprintf("wp-lk-%d", i)).Style(style.Padding(2, 7), style.Radius(5), style.Background(bg), style.BorderWidth(1), style.BorderColor(bd)).OnClick(func() {
 						defer a.notifyUI()
-						a.checkedMailLink(lk.URL, func() { a.LoadPreviewURL(lk.URL, "") })
+						a.checkedMailLink(lk.URL, func(link string) { a.LoadPreviewURL(link, "") })
 					})
 				}
 			})
