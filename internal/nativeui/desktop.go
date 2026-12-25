@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/diver80/mailcove/internal/mailengine"
+	"github.com/diver80/mailcove/internal/safe"
 	"log"
 	"os"
 	"runtime"
@@ -328,6 +329,13 @@ func (s *desktopShell) ready(opts Options) {
 	// On Linux, avoid calling mygo.WebViewAvailable() eagerly at startup because it dlopens
 	// WebKitGTK 6.0 / JavaScriptCore (~75 shared libraries) before any WebView is opened. Hosts
 	// probe availability lazily on first use and fall back cleanly when webkitgtk-6.0 is absent.
+	if runtime.GOOS == "linux" || mygo.WebViewAvailable() {
+		readerHTMLHost := newMygoReaderHTMLHost(s.mainWin, s.app)
+		s.app.SetReaderHTMLHost(readerHTMLHost)
+		mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+			readerHTMLHost.Destroy()
+		})
+	}
 	if !isMobile && (runtime.GOOS == "linux" || mygo.WebViewAvailable()) {
 		previewHost := newMygoPreviewHost(s.mainWin, s.app)
 		s.app.SetWebPreviewHost(previewHost)
@@ -1460,6 +1468,224 @@ func (h *mygoComposeHost) Destroy() {
 	if wv != nil && !wv.IsDestroyed() {
 		wv.Destroy()
 	}
+}
+
+// mygoReaderHTMLHost embeds a strictly sandboxed native mygo.WebView for the opt-in
+// "HTML (Original)" reading view mode. It runs untrusted with an ephemeral session (where
+// supported), blocks all navigations/popups/downloads/permissions, mutes audio, and routes
+// clicked links through MailCove's safe link handler.
+type mygoReaderHTMLHost struct {
+	mu          sync.Mutex
+	win         *mygo.Window
+	app         *App
+	wv          *mygo.WebView
+	unavailable bool
+	measureGen  uint64 // the latest measurement; older ones stop
+}
+
+func newMygoReaderHTMLHost(win *mygo.Window, app *App) *mygoReaderHTMLHost {
+	return &mygoReaderHTMLHost{win: win, app: app}
+}
+
+func (h *mygoReaderHTMLHost) Available() bool {
+	if h == nil {
+		return false
+	}
+	h.mu.Lock()
+	unavailable, hasWV := h.unavailable, h.wv != nil && !h.wv.IsDestroyed()
+	h.mu.Unlock()
+	if unavailable {
+		return false
+	}
+	if hasWV {
+		return true
+	}
+	if !webViewAvailable() {
+		h.markUnavailable()
+		return false
+	}
+	return true
+}
+
+func (h *mygoReaderHTMLHost) markUnavailable() {
+	h.mu.Lock()
+	h.unavailable = true
+	h.mu.Unlock()
+}
+
+func (h *mygoReaderHTMLHost) ensure() (*mygo.WebView, error) {
+	h.mu.Lock()
+	if h.unavailable {
+		h.mu.Unlock()
+		return nil, fmt.Errorf("webview unavailable")
+	}
+	if h.wv != nil && !h.wv.IsDestroyed() {
+		wv := h.wv
+		h.mu.Unlock()
+		return wv, nil
+	}
+	win := h.win
+	h.mu.Unlock()
+
+	if win == nil || win.IsDestroyed() {
+		return nil, fmt.Errorf("main window unavailable")
+	}
+	if !webViewAvailable() {
+		h.markUnavailable()
+		return nil, fmt.Errorf("webview unavailable")
+	}
+
+	pageOpts := mygo.PageOptions{
+		Untrusted: true,
+		// The phone shows desktop-wide layouts: let a pinch magnify them.
+		PinchZoom: runtime.GOOS == "android" || runtime.GOOS == "ios",
+	}
+	// Android WebView supports only the default session; other platforms use a dedicated
+	// in-memory ephemeral session so HTML emails never touch cookies or disk storage.
+	if runtime.GOOS != "android" {
+		pageOpts.Session = mygo.NewEphemeralSession()
+	}
+	wv, err := win.NewWebView(mygo.WebViewOptions{
+		Page:            pageOpts,
+		BackgroundColor: "#ffffff",
+		// The view is as tall as its document (setReaderHTMLHeight), so the reading pane
+		// scrolls through it like through any other mail.
+		ScrollToContainer: true,
+	})
+	if err != nil {
+		h.markUnavailable()
+		return nil, err
+	}
+
+	p := wv.Page()
+	p.SetAudioMuted(true)
+	p.SetPermissionHandler(func(mygo.PermissionRequest) bool {
+		return false
+	})
+	p.OnWillDownload(func(e *mygo.DownloadEvent) {
+		e.PreventDefault()
+	})
+	p.OnWillNavigate(func(e *mygo.NavigateEvent) {
+		if e.URL == readerHTMLBaseURL || strings.HasPrefix(e.URL, readerHTMLBaseURL+"#") {
+			return // our own LoadHTML, or an anchor inside the mail
+		}
+		e.PreventDefault()
+		if e.UserInitiated { // never a page that navigates by itself
+			h.app.HandleReaderHTMLLink(e.URL)
+		}
+	})
+	p.SetWindowOpenHandler(func(req mygo.WindowOpenRequest) *mygo.WindowOptions {
+		if req.UserInitiated {
+			h.app.HandleReaderHTMLLink(req.URL)
+		}
+		return nil
+	})
+	p.OnDidFinishLoad(func() { h.measure(wv) })
+
+	h.mu.Lock()
+	if h.wv != nil && !h.wv.IsDestroyed() {
+		existing := h.wv
+		h.mu.Unlock()
+		wv.Destroy()
+		return existing, nil
+	}
+	h.wv = wv
+	h.mu.Unlock()
+	return wv, nil
+}
+
+func (h *mygoReaderHTMLHost) Widget() ui.NativeWebView {
+	if h == nil {
+		return nil
+	}
+	h.mu.Lock()
+	wv := h.wv
+	h.mu.Unlock()
+	if wv == nil || wv.IsDestroyed() {
+		return nil
+	}
+	return wv
+}
+
+func (h *mygoReaderHTMLHost) LoadHTML(htmlDoc string) error {
+	wv, err := h.ensure()
+	if err != nil {
+		return err
+	}
+	// Not about:blank: WebView2 caps documents without a served base URL at 2 MB.
+	wv.Page().LoadHTML(htmlDoc, readerHTMLBaseURL)
+	return nil
+}
+
+// Remeasure reads the document's height again after its width changed.
+func (h *mygoReaderHTMLHost) Remeasure() {
+	h.mu.Lock()
+	wv := h.wv
+	h.mu.Unlock()
+	if wv != nil && !wv.IsDestroyed() {
+		h.measure(wv)
+	}
+}
+
+// measure reports the document's height to the app, a few times as images and fonts settle.
+// The evaluated script is ours and runs beside the page, whose own scripts the CSP forbids.
+func (h *mygoReaderHTMLHost) measure(wv *mygo.WebView) {
+	h.mu.Lock()
+	h.measureGen++
+	gen := h.measureGen
+	h.mu.Unlock()
+	go func() {
+		defer safe.Recover("ui.readerHTML.measure")
+		for _, wait := range []time.Duration{50 * time.Millisecond, 300 * time.Millisecond, 1200 * time.Millisecond} {
+			time.Sleep(wait)
+			h.mu.Lock()
+			current := h.wv == wv && h.measureGen == gen
+			h.mu.Unlock()
+			if !current || wv.IsDestroyed() {
+				return
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			v, err := wv.Page().EvalContext(ctx, readerHTMLHeightScript)
+			cancel()
+			height, ok := v.(float64)
+			if err != nil || !ok {
+				continue
+			}
+			h.app.postUI(func() {
+				h.mu.Lock()
+				current := h.wv == wv
+				h.mu.Unlock()
+				if current {
+					h.app.setReaderHTMLHeight(float32(height))
+				}
+			})
+		}
+	}()
+}
+
+// Clear destroys the web view, so no (possibly decrypted) mail stays in it; the next LoadHTML
+// makes a new one.
+func (h *mygoReaderHTMLHost) Clear() {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	wv := h.wv
+	h.wv = nil
+	h.mu.Unlock()
+	if wv != nil && !wv.IsDestroyed() {
+		wv.Destroy()
+	}
+}
+
+func (h *mygoReaderHTMLHost) Destroy() {
+	if h == nil {
+		return
+	}
+	h.Clear()
+	h.mu.Lock()
+	h.win = nil
+	h.mu.Unlock()
 }
 
 // mygoCameraQRHost wraps mygo/plugins/camera (v0.11.1+) for live in-app QR scanning on Android/iOS.

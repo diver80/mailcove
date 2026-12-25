@@ -89,6 +89,7 @@ func (a *App) notifyUI() {
 		a.sigs.batchDirty = true
 		return
 	}
+	a.reconcileReaderHTML()
 	a.syncSignals()
 	if a.sigs.rev != nil {
 		if len(a.sigs.escapeBlurred) > 0 {
