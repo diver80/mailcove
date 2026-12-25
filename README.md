@@ -23,6 +23,7 @@
   <a href="docs/ARCHITECTURE.md">📐 Architecture</a> ·
   <a href="docs/SETUP.md">🧩 Setup: Mail, Google &amp; Outlook</a> ·
   <a href="docs/HISTORY.md">🗺️ Milestones</a> ·
+  <a href="docs/ROADMAP.md">🧭 Roadmap</a> ·
   <a href="LICENSE">⚖️ MIT License</a>
 </p>
 
