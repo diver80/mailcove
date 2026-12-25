@@ -25,6 +25,9 @@
 - **Letters like ø, ł, đ, ß and æ** ([#17](https://github.com/diver80/mailcove/issues/17)): "Lodz" finds "Łódź", "Strasse" finds "Straße", and Vietnamese works without its marks. The search index is rebuilt once at the first start; 50,000 mails take a phone about 20 seconds.
 - **Faster lists and searches:** folders and searches load a page without counting all matches first.
 
+### Sending
+- **Undo send survives everything** ([#15](https://github.com/diver80/mailcove/issues/15)): a mail sent with the undo countdown waits in the Outbox from the first second, so a crash or Android closing the app cannot lose it. Quitting while a countdown runs asks whether to send now, later or not to quit, and stops the countdown meanwhile. A mail the server rejects comes back into the editor.
+
 ## 0.11.0 (2026-12-25)
 
 ### Reading
