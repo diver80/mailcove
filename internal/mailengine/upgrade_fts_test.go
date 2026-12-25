@@ -119,7 +119,7 @@ func growPreFTSRowIDDB(t *testing.T, path string, extra int) {
 	}
 }
 
-// snapshotMidMigration starts the same work migrateFTSRowID does (clear the index, re-insert
+// snapshotMidMigration starts the same work migrateFTS does (clear the index, re-insert
 // rows by rowid) and copies the database files while that transaction is still open, which is
 // what a killed process leaves behind (uncommitted pages may already sit in the WAL).
 func snapshotMidMigration(t *testing.T, src, dst string, rowsDone int) {

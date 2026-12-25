@@ -365,7 +365,7 @@ func TestMigrateFTSRowIDInBatches(t *testing.T) {
 		if _, err := st.db.Exec(`DELETE FROM messages_fts`); err != nil {
 			t.Fatal(err)
 		}
-		if err := st.migrateFTSRowID(); err != nil {
+		if err := st.migrateFTS(); err != nil {
 			t.Fatal(err)
 		}
 		var bad int

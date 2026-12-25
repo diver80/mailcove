@@ -21,7 +21,7 @@ func (a *App) actionWaitingCount() int {
 // focusCount returns the exact number of items in Focus (Unread & ★): unread mails from the
 // last 14 days plus starred mails, excluding any read & unflagged mail temporarily kept open.
 func (a *App) focusCount() int {
-	if a.navID == "focus" {
+	if a.focusListed() {
 		active := 0
 		for _, m := range a.messages {
 			if m.Unread || m.Flagged {
@@ -36,10 +36,15 @@ func (a *App) focusCount() int {
 	return a.focusTotal
 }
 
+// focusListed reports whether the list shows Focus, not a search started there.
+func (a *App) focusListed() bool {
+	return a.navID == "focus" && !a.listSearched
+}
+
 // unreadCount returns the unread count for Focus (last 14 days, excluding Trash/Junk and
 // Quiet Inbox accounts), used for Dock/Tray unread indicators.
 func (a *App) unreadCount() int {
-	if a.navID == "focus" {
+	if a.focusListed() {
 		n := 0
 		for _, m := range a.messages {
 			if m.Unread && !a.isQuietAccount(m.AccountID) {

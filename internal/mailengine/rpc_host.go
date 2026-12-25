@@ -348,6 +348,7 @@ func (e *Engine) rpcHostTriageCollect(ctx context.Context, params any) (json.Raw
 				FolderID:  inbox.ID,
 				Unread:    &unreadTrue,
 				Limit:     rem,
+				NoTotal:   true,
 			}); err == nil {
 				for _, m := range unreadList {
 					appendMsg(m)
@@ -366,6 +367,7 @@ func (e *Engine) rpcHostTriageCollect(ctx context.Context, params any) (json.Raw
 				Unread:    &unreadFalse,
 				Days:      p.Days,
 				Limit:     readLim,
+				NoTotal:   true,
 			}); err == nil {
 				for _, m := range readList {
 					appendMsg(m)

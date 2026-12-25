@@ -31,6 +31,7 @@ func (s *Store) listMessagesForAgents(ctx context.Context, q MessageQuery) ([]St
 	const batch = 100
 	want := q.Offset + q.Limit + 1
 	page := q
+	page.NoTotal = true
 	page.Offset, page.Limit = 0, min(batch, want)
 	var seen []StoredMessage
 	for len(seen) < want {

@@ -265,6 +265,7 @@ func (e *Engine) rpcMessagesList(ctx context.Context, params any) (json.RawMessa
 		ByIDs           bool     `json:"byIds"`
 		IDs             []string `json:"ids"`
 		OrFlagged       bool     `json:"orFlagged"`
+		NoTotal         bool     `json:"noTotal"`
 		// ForAgents: the list goes to an AI or MCP client, which must not learn sign-in codes.
 		ForAgents bool `json:"forAgents"`
 	}
@@ -294,6 +295,7 @@ func (e *Engine) rpcMessagesList(ctx context.Context, params any) (json.RawMessa
 		ByIDs:           p.ByIDs,
 		IDs:             p.IDs,
 		OrFlagged:       p.OrFlagged,
+		NoTotal:         p.NoTotal && !p.ForAgents,
 		Limit:           limit,
 		Offset:          offset,
 		HeadersOnly:     true,

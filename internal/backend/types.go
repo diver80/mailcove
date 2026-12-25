@@ -276,6 +276,8 @@ type MessagesFilter struct {
 	OrFlagged bool
 	Limit     int
 	Cursor    string
+	// NoTotal saves the engine counting all matches: Total then only says whether there is more.
+	NoTotal bool
 }
 
 type MessagesPage struct {

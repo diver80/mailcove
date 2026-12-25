@@ -249,6 +249,9 @@ func (c *Client) Messages(ctx context.Context, f MessagesFilter) (MessagesPage, 
 	if f.Limit > 0 {
 		params["limit"] = f.Limit
 	}
+	if f.NoTotal {
+		params["noTotal"] = true
+	}
 	if c.forAgents {
 		params["forAgents"] = true // the engine knows the bodies
 	}

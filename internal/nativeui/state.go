@@ -461,6 +461,7 @@ type App struct {
 	nextCursor          string
 	loadingMore         bool
 	listKey             string
+	listSearched        bool // the list shows a search's results
 	focusUnread         int
 	focusTotal          int
 	selectedID          string
