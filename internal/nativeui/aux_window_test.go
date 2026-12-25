@@ -95,8 +95,6 @@ func TestDetachedAfterFirstFrameKeepsShortcuts(t *testing.T) {
 	app.SetAuxWindowHook(func() {})
 	app.OpenComposeNew()
 	app.eventOpen = true
-	app.notifyUI()
-	loop.drain()
 	tt.Frame()
 	if app.modalOpen() {
 		t.Fatal("a detached window counts as a dialog of the main window")
