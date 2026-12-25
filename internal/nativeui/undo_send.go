@@ -120,7 +120,7 @@ func (a *App) pendingSendQueued(ps *pendingComposeSend, res backend.ComposeResul
 	case ps.sendNow:
 		ps.sendNow = false
 		a.commitPendingSend(context.Background(), ps.Nonce)
-	case a.sendsHeld:
+	case a.sendsHeld && !a.sendQuitWait:
 		a.setSendsHeld(true) // it came after the others were stopped
 	}
 }

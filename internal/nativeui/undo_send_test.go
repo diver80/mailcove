@@ -318,3 +318,26 @@ func TestQuitAgainWhileSendingForTheQuit(t *testing.T) {
 		t.Fatalf("quits %d, ask %v", *quits, app.sendQuitAsk)
 	}
 }
+
+// A mail sent while the app only waits to quit keeps its countdown; the quit follows it.
+func TestSendDuringTheQuitIsNotHeld(t *testing.T) {
+	app, _, run, quits := quitApp(t)
+	run("not queued", func() bool { return app.pendingSends[0].OutboxID != "" })
+	app.AskBeforeQuit()
+	clickQuitQuestion(t, app, "Jetzt senden & beenden")
+	held := app.sendsHoldSeq
+	late := &pendingComposeSend{Nonce: "late"}
+	app.pendingSends = append(app.pendingSends, late)
+	app.pendingSendQueued(late, backend.ComposeResult{OutboxID: "ob-2", ScheduledAt: time.Now().Add(time.Minute).Unix()})
+	if app.sendsHoldSeq != held {
+		t.Fatal("the late mail must not be stopped")
+	}
+	sendResult(app, backend.OutboxResult{ID: "ob-1", Status: "sent"})
+	if *quits != 0 {
+		t.Fatal("quit without the late mail")
+	}
+	sendResult(app, backend.OutboxResult{ID: "ob-2", Status: "sent"})
+	if *quits != 1 {
+		t.Fatalf("quits %d", *quits)
+	}
+}
