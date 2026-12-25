@@ -15,10 +15,6 @@ import (
 )
 
 func (a *App) renderOutboxModal() {
-	if !a.outboxOpen {
-		return
-	}
-
 	a.modal(&a.outboxOpen, func() {
 		ui.Column().Style(style.Width(a.modalW(620)), style.MaxHeight(a.modalH(520)), style.Padding(18), style.Radius(12), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(10)).Children(func() {
 			a.modalHeader("ob-x", iconSend, a.tr("Postausgang", "Outbox"), "", nil, func() {

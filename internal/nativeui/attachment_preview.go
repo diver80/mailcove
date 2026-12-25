@@ -253,6 +253,7 @@ func (a *App) OpenAttachmentPreview(ctx context.Context, msgID, partName, filena
 
 func (a *App) renderAttachmentPreviewModal() {
 	p := &a.attPreview
+	a.trackDialog(&p.open)
 	if !p.open {
 		if p.imgSrc != nil || p.parsedEML != nil || p.textContent != "" {
 			p.resetMedia()
