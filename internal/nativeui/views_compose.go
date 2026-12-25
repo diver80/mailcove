@@ -169,6 +169,9 @@ func (a *App) renderComposeContent(inWindow bool) {
 				})
 			})
 		}
+		if inWindow {
+			a.renderComposeWhen()
+		}
 
 		leftForm := func() {
 			// Sender account / alias identity selector when multiple identities exist

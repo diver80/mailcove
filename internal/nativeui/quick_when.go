@@ -49,7 +49,11 @@ func (a *App) whenProblem() string {
 }
 
 func (a *App) confirmWhen() {
-	if !a.when.open || a.whenProblem() != "" {
+	if !a.when.open {
+		return
+	}
+	if a.whenProblem() != "" { // the time may have passed while the dialog was open
+		a.notifyUI()
 		return
 	}
 	w := a.when
@@ -67,54 +71,75 @@ func (a *App) confirmWhen() {
 
 // renderWhenModal is that dialog: a field for the time as text, and date and time inputs that show
 // what was understood.
+//
+// With Compose in a window of its own the time to send is asked there (renderComposeWhen).
 func (a *App) renderWhenModal() {
+	snooze := a.when.ids != nil
+	if a.when.open && a.detachedAuxWindows && !snooze {
+		a.untrackDialog(&a.when.open)
+		return
+	}
 	a.trackDialog(&a.when.open)
 	if !a.when.open {
 		return
 	}
-	snooze := a.when.ids != nil
 	if !snooze && !a.composeOpen {
 		a.when.open = false
 		return
 	}
-	a.modal(&a.when.open, func() {
-		ui.Column().Style(s.Width(a.modalW(380)), s.Padding(16), s.Radius(12), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(12)).Children(func() {
-			title, ok := a.tr("Später senden", "Send later"), a.tr("Planen", "Schedule")
-			hint := a.tr("Die Mail wartet bis dahin im Postausgang; dort lässt sie sich sofort senden oder zurück in die Entwürfe legen.",
-				"The email waits in the Outbox until then; there it can be sent at once or moved back to Drafts.")
-			if snooze {
-				title, ok = a.tr("Zurückstellen", "Snooze"), a.tr("Zurückstellen", "Snooze")
-				hint = a.tr("Bis dahin ist die Mail aus dem Fokus, dann erscheint sie wieder.", "Until then the email is out of Focus, then it comes back.")
+	a.modal(&a.when.open, func() { a.renderWhenCard(snooze, a.modalW(380)) })
+}
+
+// renderComposeWhen asks for the time to send inside the compose window: above the fields, as the
+// editor may be a web view, which no dialog can cover.
+func (a *App) renderComposeWhen() {
+	if a.when.open && a.when.ids == nil {
+		a.renderWhenCard(false, 0)
+	}
+}
+
+// renderWhenCard is the content of the dialog, as wide as there is room when w is 0.
+func (a *App) renderWhenCard(snooze bool, w float32) {
+	width := s.Width(s.Fill)
+	if w > 0 {
+		width = s.Width(w)
+	}
+	ui.Column().Key("sl-card").Style(width, s.Padding(16), s.Radius(12), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(12)).Children(func() {
+		title, ok := a.tr("Später senden", "Send later"), a.tr("Planen", "Schedule")
+		hint := a.tr("Die Mail wartet bis dahin im Postausgang; dort lässt sie sich sofort senden oder zurück in die Entwürfe legen.",
+			"The email waits in the Outbox until then; there it can be sent at once or moved back to Drafts.")
+		if snooze {
+			title, ok = a.tr("Zurückstellen", "Snooze"), a.tr("Zurückstellen", "Snooze")
+			hint = a.tr("Bis dahin ist die Mail aus dem Fokus, dann erscheint sie wieder.", "Until then the email is out of Focus, then it comes back.")
+		}
+		ui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Bold))
+		label := a.tr("Wann? z. B. „fr 15 Uhr“", "When? e.g. “fri 3pm”")
+		a.textInput(&a.when.text, func(v string) {
+			if at, ok := whenparse.ParseWhen(v, clockNow()); ok && !at.Equal(a.when.at) {
+				a.when.at = at
+				a.notifyUI()
 			}
-			ui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Bold))
-			label := a.tr("Wann? z. B. „fr 15 Uhr“", "When? e.g. “fri 3pm”")
-			a.textInput(&a.when.text, func(v string) {
-				if at, ok := whenparse.ParseWhen(v, clockNow()); ok && !at.Equal(a.when.at) {
-					a.when.at = at
-					a.notifyUI()
+		}).Placeholder(label).OnSubmit(a.confirmWhen).Label(label).Key("sl-text").Style(append(phoneTapHeight(), s.Width(s.Fill))...)
+		picked := func(time.Time) { a.when.text = "" } // the inputs count now
+		ui.Row().Key("sl-when").Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			a.dateInput(&a.when.at, picked).Key("sl-date").Label(a.tr("Datum", "Date")).Style(s.Grow(1), s.MinWidth(0))
+			a.timeInput(&a.when.at, picked).Key("sl-time").Label(a.tr("Uhrzeit", "Time")).Style(s.NoShrink(true))
+		})
+		ui.DynamicOn(a.strSig(&a.when.text).Get, func(string) {
+			problem := a.whenProblem()
+			ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+				if problem != "" {
+					ui.Text(problem).Style(s.FontSize(12), s.TextColor(s.Palette.Danger)).Role(ui.RoleAlert)
+				} else {
+					ui.Text(a.formatSendAt(a.when.at)).Style(s.FontSize(12), s.FontWeight(s.Bold))
 				}
-			}).Placeholder(label).OnSubmit(a.confirmWhen).Label(label).Key("sl-text").Style(append(phoneTapHeight(), s.Width(s.Fill))...)
-			picked := func(time.Time) { a.when.text = "" } // the inputs count now
-			ui.Row().Key("sl-when").Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-				a.dateInput(&a.when.at, picked).Key("sl-date").Label(a.tr("Datum", "Date")).Style(s.Grow(1), s.MinWidth(0))
-				a.timeInput(&a.when.at, picked).Key("sl-time").Label(a.tr("Uhrzeit", "Time")).Style(s.NoShrink(true))
-			})
-			ui.DynamicOn(a.strSig(&a.when.text).Get, func(string) {
-				problem := a.whenProblem()
-				ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-					if problem != "" {
-						ui.Text(problem).Style(s.FontSize(12), s.TextColor(s.Palette.Danger)).Role(ui.RoleAlert)
-					} else {
-						ui.Text(a.formatSendAt(a.when.at)).Style(s.FontSize(12), s.FontWeight(s.Bold))
-					}
-					ui.Text(hint).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
-					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Justify(s.End)).Children(func() {
-						ui.Button(a.tr("Abbrechen", "Cancel")).Key("sl-cancel").OnClick(func() {
-							a.when = whenUI{}
-							a.notifyUI()
-						})
-						ui.PrimaryButton(ok).Key("sl-ok").Disabled(problem != "").OnClick(a.confirmWhen)
+				ui.Text(hint).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Justify(s.End)).Children(func() {
+					ui.Button(a.tr("Abbrechen", "Cancel")).Key("sl-cancel").OnClick(func() {
+						a.when = whenUI{}
+						a.notifyUI()
 					})
+					ui.PrimaryButton(ok).Key("sl-ok").Disabled(problem != "").OnClick(a.confirmWhen)
 				})
 			})
 		})
@@ -126,10 +151,13 @@ func (a *App) quickEvent(title string) (whenparse.Event, bool) {
 	if a.eventEditingID != "" {
 		return whenparse.Event{}, false
 	}
-	return whenparse.ParseEvent(title, clockNow())
+	day, _ := parseEventInput(a.eventStart)
+	return whenparse.ParseEvent(title, clockNow(), day)
 }
 
-// applyQuickEvent moves what the title says about day, time and repetition into the form
+// applyQuickEvent moves the parts the title names: a repetition alone keeps day and time.
+//
+// It moves what the title says about day, time and repetition into the form
 // (UI thread).
 func (a *App) applyQuickEvent() {
 	ev, ok := a.quickEvent(a.eventTitle)
@@ -137,8 +165,10 @@ func (a *App) applyQuickEvent() {
 		return
 	}
 	a.eventTitle = ev.Title
-	a.eventStart, a.eventEnd = ev.Start.Format(eventInputLayout), ev.End.Format(eventInputLayout)
-	a.eventAllDay = ev.AllDay
+	if ev.HasDay || ev.HasTime {
+		a.eventStart, a.eventEnd = ev.Start.Format(eventInputLayout), ev.End.Format(eventInputLayout)
+		a.eventAllDay = !ev.HasTime
+	}
 	if ev.Repeat != whenparse.Once {
 		a.eventRecurrence = int(ev.Repeat) // the form's choices have the same order
 	}
@@ -147,16 +177,18 @@ func (a *App) applyQuickEvent() {
 
 // quickEventLabel is "Fr 18.09. 15:00–16:00 · wöchentlich".
 func (a *App) quickEventLabel(ev whenparse.Event) string {
-	out := a.formatSendAt(ev.Start)
-	if ev.AllDay {
-		out = strings.TrimSuffix(out, ev.Start.Format(" 15:04")) + " · " + a.tr("ganztägig", "all day")
-	} else {
-		out += "–" + ev.End.Format("15:04")
+	var parts []string
+	when := a.formatSendAt(ev.Start)
+	switch {
+	case ev.HasTime:
+		parts = append(parts, when+"–"+ev.End.Format("15:04"))
+	case ev.HasDay:
+		parts = append(parts, strings.TrimSuffix(when, ev.Start.Format(" 15:04")), a.tr("ganztägig", "all day"))
 	}
 	if ev.Repeat != whenparse.Once {
-		out += " · " + []string{"", a.tr("täglich", "daily"), a.tr("wöchentlich", "weekly"), a.tr("monatlich", "monthly"), a.tr("jährlich", "yearly")}[ev.Repeat]
+		parts = append(parts, []string{"", a.tr("täglich", "daily"), a.tr("wöchentlich", "weekly"), a.tr("monatlich", "monthly"), a.tr("jährlich", "yearly")}[ev.Repeat])
 	}
-	return out
+	return strings.Join(parts, " · ")
 }
 
 // renderEventTitleField is the title of the event form. For a new event it offers the day and time

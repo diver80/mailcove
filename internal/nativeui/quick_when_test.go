@@ -50,11 +50,17 @@ func TestSnoozeUntilATypedTime(t *testing.T) {
 		}
 		assertNoClipping(t, tt, w, "snooze dialog")
 		shot(t, tt, "when-"+map[bool]string{true: "phone", false: "desktop"}[w < 500])
-		app.when.text = "übermorgen 15 Uhr"
-		app.strSig(&app.when.text).Set(app.when.text)
+		app.when.text = ""
+		app.NotifyUI()
+		tt.Frame()
+		r, _ = tt.Find("Wann? z. B. „fr 15 Uhr“")
+		tt.ClickAt(pt(r.X+r.W/2, r.Y+r.H/2))
+		tt.Type("übermorgen 15 Uhr")
+		tt.Frame()
 		now := time.Now()
-		want := time.Date(now.Year(), now.Month(), now.Day()+2, 15, 0, 0, 0, time.Local)
-		app.when.at = want // as the field's change does
+		if want := time.Date(now.Year(), now.Month(), now.Day()+2, 15, 0, 0, 0, time.Local); !app.when.at.Equal(want) {
+			t.Fatalf("%v: %v, want %v", w, app.when.at, want)
+		}
 		app.confirmWhen()
 		if app.when.open || !after {
 			t.Fatal("the dialog must close and tell its caller")
@@ -136,5 +142,59 @@ func TestEventTimeFromTheTitle(t *testing.T) {
 	app.applyQuickEvent()
 	if app.eventTitle != "Treffen morgen" {
 		t.Fatal("changed an existing event")
+	}
+}
+
+// The form was opened on a day in the calendar: the title changes only what it names.
+func TestEventTitleKeepsTheDayOfTheForm(t *testing.T) {
+	app, _, _ := keymapApp(t)
+	day := time.Now().AddDate(0, 0, 40)
+	app.OpenNewEventOnDateHour(day, 14)
+	app.eventTitle = "Meeting 15 Uhr"
+	app.applyQuickEvent()
+	if want := day.Format("2006-01-02") + "T15:00"; app.eventStart != want || app.eventTitle != "Meeting" {
+		t.Fatalf("%q at %s, want %s", app.eventTitle, app.eventStart, want)
+	}
+	app.eventTitle = "Zahnarzt jährlich"
+	app.applyQuickEvent()
+	if want := day.Format("2006-01-02") + "T15:00"; app.eventStart != want || app.eventAllDay || app.eventRecurrence != 4 {
+		t.Fatalf("a repetition alone must keep day and time: %s, all day %v, rec %d", app.eventStart, app.eventAllDay, app.eventRecurrence)
+	}
+}
+
+func TestSendLaterIsAskedInTheComposeWindow(t *testing.T) {
+	app, _, _ := keymapApp(t)
+	app.detachedAuxWindows = true
+	app.composeOpen = true
+	app.when = whenUI{open: true, at: time.Now().Add(24 * time.Hour)}
+	main := ui.NewTester(func() { app.renderWhenModal() }, 1380, 800)
+	main.Frame()
+	if main.HasText("Später senden") {
+		t.Fatal("asked in the main window")
+	}
+	win := ui.NewTester(func() { app.renderComposeContent(true) }, 760, 700)
+	win.Frame()
+	if !win.HasText("Planen") {
+		t.Fatalf("not asked in the compose window: %v", win.Texts())
+	}
+	shot(t, win, "compose-when")
+	app.closeCompose()
+	if app.when.open {
+		t.Fatal("the question outlived the mail")
+	}
+}
+
+// Every menu that snoozes offers a time of one's own.
+func TestSnoozeMenusOfferAnotherTime(t *testing.T) {
+	app, _, _ := keymapApp(t)
+	tt := ui.NewTester(func() { app.renderSnoozeMenuForIDs([]string{"m1"}, false, nil) }, 400, 500)
+	tt.Frame()
+	r, ok := tt.Find("Anderer Zeitpunkt…")
+	if !ok {
+		t.Fatalf("%v", tt.Texts())
+	}
+	tt.ClickAt(pt(r.X+r.W/2, r.Y+r.H/2))
+	if !app.when.open || len(app.when.ids) != 1 {
+		t.Fatalf("%+v", app.when)
 	}
 }

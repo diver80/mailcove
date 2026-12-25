@@ -33,12 +33,20 @@ func sendLaterValid(at, now time.Time) bool {
 	return at.After(now.Add(time.Minute))
 }
 
-// formatSendAt shows a send time: "Mo 23.11. 08:00" / "Mon 11/23 08:00".
+// formatSendAt shows a send time: "Mo 23.11. 08:00" / "Mon 11/23 08:00", with the year when it is
+// another one.
 func (a *App) formatSendAt(t time.Time) string {
+	year := t.Year() != clockNow().Year()
 	if a.uiLang() == "en" {
+		if year {
+			return t.Format("Mon 01/02/2006 15:04")
+		}
 		return t.Format("Mon 01/02 15:04")
 	}
 	days := [...]string{"So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"}
+	if year {
+		return days[t.Weekday()] + " " + t.Format("02.01.2006 15:04")
+	}
 	return days[t.Weekday()] + " " + t.Format("02.01. 15:04")
 }
 

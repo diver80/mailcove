@@ -206,6 +206,9 @@ func (a *App) closeCompose() {
 	a.stopComposeAutoSaveTicker()
 	a.composeSessionSeq++
 	a.composeOpen, a.composeCloseAsk, a.composeBaseline = false, false, ""
+	if a.when.ids == nil {
+		a.when = whenUI{} // the time to send this mail
+	}
 	a.composeSnapCache = composeSnapshotCache{}
 	a.disarmComposeSend()
 	a.forgetDraftQuitQuestion()
