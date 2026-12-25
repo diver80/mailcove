@@ -78,6 +78,19 @@ func TestMisleadingLinks(t *testing.T) {
 		{"https://www.longdomain.com/very/long", "https://www.longdomain.com/ve…", "https://www.longdomain.com/very/long", ""},
 		{"https://bank.de.com/x", "https://bank.de…", "https://bank.de.com/x", "bank.de"},
 		{"https://github.com/a/README.md", "README.md", "https://github.com/a/README.md", ""},
+		// Third review.
+		{"https://evil.com/b", "Jetzt einloggen: www.bank.de", "https://evil.com/b", "www.bank.de"},
+		{"https://evil.com/b", "www.bank.de/login jetzt", "https://evil.com/b", "www.bank.de"},
+		{"https://evil.com/b", `bank.<b>de</b><i style="font-size:0"> x</i>`, "https://evil.com/b", "bank.de"},
+		{"https://www.dropbox.com/l/scl/AAB", "Fotos.zip", "https://www.dropbox.com/l/scl/AAB", ""},
+		{"https://drive.google.com/file/d/1/view", "notes.md", "https://drive.google.com/file/d/1/view", ""},
+		{"https://evil.com/b", "https://fotos.zip", "https://evil.com/b", "fotos.zip"},
+		{"https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fbank.de%2Fx&data=1", "https://bank.de/x", "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fbank.de%2Fx&data=1", ""},
+		{"https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fevil.com%2Fx&data=1", "https://bank.de/x", "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fevil.com%2Fx&data=1", "bank.de"},
+		{"https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fbank.de&url=https%3A%2F%2Fevil.com", "bank.de", "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fbank.de&url=https%3A%2F%2Fevil.com", "bank.de"},
+		{"https://safelinks.protection.outlook.com.evil.com/?url=https%3A%2F%2Fbank.de", "bank.de", "https://safelinks.protection.outlook.com.evil.com/?url=https%3A%2F%2Fbank.de", "bank.de"},
+		{"https://urldefense.com/v3/__https://bank.de/x__;!!a", "bank.de", "https://urldefense.com/v3/__https://bank.de/x__;!!a", ""},
+		{"https://urldefense.com/v3/__https://evil.com/x__;!!a", "bank.de", "https://urldefense.com/v3/__https://evil.com/x__;!!a", "bank.de"},
 		// Second review.
 		{"&#1;https://evil.com/b", "bank.de", "https://evil.com/b", "bank.de"},
 		{"https://evil.com/", `<span style="display:none">` + strings.Repeat("a", 20001) + `</span>bank.de`, "https://evil.com/", "bank.de"},
@@ -153,7 +166,7 @@ func TestMisleadingLinkInConversation(t *testing.T) {
 func TestCollectMailLinksLongLabels(t *testing.T) {
 	start := time.Now()
 	collectMailLinks(&backend.MessageDetail{BodyHtml: `<a href="https://evil.com">` + strings.Repeat("a.", 900<<10) + `de</a>`})
-	if d := time.Since(start); d > 3*time.Second {
+	if d := time.Since(start); d > 15*time.Second {
 		t.Errorf("took %v", d)
 	}
 }

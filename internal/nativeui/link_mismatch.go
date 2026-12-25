@@ -52,19 +52,25 @@ type mailLinks struct {
 
 var (
 	schemeRe      = regexp.MustCompile(`(?i)^https?:[/\\]+`)
-	labelURLRe    = regexp.MustCompile(`(?i)https?://[^\s<>"'()\[\]]+`)
+	labelURLRe    = regexp.MustCompile(`(?i)(?:https?://|\bwww\.)[^\s<>"'()\[\]]+`)
+	labelWWWRe    = regexp.MustCompile(`(?i)www\.`)
 	labelGapRe    = regexp.MustCompile(`://\s+`)
 	labelDomainRe = regexp.MustCompile(`^(?:[\pL\d](?:[\pL\d-]*[\pL\d])?\.)+[\pL\d-]{2,}$`)
 	plainHostRe   = regexp.MustCompile(`^[a-z0-9_.-]+$`)
 	// labelFileRe are the usual files whose ending is a top-level domain, too.
-	labelFileRe = regexp.MustCompile(`(?i)\.(?:md|sh|zip|mov)$`)
-	// labelCodeRe are source files with such an ending. Code hosts link their names to
-	// discussions; elsewhere "allegro.pl" is a site.
+	labelFileRe = regexp.MustCompile(`(?i)\.(?:md|sh)$`)
+	// labelArchiveRe are names that are files, not sites, unless written as an address.
+	labelArchiveRe = regexp.MustCompile(`(?i)^[^./:]+\.(?:zip|mov)$`)
+	// labelCodeRe are source files with such an ending. Code and file hosts link their names to
+	// discussions and share links; elsewhere "allegro.pl" is a site.
 	labelCodeRe = regexp.MustCompile(`(?i)\.(?:md|sh|zip|mov|py|rs|pl|pm|cc|ps|so|ml|mk|mm|java|swift|app|do|in|ac|am|bz|gz|vi|st|sc|la|lib|properties)$`)
 	hostNames   = idna.New(idna.MapForLookup(), idna.StrictDomainName(false), idna.CheckHyphens(false), idna.CheckJoiners(true), idna.Transitional(false))
 )
 
-var codeHosts = map[string]bool{"github.com": true, "gitlab.com": true, "bitbucket.org": true, "atlassian.net": true, "codeberg.org": true}
+var fileHosts = map[string]bool{
+	"github.com": true, "gitlab.com": true, "bitbucket.org": true, "atlassian.net": true, "codeberg.org": true,
+	"dropbox.com": true, "google.com": true, "sharepoint.com": true, "onedrive.live.com": true, "1drv.ms": true, "box.com": true,
+}
 
 const maxHostLen = 253
 
@@ -276,7 +282,14 @@ func fullDomain(host string) bool {
 // cut says that the text breaks off in it ("https://www.exam…").
 func labelHost(label string) (host string, cut bool) {
 	label = cleanLabel(label)
-	if m := labelURLRe.FindString(label); m != "" {
+	m := ""
+	if strings.Contains(label, ":/") || strings.Contains(label, ".") && labelWWWRe.MatchString(label) {
+		m = labelURLRe.FindString(label)
+	}
+	if m != "" {
+		if schemeRe.FindString(m) == "" {
+			m = "https://" + m
+		}
 		user, _, _, ok := splitWebURL(m)
 		if !ok {
 			return "", false
@@ -303,8 +316,36 @@ func labelHost(label string) (host string, cut bool) {
 	return domainOf(label), false
 }
 
+// rewrittenTarget returns the address behind a link that a company's mail filter has rewritten
+// (Microsoft Safe Links, Proofpoint), "" for other links. These filters rewrite every link of a
+// mail and lead to the address they name.
+func rewrittenTarget(host, rest string) (realHost, realRest string) {
+	target := ""
+	switch {
+	case strings.HasSuffix(host, ".safelinks.protection.outlook.com"):
+		_, query := urlPath(rest)
+		for _, part := range strings.Split(query, "&") {
+			if k, v, _ := strings.Cut(part, "="); strings.EqualFold(lenientUnescape(k), "url") {
+				if target != "" {
+					return "", "" // which one counts?
+				}
+				target = lenientUnescape(v)
+			}
+		}
+	case host == "urldefense.com":
+		if t, ok := strings.CutPrefix(rest, "/v3/__"); ok {
+			target, _, _ = strings.Cut(t, "__;")
+		}
+	}
+	_, realHost, realRest, _ = splitWebURL(target)
+	return realHost, realRest
+}
+
 // labelMisleads returns the host that label names when it is another site than host.
 func labelMisleads(label, host, rest string) string {
+	if real, realRest := rewrittenTarget(host, rest); real != "" {
+		host, rest = real, realRest
+	}
 	shown, cut := labelHost(label)
 	if shown == "" || siteOf(shown) == siteOf(host) {
 		return ""
@@ -313,7 +354,10 @@ func labelMisleads(label, host, rest string) string {
 		return "" // the text breaks off within the link's own host
 	}
 	name := strings.ToLower(cleanLabel(label))
-	if labelCodeRe.MatchString(name) && codeHosts[siteOf(host)] {
+	if labelArchiveRe.MatchString(name) {
+		return ""
+	}
+	if labelCodeRe.MatchString(name) && (fileHosts[siteOf(host)] || fileHosts[host]) {
 		return ""
 	}
 	if labelFileRe.MatchString(name) {
@@ -382,8 +426,8 @@ func collectMailLinks(msg *backend.MessageDetail) *mailLinks {
 }
 
 // linkMisleads tries every text a reader may take for the link's: all of it, only what is not
-// hidden (the views differ in what they hide), each piece alone, the first pieces with all that
-// follows them, and what stands for its pictures.
+// hidden (the views differ in what they hide), each piece alone, the text from and up to each of
+// the first pieces, and what stands for its pictures.
 func linkMisleads(n *xhtml.Node, host, rest string) string {
 	const maxStarts, maxStartLen = 12, 1000
 	var all, visible strings.Builder
@@ -426,6 +470,7 @@ func linkMisleads(n *xhtml.Node, host, rest string) string {
 	if len(text) <= maxStartLen && len(starts) > 1 {
 		for _, i := range starts[1:] {
 			try(text[i:])
+			try(text[:i])
 		}
 	}
 	return shown
