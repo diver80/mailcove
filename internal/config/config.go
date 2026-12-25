@@ -97,12 +97,14 @@ type AppConfig struct {
 	// ComposeFormatBar shows the compose format bar without clicking Aa (nil: hidden).
 	ComposeFormatBar *bool `json:"composeFormatBar,omitempty"`
 	// Persisted desktop panel/window layout preferences.
-	HideSidebar   *bool   `json:"hideSidebar,omitempty"`
-	ShowCopilot   *bool   `json:"showCopilot,omitempty"`
-	NotifyEnabled *bool   `json:"notifyEnabled,omitempty"`
-	SidebarSplit  float32 `json:"sidebarSplit,omitempty"`
-	MailSplit     float32 `json:"mailSplit,omitempty"`
-	CopilotSplit  float32 `json:"copilotSplit,omitempty"`
+	HideSidebar   *bool `json:"hideSidebar,omitempty"`
+	ShowCopilot   *bool `json:"showCopilot,omitempty"`
+	NotifyEnabled *bool `json:"notifyEnabled,omitempty"`
+	// QuietHours are times without new-mail notifications.
+	QuietHours   QuietHours `json:"quietHours,omitzero"`
+	SidebarSplit float32    `json:"sidebarSplit,omitempty"`
+	MailSplit    float32    `json:"mailSplit,omitempty"`
+	CopilotSplit float32    `json:"copilotSplit,omitempty"`
 	// ComposeMarkdownSplit is the Markdown text's share (percent) above the kept quote.
 	ComposeMarkdownSplit float32 `json:"composeMarkdownSplit,omitempty"`
 	// TextScale adjusts the UI zoom factor (default 1.0, range 0.85..1.35).
@@ -649,6 +651,7 @@ func Normalize(cfg Config) Config {
 		sort.Strings(out)
 		cfg.App.AllowedImageSenders = out
 	}
+	cfg.App.QuietHours = normalizeQuietHours(cfg.App.QuietHours)
 	if cfg.App.TextScale != 0 {
 		cfg.App.TextScale = cfg.App.EffectiveTextScale()
 	}

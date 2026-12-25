@@ -3,7 +3,6 @@ package nativeui
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"sync"
 	"time"
 
@@ -109,49 +108,40 @@ func (a *App) handleNewMail(ctx context.Context, payload json.RawMessage) {
 
 // notifyNewMail raises desktop alerts for unseen mails (UI thread).
 func (a *App) notifyNewMail(msgs []backend.MessageHeader) {
-	var fresh []backend.MessageHeader
+	var fresh, incoming []backend.MessageHeader
 	for _, m := range msgs {
 		if m.ID != "" && !a.seenMails[m.ID] {
 			a.seenMails[m.ID] = true
 			if a.isQuietAccount(m.AccountID) {
 				continue
 			}
-			fresh = append(fresh, m)
+			incoming = append(incoming, m)
+			if !a.holdQuietMail(m) {
+				fresh = append(fresh, m)
+			}
 		}
 	}
-	single := a.notifyEnabled && len(fresh) == 1
 	looks := 0
-	for _, m := range fresh {
+	for _, m := range incoming {
 		if looks == signInMaxLooks || !signin.SubjectRe.MatchString(m.Subject) {
 			continue
 		}
 		looks++
-		if single {
+		if a.notifyEnabled && len(fresh) == 1 && fresh[0].ID == m.ID {
 			// One alert, once it is known whether a click can copy a code.
 			a.lookForSignIn(m, func(f signInFind) {
 				if a.notifyEnabled { // may have been switched off meanwhile
 					a.pushMailAlert(m, f.Code != "")
 				}
 			})
-			return
+			fresh = nil
+			continue
 		}
 		a.lookForSignIn(m, nil)
 	}
-	if !a.notifyEnabled || len(fresh) == 0 {
-		return
+	if a.notifyEnabled {
+		a.announceMails(fresh)
 	}
-	if len(fresh) == 1 {
-		a.pushMailAlert(fresh[0], false)
-		return
-	}
-	a.pushAlert(AlertItem{
-		ID:        fmt.Sprintf("%s%d", alertMailBatchPrefix, clockNow().UnixNano()),
-		Kind:      "mail",
-		Title:     a.trf("%d neue E-Mails", "%d new emails", len(fresh)),
-		Subtitle:  shortSender(fresh[0].From),
-		Body:      fresh[0].Subject,
-		CreatedAt: clockNow(),
-	})
 }
 
 // pushMailAlert announces one new mail (UI thread).

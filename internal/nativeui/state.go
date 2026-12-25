@@ -585,6 +585,7 @@ type App struct {
 
 	// Notifications & SSE deduplication (UI thread)
 	seenMails      map[string]bool
+	heldMails      []backend.MessageHeader // arrived in quiet hours, see releaseHeldMails
 	notifiedEvents map[string]bool
 	recentAlerts   []AlertItem
 	readerSignIn   readerSignIn

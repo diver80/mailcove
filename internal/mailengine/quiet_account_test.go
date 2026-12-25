@@ -71,7 +71,7 @@ func TestTakeNewInboxMailSkipsQuietAccountAndAdvancesWatermark(t *testing.T) {
 		t.Fatalf("MarkInboxSeen: %v", err)
 	}
 
-	// Simulate a burst of 60 unread mails in the Quiet account (more than maxNewInboxMail)
+	// Simulate a burst of 60 unread mails in the Quiet account (more than MaxNewInboxMail)
 	// plus 1 unread mail in the normal account.
 	for uid := uint32(2); uid <= 61; uid++ {
 		if err := eng.store.UpsertMessage(ctx, StoredMessage{
