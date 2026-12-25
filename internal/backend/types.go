@@ -433,6 +433,17 @@ type OutboxResult struct {
 	SentCopyFailed bool   `json:"sentCopyFailed,omitempty"`
 }
 
+// BackupFilter is a filter rule in a backup file.
+type BackupFilter struct {
+	ID         string                   `json:"id"`
+	AccountID  string                   `json:"accountId"`
+	Name       string                   `json:"name"`
+	Enabled    bool                     `json:"enabled"`
+	MatchAll   bool                     `json:"matchAll"`
+	Conditions []triage.NativeCondition `json:"conditions"`
+	Actions    []FilterActionSpec       `json:"actions"`
+}
+
 // OutboxEntry describes a queued or failed outgoing email in the local offline outbox.
 type OutboxEntry struct {
 	ID             string   `json:"id"`
