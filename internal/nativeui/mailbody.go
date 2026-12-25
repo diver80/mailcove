@@ -1229,7 +1229,7 @@ func (a *App) openSafeMailLink(rawURL string) bool {
 		return true
 	}
 	if isSafeWebURL(u) {
-		a.emitUpdate(func() { a.checkedMailLink(u, func() { a.openInBrowser(u) }) })
+		a.emitUpdate(func() { a.checkedMailLink(u, a.openInBrowser) })
 		return true
 	}
 	return false
@@ -1285,18 +1285,18 @@ func (a *App) buildMarkdownLinkMenu(m *ui.Menu, rawURL string) {
 	}
 	if isSafeWebURL(u) {
 		m.Item(a.tr("Link-Adresse kopieren", "Copy Link Address")).OnClick(func() {
-			clipboardWriteTextFn(u)
+			clipboardWriteTextFn(a.mailLinkTarget(a.selectedMsg, u))
 			a.toast(a.tr("Link in Zwischenablage kopiert", "Link copied to clipboard"), "success")
 			a.notifyUI()
 		})
 		m.Item(a.tr("Im Browser öffnen", "Open in Browser")).OnClick(func() {
-			a.checkedMailLink(u, func() { a.openInBrowser(u) })
+			a.checkedMailLink(u, a.openInBrowser)
 		})
 		if !a.isPhone() && a.preview.host != nil {
 			m.Item(a.tr("In Web-Vorschau öffnen", "Open in Web Preview")).OnClick(func() {
-				a.checkedMailLink(u, func() {
+				a.checkedMailLink(u, func(link string) {
 					a.preview.open = true
-					a.LoadPreviewURL(u, "")
+					a.LoadPreviewURL(link, "")
 				})
 				a.notifyUI()
 			})

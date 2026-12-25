@@ -55,6 +55,14 @@ func TestReviewWebPreviewSpoofedFromDoesNotAutoLoad(t *testing.T) {
 	if !app.preview.open || len(host.loaded) == 0 {
 		t.Fatalf("authenticated sender must auto-load: %+v", app.preview)
 	}
+
+	// Loaded without a click, the address has no tracking parameters either.
+	tracked := genuine
+	tracked.ID, tracked.BodyHtml = "m-tracked", `<a href="https://acme.atlassian.net/browse/OPS-2?focus=1&amp;utm_source=mail">OPS-2</a>`
+	app.syncPreviewForMessage(&tracked)
+	if want := "https://acme.atlassian.net/browse/OPS-2?focus=1"; app.preview.activeURL != want {
+		t.Fatalf("auto-loaded %s, want %s", app.preview.activeURL, want)
+	}
 }
 
 func TestReviewAuthResultsVouchForDomain(t *testing.T) {
