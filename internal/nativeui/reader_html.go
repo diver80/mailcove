@@ -243,14 +243,16 @@ var (
 func sanitizeReaderCSS(css string) string {
 	css = strings.NewReplacer("<!--", "", "-->", "").Replace(css)
 	css = readerCSSComment.ReplaceAllString(css, "")
-	// Escapes could spell any of the below; "</" would end the style element.
-	if strings.Contains(css, `\`) || strings.Contains(css, "</") {
-		return ""
-	}
 	css = readerCSSImport.ReplaceAllString(css, "")
 	css = readerCSSFontFace.ReplaceAllString(css, "")
 	css = readerCSSURL.ReplaceAllString(css, "none")
-	return readerCSSPosition.ReplaceAllString(css, "position:static")
+	css = readerCSSPosition.ReplaceAllString(css, "position:static")
+	// Checked last, as a removal can join what was around it: "<" could end the style element,
+	// an escape could spell anything taken out above.
+	if strings.ContainsAny(css, `<\`) || readerCSSImport.MatchString(css) || readerCSSFontFace.MatchString(css) || readerCSSURL.MatchString(css) {
+		return ""
+	}
+	return css
 }
 
 // readerDocumentStyle collects a mail's style sheets and the style of its <body>, whose content

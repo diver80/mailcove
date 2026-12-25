@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	xhtml "golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 
 	"github.com/diver80/mailcove/internal/backend"
 	"github.com/diver80/mailcove/internal/mailengine"
@@ -614,5 +616,44 @@ func TestForwardKeepsOtherInlineImageTypes(t *testing.T) {
 	out := SanitizeEmailHTML(`<img src="cid:a">`, map[string]mailengine.InlineImage{"a": {ContentType: "image/x-ms-bmp", Data: []byte("BM")}}, true)
 	if !strings.Contains(out, "data:image/x-ms-bmp;base64,") {
 		t.Fatalf("inline image lost: %s", out)
+	}
+}
+
+// Taking something out of a style sheet can join what was around it into "</style>".
+func TestReaderHTMLStyleCannotBreakOut(t *testing.T) {
+	const evil = `<meta http-equiv=refresh content='0;url=https://evil.example/'><link rel=preconnect href=https://evil.example>`
+	for _, css := range []string{
+		"<@import a;/style>" + evil,
+		"<@font-face{}/style>" + evil,
+		"</**//style>" + evil,
+		"<<!--/style>" + evil,
+		`@im@import x;port "https://evil.example/a.css";`,
+		"a{b:u/**/rl(https://evil.example/x)}",
+	} {
+		doc := BuildReaderHTML("<style>"+css+"</style><p>Hi</p>", nil, nil)
+		if strings.Contains(doc, "evil.example") {
+			t.Errorf("%q leaked:\n%s", css, doc)
+		}
+		root, err := xhtml.Parse(strings.NewReader(doc))
+		if err != nil {
+			t.Fatal(err)
+		}
+		styles := 0
+		var walk func(*xhtml.Node)
+		walk = func(n *xhtml.Node) {
+			switch {
+			case n.DataAtom == atom.Style:
+				styles++
+			case n.DataAtom == atom.Link, n.DataAtom == atom.Meta && strings.EqualFold(attrVal(n, "http-equiv"), "refresh"):
+				t.Errorf("%q injected <%s>", css, n.Data)
+			}
+			for c := n.FirstChild; c != nil; c = c.NextSibling {
+				walk(c)
+			}
+		}
+		walk(root)
+		if styles != 2 {
+			t.Errorf("%q: %d style elements, want 2", css, styles)
+		}
 	}
 }

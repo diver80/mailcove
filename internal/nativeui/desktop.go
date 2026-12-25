@@ -1570,7 +1570,9 @@ func (h *mygoReaderHTMLHost) ensure() (*mygo.WebView, error) {
 			return // our own LoadHTML, or an anchor inside the mail
 		}
 		e.PreventDefault()
-		h.app.HandleReaderHTMLLink(e.URL)
+		if e.UserInitiated { // never a page that navigates by itself
+			h.app.HandleReaderHTMLLink(e.URL)
+		}
 	})
 	p.SetWindowOpenHandler(func(req mygo.WindowOpenRequest) *mygo.WindowOptions {
 		if req.UserInitiated {
