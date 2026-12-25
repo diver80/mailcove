@@ -235,7 +235,18 @@ func (a *App) refreshBackground(ctx context.Context, snap refreshSnapshot) {
 		}
 		return
 	})
-	load(1, func(c context.Context) (err error) { res.folders, err = bc.Folders(c, snap.account); return })
+	load(1, func(c context.Context) (err error) {
+		res.folders, err = bc.Folders(c, snap.account)
+		folders, ferr := res.folders, err
+		// Right away as well: on the phone the folders are most of the home screen.
+		a.emitUpdate(func() {
+			if ferr == nil && folders != nil && a.selectedAccount == snap.account {
+				a.folders = folders
+			}
+			a.foldersLoaded = true // failed too: the warning tells, placeholders would not
+		})
+		return
+	})
 	load(2, func(c context.Context) (err error) { res.calendars, err = bc.Calendars(c); return })
 	load(3, func(c context.Context) error {
 		start := snap.calStart.Format(time.RFC3339)

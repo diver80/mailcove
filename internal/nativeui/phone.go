@@ -450,7 +450,7 @@ func (a *App) renderPhoneMailboxes() {
 				a.renderStartupLoading()
 				return
 			}
-			ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.renderDirectOnboarding() })
+			ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() { a.renderDirectOnboarding() })
 			return
 		}
 		a.renderAccountBanners(true)
@@ -475,7 +475,7 @@ func (a *App) renderPhoneMailboxes() {
 				}
 			})
 		}
-		box := ui.ScrollView().Key("ph-boxes").TrackScroll(ensureScroll(&a.widgets.phoneBoxesScroll)).Style(s.Width(s.Fill), s.Height(s.Fill))
+		box := ui.ScrollView().Key("ph-boxes").TrackScroll(ensureScroll(&a.widgets.phoneBoxesScroll)).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
 		box.PullToRefresh(a.watchedBoolSig(&a.phone.refresh.Refreshing, true), func() {
 			a.phoneSync()
 		})
@@ -539,11 +539,11 @@ func (a *App) renderPhoneMailboxes() {
 								})
 							})
 						} else {
-							b := ui.ButtonBase().Key("ph-nf-add-"+gCopy.AccountID).Style(s.Width(s.Fill), s.Padding(8, 16)).Label(a.tr("Neuer Ordner", "New Folder"))
+							b := ui.ButtonBase().Key("ph-nf-add-"+gCopy.AccountID).Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(6, 16)).Label(a.tr("Neuer Ordner", "New Folder"))
 							b.Children(func() {
-								ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-									ui.Icon(iconFolderPlus).Style(s.Width(16), s.Height(16), s.TextColor(s.Palette.TextMuted))
-									ui.Text(a.tr("Neuer Ordner…", "New Folder…")).Style(s.FontSize(13.5), s.TextColor(s.Palette.TextMuted))
+								ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Align(s.Center)).Children(func() {
+									ui.Icon(iconFolderPlus).Style(s.Width(20), s.Height(20), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+									ui.Text(a.tr("Neuer Ordner…", "New Folder…")).Style(s.FontSize(14), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 								})
 							})
 							b.OnClick(func() {
@@ -631,6 +631,9 @@ func (a *App) renderPhoneMailboxes() {
 						}
 					})
 				}
+				if len(groups) == 0 && !a.foldersLoaded {
+					a.renderPhoneFolderPlaceholders()
+				}
 				if a.aiActionsVisible() {
 					mobile.Section(a.tr("KI", "AI"), func() {
 						a.phoneToolRow("ph-ai-chat", iconSparkles, s.Palette.Accent, a.tr("KI-Assistent", "AI Assistant"), func() {
@@ -648,11 +651,11 @@ func (a *App) renderPhoneMailboxes() {
 						if a.triageRev.running {
 							runLbl = a.tr("KI-Triage läuft…", "AI triage running…")
 						}
-						bRun := ui.ButtonBase().Key("ph-tool-scan").Style(s.Width(s.Fill), s.Padding(10, 16), s.MinHeight(44)).Label(runLbl)
+						bRun := ui.ButtonBase().Key("ph-tool-scan").Style(s.Width(s.Fill), s.MinHeight(48), s.Padding(8, 16)).Label(runLbl)
 						bRun.Children(func() {
-							ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
-								ui.Icon(iconRefresh).Style(s.Width(18), s.Height(18), s.TextColor(s.Palette.Accent))
-								ui.Text(runLbl).Style(s.FontSize(14.5))
+							ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Align(s.Center)).Children(func() {
+								ui.Icon(iconRefresh).Style(s.Width(20), s.Height(20), s.TextColor(s.Palette.Accent), s.NoShrink(true))
+								ui.Text(runLbl).Style(s.FontSize(15.5), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 							})
 						})
 						bRun.OnClick(func() {
@@ -664,11 +667,11 @@ func (a *App) renderPhoneMailboxes() {
 							}
 						})
 					}
-					bRev := ui.ButtonBase().Key("ph-tool-triage-rev").Style(s.Width(s.Fill), s.Padding(10, 16)).Label(a.tr("KI-Triage: Vorschläge", "AI triage: suggestions"))
+					bRev := ui.ButtonBase().Key("ph-tool-triage-rev").Style(s.Width(s.Fill), s.MinHeight(48), s.Padding(8, 16)).Label(a.tr("KI-Triage: Vorschläge", "AI triage: suggestions"))
 					bRev.Children(func() {
-						ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
-							ui.Icon(iconSparkles).Style(s.Width(18), s.Height(18), s.TextColor(s.Palette.Accent))
-							ui.Text(a.tr("KI-Triage: Vorschläge…", "AI triage: suggestions…")).Style(s.FontSize(14.5))
+						ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Align(s.Center)).Children(func() {
+							ui.Icon(iconSparkles).Style(s.Width(20), s.Height(20), s.TextColor(s.Palette.Accent), s.NoShrink(true))
+							ui.Text(a.tr("KI-Triage: Vorschläge…", "AI triage: suggestions…")).Style(s.FontSize(15.5), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 						})
 					})
 					bRev.OnClick(func() {
@@ -677,11 +680,11 @@ func (a *App) renderPhoneMailboxes() {
 							a.notifyUI()
 						}
 					})
-					bArch := ui.ButtonBase().Key("ph-tool-arch").Style(s.Width(s.Fill), s.Padding(10, 16)).Label(a.tr("Archiv & Aufräumen", "Archive & cleanup"))
+					bArch := ui.ButtonBase().Key("ph-tool-arch").Style(s.Width(s.Fill), s.MinHeight(48), s.Padding(8, 16)).Label(a.tr("Archiv & Aufräumen", "Archive & cleanup"))
 					bArch.Children(func() {
-						ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
-							ui.Icon(iconArchive).Style(s.Width(18), s.Height(18), s.TextColor(s.Palette.TextMuted))
-							ui.Text(a.tr("Archiv & Aufräumen…", "Archive & cleanup…")).Style(s.FontSize(14.5))
+						ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Align(s.Center)).Children(func() {
+							ui.Icon(iconArchive).Style(s.Width(20), s.Height(20), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+							ui.Text(a.tr("Archiv & Aufräumen…", "Archive & cleanup…")).Style(s.FontSize(15.5), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 						})
 					})
 					bArch.OnClick(func() {
@@ -690,11 +693,11 @@ func (a *App) renderPhoneMailboxes() {
 							a.notifyUI()
 						}
 					})
-					bRules := ui.ButtonBase().Key("ph-tool-rules").Style(s.Width(s.Fill), s.Padding(10, 16)).Label(a.tr("Filterregeln", "Filter rules"))
+					bRules := ui.ButtonBase().Key("ph-tool-rules").Style(s.Width(s.Fill), s.MinHeight(48), s.Padding(8, 16)).Label(a.tr("Filterregeln", "Filter rules"))
 					bRules.Children(func() {
-						ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
-							ui.Icon(iconFilter).Style(s.Width(18), s.Height(18), s.TextColor(s.Palette.TextMuted))
-							ui.Text(a.tr("Filterregeln verwalten…", "Manage filter rules…")).Style(s.FontSize(14.5))
+						ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Align(s.Center)).Children(func() {
+							ui.Icon(iconFilter).Style(s.Width(20), s.Height(20), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+							ui.Text(a.tr("Filterregeln verwalten…", "Manage filter rules…")).Style(s.FontSize(15.5), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 						})
 					})
 					bRules.OnClick(func() {
@@ -720,11 +723,12 @@ func (a *App) renderPhoneMailboxes() {
 
 // phoneToolRow is a row of the mailboxes screen that runs an action.
 func (a *App) phoneToolRow(key string, icon *ui.SVG, iconClr s.Color, label string, run func()) {
-	b := ui.ButtonBase().Key(key).Style(s.Width(s.Fill), s.Padding(10, 16)).Label(label)
+	// Laid out as phoneBoxRow; a ButtonBase centers what does not fill it.
+	b := ui.ButtonBase().Key(key).Style(s.Width(s.Fill), s.MinHeight(48), s.Padding(8, 16)).Label(label)
 	b.Children(func() {
-		ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
-			ui.Icon(icon).Style(s.Width(18), s.Height(18), s.TextColor(iconClr))
-			ui.Text(label).Style(s.FontSize(14.5))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Align(s.Center)).Children(func() {
+			ui.Icon(icon).Style(s.Width(20), s.Height(20), s.TextColor(iconClr), s.NoShrink(true))
+			ui.Text(label).Style(s.FontSize(15.5), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 		})
 	})
 	b.OnClick(func() {
@@ -781,6 +785,25 @@ func (a *App) renderPhoneFolderSheets() {
 				ok.OnClick(submitRename)
 			})
 		})
+	})
+}
+
+// renderPhoneFolderPlaceholders keeps the place of the accounts' folders until they are loaded, so
+// that what follows does not jump down as they arrive: a name and rows as high as phoneFolderRow's.
+func (a *App) renderPhoneFolderPlaceholders() {
+	bar := func(w, h float32) {
+		ui.Box().Style(s.Width(w), s.Height(h), s.Radius(h/2), s.Background(withAlpha(s.Palette.TextMuted, 0.16)))
+	}
+	ui.Column().Key("ph-folders-loading").Style(s.Width(s.Fill), s.Gap(2), s.Padding(8, 0, 2, 0)).Role(ui.RoleGroup).Label(a.tr("Ordner werden geladen…", "Loading folders…")).Children(func() {
+		for i := range max(len(a.accounts), 1) {
+			ui.Row().Key(fmt.Sprintf("ph-fl-acc-%d", i)).Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(8, 16), s.Align(s.Center)).Children(func() { bar(120, 11) })
+			for j, w := range []float32{96, 72, 110, 84} {
+				ui.Row().Key(fmt.Sprintf("ph-fl-%d-%d", i, j)).Style(s.Width(s.Fill), s.MinHeight(48), s.Padding(8, 16), s.Gap(14), s.Align(s.Center)).Children(func() {
+					bar(20, 20)
+					bar(w, 12)
+				})
+			}
+		}
 	})
 }
 
@@ -892,7 +915,11 @@ func (a *App) renderPhoneList() {
 			})
 			ui.Divider()
 		} else {
-			a.phoneBar(a.currentViewTitle(), true, func() {
+			title := a.currentViewTitle()
+			if a.navID == "focus" {
+				title = a.tr("Fokus", "Focus") // what is in it does not fit beside the buttons
+			}
+			a.phoneBar(title, true, func() {
 				if isMailNav(a.navID) {
 					if !a.readOnly && !a.searchActive() && a.engineReady && (a.navID == "focus" || strings.HasPrefix(a.navID, "folder:")) && a.currentViewUnreadCount() > 0 {
 						phoneIconButton(iconMailOpen, a.tr("Alle gelesen", "Mark all read"), s.Color{}).Key("ph-mark-all-read").OnClick(func() {
