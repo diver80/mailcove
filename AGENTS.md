@@ -4,10 +4,9 @@ Operating rules and hard invariants for coding agents working in this repository
 For subsystem architecture, see `docs/ARCHITECTURE.md`.
 
 ## 1. Language & Documentation Rules
-- **Code, comments, commit messages, PRs, `CHANGELOG.md`, `docs/*.md`, `AGENTS.md`:** English.
+- **Code, comments, commit messages, PRs, `README.md`, `CHANGELOG.md`, `docs/*.md`, `AGENTS.md`:** English.
 - **Bilingual (EN + DE):**
-  - `README.md` (GitHub landing page keeps both EN and DE sections/hints).
-  - `docs/index.html` (GitHub Pages site supports `?lang=en` and `?lang=de`).
+  - `docs/index.html` (GitHub Pages site supports `?lang=en` and `?lang=de`; the README links both instead of having a German section).
   - In-app UI strings: always bilingual via `a.tr(de, en)` / `a.trf(de, en, ...)`.
 - **Internal / local notes (e.g. `HANDOFF.md`, internal wiki pages):** match the user's language (usually German); keep `HANDOFF.md` local and untracked.
 - **User responses:** concise German by default unless the user writes in English.

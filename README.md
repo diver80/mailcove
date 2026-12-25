@@ -6,8 +6,13 @@
 
 <p align="center">
   <strong>Every inbox. One calm cove.</strong><br/>
-  Native email, calendar &amp; contacts for macOS, Linux, Windows &amp; Android — with local &amp; cloud AI, S/MIME &amp; OpenPGP, and zero Electron.<br/>
-  <sub><em>Alle Postfächer. Ein ruhiger Hafen — nativer E-Mail-, Kalender- &amp; Kontakt-Client mit lokaler &amp; Cloud-KI, S/MIME &amp; OpenPGP, ganz ohne Electron.</em></sub>
+  Native email, calendar &amp; contacts for macOS, Linux, Windows &amp; Android — with local &amp; cloud AI, S/MIME &amp; OpenPGP, and zero Electron.
+</p>
+
+<p align="center">
+  <a href="https://diver80.github.io/mailcove/?lang=en"><img src="https://img.shields.io/badge/Website-English-e68e0d?style=for-the-badge" alt="Website in English" height="34" /></a>
+  &nbsp;
+  <a href="https://diver80.github.io/mailcove/?lang=de"><img src="https://img.shields.io/badge/Webseite-Deutsch-e68e0d?style=for-the-badge" alt="Webseite auf Deutsch" height="34" /></a>
 </p>
 
 <p align="center">
@@ -18,8 +23,6 @@
 </p>
 
 <p align="center">
-  <a href="https://diver80.github.io/mailcove/?lang=en">🌐 Website (EN)</a> ·
-  <a href="https://diver80.github.io/mailcove/?lang=de">🌐 Webseite (DE)</a> ·
   <a href="https://diver80.github.io/mailcove/#tour">🎬 1-Min Tour</a> ·
   <a href="https://github.com/diver80/mailcove/releases/latest">⬇️ Latest Release</a> ·
   <a href="docs/ROADMAP.md">🧭 Roadmap</a> ·
@@ -36,7 +39,7 @@
 
 <table align="center">
   <tr>
-    <td align="center" width="230"><b>Zero Electron</b><br/><sub>Single compiled Go + mygo GPU binary</sub></td>
+    <td align="center" width="230"><b>AI Native</b><br/><sub>Local or cloud AI · Triage · MCP server</sub></td>
     <td align="center" width="230"><b>Zero Middleman</b><br/><sub>Direct IMAP/SMTP/DAV · Local SQLite</sub></td>
     <td align="center" width="230"><b>S/MIME + OpenPGP</b><br/><sub>Native crypto · Never sent to AI</sub></td>
     <td align="center" width="230"><b>4 Platforms</b><br/><sub>macOS · Linux · Windows · Android</sub></td>
@@ -44,7 +47,7 @@
 </table>
 
 <p align="center">
-  <sub>Daily-driven on macOS &amp; Android · Free &amp; MIT open source forever · Testers, feedback &amp; PRs warmly welcome! (<a href="#deutsch">Deutsche Übersicht ↓</a>)</sub>
+  <sub>Daily-driven on macOS &amp; Android · Free &amp; MIT open source forever · Testers, feedback &amp; PRs warmly welcome!</sub>
 </p>
 
 ---
@@ -93,7 +96,7 @@
     <img src="docs/video/poster.png" alt="Watch 1-Minute MailCove Feature Tour" width="760" />
   </a><br/>
   ▶ <a href="https://diver80.github.io/mailcove/?lang=en#tour"><b>Watch 1-min tour (EN)</b></a> ·
-  <a href="https://diver80.github.io/mailcove/?lang=de#tour"><b>Im Browser ansehen (DE)</b></a> ·
+  <a href="https://diver80.github.io/mailcove/?lang=de#tour"><b>Auf Deutsch ansehen</b></a> ·
   <a href="https://diver80.github.io/mailcove/video/mailcove-tour.mp4">Download MP4 (3.3 MB)</a>
 </p>
 
@@ -230,20 +233,6 @@ cd mailcove
 
 - **First account:** Open **Settings → Accounts → Email → Add New Email Account** and enter your address — MailCove auto-detects servers (built-in presets incl. **Proton Mail Bridge**, domain `autoconfig`, and Thunderbird ISPDB over HTTPS) and supports per-account SHA-256 TLS pinning for self-signed certs. Details: **[docs/SETUP.md](docs/SETUP.md)**.
 - **Zero telemetry:** Optional daily GitHub release check sends no IDs and never auto-installs (turn off in Settings or build with `UPDATE_CHECK=off ./build.sh`). **Settings → General → About MailCove → Report a problem …** generates a privacy-scrubbed diagnostics preview before you paste it into an issue.
-
----
-
-<a id="deutsch"></a>
-
-## Kurzüberblick (DE)
-
-**MailCove** ist ein schneller, nativer **E-Mail-, Kalender- &amp; Kontakt-Client** in Go + GPU-beschleunigtem [mygo](https://github.com/egoist/mygo) (ganz ohne Electron) für **macOS, Linux, Windows und Android** unter **MIT-Lizenz** — täglich auf macOS und Android im Einsatz.
-
-- **Ruhiges Postfach &amp; Triage:** Standard-Themes **Diver / Diver Light** (24 gesamt + Omarchy-Live-Sync), **Fokus (Ungelesen &amp; ★)**, **Snooze** mit Auto-Wiedervorlage, 0-Token-Ansicht **„Wartet auf Antwort“**, **Abos &amp; Newsletter aufräumen** inkl. geschützter 1-Klick-Abmeldung, **Schnellantwort** mit Undo-Send und **Später senden**. **Farben pro Konto** und **Leises Postfach** für Konten, die nicht benachrichtigen sollen.
-- **Geplante KI-Triage &amp; lokaler MCP-Server:** Lokale 0-Token-Filterregeln zuerst, bevorzugt **lokale KI** (MTPLX, Ollama, `llama.cpp`, `llamafile`) oder opt-in Cloud-KI (Claude, Gemini, OpenAI) und CLI-Sandbox. Verbindet Claude Code, Claude Desktop, Cursor &amp; Antigravity lokal per `mailcove --mcp` (1-Klick-Setup, standardmäßig Read-only) — **du bestimmst, welche Mailkonten Agenten sehen**, und die Aktivität zeigt, welche Mails sie lesen oder ändern.
-- **Sicherheit &amp; Verschlüsselung:** Vollständiges **S/MIME** &amp; **natives OpenPGP** (ohne externes `gpg`), **verschlüsselte/entschlüsselte Mails gehen niemals an KI oder MCP**, SHA-256-TLS-Pinning pro Konto (inkl. **Proton Mail Bridge**), Tracker-Zähler, blockierte Remote-Bilder, **optionale HTML-Ansicht** ohne Skripte und ohne direkten Netzzugriff, DAV-SSRF-Schutz, **LAN-QR-Code-Transfer** (AES-256-GCM) und rein lesender **Thunderbird-Import**.
-- **Kalender &amp; Kontakte:** 24h-Tag/Woche/Monat/Agenda im Cron-Stil, Live-Meeting-Pill mit Direktbeitritt, `.ics`-RSVP inkl. Frei/Belegt-Prüfung, Google &amp; CalDAV/CardDAV.
-- **Android via Obtainium:** Signierte APK an jedem Release (`https://github.com/diver80/mailcove` in Obtainium eintragen) + optionales [Omalauncher-Homescreen-Widget](docs/OMALAUNCHER.md).
 
 ---
 
