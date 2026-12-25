@@ -1,0 +1,2097 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+  <!-- Written by go run ./scripts/sitegen from docs/index.html: do not edit. -->
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title data-i18n="meta.title">MailCove: Open-Source-E-Mail-Client mit lokaler KI und Kalender</title>
+  <meta name="description" data-i18n-content="meta.desc" content="Kostenloser E-Mail-Client mit Kalender und Kontakten für macOS, Linux, Windows und Android. Lokale KI, S/MIME, OpenPGP, kein Zwischenserver." />
+  <link rel="canonical" href="https://diver80.github.io/mailcove/de/" />
+  <link rel="alternate" hreflang="en" href="https://diver80.github.io/mailcove/" />
+  <link rel="alternate" hreflang="de" href="https://diver80.github.io/mailcove/de/" />
+  <link rel="alternate" hreflang="x-default" href="https://diver80.github.io/mailcove/" />
+  <meta name="color-scheme" content="dark light" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="MailCove" />
+  <meta property="og:url" content="https://diver80.github.io/mailcove/de/" />
+  <meta property="og:locale" content="de_DE" />
+  <meta property="og:locale:alternate" content="en_US" />
+  <meta property="og:title" data-i18n-content="meta.title" content="MailCove: Open-Source-E-Mail-Client mit lokaler KI und Kalender" />
+  <meta property="og:description" data-i18n-content="meta.desc" content="Kostenloser E-Mail-Client mit Kalender und Kontakten für macOS, Linux, Windows und Android. Lokale KI, S/MIME, OpenPGP, kein Zwischenserver." />
+  <meta property="og:image" content="https://diver80.github.io/mailcove/screenshots/app-main.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "MailCove",
+    "description": "Kostenloser E-Mail-Client mit Kalender und Kontakten für macOS, Linux, Windows und Android. Lokale KI, S/MIME, OpenPGP, kein Zwischenserver.",
+    "url": "https://diver80.github.io/mailcove/",
+    "image": "https://diver80.github.io/mailcove/screenshots/app-main.png",
+    "applicationCategory": "CommunicationApplication",
+    "operatingSystem": "macOS, Linux, Windows, Android",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
+    "license": "https://opensource.org/license/mit",
+    "downloadUrl": "https://github.com/diver80/mailcove/releases/latest",
+    "sameAs": "https://github.com/diver80/mailcove"
+  }
+  </script>
+  <link rel="icon" type="image/svg+xml" href="../icon.svg" />
+  <style>
+    /* MailCove · Diver Dark (Dusk) & Diver Light (Day) */
+    :root {
+      --display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", system-ui, sans-serif;
+      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif;
+      --serif: ui-serif, "New York", "Iowan Old Style", Charter, Georgia, serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+      --bg: #0c0d11;
+      --bg-elev: #13151c;
+      --surface: #171922;
+      --surface-2: #1f222e;
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text: #f4f4f7;
+      --text-2: #c9ccd8;
+      --muted: #8e94a7;
+      --accent: #f09a1e;
+      --accent-hover: #ffae38;
+      --accent-ink: #12100c;
+      --accent-soft: rgba(240, 154, 30, 0.14);
+      --accent-ring: rgba(240, 154, 30, 0.36);
+      --green: #22c55e;
+      --green-soft: rgba(34, 197, 94, 0.14);
+      --blue: #60a5fa;
+      --blue-soft: rgba(96, 165, 250, 0.14);
+      --crimson: #e11d48;
+      --crimson-soft: rgba(225, 29, 72, 0.14);
+      --shadow-win: 0 36px 90px -18px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.1);
+      --shadow-card: 0 14px 40px -22px rgba(0, 0, 0, 0.65);
+      --key-bg: linear-gradient(180deg, #272b38 0%, #1c1f29 100%);
+      --key-shadow: 0 0 0 1px rgba(255,255,255,0.12), 0 3px 0 rgba(0,0,0,0.6), 0 5px 10px rgba(0,0,0,0.4);
+      --hero-glow:
+        radial-gradient(1100px 560px at 50% -80px, rgba(240, 154, 30, 0.22), transparent 68%),
+        radial-gradient(760px 440px at 82% 8%, rgba(157, 17, 64, 0.16), transparent 66%),
+        radial-gradient(680px 420px at 14% 12%, rgba(56, 114, 210, 0.14), transparent 66%);
+      --nav-bg: rgba(12, 13, 17, 0.78);
+      --code-bg: #08090d;
+      --radius: 16px;
+      --max: 1120px;
+    }
+
+    html[data-theme="light"] {
+      --bg: #f6f5f1;
+      --bg-elev: #efede7;
+      --surface: #ffffff;
+      --surface-2: #f4f3ef;
+      --border: rgba(18, 22, 34, 0.09);
+      --border-strong: rgba(18, 22, 34, 0.18);
+      --text: #12151f;
+      --text-2: #353b4a;
+      --muted: #646b7d;
+      --accent: #d47c08;
+      --accent-hover: #b96904;
+      --accent-ink: #ffffff;
+      --accent-soft: rgba(212, 124, 8, 0.11);
+      --accent-ring: rgba(212, 124, 8, 0.34);
+      --green: #16a34a;
+      --green-soft: rgba(22, 163, 74, 0.12);
+      --blue: #2563eb;
+      --blue-soft: rgba(37, 99, 235, 0.11);
+      --crimson: #be123c;
+      --crimson-soft: rgba(190, 18, 60, 0.1);
+      --shadow-win: 0 36px 80px -24px rgba(18, 24, 48, 0.28), 0 0 0 1px rgba(18, 24, 48, 0.08);
+      --shadow-card: 0 12px 32px -20px rgba(18, 24, 48, 0.22);
+      --key-bg: linear-gradient(180deg, #ffffff 0%, #f1f2f5 100%);
+      --key-shadow: 0 0 0 1px rgba(18,22,34,0.14), 0 3px 0 rgba(18,22,34,0.16), 0 4px 8px rgba(18,22,34,0.12);
+      --hero-glow:
+        radial-gradient(1100px 560px at 50% -100px, rgba(240, 154, 30, 0.2), transparent 68%),
+        radial-gradient(760px 440px at 85% 6%, rgba(56, 114, 210, 0.12), transparent 66%),
+        radial-gradient(640px 400px at 12% 10%, rgba(190, 18, 60, 0.08), transparent 66%);
+      --nav-bg: rgba(246, 245, 241, 0.82);
+      --code-bg: #14161e;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--hero-glow), var(--bg);
+      background-repeat: no-repeat;
+      color: var(--text);
+      line-height: 1.58;
+      -webkit-font-smoothing: antialiased;
+      transition: background-color 0.25s ease, color 0.2s ease;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    button { font-family: inherit; }
+
+    .container { width: 100%; max-width: var(--max); margin: 0 auto; padding: 0 24px; }
+
+    /* Sticky glass nav */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: var(--nav-bg);
+      backdrop-filter: blur(18px) saturate(1.4);
+      -webkit-backdrop-filter: blur(18px) saturate(1.4);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      height: 62px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--text);
+      font-family: var(--display);
+      font-weight: 750;
+      font-size: 17px;
+      letter-spacing: -0.025em;
+    }
+    .brand:hover { text-decoration: none; }
+    .brand img { width: 28px; height: 28px; }
+    .brand small {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted);
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      font-size: 13.5px;
+    }
+    .nav-links a { color: var(--muted); font-weight: 550; transition: color 0.15s; }
+    .nav-links a:hover { color: var(--text); text-decoration: none; }
+    .nav-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .pill-switch {
+      display: inline-flex;
+      align-items: center;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 3px;
+      gap: 2px;
+    }
+    .pill-switch button, .pill-switch a {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+    .pill-switch button.active, .pill-switch a.active {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+    .nav-dl {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: var(--text);
+      color: var(--bg) !important;
+      font-size: 12.5px;
+      font-weight: 650;
+      transition: transform 0.14s, opacity 0.15s;
+    }
+    .nav-dl:hover { transform: translateY(-1px); opacity: 0.92; text-decoration: none; }
+
+    /* Hero */
+    .hero {
+      padding: 64px 0 40px;
+      text-align: center;
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-2);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 5px 14px 5px 8px;
+      border-radius: 999px;
+      margin-bottom: 22px;
+      box-shadow: var(--shadow-card);
+      transition: border-color 0.15s, transform 0.15s;
+    }
+    .eyebrow:hover { text-decoration: none; border-color: var(--accent-ring); transform: translateY(-1px); }
+    .eyebrow-badge {
+      background: var(--accent);
+      color: var(--accent-ink);
+      font-size: 11px;
+      font-weight: 800;
+      padding: 2px 8px;
+      border-radius: 999px;
+      letter-spacing: 0.02em;
+    }
+    h1 {
+      margin: 0 auto 16px;
+      max-width: 820px;
+      font-family: var(--display);
+      font-size: clamp(38px, 6vw, 66px);
+      line-height: 1.04;
+      letter-spacing: -0.04em;
+      font-weight: 800;
+    }
+    h1 em {
+      font-family: var(--serif);
+      font-style: italic;
+      font-weight: 500;
+      color: var(--accent);
+      letter-spacing: -0.02em;
+    }
+    .lead {
+      margin: 0 auto 28px;
+      max-width: 660px;
+      font-size: clamp(16.5px, 2vw, 19.5px);
+      color: var(--muted);
+      line-height: 1.55;
+    }
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 11px;
+      margin-bottom: 14px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 22px;
+      border-radius: 999px;
+      font-size: 14.5px;
+      font-weight: 650;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      transition: transform 0.14s, border-color 0.15s, background 0.15s, box-shadow 0.15s;
+    }
+    .btn:hover { text-decoration: none; border-color: var(--accent-ring); background: var(--surface-2); transform: translateY(-1px); }
+    .btn.primary {
+      background: var(--accent);
+      border-color: transparent;
+      color: var(--accent-ink);
+      box-shadow: 0 10px 28px -10px var(--accent-ring);
+    }
+    .btn.primary:hover { background: var(--accent-hover); color: var(--accent-ink); }
+    .hero-subnote {
+      display: block;
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-bottom: 34px;
+    }
+
+    /* Interactive Hero Stage */
+    .stage-tabs {
+      display: inline-flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+      padding: 5px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      margin-bottom: 18px;
+      box-shadow: var(--shadow-card);
+    }
+    .stage-tab {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 650;
+      padding: 7px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+    .stage-tab:hover { color: var(--text); }
+    .stage-tab.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      box-shadow: inset 0 0 0 1px var(--accent-ring);
+    }
+    .stage-frame {
+      position: relative;
+      border-radius: 18px;
+      overflow: hidden;
+      background: var(--surface);
+      box-shadow: var(--shadow-win);
+      cursor: zoom-in;
+      transition: transform 0.2s ease;
+    }
+    .stage-chrome {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 16px;
+      background: var(--bg-elev);
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .traffic { display: flex; gap: 7px; }
+    .traffic i { width: 11px; height: 11px; border-radius: 50%; display: block; }
+    .traffic i:nth-child(1) { background: #ff5f57; }
+    .traffic i:nth-child(2) { background: #febc2e; }
+    .traffic i:nth-child(3) { background: #28c840; }
+    .stage-caption {
+      font-weight: 600;
+      color: var(--text-2);
+    }
+    .stage-frame img {
+      width: 100%;
+      display: block;
+      background: #0d0e13;
+      aspect-ratio: 16 / 10;
+      object-fit: cover;
+      object-position: top left;
+    }
+
+    /* Value strip & Providers */
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin: 34px 0 16px;
+    }
+    .metric {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 16px;
+      text-align: center;
+    }
+    .metric strong {
+      display: block;
+      font-family: var(--display);
+      font-size: 20px;
+      letter-spacing: -0.02em;
+      margin-bottom: 3px;
+    }
+    .metric span { font-size: 12.5px; color: var(--muted); }
+
+    .providers {
+      padding: 16px 0 28px;
+      text-align: center;
+    }
+    .providers-label {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      color: var(--muted);
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+    .provider-pills {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+    }
+    .provider-pill {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-2);
+      padding: 6px 13px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+
+    /* Sections */
+    section { padding: 72px 0; }
+    .sec-head { text-align: center; max-width: 720px; margin: 0 auto 44px; }
+    .sec-kicker {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 750;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      margin-bottom: 10px;
+    }
+    .sec-head h2 {
+      margin: 0 0 12px;
+      font-family: var(--display);
+      font-size: clamp(28px, 4vw, 42px);
+      line-height: 1.1;
+      letter-spacing: -0.03em;
+      font-weight: 800;
+    }
+    .sec-head h2 em {
+      font-family: var(--serif);
+      font-style: italic;
+      font-weight: 500;
+      color: var(--accent);
+    }
+    .sec-head p { margin: 0; color: var(--muted); font-size: 16px; }
+
+    /* Story rows (Roost-style alternating split) */
+    .story-grid {
+      display: grid;
+      grid-template-columns: 1fr 1.08fr;
+      gap: 28px;
+      align-items: center;
+    }
+    .story-grid.flip { grid-template-columns: 1.08fr 1fr; }
+    .story-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 28px;
+      box-shadow: var(--shadow-card);
+    }
+    .story-card h3 {
+      margin: 0 0 10px;
+      font-family: var(--display);
+      font-size: 23px;
+      letter-spacing: -0.025em;
+    }
+    .story-card p { margin: 0 0 14px; color: var(--muted); font-size: 14.5px; }
+    .story-list {
+      margin: 0 0 16px;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      font-size: 14px;
+      color: var(--text-2);
+    }
+    .story-list li { display: flex; gap: 10px; align-items: flex-start; }
+    .story-list li::before {
+      content: "✓";
+      color: var(--accent);
+      font-weight: 800;
+      flex: 0 0 auto;
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+    .chip {
+      font-size: 12px;
+      font-weight: 650;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text-2);
+    }
+    .chip.accent { background: var(--accent-soft); border-color: var(--accent-ring); color: var(--accent); }
+    .chip.green { background: var(--green-soft); border-color: rgba(34,197,94,0.32); color: var(--green); }
+
+    /* Interactive Triage Demo */
+    .demo-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      overflow: hidden;
+      box-shadow: var(--shadow-card);
+    }
+    .demo-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 13px 18px;
+      background: var(--bg-elev);
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+      font-weight: 650;
+    }
+    .demo-body { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+    .triage-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      transition: opacity 0.2s, transform 0.2s, border-color 0.15s;
+    }
+    .triage-row.done { opacity: 0.45; }
+    .triage-meta { min-width: 0; }
+    .triage-meta strong { display: block; font-size: 13.5px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .triage-meta span { font-size: 12px; color: var(--muted); }
+    .triage-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+    .mini-btn {
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 650;
+      padding: 5px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .mini-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .mini-btn.apply { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
+    .mini-btn.apply:hover { background: var(--accent-hover); color: var(--accent-ink); }
+    .triage-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 11px 16px;
+      border-top: 1px solid var(--border);
+      background: var(--bg-elev);
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    /* Interactive MCP switcher */
+    .mcp-modes { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+    .mcp-mode {
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--text-2);
+      font-size: 12.5px;
+      font-weight: 650;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .mcp-mode.active {
+      background: var(--accent);
+      border-color: transparent;
+      color: var(--accent-ink);
+    }
+    .code-wrap {
+      position: relative;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: var(--code-bg);
+    }
+    .code-wrap pre {
+      margin: 0;
+      padding: 15px 68px 15px 16px;
+      font-family: var(--mono);
+      font-size: 12.8px;
+      line-height: 1.55;
+      color: #e8ebf5;
+      overflow-x: auto;
+    }
+    .copy-btn {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      border: 1px solid rgba(255,255,255,0.16);
+      background: rgba(255,255,255,0.08);
+      color: #eef1f8;
+      font-size: 11.5px;
+      font-weight: 650;
+      padding: 4px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: rgba(255,255,255,0.16); }
+    .mcp-perms {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-top: 14px;
+    }
+    .perm-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 11px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .perm-on { color: var(--green); }
+    .perm-off { color: var(--crimson); }
+
+    /* Tactile Keyboard Grid (Roost-style) */
+    .keys-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+    }
+    .keys-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 22px;
+      box-shadow: var(--shadow-card);
+    }
+    .keys-card h3 {
+      margin: 0 0 14px;
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+    .key-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 13.5px;
+    }
+    .key-row:last-child { border-bottom: 0; }
+    kbd {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 26px;
+      height: 24px;
+      padding: 0 7px;
+      border-radius: 6px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text);
+      background: var(--key-bg);
+      box-shadow: var(--key-shadow);
+    }
+
+    /* Android Phone Showcase */
+    .phone-stage {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 18px;
+    }
+    .phone-bezel {
+      width: 225px;
+      border-radius: 30px;
+      padding: 9px;
+      background: #14161d;
+      border: 1px solid rgba(255,255,255,0.16);
+      box-shadow: 0 28px 60px -16px rgba(0,0,0,0.65);
+      cursor: zoom-in;
+      transition: transform 0.2s ease;
+    }
+    .phone-bezel:hover { transform: translateY(-4px); }
+    .phone-bezel.tilted { transform: translateY(16px); }
+    .phone-bezel.tilted:hover { transform: translateY(12px); }
+    .phone-bezel img {
+      width: 100%;
+      display: block;
+      border-radius: 22px;
+    }
+
+    /* Privacy architecture bar */
+    .priv-flow {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 14px;
+      padding: 18px;
+      border-radius: 14px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      margin-bottom: 16px;
+      text-align: center;
+    }
+    .priv-node strong { display: block; font-size: 14px; }
+    .priv-node span { font-size: 12px; color: var(--muted); }
+    .priv-arrow {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--green);
+      background: var(--green-soft);
+      padding: 5px 11px;
+      border-radius: 999px;
+    }
+
+    /* Screenshots Gallery */
+    .gallery {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      gap: 18px;
+    }
+    .shot-card {
+      margin: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      cursor: zoom-in;
+      box-shadow: var(--shadow-card);
+      transition: border-color 0.15s, transform 0.18s;
+    }
+    .shot-card:hover { border-color: var(--accent); transform: translateY(-3px); }
+    .shot-card img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top left; display: block; background: #0a0a0d; }
+    .shot-cap { padding: 14px 16px; }
+    .shot-cap strong { display: block; font-size: 14.5px; margin-bottom: 3px; }
+    .shot-cap span { font-size: 13px; color: var(--muted); }
+
+    /* Everything MailCove Does (collapsible matrix) */
+    .all-features-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin: 0 auto;
+    }
+    .count-pill {
+      font-size: 12px;
+      font-weight: 800;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .checklist-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 18px;
+      margin-top: 26px;
+    }
+    .checklist-col {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+    }
+    .checklist-col h4 {
+      margin: 0 0 12px;
+      font-size: 14px;
+      color: var(--accent);
+      display: flex;
+      justify-content: space-between;
+    }
+    .checklist-col ul {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      font-size: 13px;
+      color: var(--text-2);
+    }
+    .checklist-col li::before { content: "• "; color: var(--muted); }
+
+    /* Install Tabs */
+    .install-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    .install-tab {
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 650;
+      padding: 7px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .install-tab.active {
+      background: var(--accent);
+      border-color: transparent;
+      color: var(--accent-ink);
+    }
+    .install-panel { display: none; }
+    .install-panel.active { display: block; }
+
+    /* Video Tour */
+    .tour-box {
+      border-radius: 18px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-win);
+      background: #0d0f15;
+    }
+    .tour-box video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; }
+
+    /* FAQ Accordion */
+    .faq-list { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+    .faq-list details {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 20px;
+    }
+    .faq-list summary {
+      font-weight: 700;
+      font-size: 15px;
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .faq-list summary::-webkit-details-marker { display: none; }
+    .faq-list summary::after { content: "+"; font-size: 18px; color: var(--accent); font-weight: 600; }
+    .faq-list details[open] summary::after { content: "−"; }
+    .faq-list p { margin: 10px 0 0; font-size: 14px; color: var(--muted); }
+
+    /* Compact Timeline */
+    .timeline { list-style: none; margin: 0 auto; max-width: 820px; padding: 0 0 0 22px; border-left: 2px solid var(--border); display: flex; flex-direction: column; gap: 14px; }
+    .tl-item { position: relative; display: grid; grid-template-columns: 150px 1fr; gap: 16px; align-items: baseline; }
+    .tl-item::before { content: ""; position: absolute; left: -29px; top: 6px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--bg); }
+    .tl-ver { font-family: var(--mono); font-size: 13px; font-weight: 700; color: var(--text); }
+    .tl-date { font-size: 12px; color: var(--muted); display: block; }
+    .tl-body strong { font-size: 15px; }
+    .tl-body p { margin: 3px 0 0; font-size: 13.5px; color: var(--muted); }
+
+    /* Open Source CTA Banner */
+    .cta-banner {
+      background: linear-gradient(135deg, var(--accent-soft), var(--crimson-soft));
+      border: 1px solid var(--accent-ring);
+      border-radius: 22px;
+      padding: 36px 32px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+    .cta-banner h3 { margin: 0 0 6px; font-family: var(--display); font-size: 24px; letter-spacing: -0.02em; }
+    .cta-banner p { margin: 0; color: var(--text-2); max-width: 620px; font-size: 14.5px; }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 32px 0 52px;
+      color: var(--muted);
+      font-size: 13.5px;
+    }
+    .foot-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
+    .foot-links { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+
+    /* Lightbox */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(8, 9, 14, 0.92);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      cursor: zoom-out;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img {
+      max-width: min(1320px, 96vw);
+      max-height: 90vh;
+      border-radius: 14px;
+      border: 1px solid rgba(255,255,255,0.16);
+      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.85);
+    }
+
+    @media (max-width: 880px) {
+      .story-grid, .story-grid.flip, .keys-grid { grid-template-columns: 1fr; }
+      .metrics { grid-template-columns: repeat(2, 1fr); }
+      .nav-links .hide-md { display: none; }
+    }
+    @media (max-width: 640px) {
+      .hero { padding-top: 40px; }
+      .nav-dl { display: none; }
+      .tl-item { grid-template-columns: 1fr; gap: 4px; }
+      .phone-bezel { width: 160px; border-radius: 22px; padding: 6px; }
+      .phone-bezel img { border-radius: 16px; }
+      .priv-flow { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="#top">
+        <img src="../icon.svg" alt="MailCove" />
+        <span>MailCove</span>
+        <small>MIT</small>
+      </a>
+      <nav class="nav-links" aria-label="Main">
+        <a class="hide-md" href="#triage" data-i18n="nav.triage">KI-Triage</a>
+        <a class="hide-md" href="#mcp" data-i18n="nav.mcp">MCP &amp; KI</a>
+        <a class="hide-md" href="#privacy" data-i18n="nav.privacy">Datenschutz</a>
+        <a class="hide-md" href="#mobile" data-i18n="nav.mobile">Android</a>
+        <a class="hide-md" href="#install" data-i18n="nav.install">Installieren</a>
+        <a class="hide-md" href="https://github.com/diver80/mailcove/blob/main/docs/ROADMAP.md" target="_blank" rel="noopener" data-i18n="nav.roadmap">Roadmap</a>
+      </nav>
+      <div class="nav-controls">
+        <div class="pill-switch" role="group" aria-label="Theme">
+          <button type="button" id="theme-dark" class="active" title="Diver Dark">☾</button>
+          <button type="button" id="theme-light" title="Diver Light">☀</button>
+        </div>
+        <div class="pill-switch" role="group" aria-label="Language">
+          <a id="btn-en" href="../" hreflang="en" lang="en" title="English">EN</a>
+          <a id="btn-de" class="active" href="./" hreflang="de" lang="de" title="Deutsch">DE</a>
+        </div>
+        <a class="nav-dl" href="https://github.com/diver80/mailcove/releases/latest" target="_blank" rel="noopener" data-i18n="nav.download">Download</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- HERO -->
+    <section class="hero">
+      <div class="container">
+        <a class="eyebrow" href="#mcp">
+          <span class="eyebrow-badge">0.11</span>
+          <span data-i18n="hero.badge">Optionale HTML-Ansicht · MCP-Zugriff pro Mailkonto · Leises Postfach · MIT Open Source</span>
+        </a>
+        <h1 data-i18n-html="hero.title">Alle Postfächer. <em>Ein ruhiger Hafen.</em></h1>
+        <p class="lead" data-i18n="hero.lead">Open-Source-E-Mail-Client mit Kalender &amp; Kontakten für macOS, Linux, Windows und Android — in Go mit GPU-Oberfläche, lokaler KI, S/MIME &amp; OpenPGP und ganz ohne Electron.</p>
+        <div class="cta-row">
+          <a class="btn primary" href="https://github.com/diver80/mailcove/releases/latest" target="_blank" rel="noopener" data-i18n="hero.download">Kostenlos laden (MIT)</a>
+          <a class="btn" href="#tour" data-i18n="hero.tour">▶ 1-Min.-Tour ansehen</a>
+          <a class="btn" href="https://github.com/diver80/mailcove" target="_blank" rel="noopener" data-i18n="hero.source">GitHub</a>
+        </div>
+        <small class="hero-subnote" data-i18n="hero.subnote">Dauerhaft kostenlos &amp; Open Source · Täglich auf macOS &amp; Android im Einsatz · Kein Konto, kein Zwischenserver.</small>
+
+        <!-- Interactive Stage Switcher -->
+        <div class="stage-tabs" role="tablist" aria-label="App views">
+          <button type="button" class="stage-tab active" data-stage="main" data-i18n="stage.main">Fokus-Posteingang</button>
+          <button type="button" class="stage-tab" data-stage="triage" data-i18n="stage.triage">KI-Triage</button>
+          <button type="button" class="stage-tab" data-stage="calendar" data-i18n="stage.calendar">Cron-Kalender</button>
+          <button type="button" class="stage-tab" data-stage="compose" data-i18n="stage.compose">Schreib-KI</button>
+          <button type="button" class="stage-tab" data-stage="settings" data-i18n="stage.settings">Einstellungen &amp; MCP</button>
+        </div>
+        <div class="stage-frame" id="hero-stage" data-full="../screenshots/app-main.png">
+          <div class="stage-chrome">
+            <span class="traffic"><i></i><i></i><i></i></span>
+            <span class="stage-caption" id="stage-caption" data-i18n="stage.cap.main">Fokus-Posteingang · Diver Dark · Rechtes KI-Panel</span>
+            <span style="font-family:var(--mono);font-size:11px;">⌘K</span>
+          </div>
+          <img id="stage-img" src="../screenshots/app-main.png" alt="MailCove desktop workspace" />
+        </div>
+
+        <!-- 4 crisp KPIs -->
+        <div class="metrics">
+          <div class="metric">
+            <strong data-i18n="m1.t">KI-nativ</strong>
+            <span data-i18n="m1.d">Lokale oder Cloud-KI · Triage · MCP-Server</span>
+          </div>
+          <div class="metric">
+            <strong data-i18n="m2.t">Kein Zwischenserver</strong>
+            <span data-i18n="m2.d">Direktes IMAP/SMTP/DAV · Lokales SQLite</span>
+          </div>
+          <div class="metric">
+            <strong data-i18n="m3.t">S/MIME + OpenPGP</strong>
+            <span data-i18n="m3.d">Native Krypto · Nie an KI gesendet</span>
+          </div>
+          <div class="metric">
+            <strong data-i18n="m4.t">4 Plattformen</strong>
+            <span data-i18n="m4.d">macOS · Linux · Windows · Android</span>
+          </div>
+        </div>
+
+        <!-- Providers -->
+        <div class="providers">
+          <div class="providers-label" data-i18n="prov.label">Funktioniert mit den Postfächern &amp; Kalendern, die du schon nutzt</div>
+          <div class="provider-pills">
+            <span class="provider-pill">Gmail &amp; Workspace</span>
+            <span class="provider-pill">Outlook / M365</span>
+            <span class="provider-pill">iCloud</span>
+            <span class="provider-pill">Proton Mail Bridge</span>
+            <span class="provider-pill">Fastmail</span>
+            <span class="provider-pill">Posteo</span>
+            <span class="provider-pill">mailbox.org</span>
+            <span class="provider-pill">GMX / WEB.DE / T-Online</span>
+            <span class="provider-pill">Any IMAP &amp; CalDAV / CardDAV</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCHEDULED AI TRIAGE (Interactive) -->
+    <section id="triage">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-kicker" data-i18n="tri.kicker">Einheitliche KI-Triage</span>
+          <h2 data-i18n-html="tri.title">Die KI sortiert vor. <em>Du behältst die Kontrolle.</em></h2>
+          <p data-i18n="tri.sub">Nach Zeitplan oder auf Knopfdruck geht MailCove deine Posteingänge gebündelt durch — erst lokale Regeln (0 Tokens), bevorzugt lokale KI. Pro Aktion legst du fest, was automatisch läuft; Archivieren und Papierkorb warten immer auf dich.</p>
+        </div>
+        <div class="story-grid">
+          <div class="demo-box" aria-label="Interactive triage preview">
+            <div class="demo-bar">
+              <span data-i18n="tri.demo.title">✦ KI-Triage · Prüfung ausprobieren</span>
+              <span class="chip accent" id="triage-counter">3 waiting</span>
+            </div>
+            <div class="demo-body" id="triage-list">
+              <div class="triage-row" data-triage-id="1">
+                <div class="triage-meta">
+                  <strong data-i18n="tri.d1.t">Weekly Cloud Digest — Archivieren (96 %)</strong>
+                  <span data-i18n="tri.d1.d">Newsletter · Lokale Regel (0 Tokens)</span>
+                </div>
+                <div class="triage-actions">
+                  <button type="button" class="mini-btn apply" data-act="accept" data-i18n="tri.btn.apply">Übernehmen</button>
+                  <button type="button" class="mini-btn" data-act="dismiss" data-i18n="tri.btn.skip">Überspringen</button>
+                </div>
+              </div>
+              <div class="triage-row" data-triage-id="2">
+                <div class="triage-meta">
+                  <strong data-i18n="tri.d2.t">Lena Hoffmann: Vertragsprüfung — Stern ★ (94 %)</strong>
+                  <span data-i18n="tri.d2.d">Bekannter Kontakt · Direkte Frage an dich</span>
+                </div>
+                <div class="triage-actions">
+                  <button type="button" class="mini-btn apply" data-act="accept" data-i18n="tri.btn.apply">Übernehmen</button>
+                  <button type="button" class="mini-btn" data-act="dismiss" data-i18n="tri.btn.skip">Überspringen</button>
+                </div>
+              </div>
+              <div class="triage-row" data-triage-id="3">
+                <div class="triage-meta">
+                  <strong data-i18n="tri.d3.t">Konferenz-Erinnerung — Zurückstellen bis morgen (91 %)</strong>
+                  <span data-i18n="tri.d3.d">Heute nicht dringend · Wiedervorlage 08:00</span>
+                </div>
+                <div class="triage-actions">
+                  <button type="button" class="mini-btn apply" data-act="accept" data-i18n="tri.btn.apply">Übernehmen</button>
+                  <button type="button" class="mini-btn" data-act="dismiss" data-i18n="tri.btn.skip">Überspringen</button>
+                </div>
+              </div>
+              <div class="triage-row">
+                <div class="triage-meta">
+                  <strong data-i18n="tri.d4.t">🔒 Verschlüsselte S/MIME-Mail — Geschützt</strong>
+                  <span data-i18n="tri.d4.d">Für KI strikt gesperrt · Nie automatisch angefasst</span>
+                </div>
+                <span class="chip green" data-i18n="tri.d4.badge">Geschützt</span>
+              </div>
+            </div>
+            <div class="triage-foot">
+              <span id="triage-status" data-i18n="tri.demo.hint">Klicke auf Übernehmen oder Überspringen — jeder echte Lauf ist in der Aktivität rückgängig machbar.</span>
+              <button type="button" class="mini-btn" id="triage-reset" data-i18n="tri.btn.undo">Rückgängig / Reset</button>
+            </div>
+          </div>
+
+          <div class="story-card">
+            <h3 data-i18n="tri.rec">Mit klaren Leitplanken gebaut</h3>
+            <p data-i18n="tri.local">Bevorzugt lokale KI über Ollama, llama.cpp oder MTPLX, damit Mails deinen Rechner nie verlassen. Cloud-Anbieter brauchen ausdrückliche, dauerhafte Zustimmung.</p>
+            <ul class="story-list">
+              <li data-i18n="tri.r1">Cron-Zeitplan (Standard 07:00, 12:00, 17:00) oder sofort per „Jetzt prüfen“.</li>
+              <li data-i18n="tri.r2">Autonomie pro Aktion: z. B. „Kennzeichnen &amp; gelesen“ ab 90 %, mit „Selbstständig bis“ für den Urlaub.</li>
+              <li data-i18n="tri.r3">Gruppenweise im Prüfdialog oder Mail für Mail in virtuellen KI-Ordnern unter Fokus (o / ⇧O).</li>
+              <li data-i18n="tri.r4">Markierte, verschlüsselte Mails, Einladungen, eigene Threads &amp; bekannte Kontakte werden nie automatisch angefasst.</li>
+            </ul>
+            <div class="badge-row">
+              <span class="chip accent" data-i18n="tri.t1">0-Token-Regeln zuerst</span>
+              <span class="chip" data-i18n="tri.t2">1-Klick-Rückgängig pro Lauf</span>
+              <span class="chip green" data-i18n="tri.t3">Lokale KI bevorzugt</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MCP & FLEXIBLE AI (Interactive) -->
+    <section id="mcp">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-kicker" data-i18n="mcp.kicker">Lokaler MCP-Server &amp; flexible KI</span>
+          <h2 data-i18n-html="mcp.title">Lass Claude & Cursor rein. <em>Nach deinen Regeln.</em></h2>
+          <p data-i18n="mcp.sub">Verbinde Claude Code, Claude Desktop, Cursor oder Antigravity lokal über stdio ganz ohne offene Ports — und nutze dein lokales oder Cloud-Modell im einheitlichen KI-Panel rechts.</p>
+        </div>
+        <div class="story-grid flip">
+          <div class="story-card">
+            <h3 data-i18n="mcp.h3">1-Klick-MCP-Einrichtung</h3>
+            <p data-i18n="mcp.desc">Wähle deine Berechtigungsstufe — MailCove trägt die Konfiguration unter Einstellungen → Geräte &amp; MCP per Klick ein und legt ein Backup an. Du bestimmst, welche Mailkonten Agenten sehen; welche Mails sie lesen oder ändern, steht in der Aktivität.</p>
+            <div class="mcp-modes" role="group" aria-label="MCP Permission Mode">
+              <button type="button" class="mcp-mode active" data-mcp="ro" data-i18n="mcp.m.ro">Nur lesen (Standard)</button>
+              <button type="button" class="mcp-mode" data-mcp="drafts" data-i18n="mcp.m.drafts">+ Entwürfe speichern</button>
+              <button type="button" class="mcp-mode" data-mcp="writes" data-i18n="mcp.m.writes">+ Kalender &amp; Triage</button>
+            </div>
+            <div class="code-wrap">
+              <pre><code id="mcp-cmd">claude mcp add mailcove -- mailcove --mcp</code></pre>
+              <button type="button" class="copy-btn" data-copy-target="mcp-cmd" data-i18n="btn.copy">Kopieren</button>
+            </div>
+            <div class="mcp-perms" id="mcp-perms">
+              <div class="perm-item"><span data-i18n="mcp.p.read">Mails, Anhänge &amp; Kalender suchen/lesen</span><span class="perm-on">✓</span></div>
+              <div class="perm-item"><span data-i18n="mcp.p.drafts">Entwürfe speichern</span><span id="perm-drafts" class="perm-off">✕</span></div>
+              <div class="perm-item"><span data-i18n="mcp.p.org">Termine, Stern, Verschieben, Lesen</span><span id="perm-writes" class="perm-off">✕</span></div>
+              <div class="perm-item"><span data-i18n="mcp.p.never">Senden, Löschen, Krypto entschlüsseln</span><span class="perm-off" data-i18n="mcp.p.blocked">Niemals</span></div>
+            </div>
+          </div>
+
+          <figure class="shot-card" data-full="../screenshots/app-compose-ai.png">
+            <img src="../screenshots/app-compose-ai.png" alt="Compose window with right-side AI Assist dock" loading="lazy" />
+            <figcaption class="shot-cap">
+              <strong data-i18n="mcp.shot.t">Konsistentes KI-Panel rechts im Haupt- &amp; Antwortfenster</strong>
+              <span data-i18n="mcp.shot.d">MTPLX (Apple Silicon), Ollama, llama.cpp, llamafile, Claude, Gemini, OpenAI &amp; CLI-Sandbox.</span>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- PRIVACY & ENCRYPTION -->
+    <section id="privacy">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-kicker" data-i18n="priv.kicker">Datenschutz &amp; Kryptografie</span>
+          <h2 data-i18n-html="priv.title">Deine Mails bleiben auf <em>deinen Geräten.</em></h2>
+          <p data-i18n="priv.sub">Keine MailCove-Cloud, keine Telemetrie, keine Zugangsdaten auf fremden Servern. Alles läuft in einem lokalen Go-Binary mit echter Ende-zu-Ende-Verschlüsselung.</p>
+        </div>
+        <div class="story-grid">
+          <div class="story-card">
+            <div class="priv-flow">
+              <div class="priv-node">
+                <strong data-i18n="priv.you">Dein Rechner / Handy</strong>
+                <span>SQLite + OS Keychain</span>
+              </div>
+              <div class="priv-arrow" data-i18n="priv.direct">Direktes TLS ⇄</div>
+              <div class="priv-node">
+                <strong data-i18n="priv.srv">Deine Mail- &amp; DAV-Server</strong>
+                <span>IMAP · SMTP · CalDAV · CardDAV</span>
+              </div>
+            </div>
+            <ul class="story-list">
+              <li data-i18n="priv.l1">Vollständiges S/MIME (.p12, strikte E-Mail-EKU) &amp; natives OpenPGP (PGP/MIME + Inline, ohne externes gpg).</li>
+              <li data-i18n="priv.l2">Verschlüsselte oder lokal entschlüsselte Mails werden niemals an KI-Backends oder MCP gesendet.</li>
+              <li data-i18n="priv.l3">SHA-256-TLS-Zertifikat-Pinning pro Konto (eingebaute Proton-Mail-Bridge-Vorlage).</li>
+              <li data-i18n="priv.l4">Externe Bilder standardmäßig blockiert, 1×1-Tracker-Zähler und SSRF-geschützte 1-Klick-Abmeldung.</li>
+              <li data-i18n="priv.l5">Mails werden nativ ohne Browser-Engine dargestellt. Die optionale HTML-Ansicht für komplexe Layouts ist abgeschottet: keine Skripte, kein direkter Netzzugriff.</li>
+            </ul>
+          </div>
+
+          <figure class="shot-card" data-full="../screenshots/app-conversation.png">
+            <img src="../screenshots/app-conversation.png" alt="Calm reading pane with tracker counter and Quick-Reply" loading="lazy" />
+            <figcaption class="shot-cap">
+              <strong data-i18n="priv.shot.t">Ruhiger Fokus-Posteingang, Tracker-Zähler &amp; Schnellantwort</strong>
+              <span data-i18n="priv.shot.d">Formatiert-, Text-, Quelltext- &amp; optionale HTML-Ansicht, Absender-Allowlist für Bilder und 0-Token-Filterregeln.</span>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- HANDS ON THE KEYS (Roost-style tactile keycaps) -->
+    <section id="keys">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-kicker" data-i18n="keys.kicker">Tastatur zuerst</span>
+          <h2 data-i18n-html="keys.title">Dein ganzer Morgen in <em>wenigen Tasten.</em></h2>
+          <p data-i18n="keys.sub">Einzeltasten greifen nur, wenn kein Textfeld fokussiert ist. Drücke jederzeit h für alle Kürzel oder ⌘K für die Befehlspalette.</p>
+        </div>
+        <div class="keys-grid">
+          <div class="keys-card">
+            <h3 data-i18n="keys.g1">Triage</h3>
+            <div class="key-row"><span data-i18n="keys.e">Archivieren &amp; nächste</span><kbd>E</kbd></div>
+            <div class="key-row"><span data-i18n="keys.d">Papierkorb &amp; nächste</span><span><kbd>D</kbd> <kbd>⌫</kbd></span></div>
+            <div class="key-row"><span data-i18n="keys.s">Stern / Stern &amp; nächste</span><span><kbd>S</kbd> <kbd>⇧S</kbd></span></div>
+            <div class="key-row"><span data-i18n="keys.u">Gelesen / ungelesen</span><kbd>U</kbd></div>
+            <div class="key-row"><span data-i18n="keys.b">Zurückstellen (Palette)</span><kbd>B</kbd></div>
+            <div class="key-row"><span data-i18n="keys.o">KI-Vorschlag annehmen/ablehnen</span><span><kbd>O</kbd> <kbd>⇧O</kbd></span></div>
+          </div>
+          <div class="keys-card">
+            <h3 data-i18n="keys.g2">Schreiben &amp; KI</h3>
+            <div class="key-row"><span data-i18n="keys.c">Neue E-Mail</span><span><kbd>C</kbd> <kbd>⌘N</kbd></span></div>
+            <div class="key-row"><span data-i18n="keys.r">Antworten / Allen antworten</span><span><kbd>R</kbd> <kbd>A</kbd></span></div>
+            <div class="key-row"><span data-i18n="keys.f">Weiterleiten</span><kbd>F</kbd></div>
+            <div class="key-row"><span data-i18n="keys.ai">Mit KI zusammenfassen</span><kbd>⇧A</kbd></div>
+            <div class="key-row"><span data-i18n="keys.cop">KI-Assistent ein/aus</span><kbd>⌘J</kbd></div>
+            <div class="key-row"><span data-i18n="keys.send">Senden (mit Undo-Send)</span><kbd>⌘↩</kbd></div>
+          </div>
+          <div class="keys-card">
+            <h3 data-i18n="keys.g3">Navigation</h3>
+            <div class="key-row"><span data-i18n="keys.k">Befehlspalette</span><kbd>⌘K</kbd></div>
+            <div class="key-row"><span data-i18n="keys.jk">Nächste / vorige Mail</span><span><kbd>J</kbd> <kbd>K</kbd></span></div>
+            <div class="key-row"><span data-i18n="keys.search">Suche &amp; Bereich wechseln</span><span><kbd>/</kbd> <kbd>⌘⇧F</kbd></span></div>
+            <div class="key-row"><span data-i18n="keys.g">Zu Ordner / Konto springen</span><span><kbd>G</kbd> <kbd>⇧G</kbd></span></div>
+            <div class="key-row"><span data-i18n="keys.z">Senden oder Aktion rückgängig</span><kbd>⌘Z</kbd></div>
+            <div class="key-row"><span data-i18n="keys.views">Fokus … Aktivität</span><kbd>⌘1–7</kbd></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CALENDAR & CONTACTS -->
+    <section id="calendar">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-kicker" data-i18n="cal.kicker">Kalender &amp; Kontakte</span>
+          <h2 data-i18n-html="cal.title">Cron-Kalender, <em>direkt neben deinen Mails.</em></h2>
+          <p data-i18n="cal.sub">24h-Tag- &amp; Wochenraster, Mini-Monat-Seitenleiste, Live-Meeting-Pill mit 1-Klick-Beitritt (Teams/Meet/Zoom), Frei/Belegt-Prüfung in .ics-Einladungen und Google-/CalDAV-/CardDAV-Sync.</p>
+        </div>
+        <div class="gallery">
+          <figure class="shot-card" data-full="../screenshots/app-calendar-light.png">
+            <img src="../screenshots/app-calendar-light.png" alt="Cron-style calendar in Diver Light" loading="lazy" />
+            <figcaption class="shot-cap">
+              <strong data-i18n="s2.t">Cron-Kalender (Diver Light)</strong>
+              <span data-i18n="s2.d">24h-Wochen-/Tagesraster, einklappbare Mini-Monat- &amp; Kalender-Seitenleiste, Live-Meeting-Pill und Google-/CalDAV-Sync.</span>
+            </figcaption>
+          </figure>
+          <figure class="shot-card" data-full="../screenshots/app-contacts-dark.png">
+            <img src="../screenshots/app-contacts-dark.png" alt="Unified contacts with duplicate merge" loading="lazy" />
+            <figcaption class="shot-cap">
+              <strong data-i18n="cal.c.t">Einheitliche Kontakte &amp; Duplikate zusammenführen</strong>
+              <span data-i18n="cal.c.d">Lokal, Google Kontakte &amp; bidirektionales CardDAV, Duplikat-Vergleich und optionale KI-Vervollständigung.</span>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- ANDROID PHONE SHOWCASE -->
+    <section id="mobile">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-kicker" data-i18n="mob.kicker">Plattform-Parität</span>
+          <h2 data-i18n-html="mob.title">Alle Postfächer in der Tasche, <em>übertragen per QR.</em></h2>
+          <p data-i18n="mob.sub">Dieselbe Go- + mygo-Codebasis, vollwertiges Telefon-Layout mit Wischgesten, Filter-Pills, Snooze, Schnellantwort, Live-Meeting-Leiste und Hintergrund-Sync — signierte APK an jedem Release ohne Play Store.</p>
+        </div>
+        <div class="story-grid">
+          <div class="phone-stage">
+            <div class="phone-bezel" data-full="../screenshots/mailcove-phone-list.png">
+              <img src="../screenshots/mailcove-phone-list.png" alt="MailCove Android inbox list" loading="lazy" />
+            </div>
+            <div class="phone-bezel tilted" data-full="../screenshots/mailcove-phone-mail.png">
+              <img src="../screenshots/mailcove-phone-mail.png" alt="MailCove Android reading pane" loading="lazy" />
+            </div>
+          </div>
+          <div class="story-card">
+            <h3 data-i18n="mob.h3">In 10 Sekunden eingerichtet per LAN-QR-Code</h3>
+            <p data-i18n="mob.desc">Kein Abtippen von IMAP-Servern oder App-Passwörtern auf der Handytastatur. Einmaligen AES-256-GCM-QR-Code am Desktop erzeugen und am Handy im selben WLAN scannen.</p>
+            <ul class="story-list">
+              <li data-i18n="mob.l1">Signierte APK an jedem GitHub Release — automatische Updates per Obtainium.</li>
+              <li data-i18n="mob.l2">Zugangsdaten im Android Keystore; rechts wischen für Stern, links für Papierkorb.</li>
+              <li data-i18n="mob.l3">Optionales Omalauncher-Homescreen-Widget rein aus Neue-Mail-Benachrichtigungen.</li>
+            </ul>
+            <div class="badge-row">
+              <span class="chip accent">Obtainium Ready</span>
+              <span class="chip">AES-256-GCM LAN QR</span>
+              <span class="chip">Android Keystore</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIDEO TOUR -->
+    <section id="tour">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-kicker" data-i18n="tour.kicker">In Aktion sehen</span>
+          <h2 data-i18n="tour.title">1-Minute Feature-Tour</h2>
+          <p data-i18n="tour.sub">Diver-Themes, ruhiger Fokus-Posteingang, rechtes KI-Panel, Snooze &amp; Abo-Aufräumer, geplante KI-Triage, Cron-Kalender und 1-Klick-MCP-Setup.</p>
+        </div>
+        <div class="tour-box">
+          <video controls preload="metadata" playsinline poster="../video/poster.png">
+            <source src="../video/mailcove-tour.mp4" type="../video/mp4" />
+          </video>
+        </div>
+        <p style="text-align:center;margin-top:14px;font-size:13.5px;color:var(--muted);">
+          <a href="../video/mailcove-tour.mp4" target="_blank" rel="noopener" data-i18n="tour.download">MP4 herunterladen (1080p, 3,3 MB) ↓</a>
+        </p>
+      </div>
+    </section>
+
+    <!-- EVERYTHING MAILCOVE DOES (Expandable Checklist like Roost) -->
+    <section id="all-features">
+      <div class="container" style="text-align:center;">
+        <div class="sec-head" style="margin-bottom:24px;">
+          <h2 data-i18n="all.title">Alles, was MailCove kann</h2>
+          <p data-i18n="all.sub">Ein natives Binary, kein Abo, nichts hinter einer Bezahlschranke.</p>
+        </div>
+        <button type="button" class="btn all-features-btn" id="toggle-checklist" aria-expanded="false">
+          <span data-i18n="all.btn">Alle Funktionen anzeigen</span>
+          <span class="count-pill">50+</span>
+        </button>
+
+        <div class="checklist-grid" id="checklist-grid" style="text-align:left;" hidden>
+          <div class="checklist-col">
+            <h4><span data-i18n="cl.c1">Mail &amp; Postfächer</span><span>9</span></h4>
+            <ul>
+              <li data-i18n="cl.1.1">Multi-Konto IMAP (IDLE) &amp; SMTP</li>
+              <li data-i18n="cl.1.2">Auto-Erkennung + Vorlagen (inkl. Proton Bridge)</li>
+              <li data-i18n="cl.1.3">Fokus (Ungelesen &amp; ★) &amp; Aktuell vereint</li>
+              <li data-i18n="cl.1.4">Aliase &amp; automatische Antwort von Empfängeradresse</li>
+              <li data-i18n="cl.1.5">Unterhaltungen nach References / In-Reply-To</li>
+              <li data-i18n="cl.1.6">Kompakte Ordnerleiste mit angepinnten Ordnern</li>
+              <li data-i18n="cl.1.7">Offline-Postausgang mit automatischem Retry</li>
+              <li data-i18n="cl.1.8">Rein lesender 1-Klick-Thunderbird-Import</li>
+              <li data-i18n="cl.1.9">SHA-256-geprüftes lokales .eml-Archiv</li>
+            </ul>
+          </div>
+          <div class="checklist-col">
+            <h4><span data-i18n="cl.c2">Triage &amp; Lesen</span><span>9</span></h4>
+            <ul>
+              <li data-i18n="cl.2.1">Zurückstellen (Snooze) mit Auto-Wiedervorlage</li>
+              <li data-i18n="cl.2.2">0-Token-Ansicht „Wartet auf Antwort“</li>
+              <li data-i18n="cl.2.3">Abo-Aufräumer + RFC-8058-1-Klick-Abmeldung</li>
+              <li data-i18n="cl.2.4">Quick-Regel-Assistent &amp; 0-Token-Regeleditor</li>
+              <li data-i18n="cl.2.5">Formatiert-, Text- &amp; volle RFC-5322-Quelltextansicht</li>
+              <li data-i18n="cl.2.6">SQLite-FTS5-Suche (from:, to:, has:attachment, Datum)</li>
+              <li data-i18n="cl.2.7">Server-Suche für ältere, ungeladene Mails</li>
+              <li data-i18n="cl.2.8">Aktivitätsprotokoll mit 1-Klick-Rückgängig</li>
+              <li data-i18n="cl.2.9">Eingebettete Jira/Atlassian-Vorschau (DMARC/DKIM-geprüft)</li>
+            </ul>
+          </div>
+          <div class="checklist-col">
+            <h4><span data-i18n="cl.c3">Schreiben &amp; KI</span><span>9</span></h4>
+            <ul>
+              <li data-i18n="cl.3.1">HTML-WYSIWYG- &amp; Markdown-Editor mit Zitat-Split</li>
+              <li data-i18n="cl.3.2">Schnellantwort im Lesebereich mit KI-Chips</li>
+              <li data-i18n="cl.3.3">5-Sekunden-Undo-Send &amp; Später senden</li>
+              <li data-i18n="cl.3.4">Vorlagen &amp; HTML-/Text-Signaturen</li>
+              <li data-i18n="cl.3.5">Geplante KI-Triage mit Autonomie-Stufen &amp; Leitplanken</li>
+              <li data-i18n="cl.3.6">Lokale KI: MTPLX, Ollama, llama.cpp, llamafile</li>
+              <li data-i18n="cl.3.7">Cloud-KI &amp; Sandbox-CLIs: Claude, Gemini, OpenAI, agy</li>
+              <li data-i18n="cl.3.8">Copilot-Chat mit Mail-, Kalender- &amp; Kontakt-Tools</li>
+              <li data-i18n="cl.3.9">Eingebauter lokaler stdio-MCP-Server mit 1-Klick-Setup</li>
+            </ul>
+          </div>
+          <div class="checklist-col">
+            <h4><span data-i18n="cl.c4">Sicherheit, Kalender &amp; Plattformen</span><span>9</span></h4>
+            <ul>
+              <li data-i18n="cl.4.1">Vollständiges S/MIME (.p12, EKU-Prüfung, Team-Import)</li>
+              <li data-i18n="cl.4.2">Natives OpenPGP (PGP/MIME &amp; Inline, WKD/VKS)</li>
+              <li data-i18n="cl.4.3">SHA-256-TLS-Zertifikat-Pinning pro Konto</li>
+              <li data-i18n="cl.4.4">Tracker-Pixel-Zähler &amp; Bilder-Allowlist pro Absender</li>
+              <li data-i18n="cl.4.5">24h Tag/Woche/Monat/Agenda + Live-Meeting-Pill</li>
+              <li data-i18n="cl.4.6">Inline-.ics-RSVP mit Frei/Belegt-Konfliktprüfung</li>
+              <li data-i18n="cl.4.7">Bidirektionales Google &amp; CalDAV/CardDAV</li>
+              <li data-i18n="cl.4.8">24 Themes (Diver/Diver Light) + Omarchy-Live-Sync</li>
+              <li data-i18n="cl.4.9">macOS, Linux, Windows &amp; signierte Android-APK + LAN-QR</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- INSTALL TABS -->
+    <section id="install">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-kicker" data-i18n="inst.kicker">Loslegen</span>
+          <h2 data-i18n="inst.title">In Sekunden installiert</h2>
+          <p data-i18n="inst.sub">Fertige Binaries für macOS, Linux, Windows und signierte Android-APKs hängen an jedem GitHub Release.</p>
+        </div>
+        <div class="story-card" style="max-width:860px;margin:0 auto;">
+          <div class="install-tabs" role="tablist">
+            <button type="button" class="install-tab active" data-inst="mac">macOS</button>
+            <button type="button" class="install-tab" data-inst="linux">Linux / Arch</button>
+            <button type="button" class="install-tab" data-inst="android">Android</button>
+            <button type="button" class="install-tab" data-inst="win">Windows</button>
+            <button type="button" class="install-tab" data-inst="src" data-i18n="inst.tab.src">Aus Quellen</button>
+          </div>
+
+          <div class="install-panel active" data-inst-panel="mac">
+            <div class="code-wrap">
+              <pre><code id="code-mac">brew install --cask diver80/tap/mailcove</code></pre>
+              <button type="button" class="copy-btn" data-copy-target="code-mac" data-i18n="btn.copy">Kopieren</button>
+            </div>
+            <p style="margin:12px 0 0;font-size:13.5px;" data-i18n="inst.mac.note">Installiert die Universal MailCove.app (Apple Silicon &amp; Intel) plus das mailcove-CLI für MCP. Universal-.dmg hängt auch an den GitHub Releases.</p>
+          </div>
+
+          <div class="install-panel" data-inst-panel="linux">
+            <div class="code-wrap">
+              <pre><code id="code-linux"># Homebrew on Linux
+brew install diver80/tap/mailcove
+
+# Or Arch Linux / Omarchy (PKGBUILD)
+git clone --depth=1 https://github.com/diver80/mailcove.git /tmp/mailcove-aur \
+  &amp;&amp; cd /tmp/mailcove-aur/packaging/aur/mailcove-bin &amp;&amp; makepkg -si</code></pre>
+              <button type="button" class="copy-btn" data-copy-target="code-linux" data-i18n="btn.copy">Kopieren</button>
+            </div>
+            <p style="margin:12px 0 0;font-size:13.5px;" data-i18n="inst.linux.note">Zero-CGO native Wayland/X11-Builds (x64 &amp; arm64) mit Omarchy-Live-Theme. Fertige .deb, .rpm &amp; Binaries hängen an den Releases.</p>
+          </div>
+
+          <div class="install-panel" data-inst-panel="android">
+            <div class="code-wrap">
+              <pre><code id="code-android">https://github.com/diver80/mailcove</code></pre>
+              <button type="button" class="copy-btn" data-copy-target="code-android" data-i18n="btn.copy">Kopieren</button>
+            </div>
+            <p style="margin:12px 0 0;font-size:13.5px;" data-i18n-html="inst.android.note">URL oben in <a href="https://github.com/ImranR98/Obtainium/releases" target="_blank" rel="noopener">Obtainium</a> eintragen, um die signierte APK direkt aus den GitHub Releases zu laden und automatisch aktuell zu halten. Konten danach am Desktop per Einstellungen → Geräte &amp; MCP → QR-Code übertragen.</p>
+          </div>
+
+          <div class="install-panel" data-inst-panel="win">
+            <p style="margin:0 0 12px;font-size:14px;" data-i18n="inst.win.note">Windows-x64- oder ARM64-Installer bzw. Binary direkt vom neuesten GitHub Release laden.</p>
+            <a class="btn primary" href="https://github.com/diver80/mailcove/releases/latest" target="_blank" rel="noopener" data-i18n="hero.download">Kostenlos laden (MIT)</a>
+          </div>
+
+          <div class="install-panel" data-inst-panel="src">
+            <div class="code-wrap">
+              <pre><code id="code-src">git clone https://github.com/diver80/mailcove.git
+cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
+              <button type="button" class="copy-btn" data-copy-target="code-src" data-i18n="btn.copy">Kopieren</button>
+            </div>
+            <p style="margin:12px 0 0;font-size:13.5px;" data-i18n="inst.src.note">Benötigt Go 1.27+. Mit ./build.sh --packages für .dmg/.deb/.rpm oder ./build.sh --android für die APK.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-kicker">FAQ</span>
+          <h2 data-i18n="faq.title">Klare Antworten</h2>
+        </div>
+        <div class="faq-list">
+          <details open>
+            <summary data-i18n="faq.q1">Laufen meine Mails über einen MailCove-Server?</summary>
+            <p data-i18n="faq.a1">Nein. Es gibt keinen MailCove-Server und kein MailCove-Konto. MailCove spricht direkt mit deinen IMAP-, SMTP-, CalDAV-, CardDAV- und Google-Servern und speichert Passwörter im OS-Schlüsselbund bzw. Android Keystore sowie Mails lokal in SQLite.</p>
+          </details>
+          <details>
+            <summary data-i18n="faq.q2">Können KI oder MCP meine verschlüsselten S/MIME- oder OpenPGP-Mails lesen?</summary>
+            <p data-i18n="faq.a2">Niemals. Verschlüsselte und lokal entschlüsselte S/MIME- und OpenPGP-Mails sind in der Engine hart für alle KI-Backends, Copilot-Kontexte, geplante KI-Triage, Kontakt-Anreicherung und den lokalen MCP-Server gesperrt.</p>
+          </details>
+          <details>
+            <summary data-i18n="faq.q3">Braucht MailCove eine Cloud-KI oder ein API-Abo?</summary>
+            <p data-i18n="faq.a3">Überhaupt nicht. Alle Kernfunktionen laufen mit 0 Tokens, und die KI-Funktionen laufen komplett lokal über MTPLX, Ollama, llama.cpp oder llamafile. Cloud-Anbieter (Claude, Gemini, OpenAI) sind strikt optional mit ausdrücklicher Zustimmung.</p>
+          </details>
+          <details>
+            <summary data-i18n="faq.q4">Was kostet MailCove?</summary>
+            <p data-i18n="faq.a4">MailCove ist zu 100 % kostenlos und Open Source unter der MIT-Lizenz — inklusive macOS, Linux, Windows, Android und aller Funktionen.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- RECENT MILESTONES & ROADMAP -->
+    <section id="milestones">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-kicker" data-i18n="ms.kicker">Offen entwickelt</span>
+          <h2 data-i18n="ms.title">Aktuelle Meilensteine</h2>
+          <p data-i18n="ms.sub">Vom Thunderbird-Add-on zur eigenständigen 4-Plattform-Suite — schnell weiterentwickelt und täglich im Einsatz.</p>
+        </div>
+        <ol class="timeline">
+          <li class="tl-item">
+            <div><span class="tl-ver">0.11.0</span><span class="tl-date">Dec 25, 2026</span></div>
+            <div class="tl-body"><strong data-i18n="ms.n.t">HTML-Ansicht, Kontofarben &amp; MCP pro Konto</strong><p data-i18n="ms.n.d">Optionale abgeschottete HTML-Ansicht, Farben und Leises Postfach pro Konto, MCP-Zugriff pro Konto mit Anhang-Werkzeugen, optionale Update-Prüfung und ruhigerer Android-Start.</p></div>
+          </li>
+          <li class="tl-item">
+            <div><span class="tl-ver">0.10.27 – 0.10.31</span><span class="tl-date">Dec 20–23, 2026</span></div>
+            <div class="tl-body"><strong data-i18n="ms.a.t">TLS-Pinning, Proton Bridge &amp; 360°-Sicherheits-Review</strong><p data-i18n="ms.a.d">SHA-256-TLS-Pinning pro Konto, Proton-Mail-Bridge-Vorlage, DAV-Same-Origin- &amp; SSRF-Schutz, streng verifizierte Signaturen, Read-only in der Engine und schnellere große Postfächer.</p></div>
+          </li>
+          <li class="tl-item">
+            <div><span class="tl-ver">0.10.20 – 0.10.26</span><span class="tl-date">Dec 16–18</span></div>
+            <div class="tl-body"><strong data-i18n="ms.b.t">Geplante KI-Triage &amp; virtuelle KI-Ordner</strong><p data-i18n="ms.b.d">Cron-gesteuerte Triage mit Autonomie pro Aktion, Urlaubsmodus „Selbstständig bis“, Gruppenprüfung, Rückgängig pro Lauf und virtuelle KI-Ordner unter Fokus.</p></div>
+          </li>
+          <li class="tl-item">
+            <div><span class="tl-ver">0.10.0 – 0.10.19</span><span class="tl-date">Dec 7–16</span></div>
+            <div class="tl-body"><strong data-i18n="ms.c.t">Reaktive mygo-1.0-UI, Icon-Leiste &amp; Markdown-Schreiben</strong><p data-i18n="ms.c.d">Komplette Migration auf reaktives mygo 1.0 für Desktop &amp; Phone, vorgewärmtes Schreibfenster (~50 ms), HTML/Markdown-Umschalter und signierte Android-APKs.</p></div>
+          </li>
+          <li class="tl-item">
+            <div><span class="tl-ver">0.8.0 – 0.9.4</span><span class="tl-date">Nov 28 – Dec 6</span></div>
+            <div class="tl-body"><strong data-i18n="ms.d.t">Diver-Themes, Cron-Kalender, ⌘K-Palette &amp; Android-QR-Scanner</strong><p data-i18n="ms.d.d">Diver &amp; Diver Light Themes, rechtes KI-Panel, Schnellantwort, Snooze, Abo-Aufräumer, Live-Meeting-Pill, ⌘K-Befehlspalette und 1-Klick-MCP-Setup.</p></div>
+          </li>
+          <li class="tl-item">
+            <div><span class="tl-ver">0.5.0 – 0.7.x</span><span class="tl-date">Nov 20–27</span></div>
+            <div class="tl-body"><strong data-i18n="ms.e.t">Eigene Go-Engine, Android-App, S/MIME, OpenPGP &amp; MCP</strong><p data-i18n="ms.e.d">Direktes IMAP/SMTP + SQLite FTS5, CalDAV/CardDAV, Thunderbird-Import, natives OpenPGP &amp; S/MIME, LAN-QR-Transfer und lokaler MCP-Server.</p></div>
+          </li>
+        </ol>
+        <p style="text-align:center;margin-top:24px;font-size:14px;">
+          <a href="https://github.com/diver80/mailcove/blob/main/docs/HISTORY.md" target="_blank" rel="noopener" data-i18n="ms.all">Ganze Historie &amp; Meilensteine →</a>
+          &nbsp;·&nbsp;
+          <a href="https://github.com/diver80/mailcove/blob/main/docs/ROADMAP.md" target="_blank" rel="noopener" data-i18n="ms.roadmap">Öffentliche Roadmap →</a>
+        </p>
+      </div>
+    </section>
+
+    <!-- OPEN SOURCE BANNER -->
+    <section style="padding-top:20px;">
+      <div class="container">
+        <div class="cta-banner">
+          <div>
+            <h3 data-i18n="open.title">Alle Postfächer an einem Ort — kostenlos &amp; MIT-lizenziert.</h3>
+            <p data-i18n="open.desc">MailCove ist aktiv in Entwicklung und täglich auf macOS und Android im Einsatz. Tester auf Linux, Windows &amp; Android, Feedback und Pull-Requests sind herzlich willkommen.</p>
+          </div>
+          <div class="cta-row" style="margin:0;">
+            <a class="btn primary" href="https://github.com/diver80/mailcove/releases/latest" target="_blank" rel="noopener" data-i18n="hero.download">Kostenlos laden (MIT)</a>
+            <a class="btn" href="https://github.com/diver80/mailcove/issues" target="_blank" rel="noopener" data-i18n="open.issues">Issues &amp; Roadmap</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container foot-row">
+      <span>© 2026 MailCove · <span data-i18n="foot.mit">Open Source unter MIT-Lizenz</span></span>
+      <div class="foot-links">
+        <a href="https://github.com/diver80/mailcove" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/diver80/mailcove/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/diver80/mailcove/blob/main/docs/ROADMAP.md" target="_blank" rel="noopener" data-i18n="nav.roadmap">Roadmap</a>
+        <a href="https://github.com/diver80/mailcove/blob/main/docs/MCP.md" target="_blank" rel="noopener">MCP</a>
+        <a href="https://github.com/diver80/mailcove/blob/main/docs/LOCAL_AI.md" target="_blank" rel="noopener" data-i18n="foot.localai">Lokale KI</a>
+        <a href="https://github.com/diver80/mailcove/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener" data-i18n="foot.arch">Architektur</a>
+        <a href="https://github.com/diver80/mailcove/blob/main/docs/SETUP.md" target="_blank" rel="noopener" data-i18n="foot.setup">Einrichtung</a>
+        <a href="https://github.com/diver80/mailcove/blob/main/docs/HISTORY.md" target="_blank" rel="noopener" data-i18n="foot.history">Historie</a>
+      </div>
+    </div>
+  </footer>
+
+  <div class="lightbox" id="lightbox" aria-hidden="true">
+    <img id="lightbox-img" src="" alt="Screenshot preview" />
+  </div>
+
+  <script>
+    const i18n = {
+      en: {
+        "meta.title": "MailCove: Open-Source Email Client with Local AI and Calendar",
+        "meta.desc": "Free, native email client with calendar and contacts for macOS, Linux, Windows and Android. Local or cloud AI, S/MIME, OpenPGP, no middleman server.",
+        "nav.triage": "AI Triage", "nav.mcp": "MCP & AI", "nav.privacy": "Privacy", "nav.mobile": "Android",
+        "nav.install": "Install", "nav.roadmap": "Roadmap", "nav.download": "Download",
+        "hero.badge": "Opt-in HTML view · Per-account MCP access · Quiet Inbox · MIT Open Source",
+        "hero.title": "Every inbox. <em>One calm cove.</em>",
+        "hero.lead": "Open-source email client with calendar & contacts for macOS, Linux, Windows and Android — built in Go with GPU rendering, local AI, S/MIME & OpenPGP, and zero Electron.",
+        "hero.download": "Download free (MIT)", "hero.tour": "▶ Watch 1-min tour", "hero.source": "GitHub",
+        "hero.subnote": "Free & open source forever · Daily-driven on macOS & Android · No account, no middleman server.",
+        "stage.main": "Focus Inbox", "stage.triage": "AI Triage", "stage.calendar": "Cron Calendar",
+        "stage.compose": "Compose AI", "stage.settings": "Settings & MCP",
+        "stage.cap.main": "Focus Inbox · Diver Dark · Right-side AI Dock",
+        "stage.cap.triage": "Scheduled AI Triage · Grouped review with 1-click Undo",
+        "stage.cap.calendar": "Cron-Style Calendar · Diver Light · Live-Meeting Pill",
+        "stage.cap.compose": "Compose & Reply · Consistent Right-side AI Assist",
+        "stage.cap.settings": "Unified AI, Triage & 1-Click MCP Settings",
+        "m1.t": "AI Native", "m1.d": "Local or cloud AI · Triage · MCP server",
+        "m2.t": "Zero Middleman", "m2.d": "Direct IMAP/SMTP/DAV · Local SQLite",
+        "m3.t": "S/MIME + OpenPGP", "m3.d": "Native crypto · Never sent to AI",
+        "m4.t": "4 Platforms", "m4.d": "macOS · Linux · Windows · Android",
+        "prov.label": "Works with the inboxes & calendars you already have",
+        "tri.kicker": "Unified AI Triage",
+        "tri.title": "AI works the inbox. <em>You keep the keys.</em>",
+        "tri.sub": "On your schedule or on demand, MailCove walks your inboxes in token-saving batches — local rules first (0 tokens), local AI preferred. You decide per action what runs automatically; archive and trash always wait for your review.",
+        "tri.demo.title": "✦ AI Triage · Try a review run",
+        "tri.d1.t": "Weekly Cloud Digest — Archive (96%)", "tri.d1.d": "Newsletter · Local rule (0 tokens)",
+        "tri.d2.t": "Lena Hoffmann: Contract review — Star ★ (94%)", "tri.d2.d": "Known contact · Direct question for you",
+        "tri.d3.t": "Conference reminder — Snooze until tomorrow (91%)", "tri.d3.d": "Not urgent today · Auto-wakes at 08:00",
+        "tri.d4.t": "🔒 Encrypted S/MIME mail — Protected", "tri.d4.d": "Hard-blocked from AI · Never auto-touched",
+        "tri.d4.badge": "Protected", "tri.btn.apply": "Apply", "tri.btn.skip": "Skip", "tri.btn.undo": "Undo / Reset",
+        "tri.demo.hint": "Click Apply or Skip — every real run is undoable in Activity.",
+        "tri.rec": "Built with strict guardrails",
+        "tri.local": "Prefer local AI via Ollama, llama.cpp, or MTPLX so mail never leaves your computer. Cloud providers require explicit, lasting consent.",
+        "tri.r1": "Cron schedule (default 07:00, 12:00, 17:00) or instant “Check now”.",
+        "tri.r2": "Per-action autonomy: e.g. “Label & mark as read” ≥ 90 %, with “Autonomous until” for holidays.",
+        "tri.r3": "Review grouped by action, or mail-by-mail in virtual AI folders under Focus (o / ⇧O).",
+        "tri.r4": "Flagged, encrypted, invites, your own threads & known contacts are never touched automatically.",
+        "tri.t1": "0-Token local rules first", "tri.t2": "1-Click Undo per run", "tri.t3": "Local AI preferred",
+        "mcp.kicker": "Local MCP Server & Flexible AI",
+        "mcp.title": "Let Claude & Cursor in. <em>On your terms.</em>",
+        "mcp.sub": "Connect Claude Code, Claude Desktop, Cursor, or Antigravity over local stdio with zero open ports — and use your favorite local or cloud model inside the consistent right-side AI dock.",
+        "mcp.h3": "1-Click MCP Client Setup",
+        "mcp.desc": "Pick your permission tier below — MailCove writes the config with one click under Settings → Devices & MCP and keeps a backup. Choose which mail accounts agents may see; mails they read or change are listed in Activity.",
+        "mcp.m.ro": "Read-only (default)", "mcp.m.drafts": "+ Save Drafts", "mcp.m.writes": "+ Calendar & Triage",
+        "mcp.p.read": "Search & read mail, attachments, calendar", "mcp.p.drafts": "Save drafts",
+        "mcp.p.org": "Events, star, move, read", "mcp.p.never": "Send, delete, decrypt crypto", "mcp.p.blocked": "Never",
+        "mcp.shot.t": "Consistent right-side AI dock in main & compose windows",
+        "mcp.shot.d": "MTPLX (Apple Silicon), Ollama, llama.cpp, llamafile, Claude, Gemini, OpenAI & sandboxed CLIs.",
+        "btn.copy": "Copy", "btn.copied": "Copied ✓",
+        "priv.kicker": "Privacy & Cryptography",
+        "priv.title": "Your mail stays on <em>your devices.</em>",
+        "priv.sub": "No MailCove cloud, no telemetry, no credentials on third-party servers. Everything runs in one local Go binary with real end-to-end encryption.",
+        "priv.you": "Your Computer / Phone", "priv.direct": "Direct TLS ⇄", "priv.srv": "Your Mail & DAV Servers",
+        "priv.l1": "Full S/MIME (.p12, strict Email EKU) & native OpenPGP (PGP/MIME + Inline, zero external gpg).",
+        "priv.l2": "Encrypted or decrypted mails are strictly blocked from ever reaching any AI backend or MCP.",
+        "priv.l3": "Per-account SHA-256 TLS certificate pinning (built-in Proton Mail Bridge preset).",
+        "priv.l4": "Remote images blocked by default, 1×1 tracker-pixel counter pill, and SSRF-guarded One-Click unsubscribe.",
+        "priv.l5": "Mails render natively, without a browser engine. The optional HTML view for complex layouts is locked down: no scripts, no direct network access.",
+        "priv.shot.t": "Calm Focus inbox, tracker counter & inline Quick-Reply",
+        "priv.shot.d": "Formatted, Text, Source & optional HTML views, remote-image allowlist per sender, and 0-token filter rules.",
+        "keys.kicker": "Keyboard-First",
+        "keys.title": "Your whole morning in <em>a few keystrokes.</em>",
+        "keys.sub": "Single keys only act while no text field is focused. Press h anytime for the full cheat sheet or ⌘K for the Command Palette.",
+        "keys.g1": "Triage", "keys.g2": "Write & AI", "keys.g3": "Get around",
+        "keys.e": "Archive & open next", "keys.d": "Trash & open next", "keys.s": "Star / Star & next",
+        "keys.u": "Toggle read / unread", "keys.b": "Snooze (via palette)", "keys.o": "Apply / skip AI suggestion",
+        "keys.c": "Compose new email", "keys.r": "Reply / Reply all", "keys.f": "Forward",
+        "keys.ai": "Summarize with AI", "keys.cop": "Toggle AI Assistant", "keys.send": "Send (with Undo-Send)",
+        "keys.k": "Command Palette", "keys.jk": "Next / previous mail", "keys.search": "Search & cycle scope",
+        "keys.g": "Jump to folder / account", "keys.z": "Undo send or action", "keys.views": "Focus … Activity",
+        "cal.kicker": "Calendar & Contacts",
+        "cal.title": "Cron-style calendar, <em>right beside your mail.</em>",
+        "cal.sub": "24-hour Day & Week grids, mini-month sidebar, Live-Meeting toolbar pill with 1-click Join (Teams/Meet/Zoom), Free/Busy conflict badges inside .ics invites, and unified Google/CalDAV/CardDAV sync.",
+        "s2.t": "Cron-Style Calendar (Diver Light)",
+        "s2.d": "24h Week/Day grid, collapsible mini-month & calendar sidebar, Live-Meeting pill, and Google/CalDAV sync.",
+        "cal.c.t": "Unified Contacts & Duplicate Merge",
+        "cal.c.d": "Local, Google Contacts & two-way CardDAV, side-by-side duplicate merger, and optional AI contact enrichment.",
+        "mob.kicker": "Cross-Platform Parity",
+        "mob.title": "Every inbox in your pocket, <em>transferred by QR.</em>",
+        "mob.sub": "Same Go + mygo codebase, full phone layout with swipe actions, filter pills, Snooze, Quick-Reply, Live-Meeting bar, and WorkManager background sync — signed APK on every release, no Play Store required.",
+        "mob.h3": "Set up in 10 seconds with LAN QR transfer",
+        "mob.desc": "No retyping IMAP hosts or app passwords on a tiny keyboard. Create a one-shot AES-256-GCM encrypted QR code on desktop and scan it on Android on the same Wi-Fi.",
+        "mob.l1": "Signed APK on every GitHub Release — automatic updates via Obtainium.",
+        "mob.l2": "Credentials sealed in Android Keystore; swipe right to star, swipe left to trash.",
+        "mob.l3": "Optional Omalauncher home-screen widget fed purely from new-mail notifications.",
+        "tour.kicker": "See it in motion", "tour.title": "1-Minute Feature Tour",
+        "tour.sub": "Diver themes, calm Focus inbox, right-side AI dock, Snooze & Subscriptions cleanup, scheduled AI triage, Cron calendar, and 1-click MCP setup.",
+        "tour.download": "Download MP4 (1080p, 3.3 MB) ↓",
+        "all.title": "Everything MailCove does",
+        "all.sub": "One native binary, zero subscriptions, nothing hidden behind a paid tier.",
+        "all.btn": "See full feature list", "all.btn.hide": "Hide feature list",
+        "cl.c1": "Mail & Inboxes", "cl.c2": "Triage & Reading", "cl.c3": "Writing & AI", "cl.c4": "Security, Calendar & Platforms",
+        "cl.1.1": "Multi-account IMAP (IDLE) & SMTP",
+        "cl.1.2": "Auto-discovery + built-in presets (incl. Proton Bridge)",
+        "cl.1.3": "Focus (Unread & ★) & Recent unified views",
+        "cl.1.4": "Aliases & auto-reply from received address",
+        "cl.1.5": "Thread conversations (References / In-Reply-To)",
+        "cl.1.6": "Compact folder bar with pinned folders",
+        "cl.1.7": "Offline Outbox with automatic retry",
+        "cl.1.8": "1-Click read-only Thunderbird import",
+        "cl.1.9": "SHA-256 verified local .eml archive",
+        "cl.2.1": "Snooze with auto wake-up",
+        "cl.2.2": "0-Token “Waiting for Reply” view",
+        "cl.2.3": "Subscriptions manager + RFC 8058 One-Click unsubscribe",
+        "cl.2.4": "Quick-Rule wizard & full 0-token local rule editor",
+        "cl.2.5": "Formatted, Text & full RFC 5322 Source views",
+        "cl.2.6": "SQLite FTS5 search (from:, to:, has:attachment, before/after)",
+        "cl.2.7": "Server-side search for older unfetched mail",
+        "cl.2.8": "Activity log with 1-click Undo",
+        "cl.2.9": "Embedded Jira/Atlassian web preview (DMARC/DKIM gated)",
+        "cl.3.1": "HTML WYSIWYG & Markdown compose with live split quote",
+        "cl.3.2": "Inline Quick-Reply with optional AI chips",
+        "cl.3.3": "5-second Undo-Send & Send Later scheduler",
+        "cl.3.4": "Reusable templates & HTML/plain signatures",
+        "cl.3.5": "Scheduled AI Triage with autonomy presets & guardrails",
+        "cl.3.6": "Local AI: MTPLX, Ollama, llama.cpp, llamafile",
+        "cl.3.7": "Cloud AI & sandboxed CLIs: Claude, Gemini, OpenAI, agy",
+        "cl.3.8": "Copilot chat with mail, calendar & contact tools",
+        "cl.3.9": "Built-in local stdio MCP server with 1-click client setup",
+        "cl.4.1": "Full S/MIME (.p12, EKU check, bulk team cert import)",
+        "cl.4.2": "Native OpenPGP (PGP/MIME & Inline, WKD/VKS)",
+        "cl.4.3": "Per-account SHA-256 TLS certificate pinning",
+        "cl.4.4": "Tracker-pixel counter & remote-image allowlist",
+        "cl.4.5": "24h Day/Week/Month/Agenda calendar + Live-Meeting pill",
+        "cl.4.6": "Inline .ics RSVP with Free/Busy conflict badge",
+        "cl.4.7": "Two-way Google Calendar/Contacts & CalDAV/CardDAV",
+        "cl.4.8": "24 themes (Diver/Diver Light) + live Omarchy sync",
+        "cl.4.9": "macOS, Linux, Windows & signed Android APK + LAN QR",
+        "inst.kicker": "Get Started", "inst.title": "Install in seconds",
+        "inst.sub": "Prebuilt binaries for macOS, Linux, Windows, and signed Android APKs attach to every GitHub Release.",
+        "inst.tab.src": "From Source",
+        "inst.mac.note": "Installs the Universal MailCove.app (Apple Silicon & Intel) plus the mailcove CLI for MCP. Universal .dmg downloads are also on GitHub Releases.",
+        "inst.linux.note": "Zero-CGO native Wayland/X11 builds (x64 & arm64) with live Omarchy theme sync. Prebuilt .deb, .rpm & binaries are attached to Releases.",
+        "inst.android.note": "Add the URL above in <a href=\"https://github.com/ImranR98/Obtainium/releases\" target=\"_blank\" rel=\"noopener\">Obtainium</a> to install the signed APK directly from GitHub Releases and receive automatic updates. Then transfer accounts from desktop via Settings → Devices &amp; MCP → QR Code.",
+        "inst.win.note": "Download the Windows x64 or arm64 installer / binary directly from the latest GitHub Release.",
+        "inst.src.note": "Requires Go 1.27+. Use ./build.sh --packages for .dmg/.deb/.rpm or ./build.sh --android for the APK.",
+        "faq.title": "Straight answers",
+        "faq.q1": "Does my mail go through a MailCove server?",
+        "faq.a1": "No. There is no MailCove server and no MailCove account. MailCove talks straight to your IMAP, SMTP, CalDAV, CardDAV, and Google endpoints, storing passwords in your OS Keychain / Android Keystore and mail locally in SQLite.",
+        "faq.q2": "Can AI or MCP ever read my encrypted S/MIME or OpenPGP emails?",
+        "faq.a2": "Never. Encrypted and locally decrypted S/MIME and OpenPGP emails are hard-blocked in the engine from all AI backends, Copilot context snapshots, scheduled AI triage, contact enrichment, and the local MCP server.",
+        "faq.q3": "Does MailCove require cloud AI or an API subscription?",
+        "faq.a3": "Not at all. Every core feature works with 0 tokens, and AI features work completely locally via MTPLX, Ollama, llama.cpp, or llamafile. Cloud providers (Claude, Gemini, OpenAI) are strictly opt-in with explicit consent.",
+        "faq.q4": "How much does MailCove cost?",
+        "faq.a4": "MailCove is 100 % free and open source under the MIT License — including macOS, Linux, Windows, Android, and every feature.",
+        "ms.kicker": "Built in the open", "ms.title": "Recent milestones",
+        "ms.sub": "From Thunderbird add-on to standalone 4-platform suite — shipping fast and daily-driven.",
+        "ms.n.t": "HTML view, account colors & scoped MCP",
+        "ms.n.d": "Opt-in sandboxed HTML view, colors and Quiet Inbox per account, MCP access per account with attachment tools, optional update check, and a steadier Android start.",
+        "ms.a.t": "TLS pinning, Proton Bridge & 360° security review",
+        "ms.a.d": "Per-account SHA-256 TLS pinning, Proton Mail Bridge preset, DAV same-origin & SSRF guards, verified signed-part rendering, read-only enforcement, and faster large mailboxes.",
+        "ms.b.t": "Scheduled AI Triage & virtual AI folders",
+        "ms.b.d": "Cron-scheduled triage with per-action autonomy, holiday “Autonomous until”, grouped review, undo per run, and virtual AI folders under Focus.",
+        "ms.c.t": "Reactive mygo 1.0 UI, icon rail & Markdown writing",
+        "ms.c.d": "Full reactive UI migration on desktop & phone, prewarmed compose (~50 ms), HTML/Markdown toggle, and release-signed Android APKs.",
+        "ms.d.t": "Diver themes, Cron calendar, ⌘K Palette & Android QR scanner",
+        "ms.d.d": "Diver & Diver Light themes, right-side AI dock, Quick-Reply, Snooze, Subscriptions cleanup, Live-Meeting pill, ⌘K command palette, and 1-click MCP setup.",
+        "ms.e.t": "Standalone Go engine, Android app, S/MIME, OpenPGP & MCP",
+        "ms.e.d": "Direct IMAP/SMTP + SQLite FTS5, CalDAV/CardDAV, Thunderbird import, native OpenPGP & S/MIME, LAN QR transfer, and local MCP server.",
+        "ms.all": "Full milestone history →", "ms.roadmap": "Public roadmap →",
+        "open.title": "Bring every inbox home — free & MIT licensed.",
+        "open.desc": "MailCove is actively developed and daily-driven on macOS and Android. Testers on Linux, Windows & Android, feedback, and Pull Requests are warmly welcome.",
+        "open.issues": "Issues & Roadmap",
+        "foot.mit": "MIT Licensed Open Source", "foot.localai": "Local AI", "foot.arch": "Architecture", "foot.setup": "Setup", "foot.history": "History"
+      },
+      de: {
+        "meta.title": "MailCove: Open-Source-E-Mail-Client mit lokaler KI und Kalender",
+        "meta.desc": "Kostenloser E-Mail-Client mit Kalender und Kontakten für macOS, Linux, Windows und Android. Lokale KI, S/MIME, OpenPGP, kein Zwischenserver.",
+        "nav.triage": "KI-Triage", "nav.mcp": "MCP & KI", "nav.privacy": "Datenschutz", "nav.mobile": "Android",
+        "nav.install": "Installieren", "nav.roadmap": "Roadmap", "nav.download": "Download",
+        "hero.badge": "Optionale HTML-Ansicht · MCP-Zugriff pro Mailkonto · Leises Postfach · MIT Open Source",
+        "hero.title": "Alle Postfächer. <em>Ein ruhiger Hafen.</em>",
+        "hero.lead": "Open-Source-E-Mail-Client mit Kalender & Kontakten für macOS, Linux, Windows und Android — in Go mit GPU-Oberfläche, lokaler KI, S/MIME & OpenPGP und ganz ohne Electron.",
+        "hero.download": "Kostenlos laden (MIT)", "hero.tour": "▶ 1-Min.-Tour ansehen", "hero.source": "GitHub",
+        "hero.subnote": "Dauerhaft kostenlos & Open Source · Täglich auf macOS & Android im Einsatz · Kein Konto, kein Zwischenserver.",
+        "stage.main": "Fokus-Posteingang", "stage.triage": "KI-Triage", "stage.calendar": "Cron-Kalender",
+        "stage.compose": "Schreib-KI", "stage.settings": "Einstellungen & MCP",
+        "stage.cap.main": "Fokus-Posteingang · Diver Dark · Rechtes KI-Panel",
+        "stage.cap.triage": "Geplante KI-Triage · Gruppierte Prüfung mit 1-Klick-Rückgängig",
+        "stage.cap.calendar": "Cron-Kalender · Diver Light · Live-Meeting-Pill",
+        "stage.cap.compose": "Verfassen & Antworten · Konsistentes rechtes KI-Panel",
+        "stage.cap.settings": "Einheitliche KI-, Triage- & 1-Klick-MCP-Einstellungen",
+        "m1.t": "KI-nativ", "m1.d": "Lokale oder Cloud-KI · Triage · MCP-Server",
+        "m2.t": "Kein Zwischenserver", "m2.d": "Direktes IMAP/SMTP/DAV · Lokales SQLite",
+        "m3.t": "S/MIME + OpenPGP", "m3.d": "Native Krypto · Nie an KI gesendet",
+        "m4.t": "4 Plattformen", "m4.d": "macOS · Linux · Windows · Android",
+        "prov.label": "Funktioniert mit den Postfächern & Kalendern, die du schon nutzt",
+        "tri.kicker": "Einheitliche KI-Triage",
+        "tri.title": "Die KI sortiert vor. <em>Du behältst die Kontrolle.</em>",
+        "tri.sub": "Nach Zeitplan oder auf Knopfdruck geht MailCove deine Posteingänge gebündelt durch — erst lokale Regeln (0 Tokens), bevorzugt lokale KI. Pro Aktion legst du fest, was automatisch läuft; Archivieren und Papierkorb warten immer auf dich.",
+        "tri.demo.title": "✦ KI-Triage · Prüfung ausprobieren",
+        "tri.d1.t": "Weekly Cloud Digest — Archivieren (96 %)", "tri.d1.d": "Newsletter · Lokale Regel (0 Tokens)",
+        "tri.d2.t": "Lena Hoffmann: Vertragsprüfung — Stern ★ (94 %)", "tri.d2.d": "Bekannter Kontakt · Direkte Frage an dich",
+        "tri.d3.t": "Konferenz-Erinnerung — Zurückstellen bis morgen (91 %)", "tri.d3.d": "Heute nicht dringend · Wiedervorlage 08:00",
+        "tri.d4.t": "🔒 Verschlüsselte S/MIME-Mail — Geschützt", "tri.d4.d": "Für KI strikt gesperrt · Nie automatisch angefasst",
+        "tri.d4.badge": "Geschützt", "tri.btn.apply": "Übernehmen", "tri.btn.skip": "Überspringen", "tri.btn.undo": "Rückgängig / Reset",
+        "tri.demo.hint": "Klicke auf Übernehmen oder Überspringen — jeder echte Lauf ist in der Aktivität rückgängig machbar.",
+        "tri.rec": "Mit klaren Leitplanken gebaut",
+        "tri.local": "Bevorzugt lokale KI über Ollama, llama.cpp oder MTPLX, damit Mails deinen Rechner nie verlassen. Cloud-Anbieter brauchen ausdrückliche, dauerhafte Zustimmung.",
+        "tri.r1": "Cron-Zeitplan (Standard 07:00, 12:00, 17:00) oder sofort per „Jetzt prüfen“.",
+        "tri.r2": "Autonomie pro Aktion: z. B. „Kennzeichnen & gelesen“ ab 90 %, mit „Selbstständig bis“ für den Urlaub.",
+        "tri.r3": "Gruppenweise im Prüfdialog oder Mail für Mail in virtuellen KI-Ordnern unter Fokus (o / ⇧O).",
+        "tri.r4": "Markierte, verschlüsselte Mails, Einladungen, eigene Threads & bekannte Kontakte werden nie automatisch angefasst.",
+        "tri.t1": "0-Token-Regeln zuerst", "tri.t2": "1-Klick-Rückgängig pro Lauf", "tri.t3": "Lokale KI bevorzugt",
+        "mcp.kicker": "Lokaler MCP-Server & flexible KI",
+        "mcp.title": "Lass Claude & Cursor rein. <em>Nach deinen Regeln.</em>",
+        "mcp.sub": "Verbinde Claude Code, Claude Desktop, Cursor oder Antigravity lokal über stdio ganz ohne offene Ports — und nutze dein lokales oder Cloud-Modell im einheitlichen KI-Panel rechts.",
+        "mcp.h3": "1-Klick-MCP-Einrichtung",
+        "mcp.desc": "Wähle deine Berechtigungsstufe — MailCove trägt die Konfiguration unter Einstellungen → Geräte & MCP per Klick ein und legt ein Backup an. Du bestimmst, welche Mailkonten Agenten sehen; welche Mails sie lesen oder ändern, steht in der Aktivität.",
+        "mcp.m.ro": "Nur lesen (Standard)", "mcp.m.drafts": "+ Entwürfe speichern", "mcp.m.writes": "+ Kalender & Triage",
+        "mcp.p.read": "Mails, Anhänge & Kalender suchen/lesen", "mcp.p.drafts": "Entwürfe speichern",
+        "mcp.p.org": "Termine, Stern, Verschieben, Lesen", "mcp.p.never": "Senden, Löschen, Krypto entschlüsseln", "mcp.p.blocked": "Niemals",
+        "mcp.shot.t": "Konsistentes KI-Panel rechts im Haupt- & Antwortfenster",
+        "mcp.shot.d": "MTPLX (Apple Silicon), Ollama, llama.cpp, llamafile, Claude, Gemini, OpenAI & CLI-Sandbox.",
+        "btn.copy": "Kopieren", "btn.copied": "Kopiert ✓",
+        "priv.kicker": "Datenschutz & Kryptografie",
+        "priv.title": "Deine Mails bleiben auf <em>deinen Geräten.</em>",
+        "priv.sub": "Keine MailCove-Cloud, keine Telemetrie, keine Zugangsdaten auf fremden Servern. Alles läuft in einem lokalen Go-Binary mit echter Ende-zu-Ende-Verschlüsselung.",
+        "priv.you": "Dein Rechner / Handy", "priv.direct": "Direktes TLS ⇄", "priv.srv": "Deine Mail- & DAV-Server",
+        "priv.l1": "Vollständiges S/MIME (.p12, strikte E-Mail-EKU) & natives OpenPGP (PGP/MIME + Inline, ohne externes gpg).",
+        "priv.l2": "Verschlüsselte oder lokal entschlüsselte Mails werden niemals an KI-Backends oder MCP gesendet.",
+        "priv.l3": "SHA-256-TLS-Zertifikat-Pinning pro Konto (eingebaute Proton-Mail-Bridge-Vorlage).",
+        "priv.l4": "Externe Bilder standardmäßig blockiert, 1×1-Tracker-Zähler und SSRF-geschützte 1-Klick-Abmeldung.",
+        "priv.l5": "Mails werden nativ ohne Browser-Engine dargestellt. Die optionale HTML-Ansicht für komplexe Layouts ist abgeschottet: keine Skripte, kein direkter Netzzugriff.",
+        "priv.shot.t": "Ruhiger Fokus-Posteingang, Tracker-Zähler & Schnellantwort",
+        "priv.shot.d": "Formatiert-, Text-, Quelltext- & optionale HTML-Ansicht, Absender-Allowlist für Bilder und 0-Token-Filterregeln.",
+        "keys.kicker": "Tastatur zuerst",
+        "keys.title": "Dein ganzer Morgen in <em>wenigen Tasten.</em>",
+        "keys.sub": "Einzeltasten greifen nur, wenn kein Textfeld fokussiert ist. Drücke jederzeit h für alle Kürzel oder ⌘K für die Befehlspalette.",
+        "keys.g1": "Triage", "keys.g2": "Schreiben & KI", "keys.g3": "Navigation",
+        "keys.e": "Archivieren & nächste", "keys.d": "Papierkorb & nächste", "keys.s": "Stern / Stern & nächste",
+        "keys.u": "Gelesen / ungelesen", "keys.b": "Zurückstellen (Palette)", "keys.o": "KI-Vorschlag annehmen/ablehnen",
+        "keys.c": "Neue E-Mail", "keys.r": "Antworten / Allen antworten", "keys.f": "Weiterleiten",
+        "keys.ai": "Mit KI zusammenfassen", "keys.cop": "KI-Assistent ein/aus", "keys.send": "Senden (mit Undo-Send)",
+        "keys.k": "Befehlspalette", "keys.jk": "Nächste / vorige Mail", "keys.search": "Suche & Bereich wechseln",
+        "keys.g": "Zu Ordner / Konto springen", "keys.z": "Senden oder Aktion rückgängig", "keys.views": "Fokus … Aktivität",
+        "cal.kicker": "Kalender & Kontakte",
+        "cal.title": "Cron-Kalender, <em>direkt neben deinen Mails.</em>",
+        "cal.sub": "24h-Tag- & Wochenraster, Mini-Monat-Seitenleiste, Live-Meeting-Pill mit 1-Klick-Beitritt (Teams/Meet/Zoom), Frei/Belegt-Prüfung in .ics-Einladungen und Google-/CalDAV-/CardDAV-Sync.",
+        "s2.t": "Cron-Kalender (Diver Light)",
+        "s2.d": "24h-Wochen-/Tagesraster, einklappbare Mini-Monat- & Kalender-Seitenleiste, Live-Meeting-Pill und Google-/CalDAV-Sync.",
+        "cal.c.t": "Einheitliche Kontakte & Duplikate zusammenführen",
+        "cal.c.d": "Lokal, Google Kontakte & bidirektionales CardDAV, Duplikat-Vergleich und optionale KI-Vervollständigung.",
+        "mob.kicker": "Plattform-Parität",
+        "mob.title": "Alle Postfächer in der Tasche, <em>übertragen per QR.</em>",
+        "mob.sub": "Dieselbe Go- + mygo-Codebasis, vollwertiges Telefon-Layout mit Wischgesten, Filter-Pills, Snooze, Schnellantwort, Live-Meeting-Leiste und Hintergrund-Sync — signierte APK an jedem Release ohne Play Store.",
+        "mob.h3": "In 10 Sekunden eingerichtet per LAN-QR-Code",
+        "mob.desc": "Kein Abtippen von IMAP-Servern oder App-Passwörtern auf der Handytastatur. Einmaligen AES-256-GCM-QR-Code am Desktop erzeugen und am Handy im selben WLAN scannen.",
+        "mob.l1": "Signierte APK an jedem GitHub Release — automatische Updates per Obtainium.",
+        "mob.l2": "Zugangsdaten im Android Keystore; rechts wischen für Stern, links für Papierkorb.",
+        "mob.l3": "Optionales Omalauncher-Homescreen-Widget rein aus Neue-Mail-Benachrichtigungen.",
+        "tour.kicker": "In Aktion sehen", "tour.title": "1-Minute Feature-Tour",
+        "tour.sub": "Diver-Themes, ruhiger Fokus-Posteingang, rechtes KI-Panel, Snooze & Abo-Aufräumer, geplante KI-Triage, Cron-Kalender und 1-Klick-MCP-Setup.",
+        "tour.download": "MP4 herunterladen (1080p, 3,3 MB) ↓",
+        "all.title": "Alles, was MailCove kann",
+        "all.sub": "Ein natives Binary, kein Abo, nichts hinter einer Bezahlschranke.",
+        "all.btn": "Alle Funktionen anzeigen", "all.btn.hide": "Funktionsliste einklappen",
+        "cl.c1": "Mail & Postfächer", "cl.c2": "Triage & Lesen", "cl.c3": "Schreiben & KI", "cl.c4": "Sicherheit, Kalender & Plattformen",
+        "cl.1.1": "Multi-Konto IMAP (IDLE) & SMTP",
+        "cl.1.2": "Auto-Erkennung + Vorlagen (inkl. Proton Bridge)",
+        "cl.1.3": "Fokus (Ungelesen & ★) & Aktuell vereint",
+        "cl.1.4": "Aliase & automatische Antwort von Empfängeradresse",
+        "cl.1.5": "Unterhaltungen nach References / In-Reply-To",
+        "cl.1.6": "Kompakte Ordnerleiste mit angepinnten Ordnern",
+        "cl.1.7": "Offline-Postausgang mit automatischem Retry",
+        "cl.1.8": "Rein lesender 1-Klick-Thunderbird-Import",
+        "cl.1.9": "SHA-256-geprüftes lokales .eml-Archiv",
+        "cl.2.1": "Zurückstellen (Snooze) mit Auto-Wiedervorlage",
+        "cl.2.2": "0-Token-Ansicht „Wartet auf Antwort“",
+        "cl.2.3": "Abo-Aufräumer + RFC-8058-1-Klick-Abmeldung",
+        "cl.2.4": "Quick-Regel-Assistent & 0-Token-Regeleditor",
+        "cl.2.5": "Formatiert-, Text- & volle RFC-5322-Quelltextansicht",
+        "cl.2.6": "SQLite-FTS5-Suche (from:, to:, has:attachment, Datum)",
+        "cl.2.7": "Server-Suche für ältere, ungeladene Mails",
+        "cl.2.8": "Aktivitätsprotokoll mit 1-Klick-Rückgängig",
+        "cl.2.9": "Eingebettete Jira/Atlassian-Vorschau (DMARC/DKIM-geprüft)",
+        "cl.3.1": "HTML-WYSIWYG- & Markdown-Editor mit Zitat-Split",
+        "cl.3.2": "Schnellantwort im Lesebereich mit KI-Chips",
+        "cl.3.3": "5-Sekunden-Undo-Send & Später senden",
+        "cl.3.4": "Vorlagen & HTML-/Text-Signaturen",
+        "cl.3.5": "Geplante KI-Triage mit Autonomie-Stufen & Leitplanken",
+        "cl.3.6": "Lokale KI: MTPLX, Ollama, llama.cpp, llamafile",
+        "cl.3.7": "Cloud-KI & Sandbox-CLIs: Claude, Gemini, OpenAI, agy",
+        "cl.3.8": "Copilot-Chat mit Mail-, Kalender- & Kontakt-Tools",
+        "cl.3.9": "Eingebauter lokaler stdio-MCP-Server mit 1-Klick-Setup",
+        "cl.4.1": "Vollständiges S/MIME (.p12, EKU-Prüfung, Team-Import)",
+        "cl.4.2": "Natives OpenPGP (PGP/MIME & Inline, WKD/VKS)",
+        "cl.4.3": "SHA-256-TLS-Zertifikat-Pinning pro Konto",
+        "cl.4.4": "Tracker-Pixel-Zähler & Bilder-Allowlist pro Absender",
+        "cl.4.5": "24h Tag/Woche/Monat/Agenda + Live-Meeting-Pill",
+        "cl.4.6": "Inline-.ics-RSVP mit Frei/Belegt-Konfliktprüfung",
+        "cl.4.7": "Bidirektionales Google & CalDAV/CardDAV",
+        "cl.4.8": "24 Themes (Diver/Diver Light) + Omarchy-Live-Sync",
+        "cl.4.9": "macOS, Linux, Windows & signierte Android-APK + LAN-QR",
+        "inst.kicker": "Loslegen", "inst.title": "In Sekunden installiert",
+        "inst.sub": "Fertige Binaries für macOS, Linux, Windows und signierte Android-APKs hängen an jedem GitHub Release.",
+        "inst.tab.src": "Aus Quellen",
+        "inst.mac.note": "Installiert die Universal MailCove.app (Apple Silicon & Intel) plus das mailcove-CLI für MCP. Universal-.dmg hängt auch an den GitHub Releases.",
+        "inst.linux.note": "Zero-CGO native Wayland/X11-Builds (x64 & arm64) mit Omarchy-Live-Theme. Fertige .deb, .rpm & Binaries hängen an den Releases.",
+        "inst.android.note": "URL oben in <a href=\"https://github.com/ImranR98/Obtainium/releases\" target=\"_blank\" rel=\"noopener\">Obtainium</a> eintragen, um die signierte APK direkt aus den GitHub Releases zu laden und automatisch aktuell zu halten. Konten danach am Desktop per Einstellungen → Geräte &amp; MCP → QR-Code übertragen.",
+        "inst.win.note": "Windows-x64- oder ARM64-Installer bzw. Binary direkt vom neuesten GitHub Release laden.",
+        "inst.src.note": "Benötigt Go 1.27+. Mit ./build.sh --packages für .dmg/.deb/.rpm oder ./build.sh --android für die APK.",
+        "faq.title": "Klare Antworten",
+        "faq.q1": "Laufen meine Mails über einen MailCove-Server?",
+        "faq.a1": "Nein. Es gibt keinen MailCove-Server und kein MailCove-Konto. MailCove spricht direkt mit deinen IMAP-, SMTP-, CalDAV-, CardDAV- und Google-Servern und speichert Passwörter im OS-Schlüsselbund bzw. Android Keystore sowie Mails lokal in SQLite.",
+        "faq.q2": "Können KI oder MCP meine verschlüsselten S/MIME- oder OpenPGP-Mails lesen?",
+        "faq.a2": "Niemals. Verschlüsselte und lokal entschlüsselte S/MIME- und OpenPGP-Mails sind in der Engine hart für alle KI-Backends, Copilot-Kontexte, geplante KI-Triage, Kontakt-Anreicherung und den lokalen MCP-Server gesperrt.",
+        "faq.q3": "Braucht MailCove eine Cloud-KI oder ein API-Abo?",
+        "faq.a3": "Überhaupt nicht. Alle Kernfunktionen laufen mit 0 Tokens, und die KI-Funktionen laufen komplett lokal über MTPLX, Ollama, llama.cpp oder llamafile. Cloud-Anbieter (Claude, Gemini, OpenAI) sind strikt optional mit ausdrücklicher Zustimmung.",
+        "faq.q4": "Was kostet MailCove?",
+        "faq.a4": "MailCove ist zu 100 % kostenlos und Open Source unter der MIT-Lizenz — inklusive macOS, Linux, Windows, Android und aller Funktionen.",
+        "ms.kicker": "Offen entwickelt", "ms.title": "Aktuelle Meilensteine",
+        "ms.sub": "Vom Thunderbird-Add-on zur eigenständigen 4-Plattform-Suite — schnell weiterentwickelt und täglich im Einsatz.",
+        "ms.n.t": "HTML-Ansicht, Kontofarben & MCP pro Konto",
+        "ms.n.d": "Optionale abgeschottete HTML-Ansicht, Farben und Leises Postfach pro Konto, MCP-Zugriff pro Konto mit Anhang-Werkzeugen, optionale Update-Prüfung und ruhigerer Android-Start.",
+        "ms.a.t": "TLS-Pinning, Proton Bridge & 360°-Sicherheits-Review",
+        "ms.a.d": "SHA-256-TLS-Pinning pro Konto, Proton-Mail-Bridge-Vorlage, DAV-Same-Origin- & SSRF-Schutz, streng verifizierte Signaturen, Read-only in der Engine und schnellere große Postfächer.",
+        "ms.b.t": "Geplante KI-Triage & virtuelle KI-Ordner",
+        "ms.b.d": "Cron-gesteuerte Triage mit Autonomie pro Aktion, Urlaubsmodus „Selbstständig bis“, Gruppenprüfung, Rückgängig pro Lauf und virtuelle KI-Ordner unter Fokus.",
+        "ms.c.t": "Reaktive mygo-1.0-UI, Icon-Leiste & Markdown-Schreiben",
+        "ms.c.d": "Komplette Migration auf reaktives mygo 1.0 für Desktop & Phone, vorgewärmtes Schreibfenster (~50 ms), HTML/Markdown-Umschalter und signierte Android-APKs.",
+        "ms.d.t": "Diver-Themes, Cron-Kalender, ⌘K-Palette & Android-QR-Scanner",
+        "ms.d.d": "Diver & Diver Light Themes, rechtes KI-Panel, Schnellantwort, Snooze, Abo-Aufräumer, Live-Meeting-Pill, ⌘K-Befehlspalette und 1-Klick-MCP-Setup.",
+        "ms.e.t": "Eigene Go-Engine, Android-App, S/MIME, OpenPGP & MCP",
+        "ms.e.d": "Direktes IMAP/SMTP + SQLite FTS5, CalDAV/CardDAV, Thunderbird-Import, natives OpenPGP & S/MIME, LAN-QR-Transfer und lokaler MCP-Server.",
+        "ms.all": "Ganze Historie & Meilensteine →", "ms.roadmap": "Öffentliche Roadmap →",
+        "open.title": "Alle Postfächer an einem Ort — kostenlos & MIT-lizenziert.",
+        "open.desc": "MailCove ist aktiv in Entwicklung und täglich auf macOS und Android im Einsatz. Tester auf Linux, Windows & Android, Feedback und Pull-Requests sind herzlich willkommen.",
+        "open.issues": "Issues & Roadmap",
+        "foot.mit": "Open Source unter MIT-Lizenz", "foot.localai": "Lokale KI", "foot.arch": "Architektur", "foot.setup": "Einrichtung", "foot.history": "Historie"
+      }
+    };
+
+    const pageLang = document.documentElement.lang === "de" ? "de" : "en";
+    let currentLang = pageLang;
+    let currentStage = "main";
+
+    const stages = {
+      main: () => ({ src: currentLang === "de" ? "../screenshots/app-main.png" : "../screenshots/app-main-en.png", capKey: "stage.cap.main" }),
+      triage: () => ({ src: "../screenshots/app-triage-review.png", capKey: "stage.cap.triage" }),
+      calendar: () => ({ src: "../screenshots/app-calendar-light.png", capKey: "stage.cap.calendar" }),
+      compose: () => ({ src: "../screenshots/app-compose-ai.png", capKey: "stage.cap.compose" }),
+      settings: () => ({ src: "../screenshots/app-settings.png", capKey: "stage.cap.settings" })
+    };
+
+    function renderStage() {
+      const info = (stages[currentStage] || stages.main)();
+      const img = document.getElementById("stage-img");
+      const frame = document.getElementById("hero-stage");
+      const cap = document.getElementById("stage-caption");
+      img.src = info.src;
+      frame.setAttribute("data-full", info.src);
+      const dict = i18n[currentLang] || i18n.en;
+      if (dict[info.capKey]) cap.textContent = dict[info.capKey];
+      document.querySelectorAll(".stage-tab").forEach((b) => {
+        b.classList.toggle("active", b.getAttribute("data-stage") === currentStage);
+      });
+    }
+
+    function applyLang(lang) {
+      currentLang = lang === "de" ? "de" : "en";
+      const dict = i18n[currentLang];
+      document.documentElement.lang = currentLang;
+      document.querySelectorAll("[data-i18n]").forEach((el) => {
+        const k = el.getAttribute("data-i18n");
+        if (dict[k]) el.textContent = dict[k];
+      });
+      document.querySelectorAll("[data-i18n-html]").forEach((el) => {
+        const k = el.getAttribute("data-i18n-html");
+        if (dict[k]) el.innerHTML = dict[k];
+      });
+      document.querySelectorAll("[data-i18n-content]").forEach((el) => {
+        const k = el.getAttribute("data-i18n-content");
+        if (dict[k]) el.setAttribute("content", dict[k]);
+      });
+      document.getElementById("btn-en").classList.toggle("active", currentLang === "en");
+      document.getElementById("btn-de").classList.toggle("active", currentLang === "de");
+      renderStage();
+      updateTriageCounter();
+    }
+
+    function applyTheme(theme) {
+      const t = theme === "light" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", t);
+      document.getElementById("theme-dark").classList.toggle("active", t === "dark");
+      document.getElementById("theme-light").classList.toggle("active", t === "light");
+      try { localStorage.setItem("mailcove_theme", t); } catch (_) {}
+    }
+
+    // Each language has a page of its own; the links also work without this script.
+    ["en", "de"].forEach((lang) => {
+      const link = document.getElementById("btn-" + lang);
+      link.addEventListener("click", (e) => {
+        try { localStorage.setItem("mailcove_lang", lang); } catch (_) {}
+        if (pageLang === "en" && lang === "en") {
+          e.preventDefault();
+          applyLang("en");
+        } else {
+          link.hash = location.hash;
+        }
+      });
+    });
+    document.getElementById("theme-dark").addEventListener("click", () => applyTheme("dark"));
+    document.getElementById("theme-light").addEventListener("click", () => applyTheme("light"));
+
+    document.querySelectorAll(".stage-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        currentStage = btn.getAttribute("data-stage");
+        renderStage();
+      });
+    });
+
+    // Interactive Triage Preview
+    function updateTriageCounter() {
+      const remaining = document.querySelectorAll("#triage-list .triage-row[data-triage-id]:not(.done)").length;
+      const pill = document.getElementById("triage-counter");
+      if (remaining === 0) {
+        pill.textContent = currentLang === "de" ? "Alles erledigt ✓" : "All reviewed ✓";
+      } else {
+        pill.textContent = currentLang === "de" ? remaining + " offen" : remaining + " waiting";
+      }
+    }
+    document.getElementById("triage-list").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-act]");
+      if (!btn) return;
+      const row = btn.closest(".triage-row");
+      row.classList.add("done");
+      const status = document.getElementById("triage-status");
+      const act = btn.getAttribute("data-act");
+      status.textContent = currentLang === "de"
+        ? (act === "accept" ? "Vorschlag übernommen (Demo) · jederzeit rückgängig machbar." : "Vorschlag verworfen (Demo).")
+        : (act === "accept" ? "Suggestion applied (demo) · undoable anytime in Activity." : "Suggestion skipped (demo).");
+      updateTriageCounter();
+    });
+    document.getElementById("triage-reset").addEventListener("click", () => {
+      document.querySelectorAll("#triage-list .triage-row.done").forEach((r) => r.classList.remove("done"));
+      document.getElementById("triage-status").textContent = (i18n[currentLang] || i18n.en)["tri.demo.hint"];
+      updateTriageCounter();
+    });
+
+    // Interactive MCP Switcher
+    const mcpCmds = {
+      ro: "claude mcp add mailcove -- mailcove --mcp",
+      drafts: "claude mcp add mailcove -- mailcove --mcp --allow-drafts",
+      writes: "claude mcp add mailcove -- mailcove --mcp --allow-writes"
+    };
+    document.querySelectorAll(".mcp-mode").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mode = btn.getAttribute("data-mcp");
+        document.querySelectorAll(".mcp-mode").forEach((b) => b.classList.toggle("active", b === btn));
+        document.getElementById("mcp-cmd").textContent = mcpCmds[mode];
+        const pDraft = document.getElementById("perm-drafts");
+        const pWrite = document.getElementById("perm-writes");
+        const allowD = mode === "drafts" || mode === "writes";
+        const allowW = mode === "writes";
+        pDraft.textContent = allowD ? "✓" : "✕";
+        pDraft.className = allowD ? "perm-on" : "perm-off";
+        pWrite.textContent = allowW ? "✓" : "✕";
+        pWrite.className = allowW ? "perm-on" : "perm-off";
+      });
+    });
+
+    // Install Tabs
+    document.querySelectorAll(".install-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.getAttribute("data-inst");
+        document.querySelectorAll(".install-tab").forEach((b) => b.classList.toggle("active", b === btn));
+        document.querySelectorAll(".install-panel").forEach((p) => p.classList.toggle("active", p.getAttribute("data-inst-panel") === id));
+      });
+    });
+
+    // Expandable Full Feature List
+    document.getElementById("toggle-checklist").addEventListener("click", (e) => {
+      const btn = e.currentTarget;
+      const grid = document.getElementById("checklist-grid");
+      const open = grid.hasAttribute("hidden");
+      if (open) grid.removeAttribute("hidden"); else grid.setAttribute("hidden", "");
+      btn.setAttribute("aria-expanded", String(open));
+      const label = btn.querySelector("span[data-i18n]");
+      const dict = i18n[currentLang] || i18n.en;
+      label.textContent = open ? dict["all.btn.hide"] : dict["all.btn"];
+    });
+
+    // Copy buttons
+    document.querySelectorAll(".copy-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const target = document.getElementById(btn.getAttribute("data-copy-target"));
+        if (!target) return;
+        try {
+          await navigator.clipboard.writeText(target.textContent.trim());
+          const dict = i18n[currentLang] || i18n.en;
+          btn.textContent = dict["btn.copied"];
+          setTimeout(() => { btn.textContent = dict["btn.copy"]; }, 1600);
+        } catch (_) {}
+      });
+    });
+
+    // Lightbox
+    const lb = document.getElementById("lightbox");
+    const lbImg = document.getElementById("lightbox-img");
+    document.querySelectorAll("[data-full]").forEach((el) => {
+      el.addEventListener("click", () => {
+        lbImg.src = el.getAttribute("data-full");
+        lb.classList.add("open");
+        lb.setAttribute("aria-hidden", "false");
+      });
+    });
+    lb.addEventListener("click", () => {
+      lb.classList.remove("open");
+      lb.setAttribute("aria-hidden", "true");
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        lb.classList.remove("open");
+        lb.setAttribute("aria-hidden", "true");
+      }
+    });
+
+    // Init theme & language
+    let savedTheme = null;
+    try { savedTheme = localStorage.getItem("mailcove_theme"); } catch (_) {}
+    if (savedTheme === "light" || savedTheme === "dark") {
+      applyTheme(savedTheme);
+    } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) {
+      applyTheme("light");
+    } else {
+      applyTheme("dark");
+    }
+
+    const params = new URLSearchParams(location.search);
+    const paramLang = params.get("lang");
+    let savedLang = null;
+    try { savedLang = localStorage.getItem("mailcove_lang"); } catch (_) {}
+    const initLang = pageLang === "de" ? "de" : (paramLang === "de" || paramLang === "en")
+      ? paramLang
+      : (savedLang === "de" || savedLang === "en")
+        ? savedLang
+        : ((navigator.language || "").toLowerCase().startsWith("de") ? "de" : "en");
+    applyLang(initLang);
+  </script>
+</body>
+</html>

@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://diver80.github.io/mailcove/?lang=en"><img src="https://img.shields.io/badge/Website-English-e68e0d?style=for-the-badge" alt="Website in English" height="34" /></a>
+  <a href="https://diver80.github.io/mailcove/"><img src="https://img.shields.io/badge/Website-English-e68e0d?style=for-the-badge" alt="Website in English" height="34" /></a>
   &nbsp;
-  <a href="https://diver80.github.io/mailcove/?lang=de"><img src="https://img.shields.io/badge/Webseite-Deutsch-e68e0d?style=for-the-badge" alt="Webseite auf Deutsch" height="34" /></a>
+  <a href="https://diver80.github.io/mailcove/de/"><img src="https://img.shields.io/badge/Webseite-Deutsch-e68e0d?style=for-the-badge" alt="Webseite auf Deutsch" height="34" /></a>
 </p>
 
 <p align="center">
@@ -95,8 +95,8 @@
   <a href="https://diver80.github.io/mailcove/#tour">
     <img src="docs/video/poster.png" alt="Watch 1-Minute MailCove Feature Tour" width="760" />
   </a><br/>
-  ▶ <a href="https://diver80.github.io/mailcove/?lang=en#tour"><b>Watch 1-min tour (EN)</b></a> ·
-  <a href="https://diver80.github.io/mailcove/?lang=de#tour"><b>Auf Deutsch ansehen</b></a> ·
+  ▶ <a href="https://diver80.github.io/mailcove/#tour"><b>Watch 1-min tour (EN)</b></a> ·
+  <a href="https://diver80.github.io/mailcove/de/#tour"><b>Auf Deutsch ansehen</b></a> ·
   <a href="https://diver80.github.io/mailcove/video/mailcove-tour.mp4">Download MP4 (3.3 MB)</a>
 </p>
 
