@@ -740,7 +740,7 @@ func (a *App) renderPhoneFolderSheets() {
 	if name == "" {
 		name = cleanFolderPath(f.Path)
 	}
-	mobile.ActionSheet(a.watchedBoolSig(&a.phone.folderSheet, true), mobile.ActionSheetOptions{Title: name, Cancel: a.tr("Abbrechen", "Cancel")},
+	a.phoneActionSheet(&a.phone.folderSheet, mobile.ActionSheetOptions{Title: name, Cancel: a.tr("Abbrechen", "Cancel")},
 		mobile.Action{Label: a.tr("Umbenennen…", "Rename…"), OnTap: func() {
 			a.phone.folderNewName, a.phone.folderRename = name, true
 			a.notifyUI()
@@ -1192,7 +1192,7 @@ func (a *App) renderPhoneBulkBar(checked []backend.MessageHeader) {
 			a.OpenQuickRuleWizard()
 		}},
 	)
-	mobile.ActionSheet(a.watchedBoolSig(&a.phone.bulkMore, true), mobile.ActionSheetOptions{
+	a.phoneActionSheet(&a.phone.bulkMore, mobile.ActionSheetOptions{
 		Title:  a.trf("%d ausgewählt", "%d selected", len(ids)),
 		Cancel: a.tr("Abbrechen", "Cancel"),
 	}, more...)
@@ -1617,6 +1617,12 @@ func (a *App) renderPhoneMoreSheet(msg *backend.MessageDetail) {
 		}
 		views = append(views, mobile.Action{Label: back, OnTap: func() { a.setReaderMode(context.Background(), msg, 0); a.notifyUI() }})
 	}
+	if fromHTML && msg.Security.Readable() && a.readerHTMLAvailable() && a.readerMode() != 3 {
+		views = append(views, mobile.Action{Label: a.tr("Ansicht: HTML (Original)", "View: HTML (Original)"), OnTap: func() {
+			a.setReaderMode(context.Background(), msg, 3)
+			a.notifyUI()
+		}})
+	}
 	if fromHTML && a.readerMode() != 1 {
 		views = append(views, mobile.Action{Label: a.tr("Ansicht: Nur Text (Wörter markieren)", "View: Plain text (select words)"), OnTap: func() {
 			a.setReaderMode(context.Background(), msg, 1)
@@ -1703,5 +1709,22 @@ func (a *App) renderPhoneMoreSheet(msg *backend.MessageDetail) {
 		)
 	}
 	actions = append(actions, views...)
-	mobile.ActionSheet(a.watchedBoolSig(&a.phone.more, true), mobile.ActionSheetOptions{Title: msg.Subject, Cancel: a.tr("Abbrechen", "Cancel")}, actions...)
+	a.phoneActionSheet(&a.phone.more, mobile.ActionSheetOptions{Title: msg.Subject, Cancel: a.tr("Abbrechen", "Cancel")}, actions...)
+}
+
+// phoneActionSheet shows a mobile.ActionSheet while *open. Choosing an action clears *open
+// before its OnTap runs: an OnTap that calls notifyUI rebuilds the view and drops the watcher of
+// watchedBoolSig before it could write the closed state back, which left the sheet open.
+func (a *App) phoneActionSheet(open *bool, o mobile.ActionSheetOptions, actions ...mobile.Action) {
+	for i := range actions {
+		tap := actions[i].OnTap
+		actions[i].OnTap = func() {
+			*open = false
+			if tap != nil {
+				tap()
+			}
+			a.notifyUI()
+		}
+	}
+	mobile.ActionSheet(a.watchedBoolSig(open, true), o, actions...)
 }

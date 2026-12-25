@@ -1191,21 +1191,7 @@ func (a *App) bodyMarkdownOpts() *markdown.Options {
 			if strings.HasPrefix(u, "#") {
 				return false
 			}
-			if len(u) >= 7 && strings.EqualFold(u[:7], "mailto:") {
-				a.emitUpdate(func() {
-					a.OpenComposeFromMailto(u)
-				})
-				return true
-			}
-			if isSafeWebURL(u) {
-				go func(target string) {
-					if err := openExternalURLFn(target); err != nil {
-						a.emitUpdate(func() {
-							a.toast(a.tr("Link konnte nicht geöffnet werden: ", "Could not open link: ")+err.Error(), "error")
-						})
-					}
-				}(u)
-			}
+			a.openSafeMailLink(u)
 			return true
 		}
 	}
@@ -1213,6 +1199,32 @@ func (a *App) bodyMarkdownOpts() *markdown.Options {
 	// long press offers Copy / Select All (the old mygo 0.10 ShareSelection workaround is gone).
 	a.widgets.mdBody.ShareSelection = false
 	return &a.widgets.mdBody
+}
+
+// openSafeMailLink handles a link clicked inside a mail body (Markdown or sandboxed HTML).
+// Only mailto: and safe http(s):// URLs are dispatched; all other schemes are silently dropped.
+func (a *App) openSafeMailLink(rawURL string) bool {
+	u := strings.TrimSpace(rawURL)
+	if u == "" || strings.ContainsAny(u, "\r\n\t\x00") {
+		return false
+	}
+	if len(u) >= 7 && strings.EqualFold(u[:7], "mailto:") {
+		a.emitUpdate(func() {
+			a.OpenComposeFromMailto(u)
+		})
+		return true
+	}
+	if isSafeWebURL(u) {
+		go func(target string) {
+			if err := openExternalURLFn(target); err != nil {
+				a.emitUpdate(func() {
+					a.toast(a.tr("Link konnte nicht geöffnet werden: ", "Could not open link: ")+err.Error(), "error")
+				})
+			}
+		}(u)
+		return true
+	}
+	return false
 }
 
 // mailtoAddressForCopy extracts the clean recipient email address(es) from a mailto: URI.
@@ -1289,14 +1301,14 @@ func (a *App) renderMailBody(msg *backend.MessageDetail) {
 	}
 	body := &a.readerBody
 	md, split := body.Markdown, body.MarkdownSig
-	plain := body.FromHTML && a.readerPlain && !a.readerSource
+	plain := body.FromHTML && a.readerPlain && !a.readerSource && !a.readerHTML
 	if plain {
 		md, split = body.Plain, body.PlainSig
 	}
 	a.renderSecurityNote(msg)
 	imagesRow := !plain && !a.readerSource && (body.BlockedImages > 0 || (body.ShowRemote && body.RemoteImages > 0))
 	// The view mode sits in the ⋯ menu (desktop toolbar, phone sheet); a chip leads back from
-	// the text or source view.
+	// the HTML, text, or source view.
 	if imagesRow || a.readerMode() != 0 {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6), style.Wrap(true)).Children(func() {
 			if body.BlockedImages > 0 && !plain && !a.readerSource {
@@ -1306,6 +1318,9 @@ func (a *App) renderMailBody(msg *backend.MessageDetail) {
 				softBtn("img-show", iconImage, a.tr("Bilder anzeigen", "Show Images"), a.tr("Externe Bilder für diese Mail laden", "Load remote images for this email")).OnClick(func() {
 					a.setReaderRemoteImagesAllowed(msg.ID, true)
 					a.readerBody = buildReaderBodyWithImages(msg, true)
+					if a.readerHTML {
+						a.loadReaderHTML(context.Background(), msg)
+					}
 					a.notifyUI()
 				})
 				if extractSenderEmail(msg.From) != "" {
@@ -1313,6 +1328,9 @@ func (a *App) renderMailBody(msg *backend.MessageDetail) {
 						a.SetSenderRemoteImagesAllowed(msg.From, true)
 						a.setReaderRemoteImagesAllowed(msg.ID, true)
 						a.readerBody = buildReaderBodyWithImages(msg, true)
+						if a.readerHTML {
+							a.loadReaderHTML(context.Background(), msg)
+						}
 						a.toast(a.trf("Bilder von %s werden ab jetzt immer geladen", "Remote images from %s will always load", extractSenderEmail(msg.From)), "success")
 						a.notifyUI()
 					})
@@ -1329,12 +1347,18 @@ func (a *App) renderMailBody(msg *backend.MessageDetail) {
 						a.SetSenderRemoteImagesAllowed(msg.From, false)
 						a.setReaderRemoteImagesAllowed(msg.ID, false)
 						a.readerBody = buildReaderBodyWithImages(msg, false)
+						if a.readerHTML {
+							a.loadReaderHTML(context.Background(), msg)
+						}
 						a.notifyUI()
 					})
 				} else {
 					softBtn("img-hide", nil, a.tr("Ausblenden", "Hide"), "").OnClick(func() {
 						a.setReaderRemoteImagesAllowed(msg.ID, false)
 						a.readerBody = buildReaderBodyWithImages(msg, false)
+						if a.readerHTML {
+							a.loadReaderHTML(context.Background(), msg)
+						}
 						a.notifyUI()
 					})
 				}
@@ -1342,8 +1366,11 @@ func (a *App) renderMailBody(msg *backend.MessageDetail) {
 			ui.Spacer()
 			if mode := a.readerMode(); mode != 0 && (body.FromHTML || mode == 2) {
 				lbl := a.tr("Textansicht", "Plain text view")
-				if mode == 2 {
+				switch mode {
+				case 2:
 					lbl = a.tr("Quelltext", "Source view")
+				case 3:
+					lbl = a.tr("HTML (Original)", "HTML (Original)")
 				}
 				back := a.tr("Formatiert", "Formatted")
 				if !body.FromHTML {
@@ -1366,6 +1393,10 @@ func (a *App) renderMailBody(msg *backend.MessageDetail) {
 	}
 	if a.readerSource {
 		a.renderMailSource(msg)
+		return
+	}
+	if a.readerHTML {
+		a.renderMailHTML(msg)
 		return
 	}
 	if strings.TrimSpace(md) == "" {

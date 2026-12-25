@@ -486,6 +486,7 @@ func (a *App) selectMessage(ctx context.Context, id string, userOpened bool) {
 		a.pruneFocusGhost(prevID)
 	}
 	if !sameMsgReload {
+		a.resetReaderHTML()
 		a.resetQuickReply(id)
 		ensureScroll(&a.widgets.inspectorScroll).ScrollTo(0, 0)
 		a.resetScroll("ph-mail-scroll")
