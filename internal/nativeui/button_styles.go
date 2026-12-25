@@ -27,6 +27,9 @@ func softBtn(key string, icon *ui.SVG, label, tip string) ui.Element {
 // softIconBtn is the icon-only soft button (e.g. an attachment's download).
 func softIconBtn(key string, icon *ui.SVG, tip string) ui.Element {
 	b := ui.ButtonBase().Key(key).Style(append(softBtnStyle(), s.Padding(5, 7))...).Label(tip).Tooltip(tip)
+	if phoneTouchTargets() {
+		b.Style(s.MinWidth(44), s.Justify(s.Center))
+	}
 	b.Children(func() {
 		ui.Icon(icon).Style(s.Width(14), s.Height(14))
 	})
@@ -34,10 +37,19 @@ func softIconBtn(key string, icon *ui.SVG, tip string) ui.Element {
 }
 
 func softBtnStyle() []s.Attr {
-	return []s.Attr{
+	attrs := []s.Attr{
 		s.Padding(5, 10), s.Gap(6), s.Radius(7), s.Align(s.Center), s.MinWidth(0),
 		s.Background(withAlpha(s.Palette.TextMuted, 0.10)), s.TextColor(s.Palette.Text),
 		s.Hover(s.Background(withAlpha(s.Palette.TextMuted, 0.18))),
 		s.Disabled(s.Opacity(0.45)),
 	}
+	return append(attrs, phoneTapHeight()...)
+}
+
+// phoneTapHeight makes a button as high as a fingertip needs on phones (nothing on desktops).
+func phoneTapHeight() []s.Attr {
+	if !phoneTouchTargets() {
+		return nil
+	}
+	return []s.Attr{s.MinHeight(44)}
 }

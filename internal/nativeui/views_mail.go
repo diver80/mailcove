@@ -551,7 +551,7 @@ func (a *App) renderStartupLoading() {
 		if a.accountsLoaded {
 			ui.Text(a.tr("Lade Nachrichten…", "Loading messages…")).Style(style.FontSize(15), style.FontWeight(style.Bold))
 		} else {
-			ui.Text(a.tr("MailCove lädt deine Konten…", "MailCove is loading your accounts…")).Style(style.FontSize(15), style.FontWeight(style.Bold))
+			startupLoadingText(a)
 		}
 		if !failed {
 			return
@@ -573,13 +573,25 @@ func (a *App) renderStartupLoading() {
 	})
 }
 
+// startupLoadingText is the same before and after the engine answers, so a start shows one steady
+// screen instead of texts replacing each other.
+func startupLoadingText(a *App) {
+	ui.Text(a.tr("MailCove lädt deine Konten…", "MailCove is loading your accounts…")).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextAlign(style.Center))
+}
+
+// renderOfflineBanner fills the main view while the engine is not ready: loading on a normal
+// start, an error with a retry once starting failed.
 func (a *App) renderOfflineBanner() {
+	if a.lastError == "" && (a.refreshing || a.lastSync.IsZero()) {
+		ui.Column().Key("startup-loading").Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(28), style.Gap(10)).Children(func() {
+			ui.Spinner()
+			startupLoadingText(a)
+		})
+		return
+	}
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(28), style.Gap(10)).Children(func() {
 		if a.lastError == "" {
-			ui.Spinner()
-			ui.Text(a.tr("MailCove startet…", "Starting MailCove…")).Style(style.FontSize(15), style.FontWeight(style.Bold))
-			ui.Text(a.tr("Deine Postfächer werden geladen. Das dauert nur einen Moment.", "Loading your mailboxes. This only takes a moment.")).
-				Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
+			ui.Text(a.tr("MailCove ist noch nicht bereit", "MailCove is not ready yet")).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextAlign(style.Center))
 		} else {
 			ui.Text(a.tr("MailCove konnte nicht starten", "MailCove could not start")).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(style.Palette.Danger))
 			ui.Text(a.lastError).Style(style.FontSize(13), style.TextColor(style.Palette.Text))

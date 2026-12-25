@@ -162,7 +162,13 @@ func (a *parityApp) phoneTester() *ui.Tester {
 
 func mustClick(t *testing.T, tt *ui.Tester, label string) {
 	t.Helper()
-	if err := tt.Click(label); err != nil {
+	err := tt.Click(label)
+	for i := 0; err != nil && i < 40; i++ { // a screen or sheet may still slide in
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+		err = tt.Click(label)
+	}
+	if err != nil {
 		t.Fatalf("click %q: %v (%v)", label, err, tt.Texts())
 	}
 	tt.Frame()
