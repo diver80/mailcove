@@ -187,6 +187,9 @@ func (a *App) renderComposeContent(inWindow bool) {
 				}
 				ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 					ui.Text(a.tr("Von:", "From:")).Style(style.FontSize(12), style.Width(48), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+					if len(a.accounts) > 1 && a.composeAccountID != "" {
+						ui.Box().Key("cmp-from-dot").Style(style.Width(9), style.Height(9), style.Radius(4.5), style.Background(a.accountColor(a.composeAccountID)), style.NoShrink(true))
+					}
 					a.selectBox(&a.composeAccountLabel, labels, func(lbl string) {
 						oldPlain, _, _ := a.composeSignatureParts(a.composeAccountID, a.composeFromEmail)
 						oldSig := stripSignatureDelim(oldPlain)

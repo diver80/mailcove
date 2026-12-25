@@ -368,8 +368,30 @@ func (a *App) backgroundMailNotification(msgs []mailengine.StoredMessage) (mygo.
 	if len(msgs) == 0 {
 		return mygo.NotificationOptions{}, false
 	}
-	if _, on := a.backgroundConfig(); !on {
+	cfg, on := a.backgroundConfig()
+	if !on {
 		return mygo.NotificationOptions{}, false
+	}
+	var quiet map[string]bool
+	for _, acc := range cfg.Direct.Accounts {
+		if acc.Quiet && acc.ID != "" {
+			if quiet == nil {
+				quiet = make(map[string]bool)
+			}
+			quiet[acc.ID] = true
+		}
+	}
+	if len(quiet) > 0 {
+		filtered := make([]mailengine.StoredMessage, 0, len(msgs))
+		for _, m := range msgs {
+			if !quiet[m.AccountID] {
+				filtered = append(filtered, m)
+			}
+		}
+		msgs = filtered
+		if len(msgs) == 0 {
+			return mygo.NotificationOptions{}, false
+		}
 	}
 	if len(msgs) == 1 {
 		m := msgs[0]

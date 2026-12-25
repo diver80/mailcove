@@ -112,6 +112,8 @@ type directUI struct {
 	accAliasRows          []aliasRow
 	accSyncLimit          string // empty = config.DefaultSyncLimit
 	accEnabled            bool   // "Dieses Konto synchronisieren"
+	accColor              string // "" = Auto, or normalized "#rrggbb"
+	accQuiet              bool   // Quiet Inbox: suppress notifications & exclude from tray/dock badge
 	accUser               string
 	accPassword           string
 	accPasswordShow       bool

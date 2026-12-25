@@ -164,9 +164,12 @@ func (a *App) setLocalRead(id string, read bool) {
 				break
 			}
 		}
-		// Keep Focus counts in sync (excluding Trash/Junk which are never in Focus).
+		// Keep Focus counts in sync (excluding Trash/Junk which are never in Focus, and
+		// excluding Quiet Inbox accounts from focusUnread).
 		if a.navID == "focus" || !a.isTrashOrJunkPath(accountID, folderPath) {
-			a.focusUnread = max(a.focusUnread+delta, 0)
+			if !a.isQuietAccount(accountID) {
+				a.focusUnread = max(a.focusUnread+delta, 0)
+			}
 			if !flagged {
 				a.focusTotal = max(a.focusTotal+delta, 0)
 				if a.navID == "focus" {

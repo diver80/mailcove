@@ -96,6 +96,11 @@ func (a *App) handleNewMail(ctx context.Context, payload json.RawMessage) {
 	var p newMailPayload
 	_ = json.Unmarshal(payload, &p)
 	if len(p.Messages) > 0 {
+		for i := range p.Messages {
+			if p.Messages[i].AccountID == "" {
+				p.Messages[i].AccountID = p.AccountID
+			}
+		}
 		a.emitUpdate(func() { a.notifyNewMail(p.Messages) })
 	}
 	a.msgReload.trigger(func() { a.LoadMessages(ctx) })
@@ -107,6 +112,9 @@ func (a *App) notifyNewMail(msgs []backend.MessageHeader) {
 	for _, m := range msgs {
 		if m.ID != "" && !a.seenMails[m.ID] {
 			a.seenMails[m.ID] = true
+			if a.isQuietAccount(m.AccountID) {
+				continue
+			}
 			fresh = append(fresh, m)
 		}
 	}

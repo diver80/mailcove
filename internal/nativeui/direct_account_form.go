@@ -76,6 +76,8 @@ func (a *App) resetDirectAccountForm() {
 	d.accAliasRows = nil
 	d.accSyncLimit = ""
 	d.accEnabled = true
+	d.accColor = ""
+	d.accQuiet = false
 	d.accUser = ""
 	d.accPassword = ""
 	d.accPasswordShow = false
@@ -234,6 +236,8 @@ func (a *App) editDirectAccount(accountID string) {
 				d.accSyncLimit = strconv.Itoa(acc.SyncLimit)
 			}
 			d.accEnabled = acc.Enabled
+			d.accColor = config.NormalizeHexColor(acc.Color)
+			d.accQuiet = acc.Quiet
 			d.accUser = acc.Username
 			d.accPassword = ""
 			d.accPasswordShow = false
@@ -388,6 +392,8 @@ func (a *App) buildDirectAccountFromForm() (config.DirectAccount, string, error)
 		OAuthProvider:           strings.TrimSpace(d.oauthProvider),
 		OAuthClientID:           strings.TrimSpace(d.oauthClientID),
 		OAuthTenant:             strings.TrimSpace(d.oauthTenant),
+		Color:                   config.NormalizeHexColor(d.accColor),
+		Quiet:                   d.accQuiet,
 		Enabled:                 d.accEnabled || d.editingID == "",
 	}
 	return acc, stripPasswordLineBreaks(d.accPassword), nil

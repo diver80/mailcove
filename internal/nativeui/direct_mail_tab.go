@@ -77,7 +77,20 @@ func (a *App) renderDirectMailTab() {
 			card.Children(func() {
 				nameLines := func() {
 					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-						ui.Text(accCopy.Name).Style(style.FontSize(13), style.FontWeight(style.Bold), style.SingleLine(true))
+						ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
+							statusDot(a.accountColor(accCopy.AccountID), 9)
+							ui.Text(accCopy.Name).Style(style.FontSize(13), style.FontWeight(style.Bold), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+							if a.isQuietAccount(accCopy.AccountID) {
+								ui.Row().Key("dir-quiet-badge-"+accCopy.AccountID).Style(
+									style.Padding(1, 6), style.Radius(999),
+									style.Background(withAlpha(style.Palette.TextMuted, 0.14)),
+									style.Gap(4), style.Align(style.Center), style.NoShrink(true),
+								).Tooltip(a.tr("Leises Postfach (keine Benachrichtigungen & kein Zähler)", "Quiet inbox (no notifications or unread badge)")).Children(func() {
+									ui.Icon(iconBellOff).Style(style.Width(11), style.Height(11), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+									ui.Text(a.tr("Leise", "Quiet")).Style(style.FontSize(10.5), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+								})
+							}
+						})
 						ui.Textf("%s · %d %s", accCopy.Email, accCopy.MessageCount, a.tr("Mails lokal", "emails cached")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 					})
 				}
@@ -408,6 +421,64 @@ func (a *App) renderDirectMailTab() {
 		}
 		a.renderDirectProviderTip(formFieldRow)
 	}
+
+	// Account Color swatch picker & Quiet Inbox toggle
+	formFieldRow(a.tr("Kontofarbe", "Account Color"), func() {
+		ui.Row().Key("dir-acc-color-row").Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+			autoSelected := config.NormalizeHexColor(d.accColor) == ""
+			autoAttrs := []style.Attr{style.Radius(6), style.Align(style.Center), style.Justify(style.Center)}
+			if a.isPhone() {
+				autoAttrs = append(autoAttrs, style.MinHeight(44), style.Padding(8, 12))
+			} else {
+				autoAttrs = append(autoAttrs, style.Padding(3, 9))
+			}
+			if autoSelected {
+				autoAttrs = append(autoAttrs, style.Background(withAlpha(style.Palette.Accent, 0.18)), style.BorderWidth(1), style.BorderColor(style.Palette.Accent), style.TextColor(style.Palette.Accent))
+			}
+			ui.Button(a.tr("Auto", "Auto")).Key("dir-acc-color-auto").Style(autoAttrs...).Tooltip(a.tr("Automatische Farbe aus der Palette", "Automatic color from palette")).OnClick(func() {
+				d.accColor = ""
+				a.notifyUI()
+			})
+			swSize := float32(20)
+			if a.isPhone() {
+				swSize = 26
+			}
+			for _, hex := range config.AccountColorPalette {
+				pick := hex
+				clr := hexColor(pick, style.Palette.Accent)
+				selected := strings.EqualFold(config.NormalizeHexColor(d.accColor), pick)
+				tapAttrs := []style.Attr{style.Align(style.Center), style.Justify(style.Center), style.Radius(999), style.NoShrink(true)}
+				if a.isPhone() {
+					tapAttrs = append(tapAttrs, style.MinWidth(44), style.MinHeight(44))
+				} else {
+					tapAttrs = append(tapAttrs, style.Padding(2))
+				}
+				swBtn := ui.ButtonBase().Key("dir-acc-color-"+pick).Style(tapAttrs...).Label(pick).Tooltip(pick)
+				swBtn.Children(func() {
+					dotAttrs := []style.Attr{style.Width(swSize), style.Height(swSize), style.Radius(swSize / 2), style.Background(clr)}
+					if selected {
+						dotAttrs = append(dotAttrs, style.BorderWidth(2.5), style.BorderColor(style.Palette.Text))
+					}
+					ui.Box().Style(dotAttrs...)
+				})
+				swBtn.OnClick(func() {
+					d.accColor = pick
+					a.notifyUI()
+				})
+			}
+		})
+	})
+
+	formFieldRow("", func() {
+		if a.isPhone() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(2)).Children(func() {
+				a.checkbox(&d.accQuiet, a.tr("Leises Postfach", "Quiet inbox")).Key("dir-acc-quiet").Style(style.MinHeight(44))
+				ui.Text(a.tr("Keine Benachrichtigungen & kein Ungelesen-Zähler", "No notifications or unread badge count")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
+			})
+		} else {
+			a.checkbox(&d.accQuiet, a.tr("Leises Postfach (keine Benachrichtigungen & kein Zähler)", "Quiet inbox (no notifications or unread badge)")).Key("dir-acc-quiet")
+		}
+	})
 
 	// Collapsible advanced settings (server/ports, username, aliases, auth method, signatures, sync limit).
 	advOpen := d.accShowAdvanced || (d.presetID == "custom" && strings.TrimSpace(d.imapHost) == "")

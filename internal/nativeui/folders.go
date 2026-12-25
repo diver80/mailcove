@@ -784,8 +784,12 @@ func (a *App) renderFolderSections() {
 
 	if len(groups) == 1 {
 		gCopy := groups[0]
+		title := a.tr("Ordner", "Folders")
+		if a.isQuietAccount(gCopy.AccountID) {
+			title += " · " + a.tr("Leise", "Quiet")
+		}
 		openSig := a.boolSig(&a.secFoldersOpen)
-		ui.SidebarSection(a.tr("Ordner", "Folders"), openSig, func() {
+		ui.SidebarSection(title, openSig, func() {
 			renderRows(gCopy)
 		}).OnChange(func() {
 			a.secFoldersOpen = openSig.Peek()
@@ -832,7 +836,11 @@ func (a *App) renderFolderSections() {
 						chev = iconChevronRt
 					}
 					ui.Icon(chev).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-					ui.Text(gCopy.Name).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1))
+					statusDot(a.accountColor(gCopy.AccountID), 8)
+					ui.Text(gCopy.Name).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+					if a.isQuietAccount(gCopy.AccountID) {
+						ui.Icon(iconBellOff).Key("sb-acc-quiet-"+gCopy.AccountID).Style(s.Width(11), s.Height(11), s.TextColor(withAlpha(s.Palette.TextMuted, 0.75)), s.NoShrink(true)).Tooltip(a.tr("Leises Postfach (keine Benachrichtigungen & kein Zähler)", "Quiet inbox (no notifications or unread badge)"))
+					}
 					ui.Text("⋮⋮").Style(s.FontSize(11), s.TextColor(withAlpha(s.Palette.TextMuted, 0.55)), s.NoShrink(true))
 				})
 			})
