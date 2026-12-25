@@ -36,13 +36,13 @@ func (a *App) focusCount() int {
 	return a.focusTotal
 }
 
-// unreadCount returns the unread count for Focus (last 14 days, excluding Trash/Junk),
-// used for Dock/Tray unread indicators and the Focus "Mark all read" action.
+// unreadCount returns the unread count for Focus (last 14 days, excluding Trash/Junk and
+// Quiet Inbox accounts), used for Dock/Tray unread indicators.
 func (a *App) unreadCount() int {
 	if a.navID == "focus" {
 		n := 0
 		for _, m := range a.messages {
-			if m.Unread {
+			if m.Unread && !a.isQuietAccount(m.AccountID) {
 				n++
 			}
 		}

@@ -264,3 +264,75 @@ func TestUpdateCheckFieldsBackwardCompatible(t *testing.T) {
 		t.Fatalf("round trip: %+v", cfg.App)
 	}
 }
+
+func TestDirectAccountColorAndQuietNormalizationAndPersistence(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"", ""},
+		{"   ", ""},
+		{"#7AA2F7", "#7aa2f7"},
+		{"7aa2f7", "#7aa2f7"},
+		{" #F0a ", "#ff00aa"},
+		{"abc", "#aabbcc"},
+		{"#12345", ""},
+		{"#1234567", ""},
+		{"#gggggg", ""},
+		{"red", ""},
+	}
+	for _, tc := range cases {
+		if got := NormalizeHexColor(tc.in); got != tc.want {
+			t.Errorf("NormalizeHexColor(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	path := filepath.Join(t.TempDir(), "config.json")
+	cfg := Default()
+	cfg.Direct.Accounts = []DirectAccount{
+		{
+			ID:       "acc-work",
+			Name:     "Work",
+			Email:    "work@example.org",
+			IMAPHost: "imap.example.org",
+			SMTPHost: "smtp.example.org",
+			Color:    " #7AA2F7 ",
+			Quiet:    false,
+			Enabled:  true,
+		},
+		{
+			ID:       "acc-news",
+			Name:     "Newsletters",
+			Email:    "news@example.org",
+			IMAPHost: "imap.example.org",
+			SMTPHost: "smtp.example.org",
+			Color:    "not-a-color",
+			Quiet:    true,
+			Enabled:  true,
+		},
+	}
+	if err := SaveAt(path, cfg); err != nil {
+		t.Fatalf("SaveAt: %v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Empty color and quiet:false must be omitted via omitempty.
+	if strings.Contains(string(raw), `"quiet":false`) {
+		t.Fatalf("expected quiet:false to be omitted: %s", raw)
+	}
+	loaded, err := LoadAt(path)
+	if err != nil {
+		t.Fatalf("LoadAt: %v", err)
+	}
+	if len(loaded.Direct.Accounts) != 2 {
+		t.Fatalf("expected 2 accounts, got %d", len(loaded.Direct.Accounts))
+	}
+	if loaded.Direct.Accounts[0].Color != "#7aa2f7" || loaded.Direct.Accounts[0].Quiet {
+		t.Fatalf("work account mismatch: %+v", loaded.Direct.Accounts[0])
+	}
+	if loaded.Direct.Accounts[1].Color != "" || !loaded.Direct.Accounts[1].Quiet {
+		t.Fatalf("news account mismatch: %+v", loaded.Direct.Accounts[1])
+	}
+}

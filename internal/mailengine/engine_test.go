@@ -533,7 +533,7 @@ func TestGoogleCalendarOAuthAndBidirectionalSync(t *testing.T) {
 	// Wait briefly for initial background sync triggered by callback.
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if st := eng.GoogleCalStatus(ctx); st.Connected && st.CalendarNum == 1 {
+		if st := eng.GoogleCalStatus(ctx); st.Connected && st.CalendarNum == 1 && st.AccountEmail != "" {
 			break
 		}
 		time.Sleep(25 * time.Millisecond)

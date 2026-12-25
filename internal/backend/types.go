@@ -111,6 +111,8 @@ type Account struct {
 	ID         string            `json:"id"`
 	Name       string            `json:"name"`
 	Type       string            `json:"type"`
+	Color      string            `json:"color,omitempty"`
+	Quiet      bool              `json:"quiet,omitempty"`
 	Identities []AccountIdentity `json:"identities,omitempty"`
 }
 

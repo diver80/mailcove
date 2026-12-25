@@ -555,7 +555,7 @@ func (a *App) renderPhoneMailboxes() {
 					}
 					ui.Column().Key("ph-acc-"+gCopy.AccountID).Style(s.Width(s.Fill), s.Gap(2), s.Padding(8, 0, 2, 0)).Children(func() {
 						if len(groups) > 1 {
-							hdr := ui.ButtonBase().Key("ph-acc-hdr-"+gCopy.AccountID).Style(s.Width(s.Fill), s.Padding(6, 16)).Label(gCopy.Name)
+							hdr := ui.ButtonBase().Key("ph-acc-hdr-"+gCopy.AccountID).Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(8, 16)).Label(gCopy.Name)
 							hdr.Children(func() {
 								ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 									chev := iconChevronDn
@@ -563,7 +563,18 @@ func (a *App) renderPhoneMailboxes() {
 										chev = iconChevronRt
 									}
 									ui.Icon(chev).Style(s.Width(15), s.Height(15), s.TextColor(s.Palette.Accent), s.NoShrink(true))
+									statusDot(a.accountColor(gCopy.AccountID), 10)
 									ui.Text(gCopy.Name).Style(s.FontSize(13.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+									if a.isQuietAccount(gCopy.AccountID) {
+										ui.Row().Key("ph-acc-quiet-"+gCopy.AccountID).Style(
+											s.Padding(2, 7), s.Radius(999),
+											s.Background(withAlpha(s.Palette.TextMuted, 0.14)),
+											s.Gap(4), s.Align(s.Center), s.NoShrink(true),
+										).Children(func() {
+											ui.Icon(iconBellOff).Style(s.Width(11), s.Height(11), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+											ui.Text(a.tr("Leise", "Quiet")).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+										})
+									}
 								})
 							})
 							hdr.OnClick(func() {
@@ -572,8 +583,18 @@ func (a *App) renderPhoneMailboxes() {
 								a.persistCollapsedAccounts()
 							})
 						} else {
-							ui.Row().Style(s.Width(s.Fill), s.Padding(6, 16)).Children(func() {
-								ui.Text(gCopy.Name).Style(s.FontSize(13.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent), s.SingleLine(true))
+							ui.Row().Style(s.Width(s.Fill), s.Padding(6, 16), s.Gap(8), s.Align(s.Center)).Children(func() {
+								ui.Text(gCopy.Name).Style(s.FontSize(13.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+								if a.isQuietAccount(gCopy.AccountID) {
+									ui.Row().Key("ph-acc-quiet-"+gCopy.AccountID).Style(
+										s.Padding(2, 7), s.Radius(999),
+										s.Background(withAlpha(s.Palette.TextMuted, 0.14)),
+										s.Gap(4), s.Align(s.Center), s.NoShrink(true),
+									).Children(func() {
+										ui.Icon(iconBellOff).Style(s.Width(11), s.Height(11), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+										ui.Text(a.tr("Leise", "Quiet")).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+									})
+								}
 							})
 						}
 						if len(groups) == 1 || *accOpen {
@@ -1008,6 +1029,7 @@ func (a *App) renderPhoneList() {
 			return
 		}
 		crossFolder := !strings.HasPrefix(a.navID, "folder:") || (a.searchActive() && a.effectiveSearchScope() != searchFolder)
+		crossAccount := a.isUnifiedMultiAccountView()
 		outbound := a.isCurrentViewOutbound()
 		list := ui.List(visibleIdx, func(origIdx int) string {
 			if origIdx >= 0 && origIdx < len(a.messages) {
@@ -1018,7 +1040,7 @@ func (a *App) renderPhoneList() {
 			if origIdx < 0 || origIdx >= len(a.messages) {
 				return
 			}
-			a.renderPhoneMailRow(origIdx, a.messages[origIdx], crossFolder, outbound, selecting)
+			a.renderPhoneMailRow(origIdx, a.messages[origIdx], crossFolder, crossAccount, outbound, selecting)
 		}).NearEnd(15).EndReached(func(int) {
 			a.loadMoreMessages(context.Background())
 		}).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
@@ -1176,7 +1198,7 @@ func (a *App) renderPhoneBulkBar(checked []backend.MessageHeader) {
 	}, more...)
 }
 
-func (a *App) renderPhoneMailRow(idx int, m backend.MessageHeader, crossFolder, outbound, selecting bool) {
+func (a *App) renderPhoneMailRow(idx int, m backend.MessageHeader, crossFolder, crossAccount, outbound, selecting bool) {
 	isChecked := selecting && a.IsMailChecked(m.ID)
 	var leading *phoneSwipeAction
 	var trailing []phoneSwipeAction
@@ -1203,9 +1225,17 @@ func (a *App) renderPhoneMailRow(idx int, m backend.MessageHeader, crossFolder, 
 		rowBg = withAlpha(s.Palette.Accent, 0.14)
 	}
 	a.phoneSwipeRow(m.ID, leading, trailing, func() {
-		row := ui.Row().Key("ph-mail-body-"+m.ID).Style(s.Width(s.Fill), s.Background(rowBg), s.Padding(10, 16), s.Gap(12), s.Align(s.Center), s.BorderColor(s.Palette.
+		showAccBar := crossAccount && m.AccountID != ""
+		rowPad := s.Padding(10, 16)
+		if showAccBar {
+			rowPad = s.Padding(10, 16, 10, 8)
+		}
+		row := ui.Row().Key("ph-mail-body-"+m.ID).Style(s.Width(s.Fill), s.Background(rowBg), rowPad, s.Gap(10), s.Align(s.Center), s.BorderColor(s.Palette.
 			Border), s.BorderWidth(0, 0, 1, 0)).Role(ui.RoleButton).Label(m.Subject)
 		row.Children(func() {
+			if showAccBar {
+				ui.Box().Key("ph-acc-bar-"+m.ID).Style(s.Width(3), s.Height(42), s.Radius(2), s.Background(withAlpha(a.accountColor(m.AccountID), 0.85)), s.NoShrink(true))
+			}
 			if selecting {
 				ring := ui.Box().Key("ph-mail-chk-"+m.ID).Style(s.Width(22), s.Height(22), s.Radius(11), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true))
 				if isChecked {
@@ -1273,7 +1303,11 @@ func (a *App) renderPhoneMailRow(idx int, m backend.MessageHeader, crossFolder, 
 							miniTag(a.tr("Wartet", "Waiting"), s.Palette.Warning, withAlpha(s.Palette.Warning, 0.16))
 						}
 						if hasFolder {
-							miniTag(m.Folder, s.Palette.TextMuted, withAlpha(s.Palette.TextMuted, 0.12))
+							acc := ""
+							if crossAccount && m.AccountID != "" {
+								acc = a.accountShortLabel(m.AccountID)
+							}
+							miniTag(compactLocationTag(m.Folder, acc), s.Palette.TextMuted, withAlpha(s.Palette.TextMuted, 0.12))
 						}
 						if hasSuggestion {
 							a.renderSuggestionTag(m.ID)

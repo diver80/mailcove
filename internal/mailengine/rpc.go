@@ -205,6 +205,8 @@ func (e *Engine) rpcAccountsList(_ context.Context) (json.RawMessage, error) {
 			ID:         a.ID,
 			Name:       a.Name,
 			Type:       "imap",
+			Color:      a.Color,
+			Quiet:      a.Quiet,
 			Identities: ids,
 		})
 	}

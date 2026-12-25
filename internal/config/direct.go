@@ -55,6 +55,56 @@ type DirectAccount struct {
 	Enabled           bool   `json:"enabled"`
 	// NeedsPassword marks imported accounts (e.g. from Thunderbird) whose password has not yet been entered.
 	NeedsPassword bool `json:"needsPassword,omitempty"`
+	// Color is an optional "#rrggbb" accent color used to distinguish this account in unified views.
+	// Empty means automatic deterministic color from AccountColorPalette.
+	Color string `json:"color,omitempty"`
+	// Quiet suppresses new-mail notifications and excludes this account's unread mails from the
+	// global tray/dock unread badge count while continuing normal sync.
+	Quiet bool `json:"quiet,omitempty"`
+}
+
+// AccountColorPalette is the curated Diver-harmonious palette for per-account colors.
+var AccountColorPalette = []string{
+	"#7aa2f7", // Ocean Blue
+	"#73daca", // Teal
+	"#e0af68", // Amber Gold
+	"#bb9af7", // Lavender
+	"#9ece6a", // Sage Green
+	"#ff9e64", // Warm Coral
+	"#f7768e", // Rose
+	"#9d1140", // Diver Crimson
+}
+
+// NormalizeHexColor validates and normalizes a CSS hex color ("#RGB" or "#RRGGBB", with or
+// without leading '#') into canonical lowercase "#rrggbb". Returns "" for empty or invalid input.
+func NormalizeHexColor(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	s = strings.TrimPrefix(s, "#")
+	if len(s) == 3 {
+		s = string([]byte{s[0], s[0], s[1], s[1], s[2], s[2]})
+	}
+	if len(s) != 6 {
+		return ""
+	}
+	var out [7]byte
+	out[0] = '#'
+	for i := 0; i < 6; i++ {
+		c := s[i]
+		switch {
+		case c >= '0' && c <= '9':
+			out[i+1] = c
+		case c >= 'a' && c <= 'f':
+			out[i+1] = c
+		case c >= 'A' && c <= 'F':
+			out[i+1] = c + ('a' - 'A')
+		default:
+			return ""
+		}
+	}
+	return string(out[:])
 }
 
 // Bounds for DirectAccount.SyncLimit.
@@ -432,6 +482,7 @@ func normalizeDirect(d DirectConfig) DirectConfig {
 			a.SMTPTLS = "tls"
 		}
 		a.TrustedCertFingerprints = NormalizeCertFingerprints(a.TrustedCertFingerprints)
+		a.Color = NormalizeHexColor(a.Color)
 		if a.SyncLimit <= 0 || a.SyncLimit > MaxSyncLimit {
 			a.SyncLimit = DefaultSyncLimit
 		}

@@ -192,7 +192,7 @@ func (a *App) refreshBackground(ctx context.Context, snap refreshSnapshot) {
 		calendars      []backend.Calendar
 		events         []backend.CalendarEvent
 		rules          []triage.NativeFilter
-		focusUnread    int
+		focusMessages  []backend.MessageHeader
 		focusTotal     int
 		hasFocusCounts bool
 		snoozedCount   int
@@ -268,13 +268,7 @@ func (a *App) refreshBackground(ctx context.Context, snap refreshSnapshot) {
 			Limit:           100,
 		})
 		if err == nil {
-			unread := 0
-			for _, m := range page.Messages {
-				if m.Unread {
-					unread++
-				}
-			}
-			res.focusUnread = unread
+			res.focusMessages = page.Messages
 			res.focusTotal = max(page.Total, len(page.Messages))
 			res.hasFocusCounts = true
 		}
@@ -327,7 +321,13 @@ func (a *App) refreshBackground(ctx context.Context, snap refreshSnapshot) {
 			a.direct.rules = res.rules
 		}
 		if res.hasFocusCounts && a.navID != "focus" {
-			a.focusUnread = res.focusUnread
+			unread := 0
+			for _, m := range res.focusMessages {
+				if m.Unread && !a.isQuietAccount(m.AccountID) {
+					unread++
+				}
+			}
+			a.focusUnread = unread
 			a.focusTotal = res.focusTotal
 		}
 		if res.errs[2] == nil && res.calendars != nil {
@@ -391,7 +391,8 @@ func (a *App) refreshFoldersBackground(ctx context.Context) {
 		c, cancel := context.WithTimeout(ctx, 8*time.Second)
 		defer cancel()
 		folders, err := bc.Folders(c, acc)
-		var focusUnread, focusTot int
+		var focusMsgs []backend.MessageHeader
+		var focusTot int
 		hasFocus := false
 		if wantFocusCount {
 			if page, ferr := bc.Messages(c, backend.MessagesFilter{
@@ -401,11 +402,7 @@ func (a *App) refreshFoldersBackground(ctx context.Context) {
 				Days:            14,
 				Limit:           100,
 			}); ferr == nil {
-				for _, m := range page.Messages {
-					if m.Unread {
-						focusUnread++
-					}
-				}
+				focusMsgs = page.Messages
 				focusTot = max(page.Total, len(page.Messages))
 				hasFocus = true
 			}
@@ -419,6 +416,12 @@ func (a *App) refreshFoldersBackground(ctx context.Context) {
 					a.folders = folders
 				}
 				if hasFocus && a.navID != "focus" {
+					focusUnread := 0
+					for _, m := range focusMsgs {
+						if m.Unread && !a.isQuietAccount(m.AccountID) {
+							focusUnread++
+						}
+					}
 					a.focusUnread = focusUnread
 					a.focusTotal = focusTot
 					a.notifyTray()
