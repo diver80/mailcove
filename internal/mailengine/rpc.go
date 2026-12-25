@@ -420,7 +420,7 @@ func (e *Engine) rpcMessagesGet(ctx context.Context, params any) (json.RawMessag
 		HasICS:        m.HasICS && strings.TrimSpace(m.ICSBody) != "",
 	}
 	detail.Muted = e.mutedMessages(ctx, []StoredMessage{m})[m.ID]
-	detail.SenderBlocked = e.store.SenderBlocked(ctx, m.AccountID, parseStoreEmail(m.From))
+	detail.SenderBlocked = e.store.SenderBlocked(ctx, m.AccountID, triage.SenderAddress(m.From))
 	if p.Format == "html" || p.Format == "both" {
 		detail.BodyHtml = m.BodyHTML
 	}

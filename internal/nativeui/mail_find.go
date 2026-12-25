@@ -64,6 +64,14 @@ func (a *App) closeFind() {
 	a.find.parts, a.find.marks = nil, nil
 }
 
+// dropFind closes the find bar once its mail is no longer on the screen, so that opening the mail
+// again starts without it.
+func (a *App) dropFind() {
+	if a.find.open && (a.selectedMsg == nil || !isMailNav(a.navID) || (a.isPhone() && a.phoneRouter().Path() != phoneRouteMail)) {
+		a.closeFind()
+	}
+}
+
 // finding reports whether the find bar shows for msg; another mail closes it.
 func (a *App) finding(msg *backend.MessageDetail) bool {
 	if a.find.open && (msg == nil || a.find.msgID != msg.ID || a.readerMode() >= 2) {

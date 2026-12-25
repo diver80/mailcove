@@ -12,6 +12,7 @@ import (
 	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/events"
 	"github.com/diver80/mailcove/internal/secretstore"
+	"github.com/diver80/mailcove/internal/triage"
 )
 
 func muteEngine(t *testing.T) (*Engine, *backend.Client, *events.Hub) {
@@ -217,7 +218,33 @@ func TestBlockSender(t *testing.T) {
 	if fs = filters(); len(fs) != 3 {
 		t.Fatalf("with a rule switched off: %+v", fs)
 	}
-	for _, bad := range []string{"", "Anna", "me@example.org", "x@"} {
+	// Nor does taking a sender out of a rule the user narrowed widen it to everybody.
+	for _, f := range filters() {
+		if f.Name != "Older" {
+			if err := eng.store.DeleteFilter(ctx, "acc", f.Name); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	block("spam@example.com", true, true)
+	narrowed := []triage.NativeCondition{{Field: "from", Op: "is", Value: "spam@example.com"}, {Field: "subject", Op: "contains", Value: "Angebot", BooleanAnd: true}}
+	if _, err := bc.FilterUpsert(ctx, backend.FilterUpsertRequest{Mode: "replace", ExistingName: "Blocked senders", Name: "Blocked senders", AccountID: "acc",
+		Enabled: true, Conditions: narrowed, Actions: filters()[0].Actions}); err != nil {
+		t.Fatal(err)
+	}
+	block("spam@example.com", false, false)
+	if fs = filters(); len(fs) != 2 || len(fs[0].Conditions) != 2 {
+		t.Fatalf("a narrowed rule must stay as it is: %+v", fs)
+	}
+	block("spam@example.com", true, true)
+	if fs = filters(); len(fs) != 3 {
+		t.Fatalf("blocking needs a rule of its own: %+v", fs)
+	}
+	for _, from := range []string{"Müller, Anna <mueller@example.com>", "info@foo.de <two@example.com>", "Shop [DE] <shop@example.com>"} {
+		block(from, true, true)
+		block(from, false, true)
+	}
+	for _, bad := range []string{"", "Anna", "me@example.org", "x@", "Chef, Me <me@example.org>", "A <a@x.de>, B <b@x.de>"} {
 		if _, err := bc.BlockSender(ctx, "acc", bad, "x", true); err == nil {
 			t.Errorf("blocked %q", bad)
 		}

@@ -76,6 +76,20 @@ func ExtractEmailAddress(from string) string {
 	return ""
 }
 
+// SenderAddress is the one address a From header names, in lower case: "" when it names none or
+// several. The display name may hold anything, also commas and another address.
+func SenderAddress(from string) string {
+	if strings.Count(from, "<") > 1 {
+		return ""
+	}
+	addr := ExtractEmailAddress(from)
+	user, domain, ok := strings.Cut(addr, "@")
+	if !ok || user == "" || domain == "" || strings.ContainsAny(addr, " \t,;<>") {
+		return ""
+	}
+	return addr
+}
+
 // SplitCSVTerms parses comma- or newline-separated non-empty terms, preserving order and deduplicating case-insensitively.
 func SplitCSVTerms(raw string) []string {
 	parts := strings.FieldsFunc(raw, func(r rune) bool {

@@ -260,12 +260,14 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 				Keywords: "block sender ban absender sperren blockieren",
 			})
 		}
-		add(command.Item{
-			ID:       "mail:find",
-			Title:    a.tr("In dieser Mail suchen", "Find in this email"),
-			Keywords: "find search text suchen finden",
-			Shortcut: a.paletteKey("app.find"),
-		})
+		if isMailNav(a.navID) {
+			add(command.Item{
+				ID:       "mail:find",
+				Title:    a.tr("In dieser Mail suchen", "Find in this email"),
+				Keywords: "find search text suchen finden",
+				Shortcut: a.paletteKey("app.find"),
+			})
+		}
 		add(command.Item{
 			ID:       "mail:copy-rich",
 			Title:    a.tr("Mail inkl. Bildern kopieren", "Copy email with images"),

@@ -12,7 +12,7 @@
 - **Message inspector** ([#10](https://github.com/diver80/mailcove/issues/10)): the source view has four tabs. *Source* as before, now with *Save as .eml*; *Parts* lists the MIME parts with type, size and encoding, to view (HTML as text) or save, never to open; *Authentication* explains what your own mail server found out with SPF, DKIM and DMARC; *Delivery path* shows every server with its delay, what it found out about the one before and what that one called itself, and marks entries that anyone could have made up. Nothing is fetched from the network but the mail itself.
 
 - **Find in the open email** ([#13](https://github.com/diver80/mailcove/issues/13)): `⌘F` / `Ctrl+F` finds text in the open mail, its quoted history and the unfolded mails of its conversation, with the number of matches; `↩` and `⇧↩` step through them. The mail list and its search stay as they are; `/` and `⌘⇧F` still search all mail, and `⌘F` does when no mail is open. On the phone it is in the ⋯ sheet.
-- **Mute conversation** ([#13](https://github.com/diver80/mailcove/issues/13), `m`): new replies stay in the inbox, but out of Focus, unread counts and notifications. Starred mails still show in Focus. Muting is kept on this device.
+- **Mute conversation** ([#13](https://github.com/diver80/mailcove/issues/13), `m`): new replies stay in the inbox, but out of Focus, notifications and the counts of Focus, tray and dock. Starred mails still show in Focus. Muting is kept on this device.
 - **Block sender** ([#13](https://github.com/diver80/mailcove/issues/13)): moves new mails of a sender to the trash with the filter rule *Blocked senders*, which Settings → rules shows like any other. Both can be undone.
 
 ### Keyboard

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -46,7 +47,8 @@ func TestThunderbirdInlineImageGetsOwnParagraph(t *testing.T) {
 		ui.Column().Style(style.Width(style.Fill)).Children(func() { markdown.View(md, opts) })
 	}, 700, 1500)
 	tt.Frame()
-	for i := 0; i < 50 && loads.Load() == 0; i++ {
+	// It loads off the UI thread: wait by the clock, a count of frames can be over before it starts.
+	for end := time.Now().Add(5 * time.Second); loads.Load() == 0 && time.Now().Before(end); time.Sleep(time.Millisecond) {
 		tt.Frame()
 	}
 	if loads.Load() == 0 {

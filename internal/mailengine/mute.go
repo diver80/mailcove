@@ -130,27 +130,43 @@ func (e *Engine) rpcMessagesMute(ctx context.Context, params any) (json.RawMessa
 // after a new name.
 const blockedFilterID = "flt-blocked-"
 
-func isBlockRule(f StoredFilter) bool {
-	return strings.HasPrefix(f.ID, blockedFilterID) && f.Enabled && !f.MatchAll
+// isBlockRule reports whether f still does nothing but move the mails of single senders to the
+// trash. One the user made into something else is theirs: taking a sender out of "from X and subject
+// Y" would leave a rule for everybody's mail about Y.
+func isBlockRule(f StoredFilter, trashPath string) bool {
+	return strings.HasPrefix(f.ID, blockedFilterID) && f.Enabled && !f.MatchAll &&
+		len(f.Actions) == 1 && f.Actions[0].Type == "moveToFolder" && f.Actions[0].TargetFolderPath == trashPath &&
+		!slices.ContainsFunc(f.Conditions, func(c triage.NativeCondition) bool {
+			return c != triage.NativeCondition{Field: "from", Op: "is", Value: c.Value}
+		})
 }
 
-func blocksSender(f StoredFilter, addr string) bool {
-	return isBlockRule(f) && slices.ContainsFunc(f.Conditions, func(c triage.NativeCondition) bool { return isBlockCondition(c, addr) })
+func blocksSender(f StoredFilter, addr, trashPath string) bool {
+	return isBlockRule(f, trashPath) && slices.ContainsFunc(f.Conditions, func(c triage.NativeCondition) bool { return isBlockCondition(c, addr) })
 }
 
 func isBlockCondition(c triage.NativeCondition, addr string) bool {
-	return c.Field == "from" && c.Op == "is" && strings.EqualFold(strings.TrimSpace(c.Value), addr)
+	return strings.EqualFold(strings.TrimSpace(c.Value), addr)
 }
 
 // SenderBlocked reports whether a rule of blocked senders has the address.
 func (s *Store) SenderBlocked(ctx context.Context, accountID, addr string) bool {
 	filters, err := s.ListFilters(ctx, accountID)
-	return err == nil && addr != "" && slices.ContainsFunc(filters, func(f StoredFilter) bool { return blocksSender(f, addr) })
+	trash := s.trashPath(ctx, accountID)
+	return err == nil && addr != "" && slices.ContainsFunc(filters, func(f StoredFilter) bool { return blocksSender(f, addr, trash) })
+}
+
+func (s *Store) trashPath(ctx context.Context, accountID string) string {
+	if f, ok := s.FindFolderByType(ctx, accountID, "trash"); ok {
+		return f.Path
+	}
+	return "Trash"
 }
 
 // SetSenderBlocked adds addr to the account's rule of blocked senders, made as the first rule under
 // name when there is none, or takes it out. It reports whether anything changed.
-func (s *Store) SetSenderBlocked(ctx context.Context, accountID, addr, name, trashPath string, blocked bool) (bool, error) {
+func (s *Store) SetSenderBlocked(ctx context.Context, accountID, addr, name string, blocked bool) (bool, error) {
+	trashPath := s.trashPath(ctx, accountID)
 	s.blockMu.Lock()
 	defer s.blockMu.Unlock()
 	filters, err := s.ListFilters(ctx, accountID)
@@ -168,7 +184,7 @@ func (s *Store) SetSenderBlocked(ctx context.Context, accountID, addr, name, tra
 	if !blocked {
 		changed := false
 		for _, f := range filters {
-			if !blocksSender(f, addr) {
+			if !blocksSender(f, addr, trashPath) {
 				continue
 			}
 			left := slices.DeleteFunc(slices.Clone(f.Conditions), func(c triage.NativeCondition) bool { return isBlockCondition(c, addr) })
@@ -184,12 +200,12 @@ func (s *Store) SetSenderBlocked(ctx context.Context, accountID, addr, name, tra
 		}
 		return changed, nil
 	}
-	if slices.ContainsFunc(filters, func(f StoredFilter) bool { return blocksSender(f, addr) }) {
+	if slices.ContainsFunc(filters, func(f StoredFilter) bool { return blocksSender(f, addr, trashPath) }) {
 		return false, nil
 	}
 	cond := triage.NativeCondition{Field: "from", Op: "is", Value: addr}
 	for _, f := range filters {
-		if isBlockRule(f) {
+		if isBlockRule(f, trashPath) {
 			return true, setConditions(f, append(f.Conditions, cond))
 		}
 	}
@@ -224,18 +240,14 @@ func (e *Engine) rpcSendersBlock(ctx context.Context, params any) (json.RawMessa
 	if !ok {
 		return nil, fmt.Errorf("not_found: account %q", p.AccountID)
 	}
-	addr := parseStoreEmail(p.Sender)
-	if user, domain, ok := strings.Cut(addr, "@"); !ok || user == "" || domain == "" || strings.ContainsAny(addr, " <>") {
+	addr := triage.SenderAddress(p.Sender)
+	if addr == "" {
 		return nil, errors.New("invalid_params: the email names no sender address")
 	}
 	if p.Blocked && slices.Contains(e.ownEmailAddresses(""), addr) {
 		return nil, errors.New("invalid_params: this is one of your own addresses")
 	}
-	trash := "Trash"
-	if f, ok := e.store.FindFolderByType(ctx, acc.ID, "trash"); ok {
-		trash = f.Path
-	}
-	changed, err := e.store.SetSenderBlocked(ctx, acc.ID, addr, p.RuleName, trash, p.Blocked)
+	changed, err := e.store.SetSenderBlocked(ctx, acc.ID, addr, p.RuleName, p.Blocked)
 	if err != nil {
 		return nil, err
 	}

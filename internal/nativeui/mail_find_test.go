@@ -163,6 +163,28 @@ func TestFindInOpenMail(t *testing.T) {
 			if app.find.open || app.selectedID != "m1" {
 				t.Fatalf("Escape: open %v, mail %q", app.find.open, app.selectedID)
 			}
+			// Closing the mail ends the search: opened again, it starts without the bar.
+			app.findInMail()
+			app.notifyUI()
+			frames()
+			if phone {
+				app.phoneRouter().Back()
+			} else {
+				app.selectedID, app.selectedMsg = "", nil
+				app.notifyUI()
+			}
+			frames()
+			app.SelectMessage(st.ctx, "m1")
+			if phone {
+				app.phoneRouter().Push(phoneRouteMail)
+			}
+			if !loop.waitUntil(t, 5*time.Second, func() bool { return app.selectedMsg != nil }) {
+				t.Fatal("mail not opened again")
+			}
+			frames()
+			if app.find.open {
+				t.Fatal("the bar is back")
+			}
 			if !phone {
 				tt.Key(0, ui.KeyJ)
 				loop.drain()
@@ -195,6 +217,20 @@ func TestMuteAndBlockFromTheKeyboardAndMenus(t *testing.T) {
 	if !app.canBlockSender(app.selectedMsg) {
 		t.Fatal("the sender cannot be blocked")
 	}
+	// In a list that keeps muted mails, Undo clears the open mail too.
+	app.navID = "recent"
+	app.setMailsMuted(st.ctx, []string{"m1"}, true)
+	if !loop.waitUntil(t, 5*time.Second, func() bool { return app.visibleUndo() != nil }) || app.selectedMsg == nil || !app.selectedMsg.Muted {
+		t.Fatal("the open mail must show as muted")
+	}
+	app.PerformUndo(st.ctx)
+	if !loop.waitUntil(t, 5*time.Second, func() bool { return app.selectedMsg != nil && !app.selectedMsg.Muted }) {
+		t.Fatal("after Undo the open mail must not show as muted")
+	}
+	if !loop.waitUntil(t, 5*time.Second, func() bool { return !app.undoBusy }) {
+		t.Fatal("undo still runs")
+	}
+	app.navID = "focus"
 	app.setSenderBlocked(st.ctx, app.selectedMsg, true)
 	if !loop.waitUntil(t, 5*time.Second, func() bool { return app.visibleUndo() != nil }) {
 		t.Fatal("no undo for blocking")

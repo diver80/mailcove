@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/triage"
 )
 
 // muteKey mutes the conversations of the checked mails or the open one, or unmutes them when all
@@ -54,6 +55,17 @@ func (a *App) setMailsMuted(ctx context.Context, ids []string, muted bool) {
 	if len(ids) == 1 {
 		neighbor = a.neighborAfterRemoval(ids[0])
 	}
+	// show sets it in what is on the screen, also when the open mail is another one of the conversation.
+	show := func(on bool) {
+		for i := range a.messages {
+			if slices.Contains(ids, a.messages[i].ID) {
+				a.messages[i].Muted = on
+			}
+		}
+		if m := a.selectedMsg; m != nil && (slices.Contains(ids, m.ID) || a.inOpenConversation(ids)) {
+			m.Muted = on
+		}
+	}
 	marker := a.beginUndoable(label)
 	go func() {
 		c, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -69,20 +81,18 @@ func (a *App) setMailsMuted(ctx context.Context, ids []string, muted bool) {
 			if len(changed) > 0 {
 				done = &undoAction{Kind: "call", Label: label, CreatedAt: clockNow(), revert: func(c context.Context, bc *backend.Client) (int, error) {
 					back, err := bc.MuteConversations(c, changed, !muted)
+					if err == nil {
+						a.emitUpdate(func() { show(!muted) })
+					}
 					return len(back), err
 				}}
 			}
 			a.finishUndoable(marker, done)
-			for i := range a.messages {
-				if slices.Contains(ids, a.messages[i].ID) {
-					a.messages[i].Muted = muted
-				}
-			}
+			show(muted)
 			for _, id := range ids {
 				delete(a.checkedIDs, id)
 			}
 			if m := a.selectedMsg; m != nil && slices.Contains(ids, m.ID) {
-				m.Muted = muted
 				if muted && a.focusListed() && !m.Flagged {
 					a.selectedID, a.selectedMsg = "", nil
 					a.afterOpenMailRemoved(context.Background(), neighbor)
@@ -94,13 +104,19 @@ func (a *App) setMailsMuted(ctx context.Context, ids []string, muted bool) {
 	}()
 }
 
+// inOpenConversation reports whether one of the mails ids is in the open mail's conversation.
+func (a *App) inOpenConversation(ids []string) bool {
+	conv := a.conversation.conv
+	return conv != nil && a.conversation.forID == a.selectedID && slices.ContainsFunc(conv.Messages, func(m backend.ConversationMessage) bool { return slices.Contains(ids, m.ID) })
+}
+
 // canBlockSender reports whether msg's sender is somebody the user can block.
 func (a *App) canBlockSender(msg *backend.MessageDetail) bool {
 	if msg == nil || a.readOnly {
 		return false
 	}
-	addr := extractSenderEmail(msg.From)
-	if !strings.Contains(addr, "@") {
+	addr := triage.SenderAddress(msg.From)
+	if addr == "" {
 		return false
 	}
 	return !slices.ContainsFunc(a.accounts, func(acc backend.Account) bool {
@@ -125,14 +141,14 @@ func (a *App) setSenderBlocked(ctx context.Context, msg *backend.MessageDetail, 
 		a.toast(a.errText(err), "error")
 		return
 	}
-	account, from, addr := msg.AccountID, msg.From, extractSenderEmail(msg.From)
+	account, from, addr := msg.AccountID, msg.From, triage.SenderAddress(msg.From)
 	rule := a.tr("Blockierte Absender", "Blocked senders")
 	label := a.trf("%s blockiert: neue Mails landen im Papierkorb", "%s blocked: new emails go to the trash", addr)
 	if !blocked {
 		label = a.trf("%s nicht mehr blockiert", "%s unblocked", addr)
 	}
 	show := func(on bool) {
-		if m := a.selectedMsg; m != nil && m.AccountID == account && extractSenderEmail(m.From) == addr {
+		if m := a.selectedMsg; m != nil && m.AccountID == account && triage.SenderAddress(m.From) == addr {
 			m.SenderBlocked = on
 		}
 	}

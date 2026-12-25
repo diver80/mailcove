@@ -467,6 +467,9 @@ func (a *App) messageIDFor(id string) string {
 // SelectMessage opens a mail because the user asked for it (click, j/k, notification): an
 // unread mail gets marked read as set in the app's settings (UI thread).
 func (a *App) SelectMessage(ctx context.Context, id string) {
+	if a.isPhone() {
+		a.closeFind() // opened from the list, also when it is the mail shown last
+	}
 	a.selectMessage(ctx, id, true)
 }
 
