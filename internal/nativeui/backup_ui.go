@@ -207,6 +207,7 @@ func (a *App) importBackupFile(path string) {
 	passphrase, dc := b.passphrase, a.opts.Direct
 	useDefault, load, save := a.usesDefaultConfigStore(), a.opts.ConfigLoader, a.opts.ConfigSaver
 	b.busy, b.msg = true, ""
+	before := settingsFingerprint(&a.settings)
 	a.goSafe("backupImport", func() {
 		var res backup.Result
 		var cfg config.Config
@@ -271,7 +272,11 @@ func (a *App) importBackupFile(path string) {
 		}()
 		a.emitUpdate(func() {
 			if saved {
+				edited := a.settings.open && settingsFingerprint(&a.settings) != before
 				a.applyImportedConfig(cfg)
+				if edited {
+					a.toast(a.tr("Der Import hat die Einstellungen neu geladen. Was du währenddessen geändert hast, bitte noch einmal eingeben.", "The import loaded the settings again. Please redo what you changed meanwhile."), "warning")
+				}
 				if r, ok := dc.(interface{ ReloadAccounts() }); ok {
 					r.ReloadAccounts()
 				}
@@ -302,6 +307,7 @@ func (a *App) applyImportedConfig(cfg config.Config) {
 	a.notifyEnabled = cfg.App.NotifyEnabled == nil || *cfg.App.NotifyEnabled
 	a.themeLabel = matchThemeLabel(cfg.Theme, a.themeChoices)
 	a.applyPalette(theme.ResolveActive(cfg.Theme))
+	a.syncCopilotFromConfig(cfg)
 	if a.settings.open {
 		tab, b := a.settings.tab, a.settings.backup
 		a.stopLANQRSession()
@@ -333,8 +339,8 @@ func (a *App) renderSettingsBackupSection() {
 	b := &a.settings.backup
 	a.settingsSection(a.tr("Sicherungsdatei", "Backup File"))
 	ui.Text(a.tr(
-		"Konten, Einstellungen, Filterregeln, Signaturen und Vorlagen in einer verschlüsselten Datei, zum Aufheben oder für einen neuen Computer. Nicht enthalten: Mails, S/MIME- und PGP-Schlüssel, die Google-Kalender-Anmeldung und die Triage-Aufträge. Ein Import ergänzt nur, was hier fehlt.",
-		"Accounts, settings, filter rules, signatures and templates in one encrypted file, to keep or for a new computer. Not in it: emails, S/MIME and PGP keys, the Google Calendar sign-in and triage jobs. An import only adds what is missing here.",
+		"Konten, Einstellungen, Filterregeln, Signaturen und Vorlagen in einer verschlüsselten Datei, zum Aufheben oder für einen neuen Computer. Nicht enthalten: Mails, S/MIME- und PGP-Schlüssel, die Google-Kalender-Anmeldung sowie Triage-Aufträge und Scan-Einstellungen. Ein Import ergänzt nur, was hier fehlt.",
+		"Accounts, settings, filter rules, signatures and templates in one encrypted file, to keep or for a new computer. Not in it: emails, S/MIME and PGP keys, the Google Calendar sign-in, triage jobs and scan settings. An import only adds what is missing here.",
 	)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 	ui.Column().Key("set-backup").Style(style.Width(style.Fill), style.Padding(10), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(8)).Children(func() {
 		field := func(key string, value *string, label string) {

@@ -136,6 +136,11 @@ func accountKeys(id string) []string {
 
 func davKeys(id string) []string { return []string{"dav:" + id} }
 
+// usable reports whether one of keys can sign in; an OAuth client secret alone cannot.
+func usable(keys []string, in map[string]string) bool {
+	return slices.ContainsFunc(keys, func(k string) bool { return in[k] != "" && !strings.HasPrefix(k, "oauth:mail_secret:") })
+}
+
 // read returns the credentials there are for keys. Only "not found" means there is none: a locked
 // keyring must neither look like an account without a password nor get one written over it.
 func read(secrets secretstore.Store, keys []string) (map[string]string, error) {
@@ -164,7 +169,7 @@ func Build(cfg config.Config, secrets secretstore.Store, filters []backend.Backu
 			if err != nil {
 				return err
 			}
-			if len(have) == 0 && enabled {
+			if !usable(keys, have) && enabled {
 				missing++
 			}
 			maps.Copy(b.Secrets, have)
@@ -301,14 +306,13 @@ func Merge(c Contents, cfg config.Config, secrets secretstore.Store) (config.Con
 	// credentials takes those of an entry that has none here, and reports whether it has any now.
 	credentials := func(keys, theirKeys []string, isNew bool) (bool, error) {
 		have, err := read(secrets, keys)
-		if err != nil || len(have) > 0 {
-			return len(have) > 0, err
+		if err != nil || usable(keys, have) {
+			return err == nil, err
 		}
-		found := false
+		found := usable(theirKeys, c.Secrets)
 		for i, k := range theirKeys {
-			if v := c.Secrets[k]; v != "" {
+			if v := c.Secrets[k]; v != "" && have[keys[i]] == "" {
 				write[keys[i]] = v
-				found = true
 			}
 		}
 		switch {

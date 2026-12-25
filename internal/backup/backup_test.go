@@ -320,3 +320,21 @@ func TestFolderChoicesOfNewAccounts(t *testing.T) {
 		t.Fatalf("%v (%v)", p, err)
 	}
 }
+
+func TestAClientSecretAloneIsNoSignIn(t *testing.T) {
+	cfg, sec, _ := filled()
+	cfg.Direct.Accounts[0].AuthType = "xoauth2"
+	_ = sec.Delete("account:acc-1")
+	_ = sec.Set("oauth:mail_secret:acc-1", "client")
+	c, missing, err := Build(cfg, sec, nil, true)
+	if err != nil || missing != 1 {
+		t.Fatalf("%d missing (%v)", missing, err)
+	}
+	c.Secrets["oauth:mail:acc-1"] = "token"
+	if _, _, _, err := Merge(c, cfg, sec); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := sec.Get("oauth:mail:acc-1"); v != "token" {
+		t.Fatal("the token must be filled in")
+	}
+}
