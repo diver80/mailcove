@@ -101,8 +101,8 @@ func inspectorCard(key string, children func()) {
 
 func (a *App) renderMailParts(msg *backend.MessageDetail, in mailengine.MessageInspection) {
 	if len(in.Parts) == 0 {
-		inspectorNote(a.tr("Der Aufbau dieser Nachricht ist fehlerhaft und lässt sich nicht lesen. Der Quelltext zeigt, was ankam.",
-			"The structure of this message is broken and cannot be read. The source shows what arrived."))
+		inspectorNote(a.tr("Der Aufbau dieser Nachricht ist fehlerhaft oder zu groß und lässt sich nicht lesen. Der Quelltext zeigt, was ankam.",
+			"The structure of this message is broken or too large and cannot be read. The source shows what arrived."))
 		return
 	}
 	if msg.Security.Encrypted {
@@ -220,7 +220,7 @@ func authChecks(header string) []authCheck {
 		c := authCheck{method: method, result: truncateRunes(result, 30)}
 		for _, prop := range map[string][]string{"spf": {"smtp.mailfrom", "smtp.helo"}, "dkim": {"header.d", "header.i"}, "dmarc": {"header.from"}}[method] {
 			for _, f := range fields[1:] {
-				if k, v, _ := strings.Cut(f, "="); k == prop && c.domain == "" {
+				if k, v, _ := strings.Cut(f, "="); k == prop && c.domain == "" && !strings.Contains(v, "=") {
 					c.domain = truncateRunes(strings.Trim(v[strings.LastIndex(v, "@")+1:], ".<>"), 200)
 				}
 			}

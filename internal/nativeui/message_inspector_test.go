@@ -137,6 +137,9 @@ func TestAuthChecks(t *testing.T) {
 			t.Errorf("%d: %+v, want %+v", i, got[i], want[i])
 		}
 	}
+	if c := authChecks("mx; spf=pass smtp.mailfrom= smtp.helo=x.example"); len(c) != 1 || c[0].domain != "" {
+		t.Errorf("empty property: %+v", c)
+	}
 	for _, bad := range []string{"", "mx", `mx; dmarc=pass "`, "mx; dmarc=pass ("} {
 		if c := authChecks(bad); c != nil {
 			t.Errorf("%q: %+v", bad, c)

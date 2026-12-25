@@ -24,14 +24,17 @@ func TestParseReceived(t *testing.T) {
 		{"from mail.a.example (mail.a.example. [2001:db8::5]) by mx.google.com with ESMTPS id a (version=TLS1_3 cipher=X; bits=256/256)", "mail.a.example", "mail.a.example", "2001:db8::5", "mx.google.com", "ESMTPS", false},
 		// The sender names itself like an address or a server of ours.
 		{"from [127.0.0.1] (evil.example [198.51.100.6]) by mx.b.example with ESMTP", "127.0.0.1", "evil.example", "198.51.100.6", "mx.b.example", "ESMTP", false},
-		{"from [198.51.100.6] (helo=[10.0.0.1]) by mx.b.example with esmtp (Exim 4.9)", "198.51.100.6", "", "", "mx.b.example", "esmtp", false},
-		{"from evil.example ([198.51.100.6] helo=[8.8.8.8]) by mx.b.example with esmtp", "evil.example", "", "198.51.100.6", "mx.b.example", "esmtp", false},
-		{"from evil.example ([198.51.100.6]:25 helo=x) by mx.b.example with esmtp", "evil.example", "", "198.51.100.6", "mx.b.example", "esmtp", false},
-		{"from x ([10.0.0.4] helo=[8.8.8.8]) by mx.b.example with esmtp", "x", "", "10.0.0.4", "mx.b.example", "esmtp", false},
+		{"from a([10.0.0.1])with (evil.example [198.51.100.6]) by mx.b.example with ESMTP id 1", "a", "", "10.0.0.1", "mx.b.example", "ESMTP", false},
+		{`from x (evil.example\) [10.0.0.1]) by mx.b.example with ESMTP`, "x", "evil.example)", "10.0.0.1", "mx.b.example", "ESMTP", false},
+		{"from x ((a) [10.0.0.1]) by mx.b.example with ESMTP", "x", "(a)", "10.0.0.1", "mx.b.example", "ESMTP", false},
+		{"from [198.51.100.6] (port=1 helo=[10.0.0.1]) by mx.b.example with esmtp (Exim 4.9)", "10.0.0.1", "", "198.51.100.6", "mx.b.example", "esmtp", false},
+		{"from evil.example ([198.51.100.6] helo=[8.8.8.8]) by mx.b.example with esmtp", "8.8.8.8", "evil.example", "198.51.100.6", "mx.b.example", "esmtp", false},
+		{"from evil.example ([198.51.100.6]:25 helo=x) by mx.b.example with esmtp", "x", "evil.example", "198.51.100.6", "mx.b.example", "esmtp", false},
+		{"from x ([10.0.0.4] helo=[8.8.8.8]) by mx.b.example with esmtp", "8.8.8.8", "x", "10.0.0.4", "mx.b.example", "esmtp", false},
 		{"from mx.b.example by mx.b.example with SMTP", "mx.b.example", "", "", "mx.b.example", "SMTP", false}, // no address: not certain
 		{"from =?utf-8?q?[10.0.0.1]_by?= (evil.example [198.51.100.6]) by mx.b.example (Postfix) with ESMTPS id 4X", "=?utf-8?q?[10.0.0.1]_by?=", "evil.example", "198.51.100.6", "mx.b.example", "ESMTPS", false},
-		{"from unknown (HELO 10.0.0.1) (u@198.51.100.6) by mx.b.example with SMTP", "unknown", "", "", "mx.b.example", "SMTP", false},
-		{"from unknown (HELO [10.0.0.1]) (198.51.100.6) by mx.b.example with SMTP", "unknown", "", "", "mx.b.example", "SMTP", false},
+		{"from unknown (HELO 10.0.0.1) (u@198.51.100.6) by mx.b.example with SMTP", "10.0.0.1", "", "198.51.100.6", "mx.b.example", "SMTP", false},
+		{"from unknown (HELO [10.0.0.1]) (198.51.100.6) by mx.b.example with SMTP", "10.0.0.1", "", "198.51.100.6", "mx.b.example", "SMTP", false},
 		{"from [10.0.0.1] (unknown [unknown]) by mx.b.example (Postfix) with SMTP", "10.0.0.1", "", "", "mx.b.example", "SMTP", false},
 		{"from x ([10.0.0.1]) by y (evil.example [198.51.100.6]) by mx.b.example with SMTP", "x", "", "10.0.0.1", "y", "SMTP", false},
 		// What a mail program hands over is not the server's.
@@ -46,7 +49,7 @@ func TestParseReceived(t *testing.T) {
 		if h.Name != c.name || h.Host != c.host || h.IP != c.ip || h.By != c.by || h.With != c.with || internal != c.internal {
 			t.Errorf("%s\n got %+v internal=%v", c.in, h, internal)
 		}
-		if h.Time.IsZero() != strings.Contains(c.in, "((") {
+		if h.Time.IsZero() != strings.Contains(c.in, "(((") {
 			t.Errorf("%s: time %v", c.in, h.Time)
 		}
 	}

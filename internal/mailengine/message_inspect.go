@@ -87,6 +87,10 @@ func walkParts(raw []byte, fn func(p MailPart, r io.Reader) error) (cut bool, er
 		}
 		ct, params := parseMIMEContentType(e.Header)
 		disp, name := parseMIMEDisposition(e.Header, params)
+		if len(name) > maxInspectText {
+			name = SanitizeDownloadFilename(name) // keeps the extension
+		}
+		name = printable(name)
 		p := MailPart{
 			Path: path, Depth: depth, ContentType: ct, Charset: shortText(strings.ToLower(params["charset"])),
 			Encoding:    shortText(strings.ToLower(strings.TrimSpace(e.Header.Get("Content-Transfer-Encoding")))),
@@ -133,10 +137,6 @@ func listMailParts(raw []byte) (out []MailPart, cut bool) {
 		if r != nil {
 			p.Size, _ = io.Copy(io.Discard, r)
 		}
-		if len(p.Name) > maxInspectText {
-			p.Name = SanitizeDownloadFilename(p.Name) // keeps the extension
-		}
-		p.Name = printable(p.Name)
 		out = append(out, p)
 		return nil
 	})
@@ -256,9 +256,13 @@ func (e *Engine) SaveMessagePart(ctx context.Context, msgID, path string) (strin
 	if err != nil {
 		return "", err
 	}
-	if p.ContentType == "text/html" && p.Charset != "" && p.Charset != "utf-8" && utf8.Valid(data) {
-		// Reading made it UTF-8, but its own <meta> may still name the old charset. The mark wins.
-		data = append([]byte("\uFEFF"), data...)
+	switch p.Charset {
+	case "", "utf-8", "utf8", "us-ascii":
+	default:
+		if p.ContentType == "text/html" && utf8.Valid(data) {
+			// Reading made it UTF-8, but its own <meta> may still name the old charset. The mark wins.
+			data = append([]byte("\uFEFF"), data...)
+		}
 	}
 	return writeBytesToDownloads(sanitizeDownloadFilename(p.FileName()), data)
 }
@@ -343,24 +347,46 @@ func parseReceived(v string) (hop MailHop, internal bool) {
 		if ip.IsValid() {
 			hop.IP = ip.String()
 		}
+		hop.takeHelo(peers)
 	}
-	internal = len(words) > 0 && !words[0].comment && hop.By != "" && count["by"] == 1 && relayProtocols[strings.ToLower(hop.With)]
-	switch strings.ToLower(firstWord(words)) {
-	case "by":
+	is := func(i int, keyword string) bool {
+		return i < len(words) && !words[i].comment && strings.EqualFold(words[i].text, keyword)
+	}
+	internal = hop.By != "" && count["by"] == 1 && relayProtocols[strings.ToLower(hop.With)]
+	switch {
+	case is(0, "by"):
 		internal = internal && count["from"] == 0
-	case "from":
-		internal = internal && count["from"] == 1 && len(peers) == 1 && plain && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast())
+	case is(0, "from"): // "from name (host [address]) by"
+		internal = internal && count["from"] == 1 && len(peers) == 1 && plain && !words[1].comment && words[2].comment && !words[2].odd && is(3, "by") &&
+			(ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast())
 	default:
 		internal = false
 	}
 	return hop, internal
 }
 
-func firstWord(words []receivedWord) string {
-	if len(words) == 0 {
-		return ""
+var receivedHeloRe = regexp.MustCompile(`(?i)(?:^|\s)(helo=|(?:helo|ehlo) )\[?([^\]\s]+)`)
+
+// takeHelo sorts out the servers that write what they found out first and the name given to them into
+// a comment: Exim "host ([address] helo=name)", qmail "host (HELO name) (address)". For display only.
+func (h *MailHop) takeHelo(peers []string) {
+	m := receivedHeloRe.FindStringSubmatch(peers[0])
+	if m == nil || len(peers) > 2 || len(peers) == 2 && strings.HasSuffix(m[1], "=") {
+		return
 	}
-	return words[0].text
+	found := h.Name
+	h.Name = shortText(m[2])
+	if ip, err := netip.ParseAddr(found); err == nil {
+		h.IP = ip.Unmap().String()
+	} else if !strings.EqualFold(found, "unknown") {
+		h.Host = strings.TrimSuffix(found, ".")
+	}
+	if len(peers) == 2 {
+		addr := peers[1][strings.LastIndex(peers[1], "@")+1:] // "user@address"
+		if ip, err := netip.ParseAddr(strings.Trim(addr, "[]")); err == nil {
+			h.IP = ip.Unmap().String()
+		}
+	}
 }
 
 // receivedPeer reads the comment about the machine that handed the mail over. plain says that it
@@ -391,17 +417,19 @@ func receivedPeer(s string) (host string, ip netip.Addr, plain bool) {
 type receivedWord struct {
 	text    string
 	comment bool
+	odd     bool // a comment with escaped characters or another one in it
 }
 
 // receivedWords splits a Received header into words and comments and cuts off the date.
 func receivedWords(v string) (words []receivedWord, date string) {
 	var b strings.Builder
-	depth := 0
+	depth, odd := 0, false
 	flush := func(comment bool) {
 		if b.Len() > 0 {
-			words = append(words, receivedWord{b.String(), comment})
+			words = append(words, receivedWord{b.String(), comment, comment && odd})
 			b.Reset()
 		}
+		odd = false
 	}
 	cut := -1 // the words before the last ";"
 	for i := 0; i < len(v); i++ {
@@ -410,11 +438,13 @@ func receivedWords(v string) (words []receivedWord, date string) {
 		case c == '\\' && depth > 0 && i+1 < len(v):
 			i++
 			b.WriteByte(v[i])
+			odd = true
 		case c == '(':
 			if depth == 0 {
 				flush(false)
 			} else {
 				b.WriteByte(c)
+				odd = true
 			}
 			depth++
 		case c == ')' && depth > 0:

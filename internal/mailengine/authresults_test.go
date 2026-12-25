@@ -65,11 +65,21 @@ func TestMessagesGetCarriesTrustedAuthResults(t *testing.T) {
 	}
 }
 
-// Servers that check DKIM and DMARC with separate programs write a header for each.
+// Some servers write one header for DKIM and one for DMARC. Only the topmost can speak for a sender.
 func TestAuthResultsOfSeveralHeaders(t *testing.T) {
-	raw := "Authentication-Results: mx.b; dkim=pass header.d=a.example\r\nAuthentication-Results: mx.b; dmarc=fail header.from=a.example\r\n" +
-		"Received: from x by mx.b; date\r\nAuthentication-Results: mx.b; dmarc=pass header.from=a.example\r\n\r\n"
-	if got := authResultsOf([]byte(raw), false); got != "mx.b; dkim=pass header.d=a.example; dmarc=fail header.from=a.example" {
-		t.Errorf("%q", got)
+	const ar, received = "Authentication-Results: ", "Received: from x by mx.b; date\r\n"
+	for _, c := range []struct{ raw, want string }{
+		{ar + "mx.b; dkim=pass header.d=a.example\r\n" + ar + "MX.b; dmarc=fail (x; y) header.from=a.example; spf=pass\r\n" + received + ar + "mx.b; dmarc=pass\r\n",
+			"mx.b; dkim=pass header.d=a.example; dmarc=fail header.from=a.example"},
+		{ar + "mx.b; dkim=none\r\n" + ar + "mx.b; dkim=pass header.d=bank.example\r\n", "mx.b; dkim=none"},
+		{ar + "mx.b; dkim=none\r\n" + ar + "mx.b; (x) dkim = \"pass\" header.d=bank.example\r\n" + received, "mx.b; dkim=none"},
+		{ar + "mx.b; dkim=none\r\n" + ar + "other; dkim=fail\r\n" + received, "mx.b; dkim=none"},
+		{ar + "mx.b; dkim=pass; spf=none smtp.mailfrom=a(b@evil\r\n" + ar + "mx.b; dmarc=fail\r\n" + ar + "mx.b; dkim=fail header.s=c)d\r\n" + received, ""},
+		{ar + "mx.b; dkim=pass\r\n" + ar + "mx.b; dmarc=fail \"\r\n" + received, ""},
+		{received + ar + "mx.b; dmarc=pass\r\n", ""},
+	} {
+		if got := authResultsOf([]byte(c.raw+"\r\n"), false); got != c.want {
+			t.Errorf("%q\n got %q\nwant %q", c.raw, got, c.want)
+		}
 	}
 }
