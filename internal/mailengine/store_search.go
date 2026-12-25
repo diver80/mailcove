@@ -16,6 +16,7 @@ const maxMessageQueryLimit = 5000
 // ListMessages queries local SQLite (+ FTS5 when Query is set) in milliseconds.
 type MessageQuery struct {
 	AccountID       string
+	AccountIDs      []string
 	FolderID        string
 	Query           string
 	Unread          *bool
@@ -61,11 +62,17 @@ func (s *Store) ListMessages(ctx context.Context, q MessageQuery) ([]StoredMessa
 		where = append(where, "m.account_id = ?")
 		args = append(args, q.AccountID)
 	}
+	if len(q.AccountIDs) > 0 {
+		where = append(where, "m.account_id IN (?"+strings.Repeat(",?", len(q.AccountIDs)-1)+")")
+		for _, id := range q.AccountIDs {
+			args = append(args, id)
+		}
+	}
 	if q.FolderID != "" {
 		// Resolve the ID-or-path to folder IDs first (the folders table is small): an
 		// `OR lower(m.folder_path) = …` term on messages keeps SQLite off the folder indexes and
 		// made every folder page scan the whole account.
-		ids, err := s.resolveFolderIDs(ctx, q.AccountID, q.FolderID)
+		ids, err := s.resolveFolderIDs(ctx, q.AccountID, q.AccountIDs, q.FolderID)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -224,13 +231,19 @@ func (s *Store) ListMessages(ctx context.Context, q MessageQuery) ([]StoredMessa
 }
 
 // resolveFolderIDs returns the IDs of the folders whose ID is idOrPath or whose path equals it
-// case-insensitively (a leading "/" ignored), limited to accountID when set.
-func (s *Store) resolveFolderIDs(ctx context.Context, accountID, idOrPath string) ([]string, error) {
+// case-insensitively (a leading "/" ignored), limited to accountID / accountIDs when set.
+func (s *Store) resolveFolderIDs(ctx context.Context, accountID string, accountIDs []string, idOrPath string) ([]string, error) {
 	q := `SELECT id FROM folders WHERE (id = ? OR lower(path) = lower(?))`
 	args := []any{idOrPath, strings.TrimPrefix(idOrPath, "/")}
 	if accountID != "" {
 		q += ` AND account_id = ?`
 		args = append(args, accountID)
+	}
+	if len(accountIDs) > 0 {
+		q += ` AND account_id IN (?` + strings.Repeat(",?", len(accountIDs)-1) + `)`
+		for _, id := range accountIDs {
+			args = append(args, id)
+		}
 	}
 	rows, err := s.readDB().QueryContext(ctx, q+` ORDER BY id`, args...)
 	if err != nil {

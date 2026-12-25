@@ -31,10 +31,10 @@ type activityFilter struct {
 var activityFilters = []activityFilter{
 	{"trash", "Gelöscht", "Deleted", []string{mailengine.ActivityTrash, mailengine.ActivityDelete}},
 	{"move", "Verschoben", "Moved", []string{mailengine.ActivityMove, mailengine.ActivityArchive, mailengine.ActivitySpam, mailengine.ActivityRestore}},
-	{"send", "Gesendet", "Sent", []string{mailengine.ActivitySend, mailengine.ActivitySchedule}},
+	{"send", "Gesendet", "Sent", []string{mailengine.ActivitySend, mailengine.ActivitySchedule, mailengine.ActivityDraft}},
 	{"flag", "Stern", "Starred", []string{mailengine.ActivityFlag, mailengine.ActivityUnflag}},
 	{"rsvp", "Termine", "Invitations", []string{mailengine.ActivityRSVP}},
-	{"read", "Gelesen", "Read", []string{mailengine.ActivityRead, mailengine.ActivityUnread, mailengine.ActivityReadAll}},
+	{"read", "Gelesen", "Read", []string{mailengine.ActivityRead, mailengine.ActivityUnread, mailengine.ActivityReadAll, mailengine.ActivityMCPRead}},
 }
 
 type activityUI struct {
@@ -50,8 +50,10 @@ type activityUI struct {
 	expanded  map[string]bool // batches shown entry by entry
 	// triageOnly shows only what scheduled AI triage did (and the suggestions accepted from it).
 	triageOnly bool
-	busyID     int64
-	undoneIDs  map[int64]bool
+	// mcpOnly shows only reads, attachment accesses, drafts and writes performed by MCP agents.
+	mcpOnly   bool
+	busyID    int64
+	undoneIDs map[int64]bool
 }
 
 func (a *App) activityKinds() []string {
@@ -84,7 +86,10 @@ func (a *App) LoadActivity(ctx context.Context, more bool) {
 		return
 	}
 	q := mailengine.ActivityQuery{Kinds: kinds, Search: strings.TrimSpace(ac.search), Limit: activityPageSize}
-	if ac.triageOnly {
+	switch {
+	case ac.mcpOnly:
+		q.Source = mailengine.ActivityByMCP
+	case ac.triageOnly:
 		q.Source = mailengine.ActivityByTriage
 	}
 	if more && len(ac.list) > 0 {
@@ -117,6 +122,31 @@ func (a *App) LoadActivity(ctx context.Context, more bool) {
 			ac.more = len(list) == activityPageSize
 		})
 	}()
+}
+
+// OpenMCPActivity jumps straight to the Activity view pre-filtered to MCP agent activity.
+// If Settings has unsaved edits, it prompts via requestCloseSettings instead of discarding them.
+func (a *App) OpenMCPActivity(ctx context.Context) {
+	if a.settings.open && a.settingsDirty() {
+		a.requestCloseSettings()
+		a.notifyUI()
+		return
+	}
+	ac := &a.activity
+	a.activityKinds() // ensures ac.off is initialized
+	ac.mcpOnly = true
+	ac.triageOnly = false
+	ac.off["read"] = false // show MCP reads, attachment reads/saves, and mark-read actions
+	a.stopLANQRSession()
+	a.settings.open = false
+	a.direct.ux.settingsConfirmOpen = false
+	if a.isPhone() {
+		a.phoneOpenView("activity")
+	} else {
+		a.setNav("activity")
+		a.LoadActivity(ctx, false)
+	}
+	a.notifyUI()
 }
 
 // openActivityMail shows the mail of an entry in its current folder.
@@ -222,6 +252,22 @@ func (a *App) activityVerb(e mailengine.ActivityEntry) (string, *ui.SVG) {
 		return a.tr("Gesendet", "Sent"), iconSend
 	case mailengine.ActivitySchedule:
 		return a.tr("Senden geplant", "Send scheduled"), iconSend
+	case mailengine.ActivityDraft:
+		return a.tr("Entwurf erstellt", "Draft created"), iconPen
+	case mailengine.ActivityMCPRead:
+		switch e.SourceName {
+		case "get_thread":
+			if e.Count > 1 {
+				return a.trf("Thread gelesen (%d Mails)", "Read thread (%d emails)", e.Count), iconMailOpen
+			}
+			return a.tr("Thread gelesen", "Read thread"), iconMailOpen
+		case "get_attachment":
+			return a.tr("Anhang gelesen", "Read attachment"), iconPaperclip
+		case "save_attachment":
+			return a.tr("Anhang gespeichert", "Saved attachment"), iconDownload
+		default:
+			return a.tr("Mail gelesen", "Read email"), iconMailOpen
+		}
 	case mailengine.ActivityRSVP:
 		switch e.Target {
 		case "accepted":
@@ -333,7 +379,7 @@ func (a *App) renderActivityWorkspace() {
 					if on {
 						lbl = "✓ " + lbl
 					}
-					chip := ui.Button(lbl).Key("act-chip-"+f.key).Style(s.Padding(3, 10), s.Radius(999), s.Background(bg), s.BorderWidth(1), s.BorderColor(border), s.TextColor(fg))
+					chip := ui.Button(lbl).Key("act-chip-"+f.key).Style(s.Radius(999), s.Background(bg), s.BorderWidth(1), s.BorderColor(border), s.TextColor(fg)).Style(tapStyle(s.Padding(3, 10))...)
 					chip.OnClick(func() {
 						defer a.notifyUI() // the chip flips now, not only once the reload returns
 						ac.off[f.key] = on
@@ -347,12 +393,34 @@ func (a *App) renderActivityWorkspace() {
 					bg, fg, border = withAlpha(s.Palette.Warning, 0.16), s.Palette.Warning, withAlpha(s.Palette.Warning, 0.5)
 					lbl = "✓ " + lbl
 				}
-				tchip := ui.Button(lbl).Key("act-chip-triage").Style(s.Padding(3, 10), s.Radius(999), s.Background(bg), s.BorderWidth(1), s.BorderColor(border), s.TextColor(fg))
+				tchip := ui.Button(lbl).Key("act-chip-triage").Style(s.Radius(999), s.Background(bg), s.BorderWidth(1), s.BorderColor(border), s.TextColor(fg)).Style(tapStyle(s.Padding(3, 10))...)
 				tchip.OnClick(func() {
 					defer a.notifyUI()
 					ac.triageOnly = !ac.triageOnly
-					if ac.triageOnly && ac.off != nil {
-						ac.off["read"] = false // the job mostly marks mails read
+					if ac.triageOnly {
+						ac.mcpOnly = false
+						if ac.off != nil {
+							ac.off["read"] = false // the job mostly marks mails read
+						}
+					}
+					a.LoadActivity(context.Background(), false)
+				})
+				// Only what MCP agents read or changed: audit & undo in one place.
+				mbg, mfg, mborder := s.Palette.Surface, s.Palette.TextMuted, s.Palette.Border
+				mlbl := a.tr("Nur MCP-Agenten", "MCP agents only")
+				if ac.mcpOnly {
+					mbg, mfg, mborder = withAlpha(s.Palette.Accent, 0.16), s.Palette.Accent, withAlpha(s.Palette.Accent, 0.5)
+					mlbl = "✓ " + mlbl
+				}
+				mchip := ui.Button(mlbl).Key("act-chip-mcp").Style(s.Radius(999), s.Background(mbg), s.BorderWidth(1), s.BorderColor(mborder), s.TextColor(mfg)).Style(tapStyle(s.Padding(3, 10))...)
+				mchip.OnClick(func() {
+					defer a.notifyUI()
+					ac.mcpOnly = !ac.mcpOnly
+					if ac.mcpOnly {
+						ac.triageOnly = false
+						if ac.off != nil {
+							ac.off["read"] = false // include MCP read/attachment events & mark-read actions
+						}
 					}
 					a.LoadActivity(context.Background(), false)
 				})
@@ -410,7 +478,7 @@ func (a *App) renderActivityRow(i int, row []mailengine.ActivityEntry) {
 		clr = s.Palette.Success
 	case mailengine.ActivityFlag:
 		clr = s.Palette.Warning
-	case mailengine.ActivityMove, mailengine.ActivityArchive, mailengine.ActivityRestore:
+	case mailengine.ActivityMove, mailengine.ActivityArchive, mailengine.ActivityRestore, mailengine.ActivityDraft, mailengine.ActivityMCPRead:
 		clr = s.Palette.Accent
 	}
 	subject := strings.TrimSpace(e.Subject)
@@ -439,7 +507,7 @@ func (a *App) renderActivityRow(i int, row []mailengine.ActivityEntry) {
 			})
 			var meta []string
 			if p := strings.TrimSpace(e.Peer); p != "" && len(row) == 1 {
-				if e.Kind == mailengine.ActivitySend || e.Kind == mailengine.ActivitySchedule {
+				if e.Kind == mailengine.ActivitySend || e.Kind == mailengine.ActivitySchedule || e.Kind == mailengine.ActivityDraft {
 					p = a.tr("an ", "to ") + p
 				}
 				meta = append(meta, p)
@@ -449,7 +517,12 @@ func (a *App) renderActivityRow(i int, row []mailengine.ActivityEntry) {
 				if when, err := time.Parse(time.RFC3339, e.Target); err == nil {
 					meta = append(meta, a.tr("für ", "for ")+when.Local().Format("02.01. 15:04"))
 				}
-			case e.Folder != "" && e.Target != "" && e.Kind != mailengine.ActivityRSVP && e.Kind != mailengine.ActivitySend:
+			case e.Kind == mailengine.ActivityMCPRead && e.Target != "":
+				if e.Folder != "" {
+					meta = append(meta, cleanFolderPath(e.Folder))
+				}
+				meta = append(meta, e.Target)
+			case e.Folder != "" && e.Target != "" && e.Kind != mailengine.ActivityRSVP && e.Kind != mailengine.ActivitySend && e.Kind != mailengine.ActivityDraft:
 				meta = append(meta, cleanFolderPath(e.Folder)+" → "+cleanFolderPath(e.Target))
 			case e.Folder != "":
 				meta = append(meta, cleanFolderPath(e.Folder))

@@ -96,11 +96,11 @@ func TestMCPReadOnlyDefaultSecurityAndUntrustedWrapping(t *testing.T) {
 		t.Fatalf("unexpected initialize result: %+v", initMap)
 	}
 
-	// 2. Default read-only mode exposes 9 read tools and NO write/send/delete tools
+	// 2. Default read-only mode exposes 11 read tools (including get_attachment & save_attachment) and NO write/send/delete tools
 	toolsRes, _ := resps[1].Result.(map[string]any)
 	toolsList, _ := toolsRes["tools"].([]any)
-	if len(toolsList) != 9 {
-		t.Fatalf("expected 9 read-only tools, got %d", len(toolsList))
+	if len(toolsList) != 11 {
+		t.Fatalf("expected 11 read-only tools, got %d", len(toolsList))
 	}
 	for _, raw := range toolsList {
 		tm, _ := raw.(map[string]any)
@@ -139,24 +139,24 @@ func TestMCPAllowDraftsAndAllowWritesModes(t *testing.T) {
 		LoadConfig: func() (config.Config, error) { return cfg, nil },
 	})
 
-	// AllowDrafts enables create_draft (10 tools) but not move_message.
+	// AllowDrafts enables create_draft (12 tools) but not move_message.
 	draftSrv := New(Options{
 		Backend:     bc,
 		LoadConfig:  func() (config.Config, error) { return cfg, nil },
 		AllowDrafts: true,
 	})
-	if got := len(draftSrv.Tools()); got != 10 {
-		t.Fatalf("expected 10 tools with AllowDrafts, got %d", got)
+	if got := len(draftSrv.Tools()); got != 12 {
+		t.Fatalf("expected 12 tools with AllowDrafts, got %d", got)
 	}
 
-	// AllowWrites enables all 14 tools (9 read + 5 write; never send_email or permanent delete).
+	// AllowWrites enables all 16 tools (11 read + 5 write; never send_email or permanent delete).
 	writeSrv := New(Options{
 		Backend:     bc,
 		LoadConfig:  func() (config.Config, error) { return cfg, nil },
 		AllowWrites: true,
 	})
-	if got := len(writeSrv.Tools()); got != 14 {
-		t.Fatalf("expected 14 tools with AllowWrites, got %d", got)
+	if got := len(writeSrv.Tools()); got != 16 {
+		t.Fatalf("expected 16 tools with AllowWrites, got %d", got)
 	}
 
 	resps := runMCPExchange(t, writeSrv,
@@ -172,7 +172,16 @@ func TestMCPAllowDraftsAndAllowWritesModes(t *testing.T) {
 			t.Fatalf("call %d unexpectedly failed: %+v", i, m)
 		}
 	}
-	if len(eng.calls) < 3 || eng.calls[0] != "compose.draft" || eng.calls[2] != "messages.actions" {
+	hasDraft, hasActions := false, false
+	for _, c := range eng.calls {
+		if c == "compose.draft" {
+			hasDraft = true
+		}
+		if c == "messages.actions" {
+			hasActions = true
+		}
+	}
+	if !hasDraft || !hasActions {
 		t.Fatalf("unexpected engine calls: %v", eng.calls)
 	}
 }

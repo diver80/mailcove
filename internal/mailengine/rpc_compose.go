@@ -20,6 +20,7 @@ import (
 
 func (e *Engine) pickOutgoingAccount(accountID string) (config.DirectAccount, error) {
 	cfg := e.loadConfig()
+	accountID = strings.TrimSpace(accountID)
 	if accountID != "" {
 		for _, a := range cfg.Direct.Accounts {
 			// Pausing only stops syncing; replying from a paused account still works.
@@ -27,6 +28,7 @@ func (e *Engine) pickOutgoingAccount(accountID string) (config.DirectAccount, er
 				return a, nil
 			}
 		}
+		return config.DirectAccount{}, fmt.Errorf("not_found: E-Mail-Konto %q nicht gefunden", accountID)
 	}
 	for _, a := range cfg.Direct.Accounts {
 		if a.Enabled {

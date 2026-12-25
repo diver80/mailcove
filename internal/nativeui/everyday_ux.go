@@ -464,6 +464,7 @@ func settingsFingerprint(s *settingsUI) string {
 	fmt.Fprintf(&b, "%v|%v|%v|%v|%s|%v|%s|", s.std.config(), s.settingsAssistant().config(), s.classifyAI, s.settingsClassifier().config(), strings.TrimSpace(s.maxCalls), s.allowCLI, strings.TrimSpace(s.customInstructions))
 	fmt.Fprintf(&b, "%s|", s.job.fingerprint())
 	fmt.Fprintf(&b, "%v|%s|%s|%v|%s|", s.scanOnNewMail, strings.TrimSpace(s.scanLimit), strings.TrimSpace(s.scanDays), s.triageAccounts, strings.TrimSpace(s.archiveDir))
+	fmt.Fprintf(&b, "%v|%v|", s.mcpRestrictAccounts, s.mcpAccounts)
 	fmt.Fprintf(&b, "%v|%v|%v|%v|", s.assistantOn, s.triageOn, s.readOnlyOn, s.cloudConsents)
 	for _, k := range s.keys {
 		fmt.Fprintf(&b, "%s:%v:%v|", k.envKey, strings.TrimSpace(k.input) != "", k.remove)

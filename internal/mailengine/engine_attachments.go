@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/diver80/mailcove/internal/backend"
 	"github.com/diver80/mailcove/internal/pgp"
 	"github.com/diver80/mailcove/internal/smime"
 )
@@ -339,6 +340,62 @@ func (e *Engine) SaveMessageEMLToDownloads(ctx context.Context, msgID string) (s
 		base += ".eml"
 	}
 	return writeBytesToDownloads(sanitizeDownloadFilename(base), m.RawEML)
+}
+
+// MarkFileQuarantined attaches the OS download quarantine marker (macOS com.apple.quarantine,
+// Windows Zone.Identifier) to path where supported.
+func MarkFileQuarantined(path string) error {
+	return markFileQuarantined(path)
+}
+
+// SanitizeDownloadFilename strips path separators, control/BiDi characters, trailing dots/spaces,
+// and Windows reserved device names from a raw attachment filename.
+func SanitizeDownloadFilename(raw string) string {
+	return sanitizeDownloadFilename(raw)
+}
+
+// ReadAttachmentNoDecrypt extracts an attachment from a message WITHOUT ever decrypting S/MIME
+// or OpenPGP ciphertext. Encrypted messages are strictly refused. Payloads over 16 MiB return
+// TooLarge=true with metadata only (no Data).
+func (e *Engine) ReadAttachmentNoDecrypt(ctx context.Context, msgID, partName, filename string) (backend.AttachmentData, error) {
+	m, err := e.getOrFetchStoredMessage(ctx, msgID)
+	if err != nil {
+		return backend.AttachmentData{}, err
+	}
+	base := backend.AttachmentData{
+		AccountID: m.AccountID,
+		MessageID: m.MessageID,
+		Subject:   m.Subject,
+		From:      m.From,
+		Folder:    m.FolderPath,
+		PartName:  partName,
+	}
+	encrypted := isMessageEncrypted(m)
+	if !encrypted && len(m.RawEML) > 0 {
+		parsed, _ := ParseRawMessage(m.RawEML)
+		hasInlinePGPEnc, _ := pgp.HasInlinePGP(m.RawEML)
+		if parsed.Encrypted || hasInlinePGPEnc {
+			encrypted = true
+		}
+	}
+	if encrypted {
+		base.Encrypted = true
+		return base, fmt.Errorf("encrypted: attachment access is disabled for encrypted emails")
+	}
+	name, ct, data, err := ExtractAttachment(m.RawEML, partName, filename)
+	if err != nil {
+		return base, err
+	}
+	base.Name = name
+	base.ContentType = ct
+	base.Size = int64(len(data))
+	const maxAttachmentReadBytes = 16 << 20
+	if len(data) > maxAttachmentReadBytes {
+		base.TooLarge = true
+		return base, nil
+	}
+	base.Data = data
+	return base, nil
 }
 
 // ReadAttachmentPreview loads attachment bytes in memory (capped at 16 MiB) for in-app preview.

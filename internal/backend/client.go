@@ -178,6 +178,9 @@ func (c *Client) Messages(ctx context.Context, f MessagesFilter) (MessagesPage, 
 		}
 	}
 	set("accountId", f.AccountID)
+	if len(f.AccountIDs) > 0 {
+		params["accountIds"] = append([]string{}, f.AccountIDs...)
+	}
 	set("folderId", f.FolderID)
 	set("q", f.Query)
 	set("cursor", f.Cursor)
@@ -229,6 +232,22 @@ func (c *Client) MessageWithOptions(ctx context.Context, id string, opts Message
 		"id": id, "format": strings.TrimSpace(opts.Format), "decrypt": opts.Decrypt,
 	}, &res)
 	return res, err
+}
+
+// MessageAttachment reads an email attachment without ever decrypting S/MIME or OpenPGP ciphertext.
+func (c *Client) MessageAttachment(ctx context.Context, msgID, partName, filename string) (AttachmentData, error) {
+	var res AttachmentData
+	err := c.call(ctx, DefaultRequestTimeout, "messages.attachment", map[string]any{
+		"id":       strings.TrimSpace(msgID),
+		"partName": strings.TrimSpace(partName),
+		"filename": strings.TrimSpace(filename),
+	}, &res)
+	return res, err
+}
+
+// LogActivity appends a metadata-only entry to the local device activity log.
+func (c *Client) LogActivity(ctx context.Context, req ActivityLogRequest) error {
+	return c.call(ctx, 5*time.Second, "activity.log", req, nil)
 }
 
 // MessageThread returns the conversation of a mail, oldest first.

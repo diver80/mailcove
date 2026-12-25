@@ -338,10 +338,38 @@ const (
 	maxScanDays       = 365
 )
 
+// MCPConfig restricts which email accounts the local MCP server (mailcove --mcp) may access.
+type MCPConfig struct {
+	// RestrictAccounts limits MCP tools to AllowedAccounts when true.
+	// False by default for backward compatibility (all accounts visible to MCP).
+	RestrictAccounts bool `json:"restrictAccounts,omitempty"`
+	// AllowedAccounts lists account IDs accessible to MCP when RestrictAccounts is true.
+	// An empty list with RestrictAccounts == true exposes 0 accounts.
+	AllowedAccounts []string `json:"allowedAccounts,omitempty"`
+}
+
+// AccountAllowed reports whether accountID is accessible to MCP under this config.
+func (m MCPConfig) AccountAllowed(accountID string) bool {
+	if !m.RestrictAccounts {
+		return true
+	}
+	accountID = strings.TrimSpace(accountID)
+	if accountID == "" {
+		return false
+	}
+	for _, id := range m.AllowedAccounts {
+		if id == accountID {
+			return true
+		}
+	}
+	return false
+}
+
 type Config struct {
 	Language string        `json:"language,omitempty"` // "auto", "de", "en"
 	Features FeatureFlags  `json:"features"`
 	Mailbox  MailboxPolicy `json:"mailbox"`
+	MCP      MCPConfig     `json:"mcp,omitempty"`
 	Direct   DirectConfig  `json:"direct,omitempty"`
 	Theme    ThemeConfig   `json:"theme"`
 	AI       AIConfig      `json:"ai"`
@@ -672,6 +700,24 @@ func Normalize(cfg Config) Config {
 		cfg.Mailbox.ArchiveDir = DefaultArchiveDir()
 	}
 	cfg.Mailbox.TriageJobs = normalizeTriageJobs(cfg.Mailbox.TriageJobs)
+	if len(cfg.MCP.AllowedAccounts) > 0 {
+		seen := make(map[string]bool, len(cfg.MCP.AllowedAccounts))
+		out := make([]string, 0, len(cfg.MCP.AllowedAccounts))
+		for _, id := range cfg.MCP.AllowedAccounts {
+			id = strings.TrimSpace(id)
+			if id != "" && !seen[id] {
+				seen[id] = true
+				out = append(out, id)
+			}
+		}
+		if len(out) > 0 {
+			cfg.MCP.AllowedAccounts = out
+		} else {
+			cfg.MCP.AllowedAccounts = nil
+		}
+	} else {
+		cfg.MCP.AllowedAccounts = nil
+	}
 	cfg.Direct = normalizeDirect(cfg.Direct)
 	return cfg
 }
@@ -706,6 +752,14 @@ func ApplyPatch(base Config, patch []byte) (Config, error) {
 			}
 			if _, ok := mb["triageExcludedAccountIds"]; ok {
 				base.Mailbox.TriageExcludedAccountIDs = nil
+			}
+		}
+	}
+	if raw, ok := keys["mcp"]; ok {
+		var mk map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &mk); err == nil {
+			if _, ok := mk["allowedAccounts"]; ok {
+				base.MCP.AllowedAccounts = nil
 			}
 		}
 	}
