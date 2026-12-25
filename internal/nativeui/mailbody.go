@@ -1407,7 +1407,7 @@ func (a *App) renderMailBody(msg *backend.MessageDetail) {
 		})
 	}
 	if a.readerSource {
-		a.renderMailSource(msg)
+		a.renderSourceInspector(msg)
 		return
 	}
 	if a.readerHTML {
@@ -1620,6 +1620,11 @@ func (a *App) renderMailSource(msg *backend.MessageDetail) {
 					a.toast(a.tr("Quelltext / Header in Zwischenablage kopiert", "Source / headers copied to clipboard"), "success")
 				}
 			})
+			if a.opts.Direct != nil {
+				ui.Button(a.tr("Als .eml speichern", "Save as .eml")).Key("src-eml").Style(style.Padding(3, 9)).OnClick(func() {
+					a.SaveSelectedMessageEML(context.Background())
+				})
+			}
 		})
 
 		if a.readerSourceBusy {

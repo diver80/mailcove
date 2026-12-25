@@ -30,6 +30,7 @@ type attachmentPreviewState struct {
 	errMsg      string
 	msgID       string
 	partName    string
+	mailPart    bool // partName is a part of the mail as sent (message inspector), which is never opened
 	filename    string
 	contentType string
 	sizeBytes   int
@@ -159,6 +160,13 @@ func (a *App) OpenAttachmentPreview(ctx context.Context, msgID, partName, filena
 	if dc == nil || msgID == "" {
 		return
 	}
+	a.openPreview(ctx, msgID, partName, filename, false, func(c context.Context) (mailengine.AttachmentPreviewData, error) {
+		return dc.ReadAttachmentPreview(c, msgID, partName, filename)
+	})
+}
+
+// openPreview opens the preview with what load returns (UI thread).
+func (a *App) openPreview(ctx context.Context, msgID, partName, filename string, mailPart bool, load func(context.Context) (mailengine.AttachmentPreviewData, error)) {
 	nextSeq := a.attPreview.seq + 1
 	a.attPreview = attachmentPreviewState{
 		open:     true,
@@ -166,12 +174,13 @@ func (a *App) OpenAttachmentPreview(ctx context.Context, msgID, partName, filena
 		seq:      nextSeq,
 		msgID:    msgID,
 		partName: partName,
+		mailPart: mailPart,
 		filename: filename,
 	}
 	go func(reqSeq uint64) {
 		c, cancel := context.WithTimeout(ctx, 25*time.Second)
 		defer cancel()
-		data, err := dc.ReadAttachmentPreview(c, msgID, partName, filename)
+		data, err := load(c)
 		var imgSrc ui.ImageSource
 		var imgRaw []byte
 		var imgW, imgH int
@@ -198,7 +207,7 @@ func (a *App) OpenAttachmentPreview(ctx context.Context, msgID, partName, filena
 				}
 			case data.ParsedEML != nil:
 				// Rendered via parsedEML fields in the modal.
-			case ext == ".pdf" || strings.Contains(ct, "pdf"):
+			case !mailPart && (ext == ".pdf" || strings.Contains(ct, "pdf")):
 				isPDF = true
 			default:
 				raw, wasCut := truncateUTF8Bytes(data.Data, maxTextPreviewBytes)
@@ -283,7 +292,11 @@ func (a *App) renderAttachmentPreviewModal() {
 						})
 					}
 				}
-				if p.msgID != "" {
+				if p.mailPart {
+					iconLabelBtn("attpv-save-part", iconDownload, a.tr("Speichern", "Save"), true, "").OnClick(func() {
+						a.saveMailPart(context.Background(), p.msgID, p.partName)
+					})
+				} else if p.msgID != "" {
 					dlLabel := a.tr("Speichern & Öffnen", "Save & Open")
 					if a.isPhone() {
 						dlLabel = a.tr("Öffnen", "Open")
