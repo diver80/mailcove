@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +28,7 @@ import (
 	"github.com/diver80/mailcove/internal/backend"
 	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/copilot"
+	"github.com/diver80/mailcove/internal/mailengine"
 	"github.com/diver80/mailcove/internal/triage"
 )
 
@@ -42,12 +44,14 @@ const (
 
 // Options configures the local stdio MCP server.
 type Options struct {
-	Backend     *backend.Client
-	Store       *triage.Store
-	LoadConfig  func() (config.Config, error)
-	Version     string
-	AllowDrafts bool // opt-in: enables create_draft (never sends)
-	AllowWrites bool // opt-in: enables create_draft, create_calendar_event, mark_message_read, move_message, flag_message
+	Backend           *backend.Client
+	Store             *triage.Store
+	LoadConfig        func() (config.Config, error)
+	Version           string
+	AllowDrafts       bool     // opt-in: enables create_draft (never sends)
+	AllowWrites       bool     // opt-in: enables create_draft, create_calendar_event, mark_message_read, move_message, flag_message
+	AllowedAccounts   []string // optional CLI --accounts filter (when non-nil, restricts further; never widens config.MCP)
+	AttachmentSaveDir string   // optional override for save_attachment root (defaults to ~/Downloads/MailCove)
 }
 
 // Server serves MCP JSON-RPC 2.0 requests over newline-delimited stdio.
@@ -151,9 +155,16 @@ func (s *Server) writeResponse(w io.Writer, resp rpcResponse) error {
 
 func (s *Server) config() config.Config {
 	if s.opts.LoadConfig != nil {
-		if cfg, err := s.opts.LoadConfig(); err == nil {
+		cfg, err := s.opts.LoadConfig()
+		if err == nil {
 			return cfg
 		}
+		// Fail closed on config load errors: block all writes and expose 0 accounts.
+		closed := config.Default()
+		closed.Mailbox.ReadOnly = true
+		closed.MCP.RestrictAccounts = true
+		closed.MCP.AllowedAccounts = nil
+		return closed
 	}
 	return config.Default()
 }
@@ -170,6 +181,76 @@ func (s *Server) writesAllowed() bool {
 		return false
 	}
 	return s.opts.AllowWrites
+}
+
+// effectiveAllowedAccounts computes the active per-account restriction dynamically from
+// config.json (cfg.MCP) intersected with any CLI --accounts flag (Options.AllowedAccounts).
+// CLI flags can only further restrict access and can never widen config.MCP restrictions.
+func (s *Server) effectiveAllowedAccounts() (restricted bool, allowed map[string]bool) {
+	cfg := s.config()
+	if cfg.MCP.RestrictAccounts {
+		restricted = true
+		allowed = make(map[string]bool, len(cfg.MCP.AllowedAccounts))
+		for _, id := range cfg.MCP.AllowedAccounts {
+			if id = strings.TrimSpace(id); id != "" {
+				allowed[id] = true
+			}
+		}
+	}
+	if s.opts.AllowedAccounts != nil {
+		cliSet := make(map[string]bool, len(s.opts.AllowedAccounts))
+		for _, id := range s.opts.AllowedAccounts {
+			if id = strings.TrimSpace(id); id != "" {
+				cliSet[id] = true
+			}
+		}
+		if !restricted {
+			restricted = true
+			allowed = cliSet
+		} else {
+			inter := make(map[string]bool)
+			for id := range allowed {
+				if cliSet[id] {
+					inter[id] = true
+				}
+			}
+			allowed = inter
+		}
+	}
+	return restricted, allowed
+}
+
+func (s *Server) accountAllowed(accountID string) bool {
+	restricted, allowed := s.effectiveAllowedAccounts()
+	if !restricted {
+		return true
+	}
+	accountID = strings.TrimSpace(accountID)
+	if accountID == "" {
+		return false
+	}
+	return allowed[accountID]
+}
+
+func sortedKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (s *Server) recordMCPActivity(ctx context.Context, bc *backend.Client, req backend.ActivityLogRequest) {
+	if bc == nil || strings.TrimSpace(req.Kind) == "" {
+		return
+	}
+	if req.Source == "" {
+		req.Source = mailengine.ActivityByMCP
+	}
+	ac, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	_ = bc.LogActivity(ac, req)
 }
 
 func (s *Server) handleRequest(ctx context.Context, req rpcRequest) rpcResponse {
@@ -306,6 +387,35 @@ func (s *Server) Tools() []mcpTool {
 				},
 			},
 			Annotations: readOnlyAnn,
+		},
+		{
+			Name:        "get_attachment",
+			Description: "Read UTF-8 text from a safe text/CSV/JSON/XML/HTML/PDF email attachment by messageId and partName or filename. Encrypted S/MIME and OpenPGP emails are never decrypted over MCP.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"messageId"},
+				"properties": map[string]any{
+					"messageId": map[string]any{"type": "string", "description": "Message ID containing the attachment"},
+					"partName":  map[string]any{"type": "string", "description": "MIME partName from get_message attachments list"},
+					"filename":  map[string]any{"type": "string", "description": "Attachment filename (alternative to partName)"},
+				},
+			},
+			Annotations: readOnlyAnn,
+		},
+		{
+			Name:        "save_attachment",
+			Description: "Save a safe passive email attachment (PDF, Office, images, text, media) into ~/Downloads/MailCove (or a single safe subfolder) without overwriting existing files. Dangerous/executable/script/HTML/SVG files and encrypted emails are strictly blocked.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"messageId"},
+				"properties": map[string]any{
+					"messageId": map[string]any{"type": "string", "description": "Message ID containing the attachment"},
+					"partName":  map[string]any{"type": "string", "description": "MIME partName from get_message attachments list"},
+					"filename":  map[string]any{"type": "string", "description": "Attachment filename (alternative to partName)"},
+					"subfolder": map[string]any{"type": "string", "description": "Optional single safe folder name inside ~/Downloads/MailCove"},
+				},
+			},
+			Annotations: writeAnn,
 		},
 		{
 			Name:        "list_calendars",
@@ -464,11 +574,24 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if bc == nil {
 			return errText("mail engine unavailable")
 		}
+		restricted, allowed := s.effectiveAllowedAccounts()
+		if restricted && len(allowed) == 0 {
+			return okText(wrapUntrustedCapped("accounts", []backend.Account{}))
+		}
 		c, cancel := callCtx(10 * time.Second)
 		defer cancel()
 		accs, err := bc.Accounts(c)
 		if err != nil {
 			return errText(err.Error())
+		}
+		if restricted {
+			filtered := make([]backend.Account, 0, len(accs))
+			for _, acc := range accs {
+				if allowed[acc.ID] {
+					filtered = append(filtered, acc)
+				}
+			}
+			accs = filtered
 		}
 		return okText(wrapUntrustedCapped("accounts", accs))
 
@@ -480,11 +603,28 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			AccountID string `json:"accountId"`
 		}
 		_ = json.Unmarshal(rawArgs, &args)
+		reqAcc := strings.TrimSpace(args.AccountID)
+		restricted, allowed := s.effectiveAllowedAccounts()
+		if reqAcc != "" && restricted && !allowed[reqAcc] {
+			return errText(fmt.Sprintf("permission_denied: account %q is not allowed for MCP access", reqAcc))
+		}
+		if restricted && len(allowed) == 0 {
+			return okText(wrapUntrustedCapped("folders", []backend.Folder{}))
+		}
 		c, cancel := callCtx(10 * time.Second)
 		defer cancel()
-		folders, err := bc.Folders(c, strings.TrimSpace(args.AccountID))
+		folders, err := bc.Folders(c, reqAcc)
 		if err != nil {
 			return errText(err.Error())
+		}
+		if restricted {
+			filtered := make([]backend.Folder, 0, len(folders))
+			for _, f := range folders {
+				if allowed[f.AccountID] {
+					filtered = append(filtered, f)
+				}
+			}
+			folders = filtered
 		}
 		if len(folders) > 200 {
 			folders = folders[:200]
@@ -504,6 +644,14 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			Limit     int    `json:"limit"`
 		}
 		_ = json.Unmarshal(rawArgs, &args)
+		reqAcc := strings.TrimSpace(args.AccountID)
+		restricted, allowed := s.effectiveAllowedAccounts()
+		if reqAcc != "" && restricted && !allowed[reqAcc] {
+			return errText(fmt.Sprintf("permission_denied: account %q is not allowed for MCP access", reqAcc))
+		}
+		if restricted && len(allowed) == 0 {
+			return okText(wrapUntrustedCapped("emails", backend.MessagesPage{Messages: []backend.MessageHeader{}, Total: 0}))
+		}
 		// The newest hits come first and their number is capped, so no day limit is needed
 		// unless the caller asks for one.
 		if args.Limit <= 0 {
@@ -514,18 +662,42 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if args.Days < 0 {
 			args.Days = 0
 		}
-		c, cancel := callCtx(15 * time.Second)
-		defer cancel()
-		page, err := bc.Messages(c, backend.MessagesFilter{
-			AccountID: strings.TrimSpace(args.AccountID),
+		filter := backend.MessagesFilter{
+			AccountID: reqAcc,
 			FolderID:  strings.TrimSpace(args.FolderID),
 			Query:     strings.TrimSpace(args.Q),
 			Unread:    args.Unread,
 			Days:      args.Days,
 			Limit:     args.Limit,
-		})
+		}
+		if restricted && reqAcc == "" {
+			ids := sortedKeys(allowed)
+			if len(ids) == 1 {
+				filter.AccountID = ids[0]
+			}
+			filter.AccountIDs = ids
+		}
+		c, cancel := callCtx(15 * time.Second)
+		defer cancel()
+		page, err := bc.Messages(c, filter)
 		if err != nil {
 			return errText(err.Error())
+		}
+		if restricted {
+			filtered := make([]backend.MessageHeader, 0, len(page.Messages))
+			dropped := 0
+			for _, m := range page.Messages {
+				if allowed[m.AccountID] {
+					filtered = append(filtered, m)
+				} else {
+					dropped++
+				}
+			}
+			if dropped > 0 {
+				page.Messages = filtered
+				page.Total = len(filtered)
+				page.NextCursor = ""
+			}
 		}
 		return okText(wrapUntrustedCapped("emails", page))
 
@@ -547,12 +719,26 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err != nil {
 			return errText(err.Error())
 		}
+		if !s.accountAllowed(detail.AccountID) {
+			return errText(fmt.Sprintf("permission_denied: account %q is not allowed for MCP access", detail.AccountID))
+		}
 		detail.BodyHtml = ""
 		if !detail.Security.Readable() {
 			detail.BodyText = "[Encrypted email — decryption is disabled over MCP for security]"
 		} else if utf8.RuneCountInString(detail.BodyText) > maxBodyRunes {
 			detail.BodyText = copilot.TruncateRunes(detail.BodyText, maxBodyRunes) + "\n...[truncated]"
 		}
+		s.recordMCPActivity(ctx, bc, backend.ActivityLogRequest{
+			Kind:       mailengine.ActivityMCPRead,
+			Source:     mailengine.ActivityByMCP,
+			SourceName: "get_message",
+			AccountID:  detail.AccountID,
+			MessageID:  detail.MessageID,
+			LocalID:    detail.ID,
+			Subject:    detail.Subject,
+			Peer:       detail.From,
+			Folder:     detail.Folder,
+		})
 		return okText(wrapUntrustedCapped("email", detail))
 
 	case "get_thread":
@@ -564,7 +750,8 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			Limit int    `json:"limit"`
 		}
 		_ = json.Unmarshal(rawArgs, &args)
-		if strings.TrimSpace(args.ID) == "" {
+		reqID := strings.TrimSpace(args.ID)
+		if reqID == "" {
 			return errText("id is required")
 		}
 		if args.Limit <= 0 || args.Limit > 15 {
@@ -572,17 +759,69 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		}
 		c, cancel := callCtx(15 * time.Second)
 		defer cancel()
-		msgs, err := bc.MessageThread(c, strings.TrimSpace(args.ID), args.Limit)
+		restricted, allowed := s.effectiveAllowedAccounts()
+		target, targetErr := bc.MessageWithOptions(c, reqID, backend.MessageOptions{Format: "", Decrypt: false})
+		if targetErr == nil && restricted && !allowed[target.AccountID] {
+			return errText(fmt.Sprintf("permission_denied: account %q is not allowed for MCP access", target.AccountID))
+		}
+		msgs, err := bc.MessageThread(c, reqID, args.Limit)
 		if err != nil {
 			return errText(err.Error())
 		}
+		if restricted {
+			filtered := make([]triage.MessageInput, 0, len(msgs))
+			for _, m := range msgs {
+				if allowed[m.AccountID] {
+					filtered = append(filtered, m)
+				}
+			}
+			if len(filtered) == 0 && len(msgs) > 0 {
+				return errText("permission_denied: thread belongs to an account not allowed for MCP access")
+			}
+			msgs = filtered
+		}
 		for i := range msgs {
 			msgs[i].BodyHTML = ""
-			if utf8.RuneCountInString(msgs[i].BodyText) > maxThreadBodyRunes {
+			if msgs[i].Encrypted {
+				msgs[i].BodyText = "[Encrypted email — decryption is disabled over MCP for security]"
+			} else if utf8.RuneCountInString(msgs[i].BodyText) > maxThreadBodyRunes {
 				msgs[i].BodyText = copilot.TruncateRunes(msgs[i].BodyText, maxThreadBodyRunes) + "\n...[truncated]"
 			}
 		}
+		act := backend.ActivityLogRequest{
+			Kind:       mailengine.ActivityMCPRead,
+			Source:     mailengine.ActivityByMCP,
+			SourceName: "get_thread",
+			LocalID:    reqID,
+			Count:      len(msgs),
+		}
+		if targetErr == nil {
+			act.AccountID = target.AccountID
+			act.MessageID = target.MessageID
+			act.Subject = target.Subject
+			act.Peer = target.From
+			act.Folder = target.Folder
+		} else if len(msgs) > 0 {
+			last := msgs[len(msgs)-1]
+			act.AccountID = last.AccountID
+			act.Subject = last.Subject
+			act.Peer = last.From
+			act.Folder = last.Folder
+		}
+		s.recordMCPActivity(ctx, bc, act)
 		return okText(wrapUntrustedCapped("thread", msgs))
+
+	case "get_attachment":
+		if bc == nil {
+			return errText("mail engine unavailable")
+		}
+		return s.execGetAttachment(ctx, bc, rawArgs)
+
+	case "save_attachment":
+		if bc == nil {
+			return errText("mail engine unavailable")
+		}
+		return s.execSaveAttachment(ctx, bc, rawArgs)
 
 	case "list_calendars":
 		if bc == nil {
@@ -651,6 +890,19 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		st, err := s.opts.Store.Load()
 		if err != nil {
 			return errText(err.Error())
+		}
+		restricted, allowed := s.effectiveAllowedAccounts()
+		if restricted {
+			filtered := triage.State{
+				UpdatedAt:       st.UpdatedAt,
+				Classifications: make(map[string]triage.Classification),
+			}
+			for id, cl := range st.Classifications {
+				if allowed[cl.AccountID] {
+					filtered.Classifications[id] = cl
+				}
+			}
+			st = filtered
 		}
 		counts := map[string]int{}
 		for _, cl := range st.Classifications {
@@ -765,9 +1017,15 @@ func (s *Server) execCreateDraft(ctx context.Context, bc *backend.Client, rawArg
 		if oerr != nil {
 			return errText(oerr.Error())
 		}
+		if !s.accountAllowed(orig.AccountID) {
+			return errText(fmt.Sprintf("permission_denied: account %q is not allowed for MCP access", orig.AccountID))
+		}
 		encrypted := orig.Security.Encrypted
 		if accountID == "" {
 			accountID = orig.AccountID
+		}
+		if !s.accountAllowed(accountID) {
+			return errText(fmt.Sprintf("permission_denied: account %q is not allowed for MCP access", accountID))
 		}
 		if replyType == "forward" {
 			if encrypted {
@@ -823,6 +1081,41 @@ func (s *Server) execCreateDraft(ctx context.Context, bc *backend.Client, rawArg
 			}
 		}
 	}
+	restricted, allowed := s.effectiveAllowedAccounts()
+	if restricted {
+		if len(allowed) == 0 {
+			return errText("permission_denied: no email accounts are allowed for MCP access")
+		}
+		ac, acancel := context.WithTimeout(ctx, 10*time.Second)
+		accs, aerr := bc.Accounts(ac)
+		acancel()
+		if aerr != nil {
+			return errText("cannot verify configured accounts: " + aerr.Error())
+		}
+		configuredAllowed := make(map[string]bool, len(accs))
+		firstAllowed := ""
+		for _, acc := range accs {
+			if allowed[acc.ID] {
+				configuredAllowed[acc.ID] = true
+				if firstAllowed == "" {
+					firstAllowed = acc.ID
+				}
+			}
+		}
+		if accountID != "" {
+			if !allowed[accountID] {
+				return errText(fmt.Sprintf("permission_denied: account %q is not allowed for MCP access", accountID))
+			}
+			if !configuredAllowed[accountID] {
+				return errText(fmt.Sprintf("not_found: allowed account %q is not configured", accountID))
+			}
+		} else {
+			if firstAllowed == "" {
+				return errText("permission_denied: no configured email accounts are allowed for MCP access")
+			}
+			accountID = firstAllowed
+		}
+	}
 	c, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	_, err = bc.ComposeDraft(c, backend.ComposeRequest{
@@ -839,6 +1132,15 @@ func (s *Server) execCreateDraft(ctx context.Context, bc *backend.Client, rawArg
 	if err != nil {
 		return errText(err.Error())
 	}
+	s.recordMCPActivity(ctx, bc, backend.ActivityLogRequest{
+		Kind:       mailengine.ActivityDraft,
+		Source:     mailengine.ActivityByMCP,
+		SourceName: "create_draft",
+		AccountID:  accountID,
+		LocalID:    replyID,
+		Subject:    subject,
+		Peer:       strings.Join(to, ", "),
+	})
 	b, _ := json.Marshal(map[string]any{
 		"status":    "draft_saved",
 		"sent":      false,
@@ -937,7 +1239,12 @@ func (s *Server) execMessageAction(ctx context.Context, bc *backend.Client, tool
 		return errText("folderPath or archive=true is required")
 	}
 
-	applied := 0
+	// Pre-flight check: verify every target message's AccountID is allowed BEFORE mutating anything.
+	type actionTarget struct {
+		id     string
+		detail backend.MessageDetail
+	}
+	targets := make([]actionTarget, 0, len(ids))
 	var firstErr error
 	for _, id := range ids {
 		mc, mcancel := context.WithTimeout(ctx, 10*time.Second)
@@ -949,7 +1256,15 @@ func (s *Server) execMessageAction(ctx context.Context, bc *backend.Client, tool
 			}
 			continue
 		}
-		req := backend.MessageActionsRequest{ExpectedMessageID: detail.MessageID}
+		if !s.accountAllowed(detail.AccountID) {
+			return errText(fmt.Sprintf("permission_denied: account %q for message %q is not allowed for MCP access", detail.AccountID, id))
+		}
+		targets = append(targets, actionTarget{id: id, detail: detail})
+	}
+
+	applied := 0
+	for _, tgt := range targets {
+		req := backend.MessageActionsRequest{ExpectedMessageID: tgt.detail.MessageID}
 		switch toolName {
 		case "mark_message_read":
 			v := true
@@ -971,7 +1286,7 @@ func (s *Server) execMessageAction(ctx context.Context, bc *backend.Client, tool
 			}
 		}
 		ac, acancel := context.WithTimeout(ctx, 15*time.Second)
-		_, err = bc.MessageActions(ac, id, req)
+		_, err := bc.MessageActions(ac, tgt.id, req)
 		acancel()
 		if err != nil {
 			if firstErr == nil {
@@ -994,4 +1309,180 @@ func (s *Server) execMessageAction(ctx context.Context, bc *backend.Client, tool
 	}
 	b, _ := json.Marshal(out)
 	return okText(string(b))
+}
+
+func (s *Server) fetchAllowedUnencryptedAttachment(ctx context.Context, bc *backend.Client, msgID, partName, filename string) (backend.MessageDetail, backend.AttachmentData, string) {
+	msgID = strings.TrimSpace(msgID)
+	partName = strings.TrimSpace(partName)
+	filename = strings.TrimSpace(filename)
+	if msgID == "" {
+		return backend.MessageDetail{}, backend.AttachmentData{}, "messageId is required"
+	}
+	if partName == "" && filename == "" {
+		return backend.MessageDetail{}, backend.AttachmentData{}, "partName or filename is required"
+	}
+	mc, mcancel := context.WithTimeout(ctx, 15*time.Second)
+	detail, err := bc.MessageWithOptions(mc, msgID, backend.MessageOptions{Format: "", Decrypt: false})
+	mcancel()
+	if err != nil {
+		return backend.MessageDetail{}, backend.AttachmentData{}, err.Error()
+	}
+	if !s.accountAllowed(detail.AccountID) {
+		return backend.MessageDetail{}, backend.AttachmentData{}, fmt.Sprintf("permission_denied: account %q is not allowed for MCP access", detail.AccountID)
+	}
+	if detail.Security.Encrypted || !detail.Security.Readable() {
+		return backend.MessageDetail{}, backend.AttachmentData{}, "encrypted: attachment access is disabled for encrypted S/MIME and OpenPGP emails over MCP"
+	}
+	ac, acancel := context.WithTimeout(ctx, 25*time.Second)
+	att, err := bc.MessageAttachment(ac, msgID, partName, filename)
+	acancel()
+	if err != nil {
+		return backend.MessageDetail{}, backend.AttachmentData{}, err.Error()
+	}
+	if att.AccountID != "" && !s.accountAllowed(att.AccountID) {
+		return backend.MessageDetail{}, backend.AttachmentData{}, fmt.Sprintf("permission_denied: account %q is not allowed for MCP access", att.AccountID)
+	}
+	if att.Encrypted {
+		return backend.MessageDetail{}, backend.AttachmentData{}, "encrypted: attachment access is disabled for encrypted S/MIME and OpenPGP emails over MCP"
+	}
+	return detail, att, ""
+}
+
+func (s *Server) execGetAttachment(ctx context.Context, bc *backend.Client, rawArgs json.RawMessage) toolCallResult {
+	var args struct {
+		MessageID string `json:"messageId"`
+		PartName  string `json:"partName"`
+		Filename  string `json:"filename"`
+	}
+	if err := json.Unmarshal(rawArgs, &args); err != nil {
+		return errText("invalid arguments: " + err.Error())
+	}
+	detail, att, errMsg := s.fetchAllowedUnencryptedAttachment(ctx, bc, args.MessageID, args.PartName, args.Filename)
+	if errMsg != "" {
+		return errText(errMsg)
+	}
+	if att.TooLarge {
+		return errText(fmt.Sprintf("attachment too large to read (%s, %s, %d bytes; max %d MiB)", att.Name, att.ContentType, att.Size, maxAttachmentSaveBytes>>20))
+	}
+	kind, ok := classifyTextAttachment(att.ContentType, att.Name, att.Data)
+	if !ok {
+		return errText(fmt.Sprintf("unsupported binary attachment %q (%s, %d bytes) — only text, CSV, JSON, XML, HTML, calendar/vCard, and PDF attachments can be read as text; use save_attachment for passive binary files", att.Name, att.ContentType, att.Size))
+	}
+
+	var extracted string
+	var note string
+	switch kind {
+	case "text":
+		extracted = string(att.Data)
+	case "html":
+		extracted = stripHTMLToText(string(att.Data))
+		note = "HTML stripped to plain text."
+	case "pdf":
+		txt, pdfEnc, pdfOK := extractPDFText(att.Data)
+		if pdfEnc {
+			return errText(fmt.Sprintf("PDF %q (%s, %d bytes) is encrypted and cannot be extracted", att.Name, att.ContentType, att.Size))
+		}
+		if !pdfOK {
+			s.recordMCPActivity(ctx, bc, backend.ActivityLogRequest{
+				Kind:       mailengine.ActivityMCPRead,
+				Source:     mailengine.ActivityByMCP,
+				SourceName: "get_attachment",
+				AccountID:  detail.AccountID,
+				MessageID:  detail.MessageID,
+				LocalID:    detail.ID,
+				Subject:    detail.Subject,
+				Peer:       detail.From,
+				Folder:     detail.Folder,
+				Target:     att.Name,
+			})
+			return okText(wrapUntrustedCapped("attachment", map[string]any{
+				"messageId":   detail.ID,
+				"filename":    att.Name,
+				"contentType": att.ContentType,
+				"size":        att.Size,
+				"text":        "",
+				"note":        "No extractable text found in PDF (it may be scanned/image-only or use an unsupported font encoding). You can save it with save_attachment.",
+			}))
+		}
+		extracted = txt
+	}
+
+	truncated := false
+	if utf8.RuneCountInString(extracted) > maxAttachmentTextRunes {
+		extracted = copilot.TruncateRunes(extracted, maxAttachmentTextRunes) + "\n...[truncated]"
+		truncated = true
+	}
+
+	s.recordMCPActivity(ctx, bc, backend.ActivityLogRequest{
+		Kind:       mailengine.ActivityMCPRead,
+		Source:     mailengine.ActivityByMCP,
+		SourceName: "get_attachment",
+		AccountID:  detail.AccountID,
+		MessageID:  detail.MessageID,
+		LocalID:    detail.ID,
+		Subject:    detail.Subject,
+		Peer:       detail.From,
+		Folder:     detail.Folder,
+		Target:     att.Name,
+	})
+
+	payload := map[string]any{
+		"messageId":   detail.ID,
+		"filename":    att.Name,
+		"contentType": att.ContentType,
+		"size":        att.Size,
+		"truncated":   truncated,
+		"text":        extracted,
+	}
+	if note != "" {
+		payload["note"] = note
+	}
+	return okText(wrapUntrustedCapped("attachment", payload))
+}
+
+func (s *Server) execSaveAttachment(ctx context.Context, bc *backend.Client, rawArgs json.RawMessage) toolCallResult {
+	var args struct {
+		MessageID string `json:"messageId"`
+		PartName  string `json:"partName"`
+		Filename  string `json:"filename"`
+		Subfolder string `json:"subfolder"`
+	}
+	if err := json.Unmarshal(rawArgs, &args); err != nil {
+		return errText("invalid arguments: " + err.Error())
+	}
+	// Validate subfolder early before fetching large payloads.
+	if _, err := validateSubfolder(args.Subfolder); err != nil {
+		return errText(err.Error())
+	}
+	detail, att, errMsg := s.fetchAllowedUnencryptedAttachment(ctx, bc, args.MessageID, args.PartName, args.Filename)
+	if errMsg != "" {
+		return errText(errMsg)
+	}
+	if att.TooLarge {
+		return errText(fmt.Sprintf("attachment too large to save (%s, %s, %d bytes; max %d MiB)", att.Name, att.ContentType, att.Size, maxAttachmentSaveBytes>>20))
+	}
+	savedPath, relPath, err := saveAttachmentSafe(s.opts.AttachmentSaveDir, args.Subfolder, att.Name, att.ContentType, att.Data)
+	if err != nil {
+		return errText(err.Error())
+	}
+	s.recordMCPActivity(ctx, bc, backend.ActivityLogRequest{
+		Kind:       mailengine.ActivityMCPRead,
+		Source:     mailengine.ActivityByMCP,
+		SourceName: "save_attachment",
+		AccountID:  detail.AccountID,
+		MessageID:  detail.MessageID,
+		LocalID:    detail.ID,
+		Subject:    detail.Subject,
+		Peer:       detail.From,
+		Folder:     detail.Folder,
+		Target:     relPath,
+	})
+	return okText(wrapUntrustedCapped("attachment", map[string]any{
+		"status":      "saved",
+		"path":        savedPath,
+		"relative":    relPath,
+		"filename":    att.Name,
+		"contentType": att.ContentType,
+		"size":        att.Size,
+	}))
 }

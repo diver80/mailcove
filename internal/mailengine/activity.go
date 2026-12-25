@@ -28,8 +28,10 @@ const (
 	ActivityRestore  = "restore" // an undone move
 	ActivitySend     = "send"
 	ActivitySchedule = "schedule"
+	ActivityDraft    = "draft"
 	ActivityReadAll  = "readall"
 	ActivityRSVP     = "rsvp"
+	ActivityMCPRead  = "mcp_read"
 )
 
 // Who did it.
@@ -88,6 +90,11 @@ func (e *Engine) activitySourceOf(ctx context.Context) (string, string) {
 		return e.activitySource, ""
 	}
 	return ActivityByUser, ""
+}
+
+// RecordActivity appends metadata-only entries to the local device activity log.
+func (e *Engine) RecordActivity(ctx context.Context, entries ...ActivityEntry) {
+	e.logActivity(ctx, entries...)
 }
 
 // logActivity stores entries for what ctx did. It never fails the action: a lost log line is

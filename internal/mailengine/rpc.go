@@ -109,6 +109,10 @@ func (e *Engine) Call(ctx context.Context, method string, params any) (json.RawM
 		return e.rpcMessagesList(ctx, params)
 	case "messages.get":
 		return e.rpcMessagesGet(ctx, params)
+	case "messages.attachment":
+		return e.rpcMessagesAttachment(ctx, params)
+	case "activity.log":
+		return e.rpcActivityLog(ctx, params)
 	case "messages.thread":
 		return e.rpcMessagesThread(ctx, params)
 	case "messages.conversation":
@@ -246,6 +250,7 @@ func (e *Engine) rpcFoldersList(ctx context.Context, params any) (json.RawMessag
 func (e *Engine) rpcMessagesList(ctx context.Context, params any) (json.RawMessage, error) {
 	var p struct {
 		AccountID       string   `json:"accountId"`
+		AccountIDs      []string `json:"accountIds"`
 		FolderID        string   `json:"folderId"`
 		Query           string   `json:"q"`
 		Unread          *bool    `json:"unread"`
@@ -274,6 +279,7 @@ func (e *Engine) rpcMessagesList(ctx context.Context, params any) (json.RawMessa
 	}
 	list, total, err := e.store.ListMessages(ctx, MessageQuery{
 		AccountID:       p.AccountID,
+		AccountIDs:      p.AccountIDs,
 		FolderID:        p.FolderID,
 		Query:           p.Query,
 		Unread:          p.Unread,
@@ -405,6 +411,44 @@ func (e *Engine) rpcMessagesGet(ctx context.Context, params any) (json.RawMessag
 		detail.ICSInvite = e.icsInviteOf(ctx, detail, m.ICSBody)
 	}
 	return marshalJSON(detail)
+}
+
+func (e *Engine) rpcMessagesAttachment(ctx context.Context, params any) (json.RawMessage, error) {
+	var p struct {
+		ID       string `json:"id"`
+		PartName string `json:"partName"`
+		Filename string `json:"filename"`
+	}
+	_ = decodeParams(params, &p)
+	att, err := e.ReadAttachmentNoDecrypt(ctx, strings.TrimSpace(p.ID), strings.TrimSpace(p.PartName), strings.TrimSpace(p.Filename))
+	if err != nil {
+		return nil, err
+	}
+	return marshalJSON(att)
+}
+
+func (e *Engine) rpcActivityLog(ctx context.Context, params any) (json.RawMessage, error) {
+	var p backend.ActivityLogRequest
+	if err := decodeParams(params, &p); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(p.Kind) == "" {
+		return marshalJSON(map[string]any{"ok": true})
+	}
+	e.logActivity(ctx, ActivityEntry{
+		Kind:       strings.TrimSpace(p.Kind),
+		Source:     strings.TrimSpace(p.Source),
+		SourceName: strings.TrimSpace(p.SourceName),
+		AccountID:  strings.TrimSpace(p.AccountID),
+		MessageID:  strings.TrimSpace(p.MessageID),
+		LocalID:    strings.TrimSpace(p.LocalID),
+		Subject:    strings.TrimSpace(p.Subject),
+		Peer:       strings.TrimSpace(p.Peer),
+		Folder:     strings.TrimSpace(p.Folder),
+		Target:     strings.TrimSpace(p.Target),
+		Count:      p.Count,
+	})
+	return marshalJSON(map[string]any{"ok": true})
 }
 
 func (e *Engine) applyDecryptedPayload(ctx context.Context, dp ParsedMessage, format string, detail *backend.MessageDetail) {

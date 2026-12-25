@@ -56,6 +56,7 @@ func run() error {
 	mcpMode := fs.Bool("mcp", false, "Als lokaler MCP-Server über stdio laufen (Standard: nur lesend)")
 	mcpAllowDrafts := fs.Bool("allow-drafts", false, "Im --mcp-Modus create_draft erlauben (speichert nur Entwürfe, sendet nie)")
 	mcpAllowWrites := fs.Bool("allow-writes", false, "Im --mcp-Modus Entwürfe, Termine und Gelesen/Verschieben/Stern erlauben (nie Senden/Löschen)")
+	mcpAccounts := fs.String("accounts", "", "Im --mcp-Modus erlaubte Konten (kommagetrennte Konto-IDs; schränkt weiter ein)")
 	_ = fs.Parse(filterLaunchArgs(os.Args[1:]))
 
 	if *showVersion {
@@ -64,7 +65,22 @@ func run() error {
 	}
 
 	if *mcpMode {
-		return runMCP(context.Background(), *mcpAllowDrafts, *mcpAllowWrites)
+		var allowedAccounts []string
+		hasAccountsFlag := false
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name == "accounts" {
+				hasAccountsFlag = true
+			}
+		})
+		if hasAccountsFlag {
+			allowedAccounts = []string{}
+			for _, part := range strings.Split(*mcpAccounts, ",") {
+				if id := strings.TrimSpace(part); id != "" {
+					allowedAccounts = append(allowedAccounts, id)
+				}
+			}
+		}
+		return runMCP(context.Background(), *mcpAllowDrafts, *mcpAllowWrites, allowedAccounts)
 	}
 
 	initialMailto := ""
@@ -153,7 +169,7 @@ func run() error {
 
 // runMCP starts MailCove as a local stdio Model Context Protocol (MCP) server without launching
 // the GUI or persistent IMAP IDLE loops (so it coexists cleanly with a running desktop app via SQLite WAL).
-func runMCP(parent context.Context, allowDrafts, allowWrites bool) error {
+func runMCP(parent context.Context, allowDrafts, allowWrites bool, allowedAccounts []string) error {
 	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -181,12 +197,13 @@ func runMCP(parent context.Context, allowDrafts, allowWrites bool) error {
 		Version:    version,
 	})
 	srv := mcp.New(mcp.Options{
-		Backend:     bc,
-		Store:       store,
-		LoadConfig:  config.Load,
-		Version:     version,
-		AllowDrafts: allowDrafts,
-		AllowWrites: allowWrites,
+		Backend:         bc,
+		Store:           store,
+		LoadConfig:      config.Load,
+		Version:         version,
+		AllowDrafts:     allowDrafts,
+		AllowWrites:     allowWrites,
+		AllowedAccounts: allowedAccounts,
 	})
 	// A read of stdin cannot be interrupted, so Serve runs beside the wait for a signal: the
 	// server ends when the client closes stdin or on SIGINT/SIGTERM, whichever comes first.

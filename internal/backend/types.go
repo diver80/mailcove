@@ -189,6 +189,38 @@ type Attachment struct {
 	PartName    string `json:"partName"`
 }
 
+// AttachmentData carries metadata and (when readable and within size limits) decoded bytes for an
+// email attachment fetched without ever decrypting S/MIME or OpenPGP ciphertext.
+type AttachmentData struct {
+	AccountID   string `json:"accountId"`
+	MessageID   string `json:"messageId"`
+	Subject     string `json:"subject,omitempty"`
+	From        string `json:"from,omitempty"`
+	Folder      string `json:"folder,omitempty"`
+	Name        string `json:"name"`
+	ContentType string `json:"contentType"`
+	PartName    string `json:"partName,omitempty"`
+	Size        int64  `json:"size"`
+	Data        []byte `json:"data,omitempty"`
+	Encrypted   bool   `json:"encrypted,omitempty"`
+	TooLarge    bool   `json:"tooLarge,omitempty"`
+}
+
+// ActivityLogRequest records a metadata-only entry in the local device activity log.
+type ActivityLogRequest struct {
+	Kind       string `json:"kind"`
+	Source     string `json:"source,omitempty"`
+	SourceName string `json:"sourceName,omitempty"`
+	AccountID  string `json:"accountId,omitempty"`
+	MessageID  string `json:"messageId,omitempty"`
+	LocalID    string `json:"localId,omitempty"`
+	Subject    string `json:"subject,omitempty"`
+	Peer       string `json:"peer,omitempty"`
+	Folder     string `json:"folder,omitempty"`
+	Target     string `json:"target,omitempty"`
+	Count      int    `json:"count,omitempty"`
+}
+
 type MessageDetail struct {
 	MessageHeader
 	BCC         []string          `json:"bcc,omitempty"`
@@ -228,6 +260,7 @@ func (s MessageSecurity) Readable() bool {
 
 type MessagesFilter struct {
 	AccountID       string
+	AccountIDs      []string
 	FolderID        string
 	Query           string
 	Unread          *bool
