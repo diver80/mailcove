@@ -53,6 +53,7 @@ func TestArchiveDialog(t *testing.T) {
 	app.accounts = []backend.Account{{ID: "acc1", Name: "Work"}, {ID: "acc2", Name: "Privat"}}
 	st.stream(app)
 
+	drawOnce(app, 1380, 1000)
 	app.OpenArchiveDialog(context.Background())
 	if !app.modalOpen() {
 		t.Fatal("the dialog must block single-key shortcuts")

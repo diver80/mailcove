@@ -507,6 +507,7 @@ func (a *App) discardSettings() {
 
 func (a *App) renderSettingsCloseConfirm() {
 	ux := &a.direct.ux
+	a.trackDialog(&ux.settingsConfirmOpen)
 	if !a.settings.open {
 		ux.settingsConfirmOpen = false
 		return

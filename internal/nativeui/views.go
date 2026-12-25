@@ -101,7 +101,9 @@ func (a *App) renderMainBody(c *ui.Context, sz ui.Size) {
 
 	if !a.detachedAuxWindows {
 		a.guardComposeClose()
-		a.renderComposeModal()
+	}
+	a.renderComposeModal() // in a window of its own, this only takes it off the dialogs
+	if !a.detachedAuxWindows {
 		a.guardComposeClose()
 	}
 	a.renderDialogs()

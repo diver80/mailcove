@@ -85,3 +85,24 @@ func TestDetachedComposeAndEventWindows(t *testing.T) {
 		t.Fatal("expected CloseEventDialog to close event window")
 	}
 }
+
+// The desktop may draw the main window once before it gives Compose and events windows of their
+// own. They must not keep the main window's shortcuts off then either.
+func TestDetachedAfterFirstFrameKeepsShortcuts(t *testing.T) {
+	app, loop, _ := keymapApp(t)
+	tt := ui.NewTester(app.RenderMain, 1380, 1000)
+	tt.Frame()
+	app.SetAuxWindowHook(func() {})
+	app.OpenComposeNew()
+	app.eventOpen = true
+	tt.Frame()
+	if app.modalOpen() {
+		t.Fatal("a detached window counts as a dialog of the main window")
+	}
+	tt.Key(0, ui.KeyJ)
+	tt.Frame()
+	loop.drain()
+	if app.selectedID == "" {
+		t.Fatal("j does not open a mail beside the Compose window")
+	}
+}

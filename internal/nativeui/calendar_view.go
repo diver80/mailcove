@@ -1528,6 +1528,7 @@ func (a *App) RenderEventWindow() {
 
 func (a *App) renderEventModal() {
 	if a.detachedAuxWindows {
+		a.untrackDialog(&a.eventOpen)
 		return
 	}
 

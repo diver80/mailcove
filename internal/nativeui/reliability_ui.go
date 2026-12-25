@@ -198,9 +198,6 @@ func (a *App) HasDirtyEncryptedCompose() bool {
 // renderQuitEncryptedComposeModal asks before quitting when an encrypted/decrypted compose
 // draft has unsaved changes that cannot be silently auto-saved unencrypted.
 func (a *App) renderQuitEncryptedComposeModal() {
-	if !a.composeQuitAsk {
-		return
-	}
 	a.modal(&a.composeQuitAsk, func() {
 		ui.Column().Style(
 			style.Width(a.modalW(480)),

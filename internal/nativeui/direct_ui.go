@@ -438,11 +438,12 @@ func (a *App) renderDirectContent() {
 
 // renderDirectModal renders the standalone modal wrapper when direct.open is set explicitly (e.g. legacy tests).
 func (a *App) renderDirectModal() {
+	d := &a.direct
+	a.trackDialog(&d.open)
 	if !a.isDirectMode() {
 		return
 	}
 
-	d := &a.direct
 	a.modal(&d.open, func() {
 		ui.Column().Style(style.Width(a.modalW(760)), style.MaxHeight(a.modalH(780)), style.Padding(18), style.Radius(12), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(12)).Children(func() {
 			a.modalHeader("dir-x", iconMail, a.tr("Konten, Kalender, Regeln & Import", "Accounts, Calendars, Rules & Import"), "", nil, func() {

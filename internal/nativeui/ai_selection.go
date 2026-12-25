@@ -185,6 +185,7 @@ func (a *App) renderSelectionSummaryCard() {
 
 // renderSelectionSummaryModal shows the summary in a full-width dialog on phones.
 func (a *App) renderSelectionSummaryModal() {
+	a.trackDialog(&a.selSum.open)
 	if !a.isPhone() || !a.selSum.open {
 		return
 	}

@@ -48,18 +48,6 @@ const batchKeyConfirmWindow = 4 * time.Second
 // readerScrollStep is how far Shift+J/K scroll the reading pane.
 const readerScrollStep = 180
 
-func (a *App) modalOpen() bool {
-	if !a.detachedAuxWindows && (a.composeOpen || a.eventOpen) {
-		return true
-	}
-	return a.evDetailOpen || a.quickRuleOpen || a.calDelOpen || a.pairLinkOpen || a.helpOpen || a.moveOpen ||
-		a.arch.open || a.settings.open || a.direct.open || a.subs.open || a.outboxOpen ||
-		a.attPreview.open || a.sendLater.open || a.shortcutsOpen || a.cmdPaletteOpen() ||
-		a.triageRev.open || a.direct.ux.consentOpen || a.direct.ux.aiSetupOpen ||
-		a.direct.ux.delFolderOpen || a.direct.ux.emptyOpen || a.direct.ux.settingsConfirmOpen ||
-		a.composeQuitAsk || a.selSum.open || a.phone.folderRename || a.upd.notesOpen || a.diag.open || a.linkWarn.open
-}
-
 func (a *App) currentKeyContext() keyContext {
 	switch {
 	case a.modalOpen():
