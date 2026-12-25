@@ -117,14 +117,16 @@ type settingsUI struct {
 	maxCalls           string
 	allowCLI           bool
 	customInstructions string
-	mcpMode            int // 0: read-only, 1: +drafts, 2: +writes
-	mcpTargets         []mcpClientTarget
-	mcpCmd             string
-	mcpInstalled       map[string]bool
-	mcpProbing         bool
-	mcpProbed          bool
-	mcpBusyID          string
-	mcpProbeSeq        uint64
+	mcpMode             int // 0: read-only, 1: +drafts, 2: +writes
+	mcpTargets          []mcpClientTarget
+	mcpCmd              string
+	mcpInstalled        map[string]bool
+	mcpProbing          bool
+	mcpProbed           bool
+	mcpBusyID           string
+	mcpProbeSeq         uint64
+	mcpRestrictAccounts bool
+	mcpAccounts         []mcpAccountRow
 
 	scanOnNewMail       bool
 	scanLimit, scanDays string
@@ -164,6 +166,12 @@ type settingsUI struct {
 type triageAccountRow struct {
 	id, label string
 	include   bool
+}
+
+// mcpAccountRow is one allowed-account checkbox in Settings → Devices & MCP.
+type mcpAccountRow struct {
+	id, label string
+	allowed   bool
 }
 
 func (a *App) OpenSettings() {
@@ -230,6 +238,33 @@ func (a *App) OpenSettings() {
 			label = acc.Email
 		}
 		s.triageAccounts = append(s.triageAccounts, triageAccountRow{id: acc.ID, label: label, include: cfg.Mailbox.TriageIncludes(acc.ID)})
+	}
+	s.mcpRestrictAccounts = cfg.MCP.RestrictAccounts
+	seenMCPAcc := map[string]bool{}
+	for _, acc := range cfg.Direct.Accounts {
+		if acc.ID == "" || seenMCPAcc[acc.ID] {
+			continue
+		}
+		seenMCPAcc[acc.ID] = true
+		label := acc.Name
+		if label == "" {
+			label = acc.Email
+		}
+		if acc.Email != "" && !strings.EqualFold(label, acc.Email) {
+			label += " (" + acc.Email + ")"
+		}
+		s.mcpAccounts = append(s.mcpAccounts, mcpAccountRow{id: acc.ID, label: label, allowed: cfg.MCP.AccountAllowed(acc.ID)})
+	}
+	for _, acc := range a.accounts {
+		if acc.ID == "" || seenMCPAcc[acc.ID] {
+			continue
+		}
+		seenMCPAcc[acc.ID] = true
+		label := acc.Name
+		if label == "" {
+			label = acc.ID
+		}
+		s.mcpAccounts = append(s.mcpAccounts, mcpAccountRow{id: acc.ID, label: label, allowed: cfg.MCP.AccountAllowed(acc.ID)})
 	}
 	switch cfg.App.EffectiveUndoSendSeconds() {
 	case 0:
@@ -600,6 +635,18 @@ func (a *App) SaveSettings() bool {
 			cfg.Mailbox.TriageJobs[0].Enabled = false
 		}
 		cfg.Mailbox.ArchiveDir = strings.TrimSpace(s.archiveDir)
+		cfg.MCP.RestrictAccounts = s.mcpRestrictAccounts
+		if s.mcpRestrictAccounts {
+			allowed := make([]string, 0, len(s.mcpAccounts))
+			for _, row := range s.mcpAccounts {
+				if row.allowed {
+					allowed = append(allowed, row.id)
+				}
+			}
+			cfg.MCP.AllowedAccounts = allowed
+		} else {
+			cfg.MCP.AllowedAccounts = nil
+		}
 		cfg.App.MarkRead = [...]string{config.MarkReadOnOpen, config.MarkReadDelay, config.MarkReadNever}[min(max(s.markRead, 0), 2)]
 		undoSec := [...]int{0, 5, 10, 20}[min(max(s.undoSendOpt, 0), 3)]
 		autoSec := [...]int{0, 15, 25, 60}[min(max(s.autoSaveOpt, 0), 3)]
@@ -1468,7 +1515,7 @@ func (a *App) renderSettingsMCPSection() {
 			ui.Text(snippet).Style(style.FontSize(11)).Selectable()
 		})
 		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
-			ui.Button(a.tr("MCP-Config kopieren", "Copy MCP Config")).Key("set-mcp-copy").Style(style.Padding(3, 10)).OnClick(func() {
+			ui.Button(a.tr("MCP-Config kopieren", "Copy MCP Config")).Key("set-mcp-copy").Style(tapStyle(style.Padding(3, 10))...).OnClick(func() {
 				defer a.notifyUI()
 				mygo.Clipboard.WriteText(snippet)
 				a.toast(a.tr("MCP-Konfiguration in Zwischenablage kopiert", "MCP config copied to clipboard"), "success")
@@ -1479,11 +1526,64 @@ func (a *App) renderSettingsMCPSection() {
 			} else if s.mcpMode == 2 {
 				cliCmd += " --allow-writes"
 			}
-			ui.Button(a.tr("Claude-CLI-Befehl kopieren", "Copy Claude CLI command")).Key("set-mcp-copy-cli").Style(style.Padding(3, 10)).OnClick(func() {
+			ui.Button(a.tr("Claude-CLI-Befehl kopieren", "Copy Claude CLI command")).Key("set-mcp-copy-cli").Style(tapStyle(style.Padding(3, 10))...).OnClick(func() {
 				defer a.notifyUI()
 				mygo.Clipboard.WriteText(cliCmd)
 				a.toast(a.tr("Claude-CLI-Befehl kopiert", "Claude CLI command copied"), "success")
 			})
+			ui.Button(a.tr("MCP-Aktivität anzeigen →", "View MCP activity →")).Key("set-mcp-activity").Style(tapStyle(style.Padding(3, 10))...).OnClick(func() {
+				a.OpenMCPActivity(context.Background())
+			})
+		})
+		ui.Divider()
+		ui.Column().Key("set-mcp-accounts").Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+			ui.Text(a.tr("Erlaubte Konten", "Allowed accounts")).Style(style.FontSize(12), style.FontWeight(style.Bold))
+			restrictRow := ui.Row().Key("set-mcp-restrict-row").Style(style.Width(style.Fill), style.Align(style.Center))
+			if a.isPhone() {
+				restrictRow.Style(style.MinHeight(44))
+			}
+			restrictRow.Children(func() {
+				a.checkbox(&s.mcpRestrictAccounts, a.tr(
+					"Zugriff auf ausgewählte E-Mail-Konten einschränken",
+					"Restrict access to selected email accounts",
+				)).Key("set-mcp-restrict")
+			})
+			if !s.mcpRestrictAccounts {
+				ui.Text(a.tr(
+					"Alle konfigurierten Konten sind für MCP-Agenten sichtbar.",
+					"All configured accounts are visible to MCP agents.",
+				)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
+			} else if len(s.mcpAccounts) == 0 {
+				ui.Text(a.tr(
+					"Noch keine E-Mail-Konten eingerichtet.",
+					"No email accounts configured yet.",
+				)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
+			} else {
+				allowedCount := 0
+				for i := range s.mcpAccounts {
+					row := &s.mcpAccounts[i]
+					if row.allowed {
+						allowedCount++
+					}
+					r := ui.Row().Key("set-mcp-acc-row-"+row.id).Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(0, 0, 0, 12))
+					if a.isPhone() {
+						r.Style(style.MinHeight(44))
+					}
+					r.Children(func() {
+						a.checkbox(&row.allowed, row.label).Key("set-mcp-acc-" + row.id)
+					})
+				}
+				if allowedCount == 0 {
+					ui.Text(a.tr(
+						"Kein Konto ausgewählt — MCP-Agenten sehen 0 Konten.",
+						"No account selected — MCP agents see 0 accounts.",
+					)).Style(style.FontSize(11.5), style.TextColor(style.Palette.Warning))
+				}
+				ui.Text(a.tr(
+					"Gilt nach „Speichern“ sofort für laufende MCP-Verbindungen.",
+					"Takes effect immediately for active MCP connections after saving.",
+				)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
+			}
 		})
 		targets := s.mcpTargets
 		if len(targets) > 0 {
@@ -1502,7 +1602,7 @@ func (a *App) renderSettingsMCPSection() {
 						if installed {
 							lbl += " ✓"
 						}
-						btn := ui.Button(lbl).Key("set-mcp-inst-" + tg.ID).Style(style.Padding(3, 10)).Tooltip(tg.ConfigPath)
+						btn := ui.Button(lbl).Key("set-mcp-inst-" + tg.ID).Style(tapStyle(style.Padding(3, 10))...).Tooltip(tg.ConfigPath)
 						if installed {
 							btn.Style(style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Success, 0.55)), style.TextColor(style.Palette.Success))
 						}
