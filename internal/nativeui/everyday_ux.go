@@ -460,7 +460,7 @@ func settingsFingerprint(s *settingsUI) string {
 			fmt.Fprintf(&b, "%s:%v:%v:%v:%v|", id, p.custom, p.expanded, p.customPinned, p.pinned)
 		}
 	}
-	fmt.Fprintf(&b, "%v|%v|%d|%v|%v|", s.linkPreviewEnabled, s.linkPreviewAutoLoad, s.linkPreviewLayout, s.linkPreviewRules, s.allowedImageSenders)
+	fmt.Fprintf(&b, "%v|%v|%d|%v|%v|%v|", s.linkPreviewEnabled, s.linkPreviewAutoLoad, s.linkPreviewLayout, s.linkPreviewRules, s.allowedImageSenders, s.cleanLinks)
 	fmt.Fprintf(&b, "%v|%v|%v|%v|%s|%v|%s|", s.std.config(), s.settingsAssistant().config(), s.classifyAI, s.settingsClassifier().config(), strings.TrimSpace(s.maxCalls), s.allowCLI, strings.TrimSpace(s.customInstructions))
 	fmt.Fprintf(&b, "%s|", s.job.fingerprint())
 	fmt.Fprintf(&b, "%v|%s|%s|%v|%s|", s.scanOnNewMail, strings.TrimSpace(s.scanLimit), strings.TrimSpace(s.scanDays), s.triageAccounts, strings.TrimSpace(s.archiveDir))

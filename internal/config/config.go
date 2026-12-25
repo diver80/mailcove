@@ -107,6 +107,9 @@ type AppConfig struct {
 	ComposeMarkdownSplit float32 `json:"composeMarkdownSplit,omitempty"`
 	// TextScale adjusts the UI zoom factor (default 1.0, range 0.85..1.35).
 	TextScale float32 `json:"textScale,omitempty"`
+	// CleanLinks leaves tracking parameters (utm_…, fbclid) out of links opened or copied from
+	// mails (nil: on).
+	CleanLinks *bool `json:"cleanLinks,omitempty"`
 	// UpdateCheck asks GitHub at most once a day whether a newer release exists (nil: on).
 	// It only shows a hint; nothing is downloaded or installed.
 	UpdateCheck *bool `json:"updateCheck,omitempty"`
@@ -118,6 +121,9 @@ type AppConfig struct {
 	// so an unexpected exit is pointed out only once.
 	CrashHintSeen string `json:"crashHintSeen,omitempty"`
 }
+
+// EffectiveCleanLinks reports whether links lose their tracking parameters (default true).
+func (a AppConfig) EffectiveCleanLinks() bool { return a.CleanLinks == nil || *a.CleanLinks }
 
 // EffectiveUpdateCheck reports whether the daily update check is on (default true).
 func (a AppConfig) EffectiveUpdateCheck() bool {

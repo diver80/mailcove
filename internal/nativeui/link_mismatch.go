@@ -711,15 +711,16 @@ func passedOnSite(target string) string {
 }
 
 // checkedMailLink runs open for a link of the open mail, after a question when the link's text
-// names another site (UI thread).
-func (a *App) checkedMailLink(target string, open func()) {
+// names another site (UI thread). open gets the address without tracking parameters.
+func (a *App) checkedMailLink(target string, open func(link string)) {
+	link := a.mailLinkTarget(a.selectedMsg, target)
 	shown := a.openMailMisleads(target)
 	if shown == "" {
-		open()
+		open(link)
 		return
 	}
 	_, host, _, _ := splitWebURL(target)
-	a.linkWarn = linkWarnState{open: true, shown: shown, host: host, next: passedOnSite(target), run: open}
+	a.linkWarn = linkWarnState{open: true, shown: shown, host: host, next: passedOnSite(target), run: func() { open(link) }}
 	a.notifyUI()
 }
 

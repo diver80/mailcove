@@ -101,6 +101,7 @@ type settingsUI struct {
 	newRuleSender       string
 	newRuleURL          string
 	allowedImageSenders []string
+	cleanLinks          bool
 	newImageSender      string
 
 	// std is the standard AI; asst and clf are the assistant's and sorting's own provider, used
@@ -211,6 +212,7 @@ func (a *App) OpenSettings() {
 		linkPreviewLayout:   lpLayout,
 		linkPreviewRules:    lpRules,
 		allowedImageSenders: append([]string(nil), cfg.App.AllowedImageSenders...),
+		cleanLinks:          cfg.App.EffectiveCleanLinks(),
 		std:                 providerForm(std),
 		asst:                providerForm(cfg.AI.Agent),
 		asstCustom:          cfg.AI.Agent.Backend != "" && !config.FollowsProvider(cfg.AI.Agent, std),
@@ -754,6 +756,8 @@ func (a *App) SaveSettings() bool {
 			}
 		}
 		cfg.App.AllowedImageSenders = append([]string(nil), s.allowedImageSenders...)
+		cleanLinks := s.cleanLinks
+		cfg.App.CleanLinks = &cleanLinks
 		// The switch saves itself in the background; this save must not bring back the old value.
 		notify := a.notifyEnabled
 		cfg.App.NotifyEnabled = &notify
@@ -1257,6 +1261,12 @@ func (a *App) renderSettingsBody() {
 		}
 
 	case settingsTabPrivacy:
+		a.settingsSection(a.tr("Links", "Links"))
+		a.checkbox(&s.cleanLinks, a.tr("Tracking-Parameter aus Links entfernen (utm_…, fbclid)", "Remove tracking parameters from links (utm_…, fbclid)")).Key("set-clean-links")
+		note(a.tr(
+			"Gilt beim Öffnen und Kopieren von Links aus Mails. Anmelde-, Abmelde- und signierte Links bleiben unverändert.",
+			"Applies when links from mails are opened or copied. Sign-in, unsubscribe and signed links stay unchanged.",
+		), style.Palette.TextMuted)
 		a.settingsSection(a.tr("Externe Bilder — Erlaubte Absender", "Remote Images — Allowed Senders"))
 		note(a.tr(
 			"Externe Bilder sind aus Datenschutzgründen standardmäßig blockiert. Für diese Absender werden Bilder automatisch geladen.",
