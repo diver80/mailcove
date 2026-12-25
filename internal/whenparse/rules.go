@@ -423,7 +423,7 @@ func newClock(at, hour, minute, suf string) (clock, bool) {
 		}
 	case "uhr": // the 24-hour form
 	default:
-		c.guess, c.colon = minute == "" || at == "at", minute != "" && !c.exact
+		c.guess, c.colon = minute == "" || at == "at", minute != "" && !c.exact && c.h < 6 // 6:30 is as often the morning
 	}
 	return c, true
 }
@@ -472,6 +472,9 @@ func (p *phrase) span(g []string) bool {
 	to, ok2 := newClock(at, g[5], g[6], suf2)
 	if !ok1 || !ok2 {
 		return false
+	}
+	if suf1 == "" && suf2 == "" && to.h >= 12 {
+		from.exact = true // "von 6 bis 14" is the 24-hour clock
 	}
 	if suf1 == "" && strings.HasPrefix(suf2, "p") && !from.exact {
 		// "3-4pm" is the afternoon, "11-1pm" starts before noon.

@@ -94,6 +94,13 @@ func TestParseEvent(t *testing.T) {
 		{"Call friday 2:30-3:30", "Call", "2026-09-18 14:30", "2026-09-18 15:30", false, Once},
 		{"Things to do friday", "Things to do", "2026-09-18 00:00", "2026-09-18 00:00", true, Once},
 		{"The Daily Show friday 8pm", "The Daily Show", "2026-09-18 20:00", "2026-09-18 21:00", false, Once},
+		{"Schicht Freitag von 6 bis 14", "Schicht", "2026-09-18 06:00", "2026-09-18 14:00", false, Once},
+		{"Shift friday 6:00-14:00", "Shift", "2026-09-18 06:00", "2026-09-18 14:00", false, Once},
+		{"Shift tomorrow 5:30-13:30", "Shift", "2026-09-17 05:30", "2026-09-17 13:30", false, Once},
+		{"Workshop Freitag 5-18", "Workshop", "2026-09-18 05:00", "2026-09-18 18:00", false, Once},
+		{"Kurs Samstag 6-12", "Kurs", "2026-09-19 06:00", "2026-09-19 12:00", false, Once},
+		{"Work friday from 9 to 5", "Work", "2026-09-18 09:00", "2026-09-18 17:00", false, Once},
+		{"Flight tomorrow 6:05", "Flight", "2026-09-17 06:05", "2026-09-17 07:05", false, Once},
 		{"Kino Freitagabend 20 Uhr", "Kino", "2026-09-18 20:00", "2026-09-18 21:00", false, Once},
 		{"Montagabend 19 Uhr Chor", "Chor", "2026-09-21 19:00", "2026-09-21 20:00", false, Once},
 		{"Party Samstag Nacht um 1", "Party", "2026-09-20 01:00", "2026-09-20 02:00", false, Once},
@@ -134,7 +141,7 @@ func TestParseEvent(t *testing.T) {
 		// Only half understood.
 		"Urlaub vom 3. bis 10. August", "Urlaub 24.12. bis 31.12.", "Urlaub Montag bis Freitag", "Holiday Dec 24 - Jan 2", "Urlaub 24.12.-31.12. ab morgen", "Büro morgen bis 14 Uhr", "Büro zwischen 8 und 12 Uhr",
 		"Gym every other Monday", "Sync every 2 weeks monday", "Jeden zweiten Montag Chor", "Mo-Fr 9 Uhr Stand-up", "every monday and wednesday 9am gym", "Report due last friday", "Montag Treffen Freitag",
-		"Dentist 10/3/2026 2pm", "Meeting 10/3 9am", "Training Mo, Mi, Fr 18 Uhr", "Training Mo Mi 18 Uhr", "Gym mon, wed 6pm", "Gym Mon/Wed 6pm", "Montag/Mittwoch 9 Uhr Chor",
+		"Dentist 10/3/2026 2pm", "Meeting 10/3 9am", "Training Mo, Mi, Fr 18 Uhr", "Training Mo Mi 18 Uhr", "Kurs Do, Fr 9-17 Uhr", "Kurs So, Mo 10 Uhr", "Kurs Do, So 18 Uhr", "Gym mon, wed 6pm", "Gym Mon/Wed 6pm", "Montag/Mittwoch 9 Uhr Chor",
 		"Konzert 5.10. 2000 Leute", "Oct 5 2000 people", "Sync alle 2 Wochen Montag 10 Uhr", "Bi-weekly sync monday", "Büro werktags 9 Uhr", "Treffen Mitte Oktober 10 Uhr", "yesterday 3pm", "Ostermontag 10 Uhr", "Mittwochabends Yoga 19 Uhr",
 		"täglich außer Sonntag 9 Uhr", "Meeting 15:00 UTC", "Raum 2.10 um 10 Uhr", "Treffen um 5 am Bahnhof",
 		// Numbers and words of their own.

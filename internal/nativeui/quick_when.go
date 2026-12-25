@@ -184,7 +184,11 @@ func (a *App) quickEventLabel(ev whenparse.Event) string {
 	when := a.formatSendAt(ev.Start)
 	switch {
 	case ev.HasTime:
-		parts = append(parts, when+"–"+ev.End.Format("15:04"))
+		end := ev.End.Format("15:04")
+		if ev.End.YearDay() != ev.Start.YearDay() {
+			end = " " + a.formatSendAt(ev.End) // it goes on into another day
+		}
+		parts = append(parts, when+"–"+end)
 	case ev.HasDay:
 		parts = append(parts, strings.TrimSuffix(when, ev.Start.Format(" 15:04")), a.tr("ganztägig", "all day"))
 	}

@@ -96,7 +96,7 @@ func ParseEvent(text string, now, day time.Time) (Event, bool) {
 		if s[1] < len(words) && yearLike.MatchString(words[s[1]].s) {
 			return Event{}, false // "5.10. 2000 Leute"
 		}
-		if p.week >= 0 && (s[0] > 0 && otherDay(words[s[0]-1].s) || s[1] < len(words) && otherDay(words[s[1]].s)) {
+		if p.week >= 0 && (s[0] > 0 && otherDay(words[s[0]-1].s, words[s[0]].s) || s[1] < len(words) && otherDay(words[s[1]].s, words[s[0]].s)) {
 			return Event{}, false // "Mo, Mi, Fr 18 Uhr"
 		}
 		title += text[at:words[s[0]].a] + " "
@@ -143,10 +143,14 @@ func ParseWhen(text string, now time.Time) (time.Time, bool) {
 
 func isDigit(b byte) bool { return b >= '0' && b <= '9' }
 
-// otherDay reports whether w is a short weekday and hardly anything else, unlike "do" and "so".
-func otherDay(w string) bool {
-	_, ok := weekdays[w]
-	return ok && w != "do" && w != "so"
+// otherDay reports whether w, next to a phrase that starts with first, is a short weekday. "do"
+// and "so" are only next to another one ("Do, Fr"), not in "things to do friday".
+func otherDay(w, first string) bool {
+	if _, ok := weekdays[w]; !ok {
+		return false
+	}
+	_, day := weekdays[first]
+	return w != "do" && w != "so" || day && len(first) <= len("thurs")
 }
 
 type word struct {
