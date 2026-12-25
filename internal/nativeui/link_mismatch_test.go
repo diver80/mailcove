@@ -95,6 +95,15 @@ func TestMisleadingLinks(t *testing.T) {
 		{"https://safelinks.protection.outlook.com.evil.com/?url=https%3A%2F%2Fbank.de", "bank.de", "https://safelinks.protection.outlook.com.evil.com/?url=https%3A%2F%2Fbank.de", "bank.de"},
 		{"https://urldefense.com/v3/__https://bank.de/x__;!!a", "bank.de", "https://urldefense.com/v3/__https://bank.de/x__;!!a", ""},
 		{"https://urldefense.com/v3/__https://evil.com/x__;!!a", "bank.de", "https://urldefense.com/v3/__https://evil.com/x__;!!a", "bank.de"},
+		// Seventh review.
+		{"https://bank.de.evil.com/x", "https://bank.d", "https://bank.de.evil.com/x", "bank.d"},
+		{"https://bank.de.evil.com/x", "https://www.bank.d..", "https://bank.de.evil.com/x", "www.bank.d"},
+		{"https://bank.de.evil.com/x", "https://bank.d⋯", "https://bank.de.evil.com/x", "bank.d"},
+		{"https://bank.de.evil.com/x", "https://bank.d […]", "https://bank.de.evil.com/x", "bank.d"},
+		{"https://bank.de.evil.com/x", "www.bank.d", "https://bank.de.evil.com/x", "www.bank.d"},
+		{"https://bank.de.evil.com/x", "https://<b>bank</b>.d", "https://bank.de.evil.com/x", "bank.d"},
+		{"https://evil.com/b", strings.Repeat(`<i style="font-size:0.01em">x </i>`, 14) + "bank.<b>de</b>", "https://evil.com/b", "bank.de"},
+		{"https://www.firma.de/", "www.firma", "https://www.firma.de/", ""},
 		// Sixth review.
 		{"https://evil.com/b", `<i style="font-size: 0">` + strings.Repeat("x ", 600) + `</i>bank.<b>de</b>`, "https://evil.com/b", "bank.de"},
 		{"https://evil.com/b", strings.Repeat(`<i style="font-size:1px">x </i>`, 14) + "bank.<b>de</b>", "https://evil.com/b", "bank.de"},

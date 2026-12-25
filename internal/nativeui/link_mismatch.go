@@ -430,8 +430,9 @@ func rewrittenTarget(host, rest string) (realHost, realRest string) {
 	return realHost, realRest
 }
 
-// misledBy returns the host that label names when it is another site than t's.
-func (t *linkTarget) misledBy(label string) string {
+// misledBy returns the host that label names when it is another site than t's. whole says that
+// label is all of the link's text, not a piece of it.
+func (t *linkTarget) misledBy(label string, whole bool) string {
 	label = cleanLabel(label)
 	for _, n := range labelHosts(label) {
 		if n.host == t.ownHost && t.host != t.ownHost && strings.HasPrefix(t.ownRest, strings.TrimRight(n.rest, ".")) {
@@ -443,8 +444,7 @@ func (t *linkTarget) misledBy(label string) string {
 		if siteOf(n.host) == siteOf(t.host) {
 			continue
 		}
-		// "www.firma" of "www.<b>firma</b>.de" names no site yet.
-		if !fullDomain(n.host) && (!n.scheme || n.host == "www") || n.partOf(t.host) ||
+		if n.partOf(t.host, whole) ||
 			n.cut && t.ownHost != t.host && strings.HasPrefix(t.ownHost, n.host) { // a mail filter's address, broken off
 			continue
 		}
@@ -456,16 +456,23 @@ func (t *linkTarget) misledBy(label string) string {
 	return ""
 }
 
-// partOf reports whether n is an incomplete piece of host: no site by itself, or broken off.
-func (n namedHost) partOf(host string) bool {
+// partOf reports whether n is no site by itself, or broken off, and does not hide where the link leads.
+func (n namedHost) partOf(host string, whole bool) bool {
 	name, host := strings.TrimPrefix(n.host, "www."), strings.TrimPrefix(host, "www.")
-	if !fullDomain(n.host) {
-		i := strings.Index("."+host, "."+name)
-		// Broken off before the site begins, it hides that: "https://bank.d…" for bank.de.evil.example.
-		return i >= 0 && (!n.cut || i+len(name) > len(host)-len(siteOf(host)))
+	if fullDomain(n.host) {
+		more, ok := strings.CutPrefix(host, name)
+		return n.cut && ok && !strings.Contains(more, ".")
 	}
-	more, ok := strings.CutPrefix(host, name)
-	return n.cut && ok && !strings.Contains(more, ".")
+	if name == "www" {
+		return true
+	}
+	i := strings.Index("."+host, "."+name)
+	if i < 0 {
+		return !n.scheme
+	}
+	// "www.firma" of "www.<b>firma</b>.de" is only a piece. As the whole text it has to reach into the
+	// link's site: "https://bank.d…" hides that of bank.de.evil.example.
+	return !n.cut && !whole || i+len(name) > len(host)-len(siteOf(host))
 }
 
 // isFile reports whether label, which could be a site as well, is the name of a file.
@@ -532,7 +539,7 @@ func collectMailLinks(msg *backend.MessageDetail) *mailLinks {
 		_, next := quoteDepth(lines[i])
 		if m := bracketURLRe.FindStringSubmatch(next); m != nil {
 			_, label := quoteDepth(lines[i-1])
-			add(m[1], func(t *linkTarget) string { return t.misledBy(label) })
+			add(m[1], func(t *linkTarget) string { return t.misledBy(label, true) })
 		}
 	}
 	return out
@@ -553,7 +560,8 @@ func tinyFont(n *xhtml.Node) (tiny, ok bool) {
 	}
 	last := m[len(m)-1]
 	size, err := strconv.ParseFloat(last[1], 64)
-	return err == nil && (size == 0 || size <= 2 && (last[2] == "px" || last[2] == "pt")), true
+	limit := map[string]float64{"px": 2, "pt": 2, "em": 0.15, "rem": 0.15, "%": 15}[last[2]]
+	return err == nil && size <= limit, true
 }
 
 // linkMisleads tries every text a reader may take for the link's: all of it, only what is not
@@ -564,9 +572,9 @@ func linkMisleads(n *xhtml.Node, t *linkTarget, rows *int) string {
 	var all, visible, readable strings.Builder
 	var starts []int // where the first pieces begin in all
 	shown := ""
-	try := func(s string) {
+	try := func(s string, whole bool) {
 		if shown == "" {
-			shown = t.misledBy(s)
+			shown = t.misledBy(s, whole)
 		}
 	}
 	var walk func(n *xhtml.Node, hidden, tiny bool)
@@ -583,7 +591,7 @@ func linkMisleads(n *xhtml.Node, t *linkTarget, rows *int) string {
 					readable.WriteString(n.Data)
 				}
 			}
-			try(n.Data)
+			try(n.Data, false)
 		case xhtml.ElementNode:
 			if skipTags[n.DataAtom] && n.DataAtom != atom.Img {
 				return
@@ -593,7 +601,7 @@ func linkMisleads(n *xhtml.Node, t *linkTarget, rows *int) string {
 				tiny = t
 			}
 			if alt := attrVal(n, "alt"); alt != "" {
-				try(alt)
+				try(alt, false)
 			}
 		}
 		for c := n.FirstChild; c != nil && shown == ""; c = c.NextSibling {
@@ -602,13 +610,13 @@ func linkMisleads(n *xhtml.Node, t *linkTarget, rows *int) string {
 	}
 	walk(n, false, false)
 	text := all.String()
-	try(text)
+	try(text, true)
 	v := visible.String()
 	if v != text {
-		try(v)
+		try(v, true)
 	}
 	if r := readable.String(); r != v {
-		try(r)
+		try(r, true)
 	}
 	if len(text) <= maxStartLen && len(starts) > 1 {
 		ends := append(starts[1:len(starts):len(starts)], len(text))
@@ -618,7 +626,7 @@ func linkMisleads(n *xhtml.Node, t *linkTarget, rows *int) string {
 					return shown
 				}
 				*rows--
-				try(text[from:to])
+				try(text[from:to], false)
 			}
 		}
 	}
