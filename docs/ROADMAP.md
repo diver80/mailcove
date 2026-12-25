@@ -11,10 +11,6 @@ GitHub Issues are the single source of truth for scope, progress, and discussion
 | Issue | Area | Summary |
 |---|---|---|
 | [#3](https://github.com/diver80/mailcove/issues/3) | Engine / Perf | **Local-first mail action queue & IMAP connection pooling** — reuse warm per-account IMAP connections and apply read/star/move/archive/trash optimistically offline with background sync |
-| [#4](https://github.com/diver80/mailcove/issues/4) | Engine / Perf | **SQLite WAL read/write connection split** — separate read pool (`MaxOpenConns(4)`) from single writer so UI queries and search never stall behind IMAP sync writes |
-| [#5](https://github.com/diver80/mailcove/issues/5) | MCP / Security | **MCP per-account permissions, attachment tools & agent activity log** — choose allowed accounts per agent, read/save text & PDF attachments safely, log MCP activity with Undo |
-| [#6](https://github.com/diver80/mailcove/issues/6) | UI / Multi-Account | **Per-account colors & Quiet Inbox toggle** — visual color strips/dots across unified views and Compose, plus per-account notification & badge silencing |
-| [#7](https://github.com/diver80/mailcove/issues/7) | Reader / Security | **Optional sandboxed Rich-HTML view mode** — opt-in HTML layout mode alongside Formatted (Markdown) / Text / Source for invoices, tickets, and tables (JS off, strict CSP) |
 | [#8](https://github.com/diver80/mailcove/issues/8) | UX / Security | **2FA sign-in code & verified magic-link banner** — local OTP detection with 1-click Copy, and 1-click Open Link only when sender passes DMARC or aligned DKIM |
 
 ---
