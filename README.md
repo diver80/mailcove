@@ -55,7 +55,7 @@
   <tr>
     <td width="50%" valign="top">
       <b>Calm Focus Inbox &amp; Power Triage</b><br/>
-      Diver &amp; Diver Light themes (24 total + live Omarchy sync), Focus (<code>Unread &amp; ★</code>), sender avatars, filter pills, <b>Snooze</b> with auto wake-up, 0-token <b>Waiting-for-Reply</b>, and <b>Subscriptions cleanup</b> with SSRF-guarded RFC 8058 One-Click unsubscribe.
+      Diver &amp; Diver Light themes (24 total + live Omarchy sync), Focus (<code>Unread &amp; ★</code>), sender avatars, filter pills, <b>Snooze</b> with auto wake-up, 0-token <b>Waiting-for-Reply</b>, and <b>Subscriptions cleanup</b> with SSRF-guarded RFC 8058 One-Click unsubscribe. <b>Colors per account</b> and a <b>Quiet Inbox</b> for accounts that should not notify.
     </td>
     <td width="50%" valign="top">
       <b>Scheduled AI Triage — You Keep the Keys</b><br/>
@@ -65,11 +65,11 @@
   <tr>
     <td valign="top">
       <b>Consistent Right-Side AI Dock &amp; 1-Click MCP</b><br/>
-      Run 100 % locally with <b>MTPLX</b> (<a href="docs/LOCAL_AI.md">Inkling 2 Mini</a>), <b>Ollama</b>, <code>llama.cpp</code>, or <code>llamafile</code> — or connect Claude, Gemini, OpenAI &amp; sandboxed CLIs. Connect <b>Claude Code, Claude Desktop, Cursor &amp; Antigravity</b> locally via <code>mailcove --mcp</code> (<a href="docs/MCP.md">docs</a>, read-only default).
+      Run 100 % locally with <b>MTPLX</b> (<a href="docs/LOCAL_AI.md">Inkling 2 Mini</a>), <b>Ollama</b>, <code>llama.cpp</code>, or <code>llamafile</code> — or connect Claude, Gemini, OpenAI &amp; sandboxed CLIs. Connect <b>Claude Code, Claude Desktop, Cursor &amp; Antigravity</b> locally via <code>mailcove --mcp</code> (<a href="docs/MCP.md">docs</a>, read-only default) — <b>you choose which mail accounts agents see</b>, and Activity lists the mails they read or change.
     </td>
     <td valign="top">
       <b>Real Security &amp; Native Encryption</b><br/>
-      Full <b>S/MIME</b> (<code>.p12</code>, strict Email EKU, team cert bulk import) and <b>native OpenPGP</b> (PGP/MIME &amp; Inline, no external <code>gpg</code>). <b>Encrypted/decrypted mail is hard-blocked from all AI &amp; MCP paths.</b> Per-account SHA-256 TLS pinning (incl. <b>Proton Mail Bridge</b>), tracker-pixel counter &amp; DAV SSRF guards.
+      Full <b>S/MIME</b> (<code>.p12</code>, strict Email EKU, team cert bulk import) and <b>native OpenPGP</b> (PGP/MIME &amp; Inline, no external <code>gpg</code>). <b>Encrypted/decrypted mail is hard-blocked from all AI &amp; MCP paths.</b> Per-account SHA-256 TLS pinning (incl. <b>Proton Mail Bridge</b>), tracker-pixel counter &amp; DAV SSRF guards. Mails render natively; an <b>opt-in HTML view</b> for complex layouts runs without scripts or direct network access.
     </td>
   </tr>
   <tr>
@@ -239,9 +239,9 @@ cd mailcove
 
 **MailCove** ist ein schneller, nativer **E-Mail-, Kalender- &amp; Kontakt-Client** in Go + GPU-beschleunigtem [mygo](https://github.com/egoist/mygo) (ganz ohne Electron) für **macOS, Linux, Windows und Android** unter **MIT-Lizenz** — täglich auf macOS und Android im Einsatz.
 
-- **Ruhiges Postfach &amp; Triage:** Standard-Themes **Diver / Diver Light** (24 gesamt + Omarchy-Live-Sync), **Fokus (Ungelesen &amp; ★)**, **Snooze** mit Auto-Wiedervorlage, 0-Token-Ansicht **„Wartet auf Antwort“**, **Abos &amp; Newsletter aufräumen** inkl. geschützter 1-Klick-Abmeldung, **Schnellantwort** mit Undo-Send und **Später senden**.
-- **Geplante KI-Triage &amp; lokaler MCP-Server:** Lokale 0-Token-Filterregeln zuerst, bevorzugt **lokale KI** (MTPLX, Ollama, `llama.cpp`, `llamafile`) oder opt-in Cloud-KI (Claude, Gemini, OpenAI) und CLI-Sandbox. Verbindet Claude Code, Claude Desktop, Cursor &amp; Antigravity lokal per `mailcove --mcp` (1-Klick-Setup, standardmäßig Read-only).
-- **Sicherheit &amp; Verschlüsselung:** Vollständiges **S/MIME** &amp; **natives OpenPGP** (ohne externes `gpg`), **verschlüsselte/entschlüsselte Mails gehen niemals an KI oder MCP**, SHA-256-TLS-Pinning pro Konto (inkl. **Proton Mail Bridge**), Tracker-Zähler, blockierte Remote-Bilder, DAV-SSRF-Schutz, **LAN-QR-Code-Transfer** (AES-256-GCM) und rein lesender **Thunderbird-Import**.
+- **Ruhiges Postfach &amp; Triage:** Standard-Themes **Diver / Diver Light** (24 gesamt + Omarchy-Live-Sync), **Fokus (Ungelesen &amp; ★)**, **Snooze** mit Auto-Wiedervorlage, 0-Token-Ansicht **„Wartet auf Antwort“**, **Abos &amp; Newsletter aufräumen** inkl. geschützter 1-Klick-Abmeldung, **Schnellantwort** mit Undo-Send und **Später senden**. **Farben pro Konto** und **Leises Postfach** für Konten, die nicht benachrichtigen sollen.
+- **Geplante KI-Triage &amp; lokaler MCP-Server:** Lokale 0-Token-Filterregeln zuerst, bevorzugt **lokale KI** (MTPLX, Ollama, `llama.cpp`, `llamafile`) oder opt-in Cloud-KI (Claude, Gemini, OpenAI) und CLI-Sandbox. Verbindet Claude Code, Claude Desktop, Cursor &amp; Antigravity lokal per `mailcove --mcp` (1-Klick-Setup, standardmäßig Read-only) — **du bestimmst, welche Mailkonten Agenten sehen**, und die Aktivität zeigt, welche Mails sie lesen oder ändern.
+- **Sicherheit &amp; Verschlüsselung:** Vollständiges **S/MIME** &amp; **natives OpenPGP** (ohne externes `gpg`), **verschlüsselte/entschlüsselte Mails gehen niemals an KI oder MCP**, SHA-256-TLS-Pinning pro Konto (inkl. **Proton Mail Bridge**), Tracker-Zähler, blockierte Remote-Bilder, **optionale HTML-Ansicht** ohne Skripte und ohne direkten Netzzugriff, DAV-SSRF-Schutz, **LAN-QR-Code-Transfer** (AES-256-GCM) und rein lesender **Thunderbird-Import**.
 - **Kalender &amp; Kontakte:** 24h-Tag/Woche/Monat/Agenda im Cron-Stil, Live-Meeting-Pill mit Direktbeitritt, `.ics`-RSVP inkl. Frei/Belegt-Prüfung, Google &amp; CalDAV/CardDAV.
 - **Android via Obtainium:** Signierte APK an jedem Release (`https://github.com/diver80/mailcove` in Obtainium eintragen) + optionales [Omalauncher-Homescreen-Widget](docs/OMALAUNCHER.md).
 
