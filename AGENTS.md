@@ -12,6 +12,14 @@ For subsystem architecture, see `docs/ARCHITECTURE.md`.
 - **Internal / local notes (e.g. `HANDOFF.md`, internal wiki pages):** match the user's language (usually German); keep `HANDOFF.md` local and untracked.
 - **User responses:** concise German by default unless the user writes in English.
 
+## Product & Design Principles
+- **What MailCove is:** A calm, fast, single-binary native desktop & mobile suite (Go + `mygo` GPU UI) with local-first privacy, optional local/cloud AI, and full Desktop + Android parity.
+- **What MailCove explicitly avoids:**
+  - No middleman cloud server, no MailCove user account, no telemetry or usage tracking.
+  - No Electron or Chromium runtime overhead for the core UI.
+  - No silent autonomous sending, permanent deletion, or AI/MCP decryption of encrypted mail.
+  - No subscription paywalls or platform lock-in (MIT open source across macOS, Linux, Windows, Android).
+
 ## 2. Hard Security & Privacy Invariants
 - **Never touch production user data:** Never read, modify, or overwrite `~/Library/Application Support/mailcove/config.json`, production SQLite DBs, or OS Keychain entries during tests or debugging. Tests rely on the `testing.Testing()` sandbox in `internal/config/config.go`; still verify `config.json` is untouched after sensitive changes.
 - **Never print secrets:** Never output passwords, OAuth tokens, API keys, or private keys in logs, errors, tests, or chat. Account diagnostic logs (`internal/mailengine/diaglog.go`) must always scrub secrets (`diagSecretRe`) and keep `PasswordMeta` secret-free.
@@ -48,6 +56,12 @@ Always run after code changes:
 go vet ./... && go test -race -count=1 ./...
 ```
 Do not claim a fix is complete until `go vet` and the full `-race` suite pass cleanly.
+
+**Independent second-agent review & PR workflow:**
+- Work on one dedicated branch/worktree per GitHub Issue (`Closes #<id>` in the PR body).
+- Before opening or updating a non-trivial PR (especially changes touching sync, SQLite, IMAP/SMTP/DAV, crypto, AI/MCP, or UI concurrency), have a **second independent agent** (fresh context, not the author) review the diff against Sections 2–4 (security invariants, race/UI-thread discipline, cross-platform & Desktop/Phone parity).
+- Follow the PR until GitHub Actions CI (`linux`, `macos`, `windows`, `android`, and `integration`) is green and review comments are resolved.
+- **Merge authority:** Agents open and maintain PRs, but **only the human maintainer merges** — never auto-merge.
 
 **Integration tests (Docker):** `scripts/integration-test.sh` starts throwaway GreenMail (IMAP+SMTP), Dovecot (IMAP) and Radicale (CalDAV/CardDAV) containers from `testdata/integration/compose.yml`, runs `go test -tags integration -race ./internal/integration/...` against them and tears them down (extra args go to `go test`, `--keep` leaves the containers up). Without Docker the tests skip. They run in CI (workflow *Integration*) on every push to `main` and on PRs. Run them locally after changes to sync, IDLE, sending/outbox, message actions, read-only gates, DAV or crypto; new server-facing behaviour should get a scenario there. Keep `go vet -tags integration ./...` clean. Before a release that touches accounts, sync, sending, calendars, contacts or crypto, also walk through `docs/PROVIDER-CHECKLIST.md` with real test accounts.
 
