@@ -24,7 +24,13 @@ func TestSignInCode(t *testing.T) {
 		{"de einmal", "Anmeldung", "Einmalpasswort: 90211877", "90211877"},
 		{"de before", "Anmeldung", "334455 ist dein Bestätigungscode.", "334455"},
 		{"code beside an order number", "Verification code", "Order number: 778899\nYour code: 112233", "112233"},
+		{"atlassian", "Verify your identity", "To log in to your Atlassian account, enter this code:\n\n482913\n\nThis code expires in 30 minutes.", "482913"},
+		{"mixed line", "Verify your identity", "Enter this code:\n\nX7K2QP\n", "X7K2QP"},
+		{"mixed inline", "Verify", "Your verification code is XK4-P9Q.", "XK4-P9Q"},
+		{"mixed de", "Anmeldung", "Dein Anmeldecode lautet: 7QZ2KD", "7QZ2KD"},
 
+		{"issue key", "Access code", "The access code change is tracked in OPS-4103.", ""},
+		{"product", "Security code", "Your security code works on the HX200B too.", ""},
 		{"order", "Your order 445566", "Order number 445566 has shipped. Total: 1299 EUR", ""},
 		{"de order", "Bestellung 889900", "Ihre Bestellnummer: 889900, Betrag 4999 €", ""},
 		{"voucher", "Your voucher code", "Your voucher code: 445566. Sign in to use it.", ""},

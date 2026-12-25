@@ -55,13 +55,17 @@ var (
 	// notSignInCodeRe names codes that are no sign-in codes.
 	notSignInCodeRe = regexp.MustCompile(`(?i)(?:promo|discount|coupon|voucher|gift|referral|rabatt|gutschein|aktions|geschenk|empfehlungs|vorteils|qr|bar|zip|postal|area|dress|source|error|tracking|booking|buchungs|abhol|pickup)[- ]?code`)
 	codeTokenRe     = regexp.MustCompile(`\d{3}[ -]\d{3}|\d{4}[ -]\d{4}|\d{4,8}`)
+	// codeMixedRe finds codes of capitals and digits (X7K2QP, XK4-P9Q). They need both, and to
+	// follow their phrase directly or stand on a line of their own: SKUs and names look alike.
+	codeMixedRe     = regexp.MustCompile(`\b(?:[A-Z0-9]{3,4}-[A-Z0-9]{3,4}|[A-Z0-9]{5,8})\b`)
+	codeMixedLeadRe = regexp.MustCompile(`(?i)^\s*(?:is|ist|lautet)?\s*:?\s*$`)
 	// numberLabelRe before a number says it counts or names something else.
 	numberLabelRe = regexp.MustCompile(`(?i)(?:order|invoice|ticket|case|reference|ref|account|customer|tracking|booking|phone|tel|call|fax|ending in|bestellung|bestell|auftrag|rechnung|kunden|konto|vorgang|buchung|sendung|telefon|hotline|endet auf|nummer|number|nr|no|id)s?(?:nummer|number|-?nr)?[.:#]?\s*(?:is|ist|lautet)?\s*[:#]?\s*$|[#€$£+/@=._]\s?$|\b(?:eur|usd|chf|gbp)\s?$`)
 	numberUnitRe  = regexp.MustCompile(`(?i)^(?:\s?(?:€|\$|£|%|eur\b|usd\b|chf\b|gbp\b|min|sec|sek|stunde|hour|tag|day|punkt|point|km\b|kg\b|mb\b|gb\b)|[.,/:-]\d|[@=_/]|\w)`)
 	codeYearRe    = regexp.MustCompile(`^(?:19|20)\d\d$`)
 
 	// signInSubjectRe is the gate for reading a new mail's body right away, and for links.
-	signInSubjectRe  = regexp.MustCompile(`(?i)\b(?:code|pin|otp|2fa|passcode)\b|code\b|sign[- ]?in\b|sign(?:ing)?[- ]in\b|log[- ]?in\b|logging in|magic link|one[- ]time|verif|confirm your|authenticat|anmeld|einlogg|einmal|bestätig|zugang|passwort|password`)
+	signInSubjectRe  = regexp.MustCompile(`(?i)\b(?:code|pin|otp|2fa|passcode)\b|code\b|sign[- ]?in\b|sign(?:ing)?[- ]in\b|log[- ]?in\b|logging in|magic link|one[- ]time|verif|confirm your|authenticat|anmeld|einlogg|einmal|bestätig|zugang|passwort|password|identit`)
 	signInLabelRe    = regexp.MustCompile(`(?i)^\W*(?:(?:click (?:here )?to |jetzt |now |hier )?(?:sign in|log in|login|sign-in|log-in|anmelden|einloggen)(?: (?:to|with|bei|now|jetzt|zu)\b.*)?|(?:open |use )?(?:magic|sign[- ]?in|log[- ]?in|anmelde)[- ]?link(?: öffnen| verwenden)?|(?:confirm|verify|complete|approve) (?:your |the )?(?:sign[- ]?in|log[- ]?in|email|e-mail)(?: address)?|(?:anmeldung|login|e-mail(?:-adresse)?) bestätigen)\W*$`)
 	signInLinkTextRe = regexp.MustCompile(`(?i)magic link|(?:sign|log)[- ]?in link|link (?:below )?to (?:sign|log) in|anmelde-?link|login-?link|(?:sign|log) in (?:by|using|with) (?:clicking|the|this)|(?:link|button|schaltfläche)[^.\n]{0,60}(?:anmeld|einlogg|sign in|log in|verify|confirm|bestätig)|(?:confirm|verify) (?:your |the )?(?:sign[- ]?in|log[- ]?in|email)|(?:anmeldung|login|e-mail(?:-adresse)?)[^.\n]{0,40}bestätig`)
 )
@@ -94,7 +98,29 @@ func signInCode(subject, text string) string {
 			best, bestDist = strings.NewReplacer(" ", "", "-", "").Replace(raw), d
 		}
 	}
-	return best
+	if best != "" {
+		return best
+	}
+	return mixedSignInCode(hay, phrases)
+}
+
+// mixedSignInCode finds a code of capitals and digits, as the mail writes it.
+func mixedSignInCode(hay string, phrases [][]int) string {
+	for _, tok := range codeMixedRe.FindAllStringIndex(hay, 400) {
+		code := hay[tok[0]:tok[1]]
+		if !strings.ContainsAny(code, "0123456789") || !strings.ContainsAny(code, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
+			continue
+		}
+		lineStart := strings.LastIndexByte(hay[:tok[0]], '\n') + 1
+		line, _, _ := strings.Cut(hay[lineStart:], "\n")
+		alone := strings.TrimSpace(line) == code
+		for _, p := range phrases {
+			if gap := tok[0] - p[1]; gap >= 0 && gap <= 120 && (alone || codeMixedLeadRe.MatchString(hay[p[1]:tok[0]])) {
+				return code
+			}
+		}
+	}
+	return ""
 }
 
 // codeTokenStandsAlone rejects parts of longer numbers, amounts, dates, URLs and labelled numbers.
