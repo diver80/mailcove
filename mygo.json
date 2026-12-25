@@ -2,7 +2,7 @@
   "name": "MailCove",
   "slug": "mailcove",
   "identifier": "dev.mailcove.app",
-  "version": "0.10.31",
+  "version": "0.11.0",
   "icon": "resources/icon.png",
   "main": "./cmd/mailcove",
   "out": "dist",

@@ -1,6 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.11.0 (2026-12-25)
+
+### Reading
+- **Optional HTML view** ([#7](https://github.com/diver80/mailcove/issues/7)): *View: HTML (original)* next to Formatted, Text and Source shows a mail in its own layout. It runs in a locked-down web view: no scripts, no direct network access (remote images are fetched by MailCove only when allowed, tracking pixels stay blocked), and links open only when clicked.
+
+### Accounts
+- **Colors per account** ([#6](https://github.com/diver80/mailcove/issues/6)) in the unified lists, the sidebar and Compose, and **Quiet Inbox**: an account that still syncs but sends no notifications and does not count in the badge.
+
+### MCP
+- **Access per account** ([#5](https://github.com/diver80/mailcove/issues/5)): Settings → *Devices & MCP* and `mailcove --mcp --accounts` choose which accounts agents may see; the flag can only narrow the setting.
+- New tools `get_attachment` (text and PDF) and `save_attachment` (passive file types into `~/Downloads/MailCove`); encrypted mails are refused. What agents do is listed in Activity, with a filter of its own.
+
+### Phone
+- **Steady start:** one loading screen until the accounts are known, *Try again* only after a failure, folders as soon as they are loaded with placeholders until then.
+- Tool rows line up with the mailboxes, Compose gives the subject its own row, attachment and Compose buttons are 44 pt high, and choosing a view closes its sheet.
+
+### Performance
+- Searches and folder lists no longer wait for sync writes: separate SQLite read connections beside the single writer ([#4](https://github.com/diver80/mailcove/issues/4)).
 
 ### Update check
 - **Optional update check (no auto-install, no telemetry):** at most once a day, a little after start, MailCove asks GitHub's public "latest release" endpoint whether a newer stable version exists (anonymous request, `User-Agent: MailCove/<version>`, no cookies or IDs; drafts and prereleases are ignored; offline and rate limits stay silent). A newer version shows an unobtrusive hint above the mail list (phone: home screen) with **What's new** (release notes, safe link handling), **Download** (release page) and **Skip this version**.
