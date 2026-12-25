@@ -102,6 +102,8 @@ func TestSignInNotificationClickCopies(t *testing.T) {
 	if (*copied)[0] != "482913" || app.selectedID != "m1" {
 		t.Fatalf("copied %v, opened %q", *copied, app.selectedID)
 	}
+	// The card follows in an update of its own.
+	app.waitFor(t, "the card", func() bool { return app.readerSignIn.msgID == "m1" })
 	tt := app.phoneTester()
 	tt.Frame()
 	if _, ok := tt.Find("Anmeldecode 482913"); !ok {

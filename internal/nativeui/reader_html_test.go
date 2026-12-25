@@ -221,6 +221,7 @@ func TestHandleReaderHTMLLinkRoutesSafely(t *testing.T) {
 	if !app.HandleReaderHTMLLink("https://tickets.example/booking/123") {
 		t.Fatal("expected https link to be handled")
 	}
+	loop.drain()
 	select {
 	case got := <-openedCh:
 		if got != "https://tickets.example/booking/123" {

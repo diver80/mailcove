@@ -75,3 +75,10 @@ func (h *Hub) Publish(name string, data any) {
 	}
 	h.mu.RUnlock()
 }
+
+// Subscribers is the number of open subscriptions.
+func (h *Hub) Subscribers() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.subs)
+}

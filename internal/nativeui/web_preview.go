@@ -669,7 +669,7 @@ func (a *App) syncPreviewForMessage(msg *backend.MessageDetail) {
 	// one-click "Open Web Preview" button.
 	authed := previewSenderAuthenticated(msg)
 	if lpCfg.Enabled && lpCfg.AutoLoad && authed {
-		if matchedURL, ruleName, ok := MatchPreviewLink(msg, p.links, lpCfg); ok {
+		if matchedURL, ruleName, ok := MatchPreviewLink(msg, p.links, lpCfg); ok && a.openMailMisleads(matchedURL) == "" {
 			p.open = true
 			p.autoOpened = true
 			a.LoadPreviewURL(matchedURL, ruleName)
@@ -689,7 +689,7 @@ func (a *App) syncPreviewForMessage(msg *backend.MessageDetail) {
 	// matches this mail; never auto-load arbitrary/tracking first links on navigation. Clear the
 	// previous mail's URL so it never leaks across emails; the user can click a link in the bar.
 	if p.open {
-		if matchedURL, ruleName, ok := MatchPreviewLink(msg, p.links, lpCfg); ok && authed {
+		if matchedURL, ruleName, ok := MatchPreviewLink(msg, p.links, lpCfg); ok && authed && a.openMailMisleads(matchedURL) == "" {
 			a.LoadPreviewURL(matchedURL, ruleName)
 		} else {
 			p.activeURL = ""
@@ -722,12 +722,9 @@ func (a *App) ToggleWebPreview() {
 			p.msgID = a.selectedMsg.ID
 			p.links = ExtractMessageLinks(a.selectedMsg)
 		}
+		p.activeURL, p.urlInput, p.matchedRule = "", "", "" // never the previous mail's page
 		if u, rule := PickPrimaryLink(a.selectedMsg, p.links, a.cfg.App.LinkPreview); u != "" {
-			a.LoadPreviewURL(u, rule)
-		} else {
-			p.activeURL = ""
-			p.urlInput = ""
-			p.matchedRule = ""
+			a.checkedMailLink(u, func() { a.LoadPreviewURL(u, rule) })
 		}
 	}
 }
@@ -918,7 +915,7 @@ func (a *App) renderWebPreviewPane() {
 					}
 					ui.Button(lk.Label).Key(fmt.Sprintf("wp-lk-%d", i)).Style(style.Padding(2, 7), style.Radius(5), style.Background(bg), style.BorderWidth(1), style.BorderColor(bd)).OnClick(func() {
 						defer a.notifyUI()
-						a.LoadPreviewURL(lk.URL, "")
+						a.checkedMailLink(lk.URL, func() { a.LoadPreviewURL(lk.URL, "") })
 					})
 				}
 			})

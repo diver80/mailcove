@@ -246,6 +246,7 @@ func (a *App) renderDialogs() {
 	a.renderQuickRuleModal()
 	a.renderCalDeleteModal()
 	a.renderPairLinkModal()
+	a.renderLinkWarnModal()
 	a.renderMovePicker()
 	a.renderAttachmentPreviewModal()
 	a.renderArchiveModal()
