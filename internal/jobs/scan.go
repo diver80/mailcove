@@ -9,6 +9,7 @@ import (
 	"github.com/diver80/mailcove/internal/ai"
 	"github.com/diver80/mailcove/internal/config"
 	evhub "github.com/diver80/mailcove/internal/events"
+	"github.com/diver80/mailcove/internal/signin"
 	"github.com/diver80/mailcove/internal/triage"
 )
 
@@ -277,6 +278,10 @@ func (r *Runner) classifyMessages(ctx context.Context, cfg config.Config, msgs [
 		if st.aiCalls >= cfg.AI.MaxAICallsPerScan {
 			st.aiSkipped++
 			results = append(results, ai.ClassifyLocalWithBase(cfg.AI, m, base, "sum_ai_limit", "Lokale Schätzung (KI-Limit pro Scan erreicht)"))
+			continue
+		}
+		if triage.HideSignIn(m).Subject == signin.Hidden { // nothing the model could judge
+			results = append(results, ai.ClassifyLocalWithBase(cfg.AI, m, base, "", ""))
 			continue
 		}
 		st.aiCalls++

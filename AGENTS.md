@@ -28,6 +28,7 @@ For subsystem architecture, see `docs/ARCHITECTURE.md`.
   - Never silently save an encrypted or decrypted compose session (`req.Encrypt || composeHasDecrypted`) as an unencrypted IMAP draft on send failure or undo-send flush.
   - Contact S/MIME certificates (`CacheContactCertFor`) may only be auto-cached from trusted, valid signatures matching the `From` address, and must never overwrite an existing cert with a different fingerprint.
   - MCP (`mailcove --mcp`) never decrypts S/MIME/OpenPGP, never sends email, and never permanently deletes.
+- **Sign-in mails:** Mails with a one-time code, sign-in link or password reset (`signin.Secret`) reach AI backends, the assistant and MCP without subject and content, and their searches must not find them. Use `backend.Client.ForAgents()` for anything an agent reads and `triage.HideSignIn` for anything put into a prompt.
 - **Read-only default:** `config.Default()` sets `Mailbox.ReadOnly = true`. Tests that expect mailbox or calendar write side effects must explicitly set `cfg.Mailbox.ReadOnly = false`.
 - **AI CLI sandboxing:** CLI backends (`claude-cli`, `agy`, `opencode-cli`) must run from the dedicated `0700` `<StateDir>/cli-sandbox` directory (never `$HOME`), with sanitized `TMPDIR`, bounded stdout/stderr buffers, prompt-fence escaping, and tool restrictions (`--sandbox` + denied tools for `agy`).
 

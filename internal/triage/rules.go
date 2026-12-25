@@ -54,13 +54,27 @@ type MessageInput struct {
 	Invite      bool `json:"invite,omitempty"`
 }
 
-// HideSignIn returns m as AI and agents may see it: without subject, text and attachments when it
-// holds a one-time code, a sign-in link or a password reset.
+// HideSignInCards returns the stored classifications as AI and agents may see them.
+func HideSignInCards(st State) State {
+	cards := make(map[string]Classification, len(st.Classifications))
+	for id, c := range st.Classifications {
+		if signin.Secret(c.Subject, c.Summary) {
+			c.Subject, c.Summary, c.ActionHint = signin.Hidden, "", ""
+		}
+		cards[id] = c
+	}
+	st.Classifications = cards
+	return st
+}
+
+// HideSignIn returns m as AI and agents may see it: without subject, text, headers and
+// attachments when it holds a one-time code, a sign-in link or a password reset.
 func HideSignIn(m MessageInput) MessageInput {
 	if !signin.Secret(m.Subject, m.Snippet) && !signin.Secret(m.Subject, m.BodyText+"\n"+signin.HTMLText(m.BodyHTML)) {
 		return m
 	}
 	m.Subject, m.Snippet, m.BodyText, m.BodyHTML, m.Attachments = signin.Hidden, "", signin.Hidden, "", nil
+	m.Headers = nil
 	return m
 }
 

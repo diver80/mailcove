@@ -12,6 +12,7 @@ import (
 	anyllm "github.com/mozilla-ai/any-llm-go"
 
 	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/signin"
 	"github.com/diver80/mailcove/internal/triage"
 )
 
@@ -430,7 +431,24 @@ func Analyze(ctx context.Context, cfg config.AIConfig, req AnalyzeRequest) (Anal
 		}
 		return out
 	}
-	req.PrimaryMessage = triage.HideSignIn(req.PrimaryMessage)
+	// Without an ID it is only the subject of a mail the user is writing.
+	if req.PrimaryMessage.ID != "" {
+		req.PrimaryMessage = triage.HideSignIn(req.PrimaryMessage)
+	}
+	if req.PrimaryMessage.Subject == signin.Hidden {
+		switch mode {
+		case "summarize", "extract_events", "extract_contacts", "draft_reply", "translate", "quick_replies":
+			if req.Language == "en" {
+				return AnalyzeResponse{}, errors.New("Emails with sign-in codes, sign-in links or password resets are not sent to AI.")
+			}
+			return AnalyzeResponse{}, errors.New("Mails mit Anmeldecodes, Anmeldelinks oder Passwort-Resets werden nicht an die KI gesendet.")
+		}
+		if req.FilterDiagnostic != nil {
+			d := *req.FilterDiagnostic
+			d.MessageSubject = signin.Hidden
+			req.FilterDiagnostic = &d
+		}
+	}
 	msgs := make([]threadMsg, 0, 1+len(req.ThreadMessages))
 	for _, m := range req.ThreadMessages {
 		m = triage.HideSignIn(m)

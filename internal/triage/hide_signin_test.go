@@ -20,3 +20,15 @@ func TestHideSignIn(t *testing.T) {
 		t.Error("hid an ordinary mail")
 	}
 }
+
+func TestHideSignInCards(t *testing.T) {
+	st := State{Classifications: map[string]Classification{
+		"a": {Subject: "444412 is your verification code", KanbanColumn: "action", NeedsAttention: true, Urgency: "high"},
+	}}
+	if b := ComputeBarSummary(HideSignInCards(st)); b.ActionCount != 1 || strings.Contains(b.TopHeadline, "444412") {
+		t.Errorf("%+v", b)
+	}
+	if st.Classifications["a"].Subject == HideSignInCards(st).Classifications["a"].Subject {
+		t.Error("changed the store's own cards")
+	}
+}

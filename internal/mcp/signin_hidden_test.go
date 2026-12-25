@@ -59,6 +59,13 @@ func TestSignInMailsAreHiddenFromAgents(t *testing.T) {
 			t.Errorf("%s %s: %s", call.tool, call.args, out)
 		}
 	}
+	w := &Server{opts: Options{Backend: bc, LoadConfig: load, AllowDrafts: true}}
+	for _, args := range []string{`{"replyToMessageId":"m1","replyType":"forward","to":["x@example.org"],"body":"b"}`, `{"replyToMessageId":"m1","replyType":"reply","body":"b"}`} {
+		out, _ := json.Marshal(w.execCreateDraft(context.Background(), bc.ForAgents(), json.RawMessage(args)))
+		if strings.Contains(string(out), "444412") || !strings.Contains(string(out), "hidden") {
+			t.Errorf("draft %s: %s", args, out)
+		}
+	}
 	out, _ := json.Marshal(s.callTool(context.Background(), "get_message", json.RawMessage(`{"id":"m3"}`)))
 	if !strings.Contains(string(out), "At noon, room 444412") {
 		t.Errorf("an ordinary mail: %s", out)

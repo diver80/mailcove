@@ -28,8 +28,10 @@ var (
 	// brandPhraseRe is "Your ChatGPT code is".
 	brandPhraseRe = regexp.MustCompile(`(?i)\b(?:your|dein|ihr) [\pL\d]+[ -]code (?:is|ist|lautet)\b`)
 	bookingRe     = regexp.MustCompile(`(?i)reservation|booking|itinerary|your stay|\bflight\b|reservierung|buchung|\bflug\b`)
-	topicRe       = regexp.MustCompile(`(?i)\bsign(?:ing)?[- ]?in\b|\blog(?:ging)?[- ]?in\b|\bverif|authenticat|identit|\b2fa\b|two[- ]factor|anmeld|einlogg|bestätig|zugang|\bfreigabe`)
-	promoRe       = regexp.MustCompile(`(?i)promo|discount|coupon|voucher|gift ?card|referral|checkout|% off|\bsale\b|rabatt|gutschein|warenkorb|geschenk|\d ?%`)
+	topicRe       = regexp.MustCompile(`(?i)\bsign(?:ing)?[- ]?in\b|\blog(?:ging)?[- ]?in\b|\bverif|authenticat|identit|\b2fa\b|two[- ]factor|anmeld|einlogg|bestätig|zugang|\bfreigabe|\bone[- ]?time\b|\beinmal-?(?:code|pass|kenn)`)
+	// meetingRe: the passcode of an invitation opens a meeting, not an account.
+	meetingRe = regexp.MustCompile(`(?i)\b(?:meeting|webinar|besprechungs)[- ]?id\b|\bjoin (?:the |your |our )?(?:zoom )?(?:meeting|webinar)|(?:meeting|besprechung) beitreten`)
+	promoRe   = regexp.MustCompile(`(?i)promo|discount|coupon|voucher|gift ?card|referral|checkout|% off|\bsale\b|rabatt|gutschein|warenkorb|geschenk|\d ?%`)
 	// notSignInCodeRe names codes that are no sign-in codes.
 	notSignInCodeRe = regexp.MustCompile(`(?i)(?:promo|discount|coupon|voucher|gift|referral|rabatt|gutschein|aktions|geschenk|empfehlungs|vorteils|qr|bar|zip|postal|area|dress|source|error|tracking|booking|buchungs|abhol|pickup|exit|status|swift|reservation|country|vor?wahl)[- ]?code`)
 
@@ -39,7 +41,7 @@ var (
 	// codeDateRe is a year or a date without dots.
 	codeDateRe = regexp.MustCompile(`^(?:(?:19|20)\d\d(?:[01]\d[0-3]\d)?|[0-3]\d[01]\d(?:19|20)\d\d)$`)
 	// codeUnitRe after a number says it is an amount, a date or part of something longer.
-	codeUnitRe = regexp.MustCompile(`(?i)^(?:[ \t]?(?:€|\$|£|%|(?:euro?|usd|chf|gbp|min(?:ute[ns]?|s)?|se[ck](?:ond[s]?|unden?|s)?|stunden?|hours?|tagen?|tage|days?|punkte?|points?|km|kg|mb|gb)\b)|[.,/:-]\d|[ -]\d|[@=_/]|\w)`)
+	codeUnitRe = regexp.MustCompile(`(?i)^(?:[ \t]?(?:€|\$|£|%|(?:euro?|usd|chf|gbp|min(?:ute[ns]?|s)?|se[ck](?:ond[s]?|unden?|s)?|stunden?|hours?|tagen?|tage|days?|punkte?|points?|km|kg|mb|gb|lines?|zeilen|files?|dateien)\b)|[.,/:-]\d|[ -]\d|[@=_/]|\w)`)
 	// codeOtherNumberRe right before a number says the number is something else.
 	codeOtherNumberRe = regexp.MustCompile(`(?i)\b(?:order|invoice|ticket|case|reference|customer|tracking|booking|phone|tel|call|fax|ending in|amount|total|expires?|valid until|bestellung|auftrag|rechnung|vorgang|buchung|sendung|telefon|hotline|endet auf|betrag|gültig bis|läuft ab|(?:bestell|auftrags|rechnungs|kunden|vorgangs|buchungs|sendungs|telefon)-?(?:nummer|nr))\.?(?:[ -](?:number|no|nr|id|at|in|on|um|am)\.?)?\s*(?:is|ist|lautet)?\s*:?\s*$`)
 
@@ -66,9 +68,12 @@ var spaces = strings.NewReplacer("\u00a0", " ", "\u202f", " ", "\r", "",
 // It runs for every opened mail, so only the surroundings of possible codes are searched.
 func Code(subject, text string) string {
 	hay := spaces.Replace(head(subject, 1024) + "\n" + head(text, scanBytes))
+	if !mayHoldCode(hay) {
+		return ""
+	}
 	var toks [][]int
 	for _, tok := range codeTokenRe.FindAllStringIndex(hay, 400) {
-		if strings.ContainsAny(hay[tok[0]:tok[1]], "0123456789") && codeStandsAlone(hay, tok) {
+		if strings.ContainsAny(hay[tok[0]:tok[1]], "0123456789") && nearCodeWord(window(hay, tok)) && codeStandsAlone(hay, tok) {
 			if toks = append(toks, tok); len(toks) == maxTokens {
 				break
 			}
@@ -78,13 +83,13 @@ func Code(subject, text string) string {
 		return ""
 	}
 	selling := promoRe.MatchString(hay)
-	topic := !selling && topicRe.MatchString(hay)
+	topic := !selling && topicRe.MatchString(hay) && !meetingRe.MatchString(hay)
 	booking := bookingRe.MatchString(hay)
 	best, bestRank := "", 4
 	for _, tok := range toks {
-		// The phrase stands within 120 bytes before the code or 50 after it.
-		from, to := max(0, tok[0]-160), min(len(hay), tok[1]+90)
-		near, at := hay[from:to], []int{tok[0] - from, tok[1] - from}
+		near := window(hay, tok)
+		from := max(0, tok[0]-160)
+		at := []int{tok[0] - from, tok[1] - from}
 		phrases := codePhraseRe.FindAllStringIndex(near, -1)
 		if booking {
 			phrases = slices.DeleteFunc(phrases, func(p []int) bool {
@@ -111,6 +116,50 @@ func Code(subject, text string) string {
 		}
 	}
 	return best
+}
+
+// window is the text around a possible code: its phrase stands within 120 bytes before the code or
+// 50 after it.
+func window(hay string, tok []int) string {
+	return hay[max(0, tok[0]-160):min(len(hay), tok[1]+90)]
+}
+
+var (
+	codeWords  = []string{"code", "otp", "passw", "kennw"}
+	shortWords = []string{"pin", "pins", "tan"} // these end a word: not "shopping", not "instance"
+	resetWords = []string{"passw", "kennw", "account", "konto", "zugang"}
+	verbWords  = []string{"enter", "use", "type", "gib", "geben", "nutz", "verwend"}
+	topicWords = []string{"sign", "log", "verif", "authenticat", "identit", "2fa", "factor", "anmeld", "bestätig", "zugang", "freigabe", "one", "einmal"}
+)
+
+func containsAny(s string, words []string) bool {
+	return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(s, w) })
+}
+
+func hasCodeWord(lower string) bool {
+	return containsAny(lower, codeWords) || slices.ContainsFunc(shortWords, func(w string) bool {
+		for rest := lower; ; {
+			i := strings.Index(rest, w)
+			if i < 0 {
+				return false
+			}
+			if rest = rest[i+len(w):]; rest == "" || rest[0] < 'a' || rest[0] > 'z' && rest[0] < 0x80 {
+				return true
+			}
+		}
+	})
+}
+
+func nearCodeWord(near string) bool {
+	near = strings.ToLower(near)
+	return hasCodeWord(near) || containsAny(near, verbWords)
+}
+
+// mayHoldCode is a cheap test that spares nearly all mail the expressions: every way to state a
+// code uses one of these words.
+func mayHoldCode(hay string) bool {
+	lower := strings.ToLower(hay)
+	return hasCodeWord(lower) || containsAny(lower, verbWords) && containsAny(lower, topicWords)
 }
 
 func head(s string, n int) string {
@@ -143,7 +192,7 @@ func codeRank(text string, phrases [][]int, tok []int, topic bool) int {
 	raw := text[tok[0]:tok[1]]
 	lineStart := strings.LastIndexByte(text[:tok[0]], '\n') + 1
 	line, _, _ := strings.Cut(text[lineStart:], "\n")
-	alone := strings.Trim(line, " \t*") == raw && !codeDateRe.MatchString(cleanCode(raw))
+	alone := strings.Trim(line, " \t*>") == raw && !codeDateRe.MatchString(cleanCode(raw))
 	best := 4
 	for _, p := range phrases {
 		switch {
@@ -173,16 +222,49 @@ func HasLink(subject, text string) bool {
 	return SubjectRe.MatchString(subject) && LinkTextRe.MatchString(subject+"\n"+head(text, scanBytes))
 }
 
-var resetRe = regexp.MustCompile(`(?i)(?:reset|set|change|choose)[^.\n]{0,20}password|password[- ]reset|passwor[td][^.\n]{0,30}(?:zurücksetz|ändern|festleg|vergeben)|(?:neues|neue) passwort`)
+var (
+	replyRe = regexp.MustCompile(`(?i)^\s*(?:re|aw|antw)\s*:`)
+	eventRe = regexp.MustCompile(`(?i)termin|webinar|seminar|\bkurs|workshop|bestell|auftrag|buchung|appointment|meeting|\bevent|\border\b|booking`)
+	// resetRe asks to set a password or to get back into an account.
+	resetRe = regexp.MustCompile(`(?i)\b(?:reset|set|choose|create|change|recover|forgot(?:ten)?)(?: up)? (?:your|my|a new|the)(?: [\pL\d]+)? password|\bpassword[- ](?:reset|recovery|assistance|help)` +
+		`|\b(?:activate|recover|unlock|restore) (?:your|my|the)(?: [\pL\d]+)? account|\baccount (?:recovery|activation)` +
+		`|(?:passwort|kennwort)[- ]?(?:reset|zurücks|vergessen|wiederherst|rücksetz)` +
+		`|(?:dein|ihr|das|neues|eigenes) (?:neues )?(?:passwort|kennwort)[^.\n!?]{0,25}(?:zurück|\bfest|vergeben|wählen|erstellen|änder|\bneu\b)` +
+		`|(?:dein|ihr)(?:en)? (?:konto|account|zugang)[^.\n!?]{0,20}(?:aktivier|wiederherst|entsperr)|(?:konto|account|zugang)-?(?:aktivierung|wiederherstellung)|aktivier\w* (?:sie )?(?:dein|ihr)(?:en)? (?:konto|account|zugang)`)
+	// enterRe is a link that signs its reader in.
+	enterRe = regexp.MustCompile(`(?i)magic link|\b(?:sign|log)[- ]?in link|link (?:below )?to (?:sign|log) in|\b(?:anmelde|login)-?link|\b(?:sign|log) in (?:by|using|with) (?:clicking|(?:the|this) (?:link|button))` +
+		`|(?:link|button|schaltfläche)[^.\n]{0,60}(?:\banmelden|\banzumelden|einloggen|einzuloggen|\bsign in|\blog in)|\b(?:confirm|verify) (?:your |the |this )?(?:sign[- ]?in|log[- ]?in|e-?mail|account|identity)` +
+		`|(?:e-?mail(?:-adresse)?|konto|account|identität)[^.\n]{0,40}bestätig|bestätig[^.\n]{0,20}(?:e-?mail|konto|account|identität)`)
+	enterSubjectRe = regexp.MustCompile(`(?i)\bsign(?:ing)?[- ]?in\b|\blog(?:ging)?[- ]?in\b|magic link|verif|anmeld|einlogg|identit|(?:confirm|bestätig).*(?:e-?mail|account|konto|adresse)|(?:e-?mail|account|konto|adresse).*(?:confirm|bestätig)`)
+	// signInToRe is a subject whose mail is there to sign in.
+	signInToRe = regexp.MustCompile(`(?i)^\s*(?:(?:sign|log)[- ]?in to|(?:(?:jetzt )?anmelden|einloggen) (?:bei|in)|finish (?:signing|logging) in)\b`)
+	linkRe     = regexp.MustCompile(`(?i)https?://|\blinks?\b|\bbutton\b|\bclick|\bklick|\btap\b|schaltfläche`)
+)
+
+// resetScanBytes: a reset mail says so at its top; the footer of any shop may, too.
+const resetScanBytes = 1500
 
 // Hidden replaces the subject and text of a mail that AI and agents must not see.
 const Hidden = "[Sign-in mail: hidden from AI and agents]"
 
 // Secret reports whether a mail can let its reader into an account: it holds a one-time code, a
 // sign-in link or a password reset link. AI backends, the assistant and MCP agents get Hidden
-// instead. Erring towards true only costs them a mail about signing in.
+// instead.
 func Secret(subject, text string) bool {
-	return HasLink(subject, text) || resetRe.MatchString(subject) || Code(subject, text) != ""
+	subject, text = spaces.Replace(head(subject, 1024)), spaces.Replace(head(text, scanBytes))
+	reply := replyRe.MatchString(subject)
+	if !reply && resetRe.MatchString(subject) {
+		return true
+	}
+	if top := head(text, resetScanBytes); containsAny(strings.ToLower(top), resetWords) && resetRe.MatchString(top) && linkRe.MatchString(top) {
+		return true
+	}
+	if !reply && !eventRe.MatchString(subject) {
+		if signInToRe.MatchString(subject) && linkRe.MatchString(text) || enterSubjectRe.MatchString(subject) && enterRe.MatchString(subject+"\n"+text) {
+			return true
+		}
+	}
+	return Code(subject, text) != ""
 }
 
 // HTMLText is the visible text of an HTML-only mail, a line per block.

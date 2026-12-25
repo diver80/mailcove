@@ -108,21 +108,58 @@ func TestCodeIsQuickOnHostileText(t *testing.T) {
 }
 
 func TestSecret(t *testing.T) {
-	for _, tc := range []struct {
-		subject, text string
-		want          bool
-	}{
-		{"444412 is your verification code", "", true},
-		{"Verify your identity", "Enter this code:\n\nX7K2QP\n", true},
-		{"Sign in to Example", "Use the magic link below.", true},
-		{"Reset your password", "Click here.", true},
-		{"Passwort zurücksetzen", "Hier klicken.", true},
-		{"Lunch on Friday?", "See you at 12:30, room 4471.", false},
-		{"Invoice 445566", "Total: 1299 EUR", false},
-		{"OPS-4103: login page is slow", "The login code path needs work.", false},
+	const link = " https://example.com/x"
+	for _, tc := range []struct{ subject, text string }{
+		{"444412 is your verification code", ""},
+		{"Verify your identity", "Enter this code:\n\nX7K2QP\n"},
+		{"Your one-time passcode", "Your passcode is 482913"},
+		{"Fwd: Your sign-in code", "> Your verification code is\n> 482913\n"},
+		{"Bitte bestätigen", "Gib den folgenden 6-stelligen Code ein, um dich anzumelden\n\n482913"},
+		{"Sign in to Example", "Use the magic link below."},
+		{"Sign in to Example", "Click the button below.\nSign in"},
+		{"Verify your email address", "Click the button to verify your email" + link},
+		{"Bitte bestätige deine E-Mail-Adresse", "Klicke auf den Link, um deine E-Mail-Adresse zu bestätigen."},
+		{"Reset your password", "Click here."},
+		{"Passwort zurücksetzen", ""},
+		{"Setze dein Passwort zurück", ""},
+		{"Setzen Sie Ihr Passwort zurück", ""},
+		{"Kennwort zurücksetzen", ""},
+		{"Passwort-Reset", ""},
+		{"Passwort vergessen?", ""},
+		{"Forgot your password?", ""},
+		{"Password assistance", ""},
+		{"Recover your account", ""},
+		{"Account recovery", ""},
+		{"Your account", "Reset your password using this link" + link},
+		{"Hallo Alex", "Du hast angefordert, dein Passwort zurückzusetzen. Klicke auf den Link"},
+		{"Willkommen bei Example", "Lege hier dein Passwort fest:" + link},
+		{"Activate your account", "Click the link to set your password"},
+		{"Aktiviere dein Konto", "Hier klicken"},
 	} {
-		if got := Secret(tc.subject, tc.text); got != tc.want {
-			t.Errorf("%q: %v, want %v", tc.subject, got, tc.want)
+		if !Secret(tc.subject, tc.text) {
+			t.Errorf("not hidden: %q / %q", tc.subject, tc.text)
+		}
+	}
+	for _, tc := range []struct{ subject, text string }{
+		{"Lunch on Friday?", "See you at 12:30, room 4471."},
+		{"Invoice 445566", "Total: 1299 EUR"},
+		{"OPS-4103: login page is slow", "The login code path needs work."},
+		{"Terminbestätigung Zahnarzt", "Bitte klicken Sie auf den Link, um den Termin zu bestätigen." + link},
+		{"Anmeldung zum Webinar", "Ihre Anmeldung zum Webinar wurde bestätigt. Über den Link nehmen Sie teil." + link},
+		{"Anmeldebestätigung Yogakurs", "Ihre Anmeldung ist bestätigt."},
+		{"Anmeldung Kita-Sommerfest", "Klicken Sie auf den Link, um die Teilnahme zu bestätigen." + link},
+		{"Buchungsbestätigung Hotel", "Ihre Buchung 482913 ist bestätigt." + link},
+		{"Auftragsbestätigung 4711", "Vielen Dank für Ihren Auftrag."},
+		{"Please confirm your appointment", "Click the link to confirm your appointment" + link},
+		{"Re: Login problem in Produktion", "Wir schauen uns das an."},
+		{"Re: Change of password policy", "Agreed."},
+		{"Neues Passwort für WLAN im Büro", "Es hängt am Empfang."},
+		{"Code review for PR 4711", "login code: 4711 lines changed"},
+		{"Weekly sync", "Join Zoom Meeting" + link + "\nMeeting ID: 812 3456 7890\nPasscode: 482913\nLog in to change your settings."},
+		{"Winter sale", strings.Repeat("Warm coats and boots. ", 90) + "Forgot your password? Reset your password here" + link},
+	} {
+		if Secret(tc.subject, tc.text) {
+			t.Errorf("hidden: %q / %q", tc.subject, tc.text)
 		}
 	}
 }

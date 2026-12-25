@@ -251,6 +251,7 @@ func (s *Server) recordMCPActivity(ctx context.Context, bc *backend.Client, req 
 	}
 	ac, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
+	req.Subject = bc.RealSubject(ac, req.LocalID, req.Subject)
 	_ = bc.LogActivity(ac, req)
 }
 
@@ -905,6 +906,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			}
 			st = filtered
 		}
+		st = triage.HideSignInCards(st)
 		counts := map[string]int{}
 		for _, cl := range st.Classifications {
 			counts[string(cl.Bucket)]++
@@ -1021,7 +1023,7 @@ func (s *Server) execCreateDraft(ctx context.Context, bc *backend.Client, rawArg
 		if !s.accountAllowed(orig.AccountID) {
 			return errText(fmt.Sprintf("permission_denied: account %q is not allowed for MCP access", orig.AccountID))
 		}
-		encrypted := orig.Security.Encrypted
+		encrypted, hidden := orig.Security.Encrypted, orig.Subject == signin.Hidden
 		if accountID == "" {
 			accountID = orig.AccountID
 		}
@@ -1031,6 +1033,9 @@ func (s *Server) execCreateDraft(ctx context.Context, bc *backend.Client, rawArg
 		if replyType == "forward" {
 			if encrypted {
 				return errText("an encrypted email cannot be forwarded over MCP (it is never decrypted here)")
+			}
+			if hidden {
+				return errText("hidden: sign-in and password reset emails cannot be forwarded over MCP")
 			}
 			if len(to) == 0 {
 				return errText("to is required for a forward")
@@ -1072,11 +1077,16 @@ func (s *Server) execCreateDraft(ctx context.Context, bc *backend.Client, rawArg
 			if len(to) == 0 {
 				return errText("the original email has no sender to reply to; pass to")
 			}
+			if subject == "" && hidden {
+				return errText("subject is required: the original is a sign-in or password reset email, hidden from agents")
+			}
 			if subject == "" {
 				subject = prefixedSubject(orig.Subject, "Re: ", "re:", "aw:")
 			}
 			if encrypted {
 				note += " The original is encrypted and was not quoted."
+			} else if hidden {
+				note += " The original is a sign-in or password reset email and was not quoted."
 			} else {
 				body += replyQuote(orig)
 			}

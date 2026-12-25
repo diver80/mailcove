@@ -63,6 +63,19 @@ func (c *Client) ForAgents() *Client {
 	return &Client{opts: c.opts, forAgents: true}
 }
 
+// RealSubject returns the subject of a mail this client hides, for the user's own eyes: the
+// cards they confirm and the activity log. It must never go back to the agent.
+func (c *Client) RealSubject(ctx context.Context, id, shown string) string {
+	if !c.forAgents || shown != signin.Hidden || id == "" {
+		return shown
+	}
+	d, err := (&Client{opts: c.opts}).Message(ctx, id, "")
+	if err != nil {
+		return shown
+	}
+	return d.Subject
+}
+
 func hideSignIn(h *MessageHeader, text string) bool {
 	if !signin.Secret(h.Subject, h.Snippet) && !signin.Secret(h.Subject, text) {
 		return false
@@ -235,6 +248,9 @@ func (c *Client) Messages(ctx context.Context, f MessagesFilter) (MessagesPage, 
 	}
 	if f.Limit > 0 {
 		params["limit"] = f.Limit
+	}
+	if c.forAgents {
+		params["forAgents"] = true // the engine knows the bodies
 	}
 	var res MessagesPage
 	err := c.call(ctx, 45*time.Second, "messages.list", params, &res)

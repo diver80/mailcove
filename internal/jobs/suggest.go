@@ -11,6 +11,7 @@ import (
 	"github.com/diver80/mailcove/internal/ai"
 	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/safe"
+	"github.com/diver80/mailcove/internal/signin"
 	"github.com/diver80/mailcove/internal/triage"
 )
 
@@ -172,6 +173,11 @@ func (r *Runner) RunJob(ctx context.Context, job config.TriageJob, runID, reason
 			results = append(results, cls)
 			continue
 		}
+		if triage.HideSignIn(m).Subject == signin.Hidden {
+			// The model sees no such mail, so it must not propose to file or trash it.
+			results = append(results, cls)
+			continue
+		}
 		pending = append(pending, suggestItem{idx: len(results), m: m})
 		results = append(results, cls)
 	}
@@ -260,13 +266,12 @@ func (r *Runner) suggestWithModel(ctx context.Context, cfg config.Config, job co
 		for i, it := range batch {
 			ref := fmt.Sprintf("m%d", i+1)
 			refs[ref] = it
-			shown := triage.HideSignIn(it.m)
-			in := ai.SuggestInput{Ref: ref, From: it.m.From, Subject: shown.Subject, Date: it.m.Date, Unread: it.m.Unread,
+			in := ai.SuggestInput{Ref: ref, From: it.m.From, Subject: it.m.Subject, Date: it.m.Date, Unread: it.m.Unread,
 				List: hasHeader(it.m.Headers, "list-unsubscribe") || hasHeader(it.m.Headers, "list-id"), Encrypted: it.m.Encrypted}
 			if !it.m.Encrypted {
 				// Encrypted mails go by sender and subject only (their body is never collected).
-				in.Snippet = triage.PrepareSnippet(shown.BodyText, 400)
-				in.Attachments = shown.Attachments
+				in.Snippet = triage.PrepareSnippet(it.m.BodyText, 400)
+				in.Attachments = it.m.Attachments
 			}
 			inputs[i] = in
 		}
