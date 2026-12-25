@@ -672,7 +672,7 @@ func (a *App) syncPreviewForMessage(msg *backend.MessageDetail) {
 		if matchedURL, ruleName, ok := MatchPreviewLink(msg, p.links, lpCfg); ok && a.openMailMisleads(matchedURL) == "" {
 			p.open = true
 			p.autoOpened = true
-			a.LoadPreviewURL(matchedURL, ruleName)
+			a.LoadPreviewURL(a.mailLinkTarget(msg, matchedURL), ruleName)
 			return
 		}
 	}
@@ -690,7 +690,7 @@ func (a *App) syncPreviewForMessage(msg *backend.MessageDetail) {
 	// previous mail's URL so it never leaks across emails; the user can click a link in the bar.
 	if p.open {
 		if matchedURL, ruleName, ok := MatchPreviewLink(msg, p.links, lpCfg); ok && authed && a.openMailMisleads(matchedURL) == "" {
-			a.LoadPreviewURL(matchedURL, ruleName)
+			a.LoadPreviewURL(a.mailLinkTarget(msg, matchedURL), ruleName)
 		} else {
 			p.activeURL = ""
 			p.urlInput = ""
