@@ -3,6 +3,7 @@ package nativeui
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -29,6 +30,7 @@ type pendingComposeSend struct {
 	HeldAt   time.Time // the countdown stands still since then (zero: it runs)
 	Busy     bool      // being taken back, or sent before its time
 	undo     bool      // take it back as soon as the engine has it
+	sendNow  bool      // send it as soon as the engine has it
 	security *backend.ComposeSecurity
 	stop     chan struct{}
 	stopOnce sync.Once
@@ -109,12 +111,17 @@ func (a *App) startUndoSendTicker(ps *pendingComposeSend) {
 // pendingSendQueued takes the engine's answer that ps waits in the outbox (UI thread).
 func (a *App) pendingSendQueued(ps *pendingComposeSend, res backend.ComposeResult) {
 	ps.OutboxID, ps.Deadline, ps.security = res.OutboxID, time.Unix(res.ScheduledAt, 0), res.Security
-	if a.sendsHeld {
-		a.setSendsHeld(true) // it came after the others were stopped
-	}
-	if ps.undo {
+	// The outbox view may have loaded it before this answer came.
+	a.outboxItems = slices.DeleteFunc(slices.Clone(a.outboxItems), func(it backend.OutboxEntry) bool { return it.ID == ps.OutboxID })
+	switch {
+	case ps.undo:
 		ps.undo = false
 		a.cancelPendingSend(ps.Nonce)
+	case ps.sendNow:
+		ps.sendNow = false
+		a.commitPendingSend(context.Background(), ps.Nonce)
+	case a.sendsHeld:
+		a.setSendsHeld(true) // it came after the others were stopped
 	}
 }
 
@@ -166,6 +173,7 @@ func (a *App) cancelPendingSend(nonces ...string) {
 		a.emitUpdate(func() {
 			ps.Busy = false
 			if err != nil {
+				a.finishQuitAfterSends(false)
 				a.toast(a.tr("Senden nicht abgebrochen: ", "Send not cancelled: ")+a.errText(err), "error")
 				return
 			}
@@ -174,6 +182,7 @@ func (a *App) cancelPendingSend(nonces ...string) {
 				return
 			}
 			a.popPendingSend(ps.Nonce)
+			a.finishQuitAfterSends(false)
 			// A compose with unsaved edits is never wiped: it asks first, and the undone mail waits.
 			a.guardComposeOpenSticky(func() { a.restoreComposeFromBackup(ps.Restore) })
 			a.toast(a.tr("Senden abgebrochen — E-Mail wieder im Editor", "Send cancelled — email restored in compose"), "info")
@@ -196,12 +205,17 @@ func (a *App) undoNewestPendingSend() bool {
 // commitPendingSend sends a mail before its countdown ends. How it went arrives as outbox.result.
 func (a *App) commitPendingSend(ctx context.Context, nonce string) {
 	ps := a.findPendingSend(nonce)
-	if ps == nil || ps.Busy || ps.OutboxID == "" {
+	if ps == nil || ps.Busy || ps.undo {
 		return
 	}
 	bc, err := a.client()
 	if err != nil || a.readOnly {
+		a.finishQuitAfterSends(false)
 		a.toast(a.tr("Senden nicht erlaubt (Read-Only oder Offline)", "Sending not allowed (read-only or offline)"), "error")
+		return
+	}
+	if ps.OutboxID == "" {
+		ps.sendNow = true
 		return
 	}
 	ps.Busy = true
@@ -210,7 +224,9 @@ func (a *App) commitPendingSend(ctx context.Context, nonce string) {
 		defer safe.Recover("ui.sendNow")
 		c, cancel := context.WithTimeout(ctx, backend.ComposeSendTimeout)
 		defer cancel()
-		_ = bc.OutboxSendNow(c, ps.OutboxID)
+		a.sendsHoldMu.Lock() // a "stop" still on its way must not stop it again
+		a.sendsHoldMu.Unlock()
+		_ = bc.OutboxEndCountdown(c, ps.OutboxID)
 		a.emitUpdate(func() {
 			ps.Busy = false
 			a.LoadOutbox(context.Background())
@@ -287,8 +303,10 @@ func (a *App) handleOutboxResult(ctx context.Context, payload json.RawMessage) {
 func (a *App) setOutboxItems(items []backend.OutboxEntry) {
 	now := clockNow()
 	byID := map[string]backend.OutboxEntry{}
+	sending := false
 	for _, it := range items {
 		byID[it.ID] = it
+		sending = sending || it.Status == mailengine.OutboxStatusSending
 	}
 	shown := map[string]bool{}
 	for _, ps := range append([]*pendingComposeSend(nil), a.pendingSends...) {
@@ -302,15 +320,17 @@ func (a *App) setOutboxItems(items []backend.OutboxEntry) {
 				ps.HeldAt = time.Unix(it.HeldAt, 0)
 			}
 		}
-		if ps.Busy || !ps.HeldAt.IsZero() || now.Before(ps.Deadline.Add(undoSendGrace)) || it.Status == mailengine.OutboxStatusSending {
+		// While one is being sent, the others wait for their turn.
+		waits := there && sending && (it.Status == mailengine.OutboxStatusSending || (it.Status == mailengine.OutboxStatusQueued && it.Attempts == 0))
+		if ps.Busy || waits || !ps.HeldAt.IsZero() || now.Before(ps.Deadline.Add(undoSendGrace)) {
 			shown[ps.OutboxID] = true
 			continue
 		}
 		a.popPendingSend(ps.Nonce)
 		if there {
 			a.toast(a.tr("Noch nicht gesendet – die E-Mail wartet im Postausgang", "Not sent yet – the email waits in the Outbox"), "warning")
-			a.finishQuitAfterSends(false)
 		}
+		a.finishQuitAfterSends(!there) // gone: it was sent, and the word about it got lost
 	}
 	a.outboxItems = items
 	if len(shown) > 0 {
@@ -321,6 +341,17 @@ func (a *App) setOutboxItems(items []backend.OutboxEntry) {
 			}
 		}
 	}
+}
+
+// AskBeforeQuit asks about an encrypted draft that would be lost, then about mails still in their
+// countdown, and reports whether it asked (UI thread).
+func (a *App) AskBeforeQuit() bool {
+	if !a.composeQuitConfirmed && a.HasDirtyEncryptedCompose() {
+		a.composeQuitAsk = true
+		a.HoldPendingSends()
+		return true
+	}
+	return !isMobileOS() && a.AskQuitWithPendingSends()
 }
 
 // AskQuitWithPendingSends asks before quitting while a countdown runs, and reports whether it
@@ -357,10 +388,35 @@ func (a *App) setSendsHeld(hold bool) {
 			return
 		}
 		a.sendsHoldDone = seq
-		c, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_ = bc.OutboxHold(c, hold)
+		for try := 1; ; try++ {
+			c, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			err := bc.OutboxHold(c, hold)
+			cancel()
+			if err == nil {
+				return
+			}
+			if try == 3 {
+				if !hold {
+					a.emitUpdate(func() {
+						a.toast(a.tr("E-Mails warten noch im Postausgang – sie gehen beim nächsten Start raus: ", "Emails still wait in the Outbox – they go out at the next start: ")+a.errText(err), "warning")
+					})
+				}
+				return
+			}
+			time.Sleep(time.Duration(try) * 500 * time.Millisecond)
+		}
 	})
+}
+
+// StayOpen is "Don't quit", however the question was closed: the app forgets the answers given on
+// the way to it, and the countdowns go on (UI thread).
+func (a *App) StayOpen() {
+	a.composeQuitAsk, a.composeQuitConfirmed = false, false
+	a.sendQuitAsk, a.sendQuitWait, a.sendQuitConfirmed = false, false, false
+	if a.sendsHeld {
+		a.setSendsHeld(false)
+	}
+	a.notifyUI()
 }
 
 // WaitPendingHandover waits until the engine has every mail that was sent: one still being built
@@ -379,11 +435,11 @@ func (a *App) finishQuitAfterSends(sent bool) {
 	if !a.sendQuitAsk && !a.sendQuitWait {
 		return
 	}
-	if !sent { // stay, so that the user sees it
-		a.sendQuitWait = false
+	switch {
+	case !sent && (a.sendQuitWait || len(a.pendingSends) == 0):
+		a.StayOpen() // so that the user sees what happened
 		return
-	}
-	if len(a.pendingSends) > 0 {
+	case !sent || len(a.pendingSends) > 0:
 		return
 	}
 	a.sendQuitAsk, a.sendQuitWait = false, false
@@ -394,9 +450,6 @@ func (a *App) finishQuitAfterSends(sent bool) {
 
 // renderQuitPendingSendsModal is the question before quitting while mails wait for their countdown.
 func (a *App) renderQuitPendingSendsModal() {
-	if a.sendsHeld && !a.sendQuitAsk && !a.sendQuitWait && !a.sendQuitConfirmed && !a.composeQuitAsk && !a.composeQuitConfirmed {
-		a.setSendsHeld(false) // the app stays: the countdowns go on
-	}
 	a.modal(&a.sendQuitAsk, func() {
 		n := len(a.pendingSends)
 		ui.Column().Style(
@@ -407,18 +460,13 @@ func (a *App) renderQuitPendingSendsModal() {
 			if n > 1 {
 				title = a.trf("%d E-Mails noch nicht gesendet", "%d emails not sent yet", n)
 			}
-			a.modalHeader("quit-send-x", iconSend, title, "", nil, func() {
-				a.sendQuitAsk = false
-			})
+			a.modalHeader("quit-send-x", iconSend, title, "", nil, a.StayOpen)
 			ui.Text(a.tr(
 				"Die Frist zum Rückgängigmachen läuft noch und ist angehalten. Später beendet MailCove sofort und sendet beim nächsten Start.",
 				"The time to undo is not over yet and has been stopped. Later quits at once and sends when MailCove starts next.",
 			)).Style(style.FontSize(12.5), style.TextColor(style.Palette.Text))
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Justify(style.End), style.Wrap(true)).Children(func() {
-				ui.Button(a.tr("Nicht beenden", "Don't quit")).Key("quit-send-stay").OnClick(func() {
-					a.sendQuitAsk = false
-					a.notifyUI()
-				})
+				ui.Button(a.tr("Nicht beenden", "Don't quit")).Key("quit-send-stay").OnClick(a.StayOpen)
 				ui.Button(a.tr("Später senden & beenden", "Send later & quit")).Key("quit-send-later").OnClick(func() {
 					a.sendQuitAsk, a.sendQuitConfirmed = false, true
 					a.notifyUI()
@@ -435,7 +483,7 @@ func (a *App) renderQuitPendingSendsModal() {
 				})
 			})
 		})
-	})
+	}, a.StayOpen)
 }
 
 // renderUndoSendBar shows a bar with the countdown for each mail that can still be taken back.
@@ -461,11 +509,11 @@ func (a *App) renderUndoSendBar() {
 					ui.Text(msg).Style(style.FontSize(12), style.FontWeight(style.Bold), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 				})
 			})
-			ui.Button(a.tr("Jetzt senden", "Send now")).Key("undo-send-now-" + ps.Nonce).Style(style.Padding(3, 9)).Disabled(ps.Busy || ps.OutboxID == "").OnClick(func() {
+			ui.Button(a.tr("Jetzt senden", "Send now")).Key("undo-send-now-" + ps.Nonce).Style(style.Padding(3, 9)).Disabled(ps.Busy || ps.undo || ps.sendNow).OnClick(func() {
 				a.commitPendingSend(context.Background(), ps.Nonce)
 				a.notifyUI()
 			})
-			ui.PrimaryButton(a.tr("Senden abbrechen", "Undo send")).Key("undo-send-cancel-" + ps.Nonce).Disabled(ps.Busy || ps.undo).OnClick(func() {
+			ui.PrimaryButton(a.tr("Senden abbrechen", "Undo send")).Key("undo-send-cancel-" + ps.Nonce).Disabled(ps.Busy || ps.undo || ps.sendNow).OnClick(func() {
 				a.cancelPendingSend(ps.Nonce)
 				a.notifyUI()
 			})

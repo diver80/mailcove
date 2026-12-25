@@ -271,8 +271,16 @@ func (e *Engine) runOutboxLoop(ctx context.Context) {
 			if !e.IsWorkersPaused() {
 				_ = safe.Run("engine.outbox.undo", func() { _, _ = e.FlushOutbox(ctx) })
 			}
-			if at := e.store.nextUndoAt(ctx, time.Now().Unix()); at > 0 {
-				undo.Reset(max(0, time.Until(time.Unix(at, 0))))
+			if at := e.store.nextUndoAt(ctx); at > 0 {
+				wait := time.Until(time.Unix(at, 0))
+				if wait <= 0 {
+					// Its countdown ended during the flush. Paused or read-only, it waits for the ticker.
+					if e.IsWorkersPaused() || e.loadConfig().Mailbox.ReadOnly {
+						continue
+					}
+					wait = 200 * time.Millisecond
+				}
+				undo.Reset(wait)
 			}
 		case <-ticker.C:
 			if e.IsWorkersPaused() {

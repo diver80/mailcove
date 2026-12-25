@@ -106,7 +106,7 @@ func TestUndoSendTakesTheMailBackAndSendsItAgain(t *testing.T) {
 	if second.OutboxID == first.OutboxID {
 		t.Fatal("the key of a mail taken back must be free again")
 	}
-	if err := eng.SendOutboxNow(ctx, second.OutboxID); err != nil {
+	if err := eng.SendOutboxNow(ctx, second.OutboxID, true); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(*smtpBody, "Text Zurueck") {
@@ -190,11 +190,75 @@ func TestSendNowLeavesAnEntryBeingSentAlone(t *testing.T) {
 	if _, err := eng.store.db.Exec(`UPDATE outbox SET status = 'sending'`); err != nil {
 		t.Fatal(err)
 	}
-	_ = eng.store.RescheduleOutbox(ctx, res.OutboxID, time.Now().Unix())
+	_ = eng.store.RescheduleOutbox(ctx, res.OutboxID, time.Now().Unix(), OutboxStatusSending)
 	if it, _ := eng.store.GetOutbox(ctx, res.OutboxID); it.Status != OutboxStatusSending {
 		t.Fatalf("status %q", it.Status)
 	}
 	if ok, _ := eng.ReclaimOutbox(ctx, res.OutboxID); ok {
 		t.Fatal("taken back while being sent")
 	}
+}
+
+// "Send now" that waits while another flush sends the same mail must not send it again when nobody
+// knows whether it arrived. Asked for with the user knowing that, it does.
+func TestSendNowNeverRepeatsAMailThatMayHaveArrived(t *testing.T) {
+	ctx := context.Background()
+	smtp := startFakeSMTP(t)
+	eng := newInviteTestEngine(t, smtp.addr)
+	res := undoMail(t, eng, "acc-1", "Einmal", 20)
+	set := func(query string) {
+		t.Helper()
+		if _, err := eng.store.db.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, firstTry := range []bool{true, false} {
+		set(`UPDATE outbox SET status = 'queued', attempts = 0, scheduled_at = 9999999999`)
+		eng.outboxMu.Lock() // the other flush is at work
+		done := make(chan struct{})
+		go func() { defer close(done); _ = eng.SendOutboxNow(ctx, res.OutboxID, firstTry) }()
+		for end := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			if it, _ := eng.store.GetOutbox(ctx, res.OutboxID); it.ScheduledAt < 9999999999 {
+				break
+			} else if time.Now().After(end) {
+				t.Fatal("not rescheduled")
+			}
+		}
+		set(`UPDATE outbox SET status = 'outcome_unknown', attempts = 1`)
+		eng.outboxMu.Unlock()
+		<-done
+		if n := len(smtp.mails()); n != 0 {
+			t.Fatalf("firstTry %v: sent %d times", firstTry, n)
+		}
+	}
+	if err := eng.SendOutboxNow(ctx, res.OutboxID, true); err == nil || len(smtp.mails()) != 0 {
+		t.Fatalf("the countdown's button must not repeat it: %v", err)
+	}
+	if err := eng.SendOutboxNow(ctx, res.OutboxID, false); err != nil || len(smtp.mails()) != 1 {
+		t.Fatalf("asked for from the outbox view: %v, %d mails", err, len(smtp.mails()))
+	}
+}
+
+// The countdown of a second mail ends while a slow server still takes the first one.
+func TestSecondCountdownEndsDuringASlowSend(t *testing.T) {
+	smtp := startFakeSMTP(t)
+	arrived, goOn := make(chan struct{}, 2), make(chan struct{})
+	smtp.onMail = func() bool { arrived <- struct{}{}; <-goOn; return true }
+	eng := newInviteTestEngine(t, smtp.addr)
+	ctx, cancel := context.WithCancel(context.Background())
+	id := "acc-1"
+	undoMail(t, eng, id, "Erste", 1)
+	undoMail(t, eng, id, "Zweite", 2)
+	done := make(chan struct{})
+	go func() { defer close(done); eng.runOutboxLoop(ctx) }()
+	defer func() { cancel(); <-done }()
+	<-arrived
+	time.Sleep(2500 * time.Millisecond)
+	close(goOn)
+	select {
+	case <-arrived:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second mail waits for the next tick")
+	}
+	outboxWait(t, eng, 0)
 }

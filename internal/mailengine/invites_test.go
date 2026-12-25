@@ -79,6 +79,8 @@ type fakeSMTP struct {
 	addr string
 	mu   sync.Mutex
 	got  []fakeMail
+	// onMail (nil: accept) runs when a mail has arrived; false drops the connection without an answer.
+	onMail func() bool
 }
 
 type fakeMail struct {
@@ -149,6 +151,9 @@ func (f *fakeSMTP) serve(conn net.Conn) {
 			f.mu.Lock()
 			f.got = append(f.got, cur)
 			f.mu.Unlock()
+			if f.onMail != nil && !f.onMail() {
+				return
+			}
 			say("250 queued")
 		case cmd == "QUIT":
 			say("221 bye")

@@ -159,18 +159,8 @@ func Run(ctx context.Context, opts Options) error {
 		mygo.App.SetMenu(s.appMenu())
 	}
 	mygo.App.OnBeforeQuit(func(ev *mygo.QuitEvent) {
-		if ev != nil && !ev.SessionEnding && !app.composeQuitConfirmed && app.HasDirtyEncryptedCompose() {
+		if ev != nil && !ev.SessionEnding && s.askBeforeQuit() {
 			ev.PreventDefault()
-			app.composeQuitAsk = true
-			app.HoldPendingSends()
-			s.showMain()
-			app.notifyUI()
-			return
-		}
-		if ev != nil && !ev.SessionEnding && !isMobile && app.AskQuitWithPendingSends() {
-			ev.PreventDefault()
-			s.showMain()
-			app.notifyUI()
 			return
 		}
 		s.quitting = true
@@ -224,6 +214,18 @@ func Run(ctx context.Context, opts Options) error {
 	return mygo.App.Run()
 }
 
+// askBeforeQuit asks what quitting now would lose or delay, and reports whether it does (main
+// thread). Never without a window to ask in, nor when a signal ends the app: the engine has
+// stopped by then, and the mails go out at the next start.
+func (s *desktopShell) askBeforeQuit() bool {
+	if s.ctx.Err() != nil || s.mainWin == nil || s.mainWin.IsDestroyed() || !s.app.AskBeforeQuit() {
+		return false
+	}
+	s.showMain()
+	s.app.notifyUI()
+	return true
+}
+
 func (s *desktopShell) ready(opts Options) {
 	if opts.OnReady != nil {
 		opts.OnReady()
@@ -252,7 +254,15 @@ func (s *desktopShell) ready(opts Options) {
 	s.mainWin.OnClose(func(e *mygo.CloseEvent) {
 		if !s.quitting && !opts.DisableTray && s.tray != nil {
 			e.PreventDefault()
+			if s.app.sendQuitAsk || s.app.composeQuitAsk {
+				s.app.StayOpen() // no question nobody sees, with the countdowns stopped
+			}
 			s.hideMain()
+			return
+		}
+		// Without a tray this ends the app, and afterwards there is no window to ask in.
+		if !s.quitting && s.askBeforeQuit() {
+			e.PreventDefault()
 			return
 		}
 		s.destroyComposeSpare()

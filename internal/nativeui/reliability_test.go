@@ -180,8 +180,7 @@ func TestPendingSendIsInOutboxBeforeQuit(t *testing.T) {
 	}
 	run("the countdown goes on behind the question", held(true))
 	run("the bar knows no entry", func() bool { return len(app.pendingSends) == 1 && app.pendingSends[0].OutboxID != "" })
-	app.sendQuitAsk = false // "Don't quit"
-	ui.NewTester(app.renderQuitPendingSendsModal, 800, 600).Frame()
+	app.StayOpen() // "Don't quit"
 	run("the countdown must go on", held(false))
 	app.AskQuitWithPendingSends()
 	run("held again", held(true))

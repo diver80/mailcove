@@ -165,6 +165,7 @@ func (a *App) sendPreparedCompose(ctx context.Context, req backend.ComposeReques
 					return
 				}
 				a.popPendingSend(ps.Nonce)
+				a.finishQuitAfterSends(err == nil)
 			}
 			if err != nil {
 				if fromSessionSeq != 0 {

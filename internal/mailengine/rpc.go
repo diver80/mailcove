@@ -80,14 +80,15 @@ func (e *Engine) Call(ctx context.Context, method string, params any) (json.RawM
 		return marshalJSON(map[string]any{"ok": true})
 	case "outbox.sendNow", "outbox.toDrafts":
 		var p struct {
-			ID string `json:"id"`
+			ID       string `json:"id"`
+			FirstTry bool   `json:"firstTry"`
 		}
 		if err := decodeParams(params, &p); err != nil {
 			return nil, err
 		}
 		var err error
 		if method == "outbox.sendNow" {
-			err = e.SendOutboxNow(ctx, p.ID)
+			err = e.SendOutboxNow(ctx, p.ID, p.FirstTry)
 		} else {
 			err = e.UnscheduleOutbox(ctx, p.ID)
 		}

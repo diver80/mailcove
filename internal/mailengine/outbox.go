@@ -170,10 +170,10 @@ func (s *Store) outboxRaw(ctx context.Context, id string) ([]byte, error) {
 	return raw, err
 }
 
-// RescheduleOutbox moves a scheduled entry's time to at (send now: at = now) and lets it be
-// tried at once. An entry being sent stays marked so: queued again, a crash would send it twice.
-func (s *Store) RescheduleOutbox(ctx context.Context, id string, at int64) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE outbox SET scheduled_at = ?, next_retry_at = ?, held_at = 0, status = 'queued' WHERE id = ? AND scheduled_at > 0 AND status != 'sending'`, at, at, id)
+// RescheduleOutbox moves a scheduled entry's time to at (send now: at = now), if it still has the
+// status the caller saw: one being sent, or that may have arrived meanwhile, is left alone.
+func (s *Store) RescheduleOutbox(ctx context.Context, id string, at int64, status string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE outbox SET scheduled_at = ?, next_retry_at = ?, held_at = 0 WHERE id = ? AND scheduled_at > 0 AND status = ? AND status != 'sending'`, at, at, id, status)
 	return err
 }
 
@@ -212,10 +212,11 @@ func (s *Store) HoldOutbox(ctx context.Context, hold bool, now int64) error {
 	return err
 }
 
-// nextUndoAt is when the next undo countdown after now ends, 0 for none.
-func (s *Store) nextUndoAt(ctx context.Context, now int64) int64 {
+// nextUndoAt is when the next undo countdown ends, 0 for none. It is in the past for a mail whose
+// countdown ended while another one was being sent.
+func (s *Store) nextUndoAt(ctx context.Context) int64 {
 	var at sql.NullInt64
-	_ = s.db.QueryRowContext(ctx, `SELECT MIN(scheduled_at) FROM outbox WHERE undo = 1 AND held_at = 0 AND status = 'queued' AND scheduled_at > ?`, now).Scan(&at)
+	_ = s.db.QueryRowContext(ctx, `SELECT MIN(scheduled_at) FROM outbox WHERE undo = 1 AND held_at = 0 AND status = 'queued' AND attempts = 0`).Scan(&at)
 	return at.Int64
 }
 
@@ -322,27 +323,31 @@ func isPermanentSMTPError(err error) bool {
 
 // FlushOutbox attempts to transmit all due queued emails in the local Offline Outbox.
 func (e *Engine) FlushOutbox(ctx context.Context) (sent int, remaining int) {
-	return e.flushOutbox(ctx, false, "")
+	return e.flushOutbox(ctx, false, nil)
 }
 
 // FlushOutboxNow immediately attempts transmission of all queued/failed items in the Offline
 // Outbox. Mails scheduled for later keep waiting for their time.
 func (e *Engine) FlushOutboxNow(ctx context.Context) (sent int, remaining int) {
-	return e.flushOutbox(ctx, true, "")
+	return e.flushOutbox(ctx, true, nil)
 }
 
-// SendOutboxNow sends one outbox entry at once – a scheduled one before its time, too.
-func (e *Engine) SendOutboxNow(ctx context.Context, id string) error {
+// SendOutboxNow sends one outbox entry at once – a scheduled one before its time, too. With
+// firstTry only one that was never tried: what became of the others needs a look first.
+func (e *Engine) SendOutboxNow(ctx context.Context, id string, firstTry bool) error {
 	it, err := e.store.GetOutbox(ctx, id)
 	if err != nil {
 		return err
 	}
+	if it.Status == OutboxStatusSending || (firstTry && (it.Status != OutboxStatusQueued || it.Attempts > 0)) {
+		return fmt.Errorf("wird schon gesendet")
+	}
 	if it.ScheduledAt > 0 {
-		if err := e.store.RescheduleOutbox(ctx, id, time.Now().Unix()); err != nil {
+		if err := e.store.RescheduleOutbox(ctx, id, time.Now().Unix(), it.Status); err != nil {
 			return err
 		}
 	}
-	e.flushOutbox(ctx, true, id)
+	e.flushOutbox(ctx, true, &it)
 	if after, gerr := e.store.GetOutbox(ctx, id); gerr == nil {
 		if after.LastError != "" {
 			return errors.New(after.LastError)
@@ -496,9 +501,9 @@ func (e *Engine) DeleteOutbox(ctx context.Context, id string) error {
 	return err
 }
 
-// flushOutbox sends the due entries (only: just that one). One flush at a time, so the
-// periodic loop and "send now" never send the same mail twice.
-func (e *Engine) flushOutbox(ctx context.Context, force bool, only string) (sent int, remaining int) {
+// flushOutbox sends the due entries (only: just that one, as the caller saw it). One flush at a
+// time, so the periodic loop and "send now" never send the same mail twice.
+func (e *Engine) flushOutbox(ctx context.Context, force bool, only *OutboxItem) (sent int, remaining int) {
 	e.outboxMu.Lock()
 	defer e.outboxMu.Unlock()
 	items, err := e.store.ListOutbox(ctx)
@@ -515,26 +520,28 @@ func (e *Engine) flushOutbox(ctx context.Context, force bool, only string) (sent
 			remaining++
 			continue
 		}
-		if only != "" && it.ID != only {
+		if only != nil && it.ID != only.ID {
 			continue
 		}
-		if only == "" {
+		if only == nil {
 			if !outboxDue(it, now, force) {
 				remaining++
 				continue
 			}
 		} else {
-			// Explicit per-item SendOutboxNow can retry 'queued', 'failed', or 'outcome_unknown',
-			// but never an item actively in 'sending'.
-			if it.Status == OutboxStatusSending || it.ScheduledAt > now || it.HeldAt > 0 {
+			// SendOutboxNow can also retry 'failed' and 'outcome_unknown', but only when that is
+			// what the user saw: while it waited for the lock, another flush may have tried this
+			// very mail, and it may have arrived.
+			triedSince := it.Status != OutboxStatusQueued && (it.Status != only.Status || it.Attempts != only.Attempts)
+			if triedSince || it.Status == OutboxStatusSending || it.ScheduledAt > now || it.HeldAt > 0 {
 				remaining++
 				continue
 			}
 		}
 
 		allowed := []string{OutboxStatusQueued}
-		if only != "" {
-			allowed = []string{OutboxStatusQueued, OutboxStatusFailed, OutboxStatusOutcomeUnknown}
+		if only != nil {
+			allowed = []string{it.Status}
 		} else if force {
 			allowed = []string{OutboxStatusQueued, OutboxStatusFailed}
 		}

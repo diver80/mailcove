@@ -166,3 +166,113 @@ func TestQuitAsksWhileACountdownRuns(t *testing.T) {
 		t.Fatalf("quits %d", quits)
 	}
 }
+
+// quitApp has one mail in its countdown (queued: the engine has it) and counts quits.
+func quitApp(t *testing.T) (*App, *testStack, func(string, func() bool), *int) {
+	t.Helper()
+	app, st, run := undoSendApp(t)
+	quits := 0
+	app.onConfirmQuit = func() { quits++ }
+	st.answer("compose.send", undoAnswer("ob-1", time.Now().Add(20*time.Second)))
+	writeAndSend(app, "bob@example.com", "Vor dem Beenden")
+	return app, st, run, &quits
+}
+
+func clickQuitQuestion(t *testing.T, app *App, label string) {
+	t.Helper()
+	tt := ui.NewTester(app.renderQuitPendingSendsModal, 1380, 800)
+	tt.Frame()
+	tt.Frame()
+	r, ok := tt.Find(label)
+	if !ok {
+		t.Fatalf("no %q in %v", label, tt.Texts())
+	}
+	tt.ClickAt(pt(r.X+r.W/2, r.Y+r.H/2))
+}
+
+func TestStayingForgetsTheAnswersOnTheWayToQuit(t *testing.T) {
+	app, st, run, _ := quitApp(t)
+	run("not queued", func() bool { return app.pendingSends[0].OutboxID != "" })
+	app.composeQuitConfirmed = true // "Discard & Quit" for an encrypted draft
+	if !app.AskBeforeQuit() || !app.sendQuitAsk {
+		t.Fatal("the second question is missing")
+	}
+	run("not held", func() bool { return st.rpc.lastParams("outbox.hold")["hold"] == true })
+	clickQuitQuestion(t, app, "Nicht beenden")
+	run("the countdown must go on", func() bool { return st.rpc.lastParams("outbox.hold")["hold"] == false })
+	if app.composeQuitConfirmed || app.sendQuitAsk || app.sendsHeld {
+		t.Fatal("the next quit must ask about the encrypted draft again")
+	}
+}
+
+func TestSendNowAndQuitBeforeTheEngineHasTheMail(t *testing.T) {
+	app, st, run, quits := quitApp(t)
+	if app.pendingSends[0].OutboxID != "" || !app.AskBeforeQuit() { // its answer waits for the UI thread
+		t.Fatal("must ask for a mail still being handed over")
+	}
+	clickQuitQuestion(t, app, "Jetzt senden & beenden")
+	run("not sent once handed over", func() bool { return st.rpc.lastParams("outbox.sendNow")["id"] == "ob-1" })
+	if st.rpc.lastParams("outbox.sendNow")["firstTry"] != true {
+		t.Fatal("must not repeat a mail that may have arrived")
+	}
+	sendResult(app, backend.OutboxResult{ID: "ob-1", Status: "sent"})
+	if *quits != 1 {
+		t.Fatalf("quits %d", *quits)
+	}
+}
+
+func TestNoQuitStaysArmed(t *testing.T) {
+	for name, end := range map[string]func(app *App, st *testStack, run func(string, func() bool)){
+		"rejected while asking": func(app *App, _ *testStack, _ func(string, func() bool)) {
+			sendResult(app, backend.OutboxResult{ID: "ob-1", Status: "failed", Error: "550 no"})
+		},
+		"read-only": func(app *App, _ *testStack, _ func(string, func() bool)) {
+			app.readOnly = true
+			clickQuitQuestion(t, app, "Jetzt senden & beenden")
+			app.readOnly = false
+		},
+		"taken back": func(app *App, st *testStack, run func(string, func() bool)) {
+			st.answer("outbox.reclaim", `{"reclaimed":true}`)
+			app.cancelPendingSend("")
+			run("not taken back", func() bool { return len(app.pendingSends) == 0 })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app, st, run, quits := quitApp(t)
+			run("not queued", func() bool { return app.pendingSends[0].OutboxID != "" })
+			app.AskBeforeQuit()
+			end(app, st, run)
+			if app.sendQuitAsk || app.sendQuitWait || app.sendsHeld {
+				t.Fatalf("ask %v, wait %v, held %v", app.sendQuitAsk, app.sendQuitWait, app.sendsHeld)
+			}
+			app.pendingSends = nil
+			sendResult(app, backend.OutboxResult{ID: "ob-2", Status: "sent"})
+			if *quits != 0 {
+				t.Fatal("a later mail quit the app")
+			}
+		})
+	}
+}
+
+func TestCountdownMailIsNotInTheOutboxViewToo(t *testing.T) {
+	app, _, run, quits := quitApp(t)
+	at := time.Now().Add(20 * time.Second).Unix()
+	entry := backend.OutboxEntry{ID: "ob-1", Status: "queued", ScheduledAt: at, Undo: true}
+	app.setOutboxItems([]backend.OutboxEntry{entry, {ID: "ob-0", Status: "queued"}}) // before compose.send's answer
+	run("not queued", func() bool { return app.pendingSends[0].OutboxID != "" })
+	if len(app.outboxItems) != 1 || app.outboxItems[0].ID != "ob-0" {
+		t.Fatalf("outbox view: %+v", app.outboxItems)
+	}
+	// Overdue, but another mail is being sent: it is only waiting for its turn.
+	entry.ScheduledAt = time.Now().Add(-time.Minute).Unix()
+	app.setOutboxItems([]backend.OutboxEntry{entry, {ID: "ob-0", Status: "sending"}})
+	if len(app.pendingSends) != 1 {
+		t.Fatal("the bar gave up a mail that waits for its turn")
+	}
+	// Gone without a word (events can get lost): a quit that waits for it goes on.
+	app.sendQuitWait = true
+	app.setOutboxItems(nil)
+	if len(app.pendingSends) != 0 || *quits != 1 {
+		t.Fatalf("%d pending, quits %d", len(app.pendingSends), *quits)
+	}
+}

@@ -507,6 +507,14 @@ func (c *Client) OutboxSendNow(ctx context.Context, id string) error {
 	return c.call(ctx, ComposeSendTimeout, "outbox.sendNow", map[string]any{"id": id}, nil)
 }
 
+// OutboxEndCountdown sends a mail before its undo countdown ends, unless it was tried already.
+func (c *Client) OutboxEndCountdown(ctx context.Context, id string) error {
+	if err := c.errReadOnly(); err != nil {
+		return err
+	}
+	return c.call(ctx, ComposeSendTimeout, "outbox.sendNow", map[string]any{"id": id, "firstTry": true}, nil)
+}
+
 // OutboxToDrafts takes an entry out of the outbox and saves it as a draft again.
 func (c *Client) OutboxToDrafts(ctx context.Context, id string) error {
 	if err := c.errReadOnly(); err != nil {
