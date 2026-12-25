@@ -79,7 +79,8 @@ func TestSingleKeysDriveTheListHeadless(t *testing.T) {
 	if app.selectedID != "m2" {
 		t.Fatalf("k moves up, got %q", app.selectedID)
 	}
-	if !tt.HasText("Antworten") {
+	// The hints follow once the mail is loaded.
+	if !loop.waitUntil(t, 10*time.Second, func() bool { tt.Frame(); return tt.HasText("Antworten") }) {
 		t.Fatal("message hints expected in the footer")
 	}
 

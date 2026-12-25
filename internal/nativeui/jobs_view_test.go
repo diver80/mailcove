@@ -27,7 +27,7 @@ func TestTriageScanFromApp(t *testing.T) {
 	enableTriage(st)
 	cfg, _ := st.box.load()
 	app.applyConfig(cfg)
-	go app.runEventStream(st.ctx)
+	st.stream(app)
 
 	app.StartTriageScan(context.Background())
 	if !app.scanRunning {
@@ -51,7 +51,7 @@ func TestArchiveDialog(t *testing.T) {
 	cfg, _ := st.box.load()
 	app.applyConfig(cfg)
 	app.accounts = []backend.Account{{ID: "acc1", Name: "Work"}, {ID: "acc2", Name: "Privat"}}
-	go app.runEventStream(st.ctx)
+	st.stream(app)
 
 	app.OpenArchiveDialog(context.Background())
 	if !app.modalOpen() {

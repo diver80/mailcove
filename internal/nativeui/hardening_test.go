@@ -278,6 +278,18 @@ func (l *uiLoop) waitUntil(t *testing.T, d time.Duration, cond func() bool) bool
 	return cond()
 }
 
+// stream starts the app's event stream and waits until it listens: earlier events are lost.
+func (st *testStack) stream(app *App) {
+	st.t.Helper()
+	n := st.hub.Subscribers()
+	go app.runEventStream(st.ctx)
+	for end := time.Now().Add(10 * time.Second); st.hub.Subscribers() == n; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			st.t.Fatal("the event stream does not start")
+		}
+	}
+}
+
 // --- race test --------------------------------------------------------------------------
 
 // TestRenderWhileBackgroundWorkAndSSERun renders frames on the (simulated) UI thread while the

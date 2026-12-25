@@ -59,6 +59,9 @@ type readerBody struct {
 	// MarkdownSig / PlainSig cut Markdown / Plain around the sender's signature (empty when
 	// none was recognized), so the view shows it smaller and muted.
 	MarkdownSig, PlainSig sigSplit
+
+	// Links are the mail's web links and what their texts name (nil: not collected).
+	Links *mailLinks
 }
 
 func buildReaderBody(msg *backend.MessageDetail) readerBody {
@@ -66,9 +69,17 @@ func buildReaderBody(msg *backend.MessageDetail) readerBody {
 }
 
 func buildReaderBodyWithImages(msg *backend.MessageDetail, showRemote bool) readerBody {
+	return convertReaderBody(msg, showRemote, nil)
+}
+
+// convertReaderBody takes the links of an earlier conversion of the same mail, or collects them.
+func convertReaderBody(msg *backend.MessageDetail, showRemote bool, links *mailLinks) readerBody {
 	b := readerBody{MsgID: msg.ID, Plain: plainMailMarkdown(msg.BodyText), ShowRemote: showRemote}
 	b.PlainSig = plainMailSigSplit(msg.BodyText)
 	b.Markdown, b.MarkdownSig = b.Plain, b.PlainSig
+	if b.Links = links; links == nil {
+		b.Links = collectMailLinks(msg)
+	}
 	if h := msg.BodyHtml; strings.TrimSpace(h) != "" && len(h) <= maxBodyHTMLBytes {
 		if md, split, blocked, remote, pixels := htmlReaderMarkdownSig(h, showRemote); strings.TrimSpace(md) != "" || pixels > 0 {
 			if strings.TrimSpace(md) != "" {
@@ -301,8 +312,11 @@ func (m *mdWriter) writeLink(label, href string, lead bool) {
 // markdownDest encodes what would end or break a link destination.
 func markdownDest(u string) string {
 	r := strings.NewReplacer(" ", "%20", "(", "%28", ")", "%29", "<", "%3C", ">", "%3E", "\\", "%5C", "\n", "", "\r", "", "\t", "")
-	return r.Replace(u)
+	// "&amp;" in an address stays one: the Markdown parser would undo it.
+	return destEntityRe.ReplaceAllString(r.Replace(u), "&amp;$1")
 }
+
+var destEntityRe = regexp.MustCompile(`&(#?[0-9A-Za-z]+;)`)
 
 // safeHref returns href when a click may open it (http, https, mailto), else "".
 func safeHref(href string) string {
@@ -1215,16 +1229,21 @@ func (a *App) openSafeMailLink(rawURL string) bool {
 		return true
 	}
 	if isSafeWebURL(u) {
-		go func(target string) {
-			if err := openExternalURLFn(target); err != nil {
-				a.emitUpdate(func() {
-					a.toast(a.tr("Link konnte nicht geöffnet werden: ", "Could not open link: ")+err.Error(), "error")
-				})
-			}
-		}(u)
+		a.emitUpdate(func() { a.checkedMailLink(u, func() { a.openInBrowser(u) }) })
 		return true
 	}
 	return false
+}
+
+// openInBrowser opens a web address in the system's browser, off the UI thread.
+func (a *App) openInBrowser(target string) {
+	go func() {
+		if err := openExternalURLFn(target); err != nil {
+			a.emitUpdate(func() {
+				a.toast(a.tr("Link konnte nicht geöffnet werden: ", "Could not open link: ")+err.Error(), "error")
+			})
+		}
+	}()
 }
 
 // mailtoAddressForCopy extracts the clean recipient email address(es) from a mailto: URI.
@@ -1271,18 +1290,14 @@ func (a *App) buildMarkdownLinkMenu(m *ui.Menu, rawURL string) {
 			a.notifyUI()
 		})
 		m.Item(a.tr("Im Browser öffnen", "Open in Browser")).OnClick(func() {
-			go func(target string) {
-				if err := openExternalURLFn(target); err != nil {
-					a.emitUpdate(func() {
-						a.toast(a.tr("Link konnte nicht geöffnet werden: ", "Could not open link: ")+err.Error(), "error")
-					})
-				}
-			}(u)
+			a.checkedMailLink(u, func() { a.openInBrowser(u) })
 		})
 		if !a.isPhone() && a.preview.host != nil {
 			m.Item(a.tr("In Web-Vorschau öffnen", "Open in Web Preview")).OnClick(func() {
-				a.preview.open = true
-				a.LoadPreviewURL(u, "")
+				a.checkedMailLink(u, func() {
+					a.preview.open = true
+					a.LoadPreviewURL(u, "")
+				})
 				a.notifyUI()
 			})
 		}
@@ -1297,7 +1312,7 @@ func (a *App) renderMailBody(msg *backend.MessageDetail) {
 	showRemote := a.readerRemoteImagesAllowedForMsg(msg)
 	if a.readerBody.MsgID != msg.ID || a.readerBody.ShowRemote != showRemote {
 		a.resetReaderImages(msg.ID)
-		a.readerBody = buildReaderBodyWithImages(msg, showRemote)
+		a.showReaderImages(msg, showRemote)
 	}
 	body := &a.readerBody
 	md, split := body.Markdown, body.MarkdownSig
@@ -1317,7 +1332,7 @@ func (a *App) renderMailBody(msg *backend.MessageDetail) {
 					Tooltip(a.tr("Externe Bilder sind aus Datenschutzgründen blockiert, bis du sie für diese Mail erlaubst.", "Remote images are blocked for privacy until you allow them for this email."))
 				softBtn("img-show", iconImage, a.tr("Bilder anzeigen", "Show Images"), a.tr("Externe Bilder für diese Mail laden", "Load remote images for this email")).OnClick(func() {
 					a.setReaderRemoteImagesAllowed(msg.ID, true)
-					a.readerBody = buildReaderBodyWithImages(msg, true)
+					a.showReaderImages(msg, true)
 					if a.readerHTML {
 						a.loadReaderHTML(context.Background(), msg)
 					}
@@ -1327,7 +1342,7 @@ func (a *App) renderMailBody(msg *backend.MessageDetail) {
 					softBtn("img-allow-sender", nil, a.tr("Absender immer erlauben", "Always allow sender"), "").OnClick(func() {
 						a.SetSenderRemoteImagesAllowed(msg.From, true)
 						a.setReaderRemoteImagesAllowed(msg.ID, true)
-						a.readerBody = buildReaderBodyWithImages(msg, true)
+						a.showReaderImages(msg, true)
 						if a.readerHTML {
 							a.loadReaderHTML(context.Background(), msg)
 						}
@@ -1346,7 +1361,7 @@ func (a *App) renderMailBody(msg *backend.MessageDetail) {
 					softBtn("img-revoke-sender", nil, a.tr("Absender blockieren", "Block sender"), "").OnClick(func() {
 						a.SetSenderRemoteImagesAllowed(msg.From, false)
 						a.setReaderRemoteImagesAllowed(msg.ID, false)
-						a.readerBody = buildReaderBodyWithImages(msg, false)
+						a.showReaderImages(msg, false)
 						if a.readerHTML {
 							a.loadReaderHTML(context.Background(), msg)
 						}
@@ -1355,7 +1370,7 @@ func (a *App) renderMailBody(msg *backend.MessageDetail) {
 				} else {
 					softBtn("img-hide", nil, a.tr("Ausblenden", "Hide"), "").OnClick(func() {
 						a.setReaderRemoteImagesAllowed(msg.ID, false)
-						a.readerBody = buildReaderBodyWithImages(msg, false)
+						a.showReaderImages(msg, false)
 						if a.readerHTML {
 							a.loadReaderHTML(context.Background(), msg)
 						}
