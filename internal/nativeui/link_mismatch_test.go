@@ -95,6 +95,14 @@ func TestMisleadingLinks(t *testing.T) {
 		{"https://safelinks.protection.outlook.com.evil.com/?url=https%3A%2F%2Fbank.de", "bank.de", "https://safelinks.protection.outlook.com.evil.com/?url=https%3A%2F%2Fbank.de", "bank.de"},
 		{"https://urldefense.com/v3/__https://bank.de/x__;!!a", "bank.de", "https://urldefense.com/v3/__https://bank.de/x__;!!a", ""},
 		{"https://urldefense.com/v3/__https://evil.com/x__;!!a", "bank.de", "https://urldefense.com/v3/__https://evil.com/x__;!!a", "bank.de"},
+		// Sixth review.
+		{"https://evil.com/b", `<i style="font-size: 0">` + strings.Repeat("x ", 600) + `</i>bank.<b>de</b>`, "https://evil.com/b", "bank.de"},
+		{"https://evil.com/b", strings.Repeat(`<i style="font-size:1px">x </i>`, 14) + "bank.<b>de</b>", "https://evil.com/b", "bank.de"},
+		{"https://evil.com/b", `<i style="font:0/0 a">x </i>` + strings.Repeat("<i style=font-size:0> </i>", 14) + "bank.<b>de</b>", "https://evil.com/b", "bank.de"},
+		{"https://firma.de/b", `<span style="font-size:0"><span style="font-size:14px">firma.<b>de</b></span></span>`, "https://firma.de/b", ""},
+		{"https://bank.de.evil.com/x", "https://www.bank.d…", "https://bank.de.evil.com/x", "www.bank.d"},
+		{"https://bank.de.evil.com/x", "https://bank.d…", "https://bank.de.evil.com/x", "bank.d"},
+		{"https://mail.firma.de/x", "https://mail.fir…", "https://mail.firma.de/x", ""},
 		// Fifth review.
 		{"https://evil.com/b", "bank.de/www.konto", "https://evil.com/b", "bank.de"},
 		{"https://evil.com/b", "bank.de/www.evil.com", "https://evil.com/b", "bank.de"},
@@ -210,6 +218,12 @@ func TestMisleadingLinkInConversation(t *testing.T) {
 // Mails made to be slow must not hold up opening them for minutes. The limit leaves room for -race.
 func TestCollectMailLinksLongLabels(t *testing.T) {
 	pieces := func(piece string) string { return strings.Repeat("<b>"+piece+"</b>", 2<<10) + "</a>" }
+	// Decoys that use up the work allowed per mail do not hide the next link.
+	decoys := strings.Repeat(`<a href="https://evil.com/a">`+strings.Repeat("<b>x </b>", 12)+"</a>", 200)
+	links := collectMailLinks(&backend.MessageDetail{BodyHtml: decoys + `<a href="https://evil.com/b"><i style="font-size:0">x </i>bank.<b>de</b></a>`})
+	if got := misleadingLabel("https://evil.com/b", links); got != "bank.de" {
+		t.Errorf("after decoys: %q", got)
+	}
 	for name, html := range map[string]string{
 		"long label":                 `<a href="https://evil.com">` + strings.Repeat("a.", 900<<10) + `de</a>`,
 		"rewritten link, many texts": `<a href="https://a.safelinks.protection.outlook.com/?` + strings.Repeat("&", 16<<10) + `">` + pieces("x"),

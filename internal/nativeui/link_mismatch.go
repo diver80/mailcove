@@ -444,7 +444,8 @@ func (t *linkTarget) misledBy(label string) string {
 			continue
 		}
 		// "www.firma" of "www.<b>firma</b>.de" names no site yet.
-		if !fullDomain(n.host) && (!n.scheme || n.host == "www") || n.partOf(t.host) || n.partOf(t.ownHost) {
+		if !fullDomain(n.host) && (!n.scheme || n.host == "www") || n.partOf(t.host) ||
+			n.cut && t.ownHost != t.host && strings.HasPrefix(t.ownHost, n.host) { // a mail filter's address, broken off
 			continue
 		}
 		if n.bare && t.isFile(label) {
@@ -459,7 +460,9 @@ func (t *linkTarget) misledBy(label string) string {
 func (n namedHost) partOf(host string) bool {
 	name, host := strings.TrimPrefix(n.host, "www."), strings.TrimPrefix(host, "www.")
 	if !fullDomain(n.host) {
-		return strings.Contains("."+host, "."+name)
+		i := strings.Index("."+host, "."+name)
+		// Broken off before the site begins, it hides that: "https://bank.d…" for bank.de.evil.example.
+		return i >= 0 && (!n.cut || i+len(name) > len(host)-len(siteOf(host)))
 	}
 	more, ok := strings.CutPrefix(host, name)
 	return n.cut && ok && !strings.Contains(more, ".")
@@ -539,12 +542,26 @@ func collectMailLinks(msg *backend.MessageDetail) *mailLinks {
 // thousand.
 const maxLinkRows = 10000
 
+// fontSizeRe finds a font size, also in the short form.
+var fontSizeRe = regexp.MustCompile(`(?:^|;)font(?:-size:|:(?:[a-z]+)?)([\d.]+)(px|pt|em|rem|%)?`)
+
+// tinyFont reports whether n sets a font size (ok) and nobody can read it.
+func tinyFont(n *xhtml.Node) (tiny, ok bool) {
+	m := fontSizeRe.FindAllStringSubmatch(normStyle(n), -1)
+	if len(m) == 0 {
+		return false, strings.Contains(normStyle(n), "font-size:")
+	}
+	last := m[len(m)-1]
+	size, err := strconv.ParseFloat(last[1], 64)
+	return err == nil && (size == 0 || size <= 2 && (last[2] == "px" || last[2] == "pt")), true
+}
+
 // linkMisleads tries every text a reader may take for the link's: all of it, only what is not
 // hidden (the views differ in what they hide), each piece alone, the first pieces in every row, and
 // what stands for its pictures. rows is how many rows of pieces may still be tried in this mail.
 func linkMisleads(n *xhtml.Node, t *linkTarget, rows *int) string {
 	const maxStarts, maxStartLen = 12, 1000
-	var all, visible strings.Builder
+	var all, visible, readable strings.Builder
 	var starts []int // where the first pieces begin in all
 	shown := ""
 	try := func(s string) {
@@ -552,8 +569,8 @@ func linkMisleads(n *xhtml.Node, t *linkTarget, rows *int) string {
 			shown = t.misledBy(s)
 		}
 	}
-	var walk func(*xhtml.Node, bool)
-	walk = func(n *xhtml.Node, hidden bool) {
+	var walk func(n *xhtml.Node, hidden, tiny bool)
+	walk = func(n *xhtml.Node, hidden, tiny bool) {
 		switch n.Type {
 		case xhtml.TextNode:
 			if len(starts) < maxStarts && strings.TrimSpace(n.Data) != "" {
@@ -562,6 +579,9 @@ func linkMisleads(n *xhtml.Node, t *linkTarget, rows *int) string {
 			all.WriteString(n.Data)
 			if !hidden {
 				visible.WriteString(n.Data)
+				if !tiny {
+					readable.WriteString(n.Data)
+				}
 			}
 			try(n.Data)
 		case xhtml.ElementNode:
@@ -569,19 +589,26 @@ func linkMisleads(n *xhtml.Node, t *linkTarget, rows *int) string {
 				return
 			}
 			hidden = hidden || hiddenNode(n)
+			if t, ok := tinyFont(n); ok {
+				tiny = t
+			}
 			if alt := attrVal(n, "alt"); alt != "" {
 				try(alt)
 			}
 		}
 		for c := n.FirstChild; c != nil && shown == ""; c = c.NextSibling {
-			walk(c, hidden)
+			walk(c, hidden, tiny)
 		}
 	}
-	walk(n, false)
+	walk(n, false, false)
 	text := all.String()
 	try(text)
-	if v := visible.String(); v != text {
+	v := visible.String()
+	if v != text {
 		try(v)
+	}
+	if r := readable.String(); r != v {
+		try(r)
 	}
 	if len(text) <= maxStartLen && len(starts) > 1 {
 		ends := append(starts[1:len(starts):len(starts)], len(text))
