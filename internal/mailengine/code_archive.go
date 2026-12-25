@@ -8,6 +8,10 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/emersion/go-imap/v2"
+
+	"github.com/diver80/mailcove/internal/config"
 )
 
 // Sign-in code mails are useless once their code was copied. When the user wants it
@@ -18,7 +22,9 @@ const (
 	codeArchiveKey = "code_archive"
 	// CodeArchiveDelay is how long a mail stays after its code was copied.
 	CodeArchiveDelay = 10 * time.Minute
-	// codeArchiveGiveUp drops mails that could not be archived for so long (server not reachable).
+	// A mail that could not be archived (server not reachable) is tried again after
+	// codeArchiveRetry, and stays for good after codeArchiveGiveUp.
+	codeArchiveRetry  = 15 * time.Minute
 	codeArchiveGiveUp = 24 * time.Hour
 	maxCodeArchive    = 100
 )
@@ -26,7 +32,8 @@ const (
 type codeArchiveItem struct {
 	ID        string `json:"id"`
 	MessageID string `json:"messageId,omitempty"`
-	Due       int64  `json:"due"` // Unix seconds
+	Due       int64  `json:"due"`              // Unix seconds
+	Failed    int64  `json:"failed,omitempty"` // the first failure
 }
 
 // NoteCodeCopied remembers that the user copied the code of mail id. It does nothing when the
@@ -51,7 +58,7 @@ func (e *Engine) NoteCodeCopied(ctx context.Context, id string, now time.Time) e
 }
 
 // ArchiveCopiedCodes archives the mails that are due, except the one the user has open, and
-// returns how many. A mail that was moved, flagged or replied to meanwhile stays where it is.
+// returns how many. A mail that was moved, flagged, snoozed or replied to meanwhile stays where it is.
 func (e *Engine) ArchiveCopiedCodes(ctx context.Context, now time.Time, openID string) (int, error) {
 	if !e.codeArchiveMu.TryLock() {
 		return 0, nil // still running
@@ -63,6 +70,7 @@ func (e *Engine) ArchiveCopiedCodes(ctx context.Context, now time.Time, openID s
 	}
 	n := 0
 	var firstErr error
+	unreachable := map[string]bool{}
 	for _, it := range items {
 		if it.Due > now.Unix() || it.ID == openID {
 			continue
@@ -72,37 +80,106 @@ func (e *Engine) ArchiveCopiedCodes(ctx context.Context, now time.Time, openID s
 		if err != nil {
 			return n, err
 		}
-		done := true
+		next := codeArchiveItem{} // empty: done with it
 		if m, ok := e.codeMailToArchive(ctx, it); ok && cfg.App.ArchiveCopiedCodes && cfg.Mailbox.CanWrite(m.AccountID) {
-			_, err := e.rpcMessagesActions(WithActivitySource(ctx, ActivityByAuto, ""), map[string]any{
-				"id": m.ID, "expectedMessageId": m.MessageID, "archive": true,
-			})
-			switch {
-			case err == nil:
-				n++
-			case now.Unix()-it.Due < int64(codeArchiveGiveUp/time.Second):
-				done = false
+			if unreachable[m.AccountID] {
+				err = errCodeArchiveSkipped
+			} else {
+				var moved bool
+				if moved, err = e.archiveCodeMail(ctx, m); moved {
+					n++
+				}
+			}
+			if ctx.Err() != nil {
+				return n, ctx.Err()
+			}
+			if err != nil {
+				unreachable[m.AccountID] = true
 				if firstErr == nil {
 					firstErr = err
 				}
+				next = it
+				next.Due = now.Add(codeArchiveRetry).Unix()
+				if next.Failed == 0 {
+					next.Failed = now.Unix()
+				} else if now.Unix()-next.Failed >= int64(codeArchiveGiveUp/time.Second) {
+					next = codeArchiveItem{}
+				}
 			}
 		}
-		if done {
-			if err := e.changeCodeArchive(ctx, func(items []codeArchiveItem) []codeArchiveItem {
-				return slices.DeleteFunc(items, func(o codeArchiveItem) bool { return o == it })
-			}); err != nil {
-				return n, err
+		if err := e.changeCodeArchive(ctx, func(items []codeArchiveItem) []codeArchiveItem {
+			i := slices.Index(items, it) // not when the code was copied again meanwhile
+			if i >= 0 && next.ID != "" {
+				items[i] = next
+			} else if i >= 0 {
+				items = slices.Delete(items, i, i+1)
 			}
+			return items
+		}); err != nil {
+			return n, err
 		}
 	}
 	return n, firstErr
 }
 
+var errCodeArchiveSkipped = errors.New("account not reachable")
+
+// archiveCodeMail moves m to the archive unless the server knows better than the local copy:
+// starred or answered in another mail program, or gone.
+func (e *Engine) archiveCodeMail(ctx context.Context, m StoredMessage) (bool, error) {
+	acc, ok := e.findAccount(m.AccountID)
+	if !ok || !acc.Enabled {
+		return false, nil
+	}
+	flags, found, err := e.serverFlags(ctx, acc, m)
+	if err != nil || !found || slices.Contains(flags, imap.FlagFlagged) || slices.Contains(flags, imap.FlagAnswered) {
+		return false, err
+	}
+	_, err = e.rpcMessagesActions(WithActivitySource(ctx, ActivityByAuto, ""), map[string]any{
+		"id": m.ID, "expectedMessageId": m.MessageID, "archive": true,
+	})
+	return err == nil, err
+}
+
+// serverFlags reads the flags m has on the server now. found is false when it is not there.
+func (e *Engine) serverFlags(ctx context.Context, acc config.DirectAccount, m StoredMessage) (flags []imap.Flag, found bool, err error) {
+	f, ok := e.store.FindFolderByIDOrPath(ctx, acc.ID, m.FolderPath)
+	if !ok || m.UID == 0 {
+		return nil, false, nil
+	}
+	pass, err := e.accountPassword(acc.ID)
+	if err != nil {
+		return nil, false, err
+	}
+	c, err := dialIMAP(ctx, acc, pass, nil)
+	if err != nil {
+		return nil, false, err
+	}
+	stopWatch := watchIMAPCtx(ctx, c)
+	defer func() {
+		stopWatch()
+		_ = c.Logout().Wait()
+		_ = c.Close()
+	}()
+	sel, err := c.Select(m.FolderPath, &imap.SelectOptions{ReadOnly: true}).Wait()
+	if err != nil {
+		return nil, false, err
+	}
+	if f.UIDValidity != 0 && sel.UIDValidity != f.UIDValidity {
+		return nil, false, nil
+	}
+	got, err := c.Fetch(imap.UIDSetNum(imap.UID(m.UID)), &imap.FetchOptions{UID: true, Flags: true}).Collect()
+	if err != nil || len(got) == 0 {
+		return nil, false, err
+	}
+	return got[0].Flags, true, nil
+}
+
 // codeMailToArchive returns the mail of it. ok is false when the mail must stay: gone or moved,
-// flagged, replied to, or no archive folder, which an automation does not create.
+// flagged, snoozed, replied to, or no archive folder, which an automation does not create.
 func (e *Engine) codeMailToArchive(ctx context.Context, it codeArchiveItem) (m StoredMessage, ok bool) {
 	m, err := e.store.GetMessageHeader(ctx, it.ID)
-	if err != nil || m.MessageID != it.MessageID || m.Flagged || !e.inInbox(ctx, m) || e.store.repliedTo(ctx, m.MessageID) {
+	if err != nil || m.MessageID != it.MessageID || m.Flagged || m.SnoozedUntil > 0 || !e.inInbox(ctx, m) || e.store.repliedTo(ctx, m.MessageID) {
 		return m, false
 	}
 	if _, ok = e.store.FindFolderByType(ctx, m.AccountID, "archive"); !ok { // as rpcMessagesActions

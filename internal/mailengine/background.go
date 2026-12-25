@@ -47,10 +47,9 @@ func (e *Engine) SyncInboxes(ctx context.Context) error {
 	return firstErr
 }
 
-// SyncBackgroundExtras flushes any queued Outbox emails, archives copied codes and refreshes calendars during WorkManager wakes.
+// SyncBackgroundExtras flushes any queued Outbox emails and refreshes calendars during WorkManager wakes.
 func (e *Engine) SyncBackgroundExtras(ctx context.Context) {
 	_, _ = e.FlushOutbox(ctx)
-	_, _ = e.ArchiveCopiedCodes(ctx, time.Now(), "")
 	_ = e.SyncCalendarsNow(ctx)
 }
 

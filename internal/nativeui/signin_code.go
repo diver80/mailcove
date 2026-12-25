@@ -216,15 +216,27 @@ func (a *App) noteCodeCopied(msgID string) {
 	})
 }
 
+// mailOnScreen is the ID of the mail the user has open, "" in the phone's lists (UI thread).
+func (a *App) mailOnScreen() string {
+	if a.isPhone() {
+		switch a.phoneRouter().Path() {
+		case phoneRouteMail, phoneRouteAssistant: // the assistant goes back to the mail
+		default:
+			return ""
+		}
+	}
+	return a.selectedID
+}
+
 // archiveCopiedCodesTicker runs every minute; the engine reports the moved mails as a sync event.
 // The mail on screen waits until the user leaves it.
 func (a *App) archiveCopiedCodesTicker(ctx context.Context) {
 	a.postUI(func() {
 		ca, ok := a.opts.Direct.(codeArchiver)
-		if !ok || a.readOnly || !a.engineReady {
+		if !ok || a.readOnly || !a.engineReady || a.networkOffline || isMobileOS() && !mygo.App.IsActive() {
 			return
 		}
-		openID, now := a.selectedID, clockNow()
+		openID, now := a.mailOnScreen(), clockNow()
 		a.goSafe("ui.archiveCopiedCodes", func() {
 			c, cancel := context.WithTimeout(ctx, 50*time.Second)
 			defer cancel()

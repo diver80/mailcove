@@ -1073,7 +1073,7 @@ func (a *App) renderSettingsBody() {
 			}).Key("set-codes-c")
 		})
 		if a.cfg.App.ArchiveCopiedCodes {
-			note(a.tr("10 Minuten nach dem Kopieren. Mails mit Stern oder Antwort bleiben im Posteingang. Rückgängig geht unter Aktivität.", "10 minutes after copying. Starred mails and those you replied to stay in the inbox. Undo is in Activity."), style.Palette.TextMuted)
+			note(a.tr("10 Minuten nach dem Kopieren. Mails mit Stern oder Antwort und zurückgestellte bleiben im Posteingang. Rückgängig geht unter Aktivität.", "10 minutes after copying. Starred and snoozed mails and those you replied to stay in the inbox. Undo is in Activity."), style.Palette.TextMuted)
 		}
 		a.checkbox(&s.readOnlyOn, a.tr("Nur-lesen-Modus: MailCove ändert nichts in deinen Postfächern", "Read-only mode: MailCove changes nothing in your mailboxes")).Key("set-readonly")
 		if s.readOnlyOn {

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/emersion/go-imap/v2"
+
 	"github.com/diver80/mailcove/internal/backend"
 	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/secretstore"
@@ -147,12 +149,35 @@ func TestArchiveCopiedCodes(t *testing.T) {
 		t.Fatalf("inbox %d, waiting %d", inbox(), waiting())
 	}
 
+	// Snoozed; starred or answered elsewhere, which the local copy does not know yet.
+	note(4)
+	if err := eng.store.SetMessageSnooze(ctx, id(4), later.Add(time.Hour).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	run("snoozed", later, "", 0)
+	appendMemMsg(t, memUser, "INBOX", "From: a@b.de\nTo: me@example.org\nSubject: Code 7\nMessage-ID: <c7@x>\n\nYour code is 1\n", imap.FlagAnswered)
+	appendMemMsg(t, memUser, "INBOX", "From: a@b.de\nTo: me@example.org\nSubject: Code 8\nMessage-ID: <c8@x>\n\nYour code is 1\n", imap.FlagFlagged)
+	if _, err := eng.SyncAccount(ctx, acc.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	no := false
+	if err := eng.store.UpdateMessageLocal(ctx, id(8), nil, &no); err != nil {
+		t.Fatal(err)
+	}
+	note(7)
+	note(8)
+	run("starred or answered elsewhere", later, "", 0)
+	if inbox() != 8 || waiting() != 0 {
+		t.Fatalf("inbox %d, waiting %d", inbox(), waiting())
+	}
+
 	// The server cannot be reached: tried again, for a day.
 	note(6)
 	stop()
 	if _, err := eng.ArchiveCopiedCodes(ctx, later, ""); err == nil || waiting() != 1 {
 		t.Fatalf("offline: %v, waiting %d", err, waiting())
 	}
+	run("not again at once", later.Add(time.Minute), "", 0)
 	if _, _ = eng.ArchiveCopiedCodes(ctx, later.Add(25*time.Hour), ""); waiting() != 0 {
 		t.Fatal("given up after a day")
 	}

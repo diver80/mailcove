@@ -269,6 +269,9 @@ func (s *desktopShell) setupBackgroundMail(ctx context.Context, opts Options) {
 			// Open: the app's own new-mail alerts have shown them.
 			return bm.MarkInboxSeen(c)
 		}
+		if ca, ok := opts.Direct.(codeArchiver); ok { // open, archiveCopiedCodesTicker does it
+			_, _ = ca.ArchiveCopiedCodes(c, clockNow(), "")
+		}
 		msgs, err := bm.TakeNewInboxMail(c)
 		if err != nil {
 			return err
