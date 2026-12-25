@@ -118,20 +118,25 @@ func (a *App) notifyNewMail(msgs []backend.MessageHeader) {
 			fresh = append(fresh, m)
 		}
 	}
+	single := a.notifyEnabled && len(fresh) == 1
+	looks := 0
+	for _, m := range fresh {
+		if looks == signInMaxLooks || !signInSubjectRe.MatchString(m.Subject) {
+			continue
+		}
+		looks++
+		if single {
+			// One alert, once it is known whether a click can copy a code.
+			a.lookForSignIn(m, func(f signInFind) { a.pushMailAlert(m, f.Code != "") })
+			return
+		}
+		a.lookForSignIn(m, nil)
+	}
 	if !a.notifyEnabled || len(fresh) == 0 {
 		return
 	}
 	if len(fresh) == 1 {
-		m := fresh[0]
-		a.pushAlert(AlertItem{
-			ID:        alertMailPrefix + m.ID,
-			Kind:      "mail",
-			Title:     shortSender(m.From),
-			Subtitle:  a.tr("Neue E-Mail", "New Email"),
-			Body:      m.Subject,
-			MessageID: m.ID,
-			CreatedAt: clockNow(),
-		})
+		a.pushMailAlert(fresh[0], false)
 		return
 	}
 	a.pushAlert(AlertItem{
@@ -142,6 +147,23 @@ func (a *App) notifyNewMail(msgs []backend.MessageHeader) {
 		Body:      fresh[0].Subject,
 		CreatedAt: clockNow(),
 	})
+}
+
+// pushMailAlert announces one new mail (UI thread).
+func (a *App) pushMailAlert(m backend.MessageHeader, hasCode bool) {
+	al := AlertItem{
+		ID:        alertMailPrefix + m.ID,
+		Kind:      "mail",
+		Title:     shortSender(m.From),
+		Subtitle:  a.tr("Neue E-Mail", "New Email"),
+		Body:      m.Subject,
+		MessageID: m.ID,
+		CreatedAt: clockNow(),
+	}
+	if hasCode {
+		al.ID, al.Subtitle = alertCodePrefix+m.ID, a.signInAlertText()
+	}
+	a.pushAlert(al)
 }
 
 // debouncer coalesces bursts of engine events into one reload (trailing edge, max delay bound).
