@@ -72,19 +72,27 @@ func (s *Store) signInMails(ctx context.Context, list []StoredMessage) (map[stri
 		if err != nil {
 			return nil, err
 		}
+		type mail struct{ id, subject, snippet, text, html string }
+		mails := make([]mail, 0, n) // read first: the scan below must not hold a connection
 		for rows.Next() {
-			var id, subject, snippet, text, html string
-			if err := rows.Scan(&id, &subject, &snippet, &text, &html); err != nil {
+			var m mail
+			if err := rows.Scan(&m.id, &m.subject, &m.snippet, &m.text, &m.html); err != nil {
 				rows.Close()
 				return nil, err
 			}
-			out[id] = signin.Secret(subject, snippet) || signin.Secret(subject, text) || html != "" && signin.Secret(subject, signin.HTMLText(html))
+			mails = append(mails, m)
 		}
 		if err := rows.Close(); err != nil {
 			return nil, err
 		}
 		if err := rows.Err(); err != nil {
 			return nil, err
+		}
+		for _, m := range mails {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			out[m.id] = signin.Secret(m.subject, m.snippet) || signin.Secret(m.subject, m.text) || m.html != "" && signin.Secret(m.subject, signin.HTMLText(m.html))
 		}
 	}
 	return out, nil

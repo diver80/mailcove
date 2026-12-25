@@ -135,6 +135,18 @@ func TestSecret(t *testing.T) {
 		{"Willkommen bei Example", "Lege hier dein Passwort fest:" + link},
 		{"Activate your account", "Click the link to set your password"},
 		{"Aktiviere dein Konto", "Hier klicken"},
+		{"Reset password", ""},
+		{"Passwort ändern", ""},
+		{"Zurücksetzen Ihres Kennworts", ""},
+		{"Anfrage zum Zurücksetzen des Passworts", ""},
+		{"Reset your Booking.com password", ""},
+		{"You requested a password change", "Follow this link" + link},
+		{"Melde dich bei Slack an", "Klicke auf den Button, um dich bei Slack anzumelden"},
+		{"Sign in to Eventbrite", "Click the link to sign in"},
+		{"Einladung zu Example", "Klicke auf den Link und lege ein Passwort fest" + link},
+		{"Your recovery codes", "X7K2QP"},
+		{"Your temporary password", ""},
+		{"Anmeldung", "4829 ist deine PIN“"},
 	} {
 		if !Secret(tc.subject, tc.text) {
 			t.Errorf("not hidden: %q / %q", tc.subject, tc.text)
@@ -156,6 +168,13 @@ func TestSecret(t *testing.T) {
 		{"Neues Passwort für WLAN im Büro", "Es hängt am Empfang."},
 		{"Code review for PR 4711", "login code: 4711 lines changed"},
 		{"Weekly sync", "Join Zoom Meeting" + link + "\nMeeting ID: 812 3456 7890\nPasscode: 482913\nLog in to change your settings."},
+		{"Rechnung Dezember", "Ihre Rechnung finden Sie in Ihrem Konto. Haben Sie Ihr Passwort vergessen? Klicken Sie hier."},
+		{"Anmeldung zur Weihnachtsfeier", "Bitte bestätigt per E-Mail, ob ihr kommt."},
+		{"Anmeldung für die Schulung", "Diese E-Mail bestätigt Ihren Platz."},
+		{"Verifizierung Lieferant", "Bitte Kontonummer per E-Mail bestätigen"},
+		{"Google Calendar invitation: Sync", "Use access code 482913 to join by phone"},
+		{"Wohnung", "Der Code für die Haustür ist 4829, Zugang ab 15 Uhr"},
+		{"Password change policy", "The policy is attached."},
 		{"Winter sale", strings.Repeat("Warm coats and boots. ", 90) + "Forgot your password? Reset your password here" + link},
 	} {
 		if Secret(tc.subject, tc.text) {

@@ -431,6 +431,17 @@ func Analyze(ctx context.Context, cfg config.AIConfig, req AnalyzeRequest) (Anal
 		}
 		return out
 	}
+	if mode == "extract_contacts" { // one sign-in mail must not spoil the signatures of the others
+		var rest []triage.MessageInput
+		for _, m := range req.ThreadMessages {
+			if triage.HideSignIn(m).Subject != signin.Hidden {
+				rest = append(rest, m)
+			}
+		}
+		if len(rest) > 0 {
+			req.PrimaryMessage, req.ThreadMessages = rest[0], rest
+		}
+	}
 	// Without an ID it is only the subject of a mail the user is writing.
 	if req.PrimaryMessage.ID != "" {
 		req.PrimaryMessage = triage.HideSignIn(req.PrimaryMessage)

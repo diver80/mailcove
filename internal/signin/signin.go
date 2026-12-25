@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	xhtml "golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
@@ -30,7 +32,7 @@ var (
 	bookingRe     = regexp.MustCompile(`(?i)reservation|booking|itinerary|your stay|\bflight\b|reservierung|buchung|\bflug\b`)
 	topicRe       = regexp.MustCompile(`(?i)\bsign(?:ing)?[- ]?in\b|\blog(?:ging)?[- ]?in\b|\bverif|authenticat|identit|\b2fa\b|two[- ]factor|anmeld|einlogg|bestätig|zugang|\bfreigabe|\bone[- ]?time\b|\beinmal-?(?:code|pass|kenn)`)
 	// meetingRe: the passcode of an invitation opens a meeting, not an account.
-	meetingRe = regexp.MustCompile(`(?i)\b(?:meeting|webinar|besprechungs)[- ]?id\b|\bjoin (?:the |your |our )?(?:zoom )?(?:meeting|webinar)|(?:meeting|besprechung) beitreten`)
+	meetingRe = regexp.MustCompile(`(?i)\b(?:meeting|webinar|besprechungs)[- ]?id\b|\bjoin (?:the |your |our )?(?:zoom )?(?:meeting|webinar)|(?:meeting|besprechung) beitreten|\bto join by phone|telefonisch teilnehmen|\bhaustür`)
 	promoRe   = regexp.MustCompile(`(?i)promo|discount|coupon|voucher|gift ?card|referral|checkout|% off|\bsale\b|rabatt|gutschein|warenkorb|geschenk|\d ?%`)
 	// notSignInCodeRe names codes that are no sign-in codes.
 	notSignInCodeRe = regexp.MustCompile(`(?i)(?:promo|discount|coupon|voucher|gift|referral|rabatt|gutschein|aktions|geschenk|empfehlungs|vorteils|qr|bar|zip|postal|area|dress|source|error|tracking|booking|buchungs|abhol|pickup|exit|status|swift|reservation|country|vor?wahl)[- ]?code`)
@@ -83,7 +85,8 @@ func Code(subject, text string) string {
 		return ""
 	}
 	selling := promoRe.MatchString(hay)
-	topic := !selling && topicRe.MatchString(hay) && !meetingRe.MatchString(hay)
+	meeting := meetingRe.MatchString(hay)
+	topic := !selling && topicRe.MatchString(hay) && !meeting
 	booking := bookingRe.MatchString(hay)
 	best, bestRank := "", 4
 	for _, tok := range toks {
@@ -91,10 +94,11 @@ func Code(subject, text string) string {
 		from := max(0, tok[0]-160)
 		at := []int{tok[0] - from, tok[1] - from}
 		phrases := codePhraseRe.FindAllStringIndex(near, -1)
-		if booking {
+		if booking || meeting {
 			phrases = slices.DeleteFunc(phrases, func(p []int) bool {
 				w := strings.ToLower(near[p[0]:p[1]])
-				return strings.HasPrefix(w, "confirmation") || strings.HasPrefix(w, "bestätigung")
+				return booking && (strings.HasPrefix(w, "confirmation") || strings.HasPrefix(w, "bestätigung")) ||
+					meeting && (strings.HasPrefix(w, "access") || strings.HasPrefix(w, "zugangs"))
 			})
 		}
 		if topic {
@@ -136,6 +140,11 @@ func containsAny(s string, words []string) bool {
 	return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(s, w) })
 }
 
+func startsWithLetter(s string) bool {
+	r, _ := utf8.DecodeRuneInString(s)
+	return s != "" && unicode.IsLetter(r)
+}
+
 func hasCodeWord(lower string) bool {
 	return containsAny(lower, codeWords) || slices.ContainsFunc(shortWords, func(w string) bool {
 		for rest := lower; ; {
@@ -143,7 +152,7 @@ func hasCodeWord(lower string) bool {
 			if i < 0 {
 				return false
 			}
-			if rest = rest[i+len(w):]; rest == "" || rest[0] < 'a' || rest[0] > 'z' && rest[0] < 0x80 {
+			if rest = rest[i+len(w):]; !startsWithLetter(rest) {
 				return true
 			}
 		}
@@ -224,18 +233,20 @@ func HasLink(subject, text string) bool {
 
 var (
 	replyRe = regexp.MustCompile(`(?i)^\s*(?:re|aw|antw)\s*:`)
-	eventRe = regexp.MustCompile(`(?i)termin|webinar|seminar|\bkurs|workshop|bestell|auftrag|buchung|appointment|meeting|\bevent|\border\b|booking`)
+	eventRe = regexp.MustCompile(`(?i)termin|webinar|seminar|\bkurs|workshop|bestell|auftrag|buchung|appointment|meeting|\bevents?\b|\border\b|booking`)
 	// resetRe asks to set a password or to get back into an account.
-	resetRe = regexp.MustCompile(`(?i)\b(?:reset|set|choose|create|change|recover|forgot(?:ten)?)(?: up)? (?:your|my|a new|the)(?: [\pL\d]+)? password|\bpassword[- ](?:reset|recovery|assistance|help)` +
+	resetRe = regexp.MustCompile(`(?i)\b(?:reset|set|choose|create|change|recover)(?: up)? (?:your|my|a new|the)(?: [\pL\d.&-]+)? password|\breset password|\bpassword[- ](?:reset|recovery|assistance|change (?:request|link))|requested a (?:new password|password change)|\b(?:recovery|backup) codes?\b|\btemporary password` +
 		`|\b(?:activate|recover|unlock|restore) (?:your|my|the)(?: [\pL\d]+)? account|\baccount (?:recovery|activation)` +
-		`|(?:passwort|kennwort)[- ]?(?:reset|zurücks|vergessen|wiederherst|rücksetz)` +
-		`|(?:dein|ihr|das|neues|eigenes) (?:neues )?(?:passwort|kennwort)[^.\n!?]{0,25}(?:zurück|\bfest|vergeben|wählen|erstellen|änder|\bneu\b)` +
+		`|(?:passwort|kennwort)[- ]?(?:reset|zurücks|wiederherst|rücksetz)|zurücksetz(?:en|ung) (?:de[sr]|deines|ihres|eines) (?:passwort|kennwort)|\binitial(?:passwort|kennwort)|wiederherstellungscodes?` +
+		`|(?:dein|ihr|das|ein|neues|eigenes) (?:neues )?(?:passwort|kennwort)[^.\n!?]{0,25}(?:zurück|\bfest|vergeben|wählen|erstellen|änder|\bneu\b)` +
 		`|(?:dein|ihr)(?:en)? (?:konto|account|zugang)[^.\n!?]{0,20}(?:aktivier|wiederherst|entsperr)|(?:konto|account|zugang)-?(?:aktivierung|wiederherstellung)|aktivier\w* (?:sie )?(?:dein|ihr)(?:en)? (?:konto|account|zugang)`)
+	// resetSubjectRe says it in a subject only: as a line of its own, any shop has it in its footer.
+	resetSubjectRe = regexp.MustCompile(`(?i)forgot(?:ten)? (?:your|my) password|(?:passwort|kennwort) (?:vergessen|ändern)|\bpassword (?:help|change)\b`)
 	// enterRe is a link that signs its reader in.
 	enterRe = regexp.MustCompile(`(?i)magic link|\b(?:sign|log)[- ]?in link|link (?:below )?to (?:sign|log) in|\b(?:anmelde|login)-?link|\b(?:sign|log) in (?:by|using|with) (?:clicking|(?:the|this) (?:link|button))` +
 		`|(?:link|button|schaltfläche)[^.\n]{0,60}(?:\banmelden|\banzumelden|einloggen|einzuloggen|\bsign in|\blog in)|\b(?:confirm|verify) (?:your |the |this )?(?:sign[- ]?in|log[- ]?in|e-?mail|account|identity)` +
-		`|(?:e-?mail(?:-adresse)?|konto|account|identität)[^.\n]{0,40}bestätig|bestätig[^.\n]{0,20}(?:e-?mail|konto|account|identität)`)
-	enterSubjectRe = regexp.MustCompile(`(?i)\bsign(?:ing)?[- ]?in\b|\blog(?:ging)?[- ]?in\b|magic link|verif|anmeld|einlogg|identit|(?:confirm|bestätig).*(?:e-?mail|account|konto|adresse)|(?:e-?mail|account|konto|adresse).*(?:confirm|bestätig)`)
+		`|\b(?:deine?|ihre?|die)[ \t]+(?:e-?mail(?:-adresse)?|konto|account|identität|anmeldung)[^.\n]{0,20}(?:zu )?bestätigen|bestätig\w*[ \t]+(?:sie )?(?:bitte )?(?:deine?|ihre?)[ \t]+(?:e-?mail|konto|account|identität)`)
+	enterSubjectRe = regexp.MustCompile(`(?i)\bsign(?:ing)?[- ]?in\b|\blog(?:ging)?[- ]?in\b|magic link|verif|anmeld|einlogg|identit|\bmelden? (?:dich|sie sich)\b.*\ban\b|(?:confirm|bestätig).*(?:e-?mail|account|konto|adresse)|(?:e-?mail|account|konto|adresse).*(?:confirm|bestätig)`)
 	// signInToRe is a subject whose mail is there to sign in.
 	signInToRe = regexp.MustCompile(`(?i)^\s*(?:(?:sign|log)[- ]?in to|(?:(?:jetzt )?anmelden|einloggen) (?:bei|in)|finish (?:signing|logging) in)\b`)
 	linkRe     = regexp.MustCompile(`(?i)https?://|\blinks?\b|\bbutton\b|\bclick|\bklick|\btap\b|schaltfläche`)
@@ -253,14 +264,14 @@ const Hidden = "[Sign-in mail: hidden from AI and agents]"
 func Secret(subject, text string) bool {
 	subject, text = spaces.Replace(head(subject, 1024)), spaces.Replace(head(text, scanBytes))
 	reply := replyRe.MatchString(subject)
-	if !reply && resetRe.MatchString(subject) {
+	if !reply && (resetRe.MatchString(subject) || resetSubjectRe.MatchString(subject) && !strings.Contains(strings.ToLower(subject), "policy")) {
 		return true
 	}
 	if top := head(text, resetScanBytes); containsAny(strings.ToLower(top), resetWords) && resetRe.MatchString(top) && linkRe.MatchString(top) {
 		return true
 	}
-	if !reply && !eventRe.MatchString(subject) {
-		if signInToRe.MatchString(subject) && linkRe.MatchString(text) || enterSubjectRe.MatchString(subject) && enterRe.MatchString(subject+"\n"+text) {
+	if !reply {
+		if signInToRe.MatchString(subject) && linkRe.MatchString(text) || !eventRe.MatchString(subject) && enterSubjectRe.MatchString(subject) && enterRe.MatchString(subject+"\n"+text) {
 			return true
 		}
 	}
