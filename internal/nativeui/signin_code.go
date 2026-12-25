@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"context"
+	"log"
 	"net/url"
 	"regexp"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"golang.org/x/net/publicsuffix"
 
 	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/mailengine"
 	"github.com/diver80/mailcove/internal/signin"
 )
 
@@ -184,10 +186,65 @@ func (a *App) copySignInCode(msgID, code string) {
 		return
 	}
 	a.toast(a.tr("Code kopiert", "Code copied"), "success")
+	a.noteCodeCopied(msgID)
 	if a.signIn != nil && a.signIn.MsgID == msgID {
 		a.signIn = nil
 	}
 	a.notifyUI()
+}
+
+// codeArchiver archives mails whose code was copied (config.App.ArchiveCopiedCodes).
+type codeArchiver interface {
+	NoteCodeCopied(ctx context.Context, id string, now time.Time) error
+	ArchiveCopiedCodes(ctx context.Context, now time.Time, openID string) (int, error)
+}
+
+var _ codeArchiver = (*mailengine.Engine)(nil)
+
+func (a *App) noteCodeCopied(msgID string) {
+	ca, ok := a.opts.Direct.(codeArchiver)
+	if !ok || !a.cfg.App.ArchiveCopiedCodes || a.readOnly {
+		return
+	}
+	now := clockNow()
+	a.goSafe("ui.noteCodeCopied", func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := ca.NoteCodeCopied(ctx, msgID, now); err != nil {
+			log.Printf("mailcove: archive copied code: %v", err)
+		}
+	})
+}
+
+// mailOnScreen is the ID of the mail the user has open, "" in the phone's lists (UI thread).
+func (a *App) mailOnScreen() string {
+	if a.isPhone() {
+		switch a.phoneRouter().Path() {
+		case phoneRouteMail, phoneRouteAssistant: // the assistant goes back to the mail
+		default:
+			return ""
+		}
+	}
+	return a.selectedID
+}
+
+// archiveCopiedCodesTicker runs every minute; the engine reports the moved mails as a sync event.
+// The mail on screen waits until the user leaves it.
+func (a *App) archiveCopiedCodesTicker(ctx context.Context) {
+	a.postUI(func() {
+		ca, ok := a.opts.Direct.(codeArchiver)
+		if !ok || a.readOnly || !a.engineReady || a.networkOffline || isMobileOS() && !mygo.App.IsActive() {
+			return
+		}
+		openID, now := a.mailOnScreen(), clockNow()
+		a.goSafe("ui.archiveCopiedCodes", func() {
+			c, cancel := context.WithTimeout(ctx, 50*time.Second)
+			defer cancel()
+			if _, err := ca.ArchiveCopiedCodes(c, now, openID); err != nil {
+				log.Printf("mailcove: archive copied codes: %v", err)
+			}
+		})
+	})
 }
 
 func (a *App) openSignInLink(msgID, link string) {
