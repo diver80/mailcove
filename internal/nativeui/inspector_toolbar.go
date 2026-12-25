@@ -3,6 +3,7 @@ package nativeui
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -55,21 +56,34 @@ func toolbarDivider() {
 	ui.Box().Style(s.Width(1), s.Height(16), s.Background(s.Palette.Border), s.Margin(0, 6), s.NoShrink(true))
 }
 
-// setReaderMode switches the reading view between the formatted mail, its plain text and
-// the raw source (0, 1, 2).
+// setReaderMode switches the reading view between formatted Markdown (0), plain text (1),
+// raw source (2), and sandboxed original HTML (3).
 func (a *App) setReaderMode(ctx context.Context, msg *backend.MessageDetail, mode int) {
+	if mode == 3 && (msg == nil || strings.TrimSpace(msg.BodyHtml) == "" || !msg.Security.Readable() || !a.readerHTMLAvailable()) {
+		mode = 0
+	}
 	a.readerPlain = mode == 1
 	a.readerSource = mode == 2
+	a.readerHTML = mode == 3
 	if a.readerSource {
+		a.clearReaderHTMLContent()
 		a.ensureMessageSourceLoaded(ctx, msg)
+		return
 	}
+	if a.readerHTML {
+		a.ensureReaderHTMLLoaded(ctx, msg, true)
+		return
+	}
+	a.clearReaderHTMLContent()
 }
 
-// readerMode is the reading view's current mode (0 formatted, 1 text, 2 source).
+// readerMode is the reading view's current mode (0 formatted, 1 text, 2 source, 3 HTML).
 func (a *App) readerMode() int {
 	switch {
 	case a.readerSource:
 		return 2
+	case a.readerHTML:
+		return 3
 	case a.readerPlain:
 		return 1
 	}
@@ -204,6 +218,12 @@ func (a *App) inspectorMoreMenu(m *ui.Menu, msg *backend.MessageDetail) {
 			a.setReaderMode(ctx, msg, 0)
 			a.notifyUI()
 		})
+		if msg.Security.Readable() && a.readerHTMLAvailable() {
+			m.Item(a.tr("HTML (Original)", "HTML (Original)")).Radio(mode == 3).OnClick(func() {
+				a.setReaderMode(ctx, msg, 3)
+				a.notifyUI()
+			})
+		}
 	}
 	m.Item(a.tr("Nur Text", "Plain text")).Radio(mode == 1 || (!fromHTML && mode == 0)).OnClick(func() {
 		a.setReaderMode(ctx, msg, 1)

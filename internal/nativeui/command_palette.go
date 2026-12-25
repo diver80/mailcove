@@ -257,6 +257,17 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 			Keywords: "print pdf drucken",
 			Shortcut: command.Shortcut{Mods: ui.Cmd, Key: ui.KeyP},
 		})
+		if strings.TrimSpace(msg.BodyHtml) != "" && msg.Security.Readable() && a.readerHTMLAvailable() {
+			htmlTitle := a.tr("Ansicht: HTML (Original-Layout)", "View: HTML (Original layout)")
+			if a.readerHTML {
+				htmlTitle = a.tr("Ansicht: Formatiert (Markdown)", "View: Formatted (Markdown)")
+			}
+			add(command.Item{
+				ID:       "mail:toggle-html-view",
+				Title:    htmlTitle,
+				Keywords: "html original layout webview ansicht view markdown formatiert",
+			})
+		}
 		if a.isDirectMode() {
 			add(command.Item{
 				ID:       "mail:save-eml",
@@ -508,6 +519,14 @@ func (a *App) dispatchCommandPalette(ctx context.Context, id string) {
 		a.CopySelectedMessageWithImages(ctx)
 	case id == "mail:print":
 		a.PrintSelectedMessage(ctx)
+	case id == "mail:toggle-html-view":
+		if a.selectedMsg != nil {
+			if a.readerHTML {
+				a.setReaderMode(ctx, a.selectedMsg, 0)
+			} else {
+				a.setReaderMode(ctx, a.selectedMsg, 3)
+			}
+		}
 	case id == "mail:save-eml":
 		a.SaveSelectedMessageEML(ctx)
 	case id == "mail:web-preview":
@@ -564,6 +583,7 @@ func (a *App) jumpToNav(ctx context.Context, nav string) {
 	}
 	a.selectedID = ""
 	a.selectedMsg = nil
+	a.resetReaderHTML()
 	a.syncPreviewForMessage(nil)
 	a.setNav(nav)
 	switch nav {

@@ -1617,6 +1617,12 @@ func (a *App) renderPhoneMoreSheet(msg *backend.MessageDetail) {
 		}
 		views = append(views, mobile.Action{Label: back, OnTap: func() { a.setReaderMode(context.Background(), msg, 0); a.notifyUI() }})
 	}
+	if fromHTML && msg.Security.Readable() && a.readerHTMLAvailable() && a.readerMode() != 3 {
+		views = append(views, mobile.Action{Label: a.tr("Ansicht: HTML (Original)", "View: HTML (Original)"), OnTap: func() {
+			a.setReaderMode(context.Background(), msg, 3)
+			a.notifyUI()
+		}})
+	}
 	if fromHTML && a.readerMode() != 1 {
 		views = append(views, mobile.Action{Label: a.tr("Ansicht: Nur Text (Wörter markieren)", "View: Plain text (select words)"), OnTap: func() {
 			a.setReaderMode(context.Background(), msg, 1)

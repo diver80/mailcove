@@ -328,6 +328,13 @@ func (s *desktopShell) ready(opts Options) {
 	// On Linux, avoid calling mygo.WebViewAvailable() eagerly at startup because it dlopens
 	// WebKitGTK 6.0 / JavaScriptCore (~75 shared libraries) before any WebView is opened. Hosts
 	// probe availability lazily on first use and fall back cleanly when webkitgtk-6.0 is absent.
+	if runtime.GOOS == "linux" || mygo.WebViewAvailable() {
+		readerHTMLHost := newMygoReaderHTMLHost(s.mainWin, s.app)
+		s.app.SetReaderHTMLHost(readerHTMLHost)
+		mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+			readerHTMLHost.Destroy()
+		})
+	}
 	if !isMobile && (runtime.GOOS == "linux" || mygo.WebViewAvailable()) {
 		previewHost := newMygoPreviewHost(s.mainWin, s.app)
 		s.app.SetWebPreviewHost(previewHost)
@@ -1452,6 +1459,170 @@ func (h *mygoComposeHost) Focus() {
 }
 
 func (h *mygoComposeHost) Destroy() {
+	h.mu.Lock()
+	wv := h.wv
+	h.wv = nil
+	h.win = nil
+	h.mu.Unlock()
+	if wv != nil && !wv.IsDestroyed() {
+		wv.Destroy()
+	}
+}
+
+// mygoReaderHTMLHost embeds a strictly sandboxed native mygo.WebView for the opt-in
+// "HTML (Original)" reading view mode. It runs untrusted with an ephemeral session (where
+// supported), blocks all navigations/popups/downloads/permissions, mutes audio, and routes
+// clicked links through MailCove's safe link handler.
+type mygoReaderHTMLHost struct {
+	mu          sync.Mutex
+	win         *mygo.Window
+	app         *App
+	wv          *mygo.WebView
+	unavailable bool
+}
+
+func newMygoReaderHTMLHost(win *mygo.Window, app *App) *mygoReaderHTMLHost {
+	return &mygoReaderHTMLHost{win: win, app: app}
+}
+
+func (h *mygoReaderHTMLHost) Available() bool {
+	if h == nil {
+		return false
+	}
+	h.mu.Lock()
+	unavailable, hasWV := h.unavailable, h.wv != nil && !h.wv.IsDestroyed()
+	h.mu.Unlock()
+	if unavailable {
+		return false
+	}
+	if hasWV {
+		return true
+	}
+	if !webViewAvailable() {
+		h.markUnavailable()
+		return false
+	}
+	return true
+}
+
+func (h *mygoReaderHTMLHost) markUnavailable() {
+	h.mu.Lock()
+	h.unavailable = true
+	h.mu.Unlock()
+}
+
+func (h *mygoReaderHTMLHost) ensure() (*mygo.WebView, error) {
+	h.mu.Lock()
+	if h.unavailable {
+		h.mu.Unlock()
+		return nil, fmt.Errorf("webview unavailable")
+	}
+	if h.wv != nil && !h.wv.IsDestroyed() {
+		wv := h.wv
+		h.mu.Unlock()
+		return wv, nil
+	}
+	win := h.win
+	h.mu.Unlock()
+
+	if win == nil || win.IsDestroyed() {
+		return nil, fmt.Errorf("main window unavailable")
+	}
+	if !webViewAvailable() {
+		h.markUnavailable()
+		return nil, fmt.Errorf("webview unavailable")
+	}
+
+	pageOpts := mygo.PageOptions{
+		Untrusted: true,
+	}
+	// Android WebView supports only the default session; other platforms use a dedicated
+	// in-memory ephemeral session so HTML emails never touch cookies or disk storage.
+	if runtime.GOOS != "android" {
+		pageOpts.Session = mygo.NewEphemeralSession()
+	}
+	wv, err := win.NewWebView(mygo.WebViewOptions{
+		Page:            pageOpts,
+		BackgroundColor: "#ffffff",
+	})
+	if err != nil {
+		h.markUnavailable()
+		return nil, err
+	}
+
+	p := wv.Page()
+	p.SetAudioMuted(true)
+	p.SetPermissionHandler(func(mygo.PermissionRequest) bool {
+		return false
+	})
+	p.OnWillDownload(func(e *mygo.DownloadEvent) {
+		e.PreventDefault()
+	})
+	p.OnWillNavigate(func(e *mygo.NavigateEvent) {
+		if e.URL == "" || e.URL == "about:blank" || strings.HasPrefix(e.URL, "about:blank#") {
+			return
+		}
+		e.PreventDefault()
+		h.app.HandleReaderHTMLLink(e.URL)
+	})
+	p.SetWindowOpenHandler(func(req mygo.WindowOpenRequest) *mygo.WindowOptions {
+		if req.UserInitiated {
+			h.app.HandleReaderHTMLLink(req.URL)
+		}
+		return nil
+	})
+
+	h.mu.Lock()
+	if h.wv != nil && !h.wv.IsDestroyed() {
+		existing := h.wv
+		h.mu.Unlock()
+		wv.Destroy()
+		return existing, nil
+	}
+	h.wv = wv
+	h.mu.Unlock()
+	return wv, nil
+}
+
+func (h *mygoReaderHTMLHost) Widget() ui.NativeWebView {
+	if h == nil {
+		return nil
+	}
+	h.mu.Lock()
+	wv := h.wv
+	h.mu.Unlock()
+	if wv == nil || wv.IsDestroyed() {
+		return nil
+	}
+	return wv
+}
+
+func (h *mygoReaderHTMLHost) LoadHTML(htmlDoc string) error {
+	wv, err := h.ensure()
+	if err != nil {
+		return err
+	}
+	wv.Page().LoadHTML(htmlDoc, "about:blank")
+	return nil
+}
+
+func (h *mygoReaderHTMLHost) Clear() {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	wv := h.wv
+	h.mu.Unlock()
+	if wv == nil || wv.IsDestroyed() {
+		return
+	}
+	wv.Page().LoadHTML("<!DOCTYPE html><html></html>", "about:blank")
+}
+
+func (h *mygoReaderHTMLHost) Destroy() {
+	if h == nil {
+		return
+	}
 	h.mu.Lock()
 	wv := h.wv
 	h.wv = nil

@@ -472,6 +472,14 @@ type App struct {
 	readerSourceBusy    bool            // async fetch of raw source in progress
 	readerSourceErr     string          // error loading raw source (if any)
 	readerSourceData    mailengine.MessageSource
+	readerHTML          bool           // opt-in original HTML view in sandboxed WebView
+	readerHTMLHost      ReaderHTMLHost // embedded sandboxed WebView host (nil if unavailable)
+	readerHTMLSeq       uint64         // guards async inline-image fetch against stale message loads
+	readerHTMLMsgID     string         // message ID currently loaded/loading in readerHTMLHost
+	readerHTMLAllowRem  bool           // allowRemote state used for the last rendered HTML doc
+	readerHTMLBusy      bool           // async inline-image fetch in progress for HTML view
+	readerHTMLErr       string         // error loading HTML view (if any)
+	readerHTMLDoc       string         // last loaded sandboxed HTML document
 
 	// Reader image state (mutex-guarded because markdown.Options.LoadImage runs on worker goroutines)
 	readerImgMu         sync.RWMutex

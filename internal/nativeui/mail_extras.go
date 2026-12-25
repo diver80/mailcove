@@ -781,10 +781,14 @@ func SanitizeEmailHTML(raw string, inlineImgs map[string]mailengine.InlineImage,
 								cid = unesc
 							}
 							cid = strings.ToLower(strings.Trim(strings.TrimSpace(cid), "<>"))
-							if img, ok := inlineImgs[cid]; ok && len(img.Data) > 0 && !strings.Contains(strings.ToLower(img.ContentType), "svg") {
-								attr.Val = "data:" + img.ContentType + ";base64," + base64.StdEncoding.EncodeToString(img.Data)
-								filtered = append(filtered, attr)
-								hasSafeImgSrc = true
+							if img, ok := inlineImgs[cid]; ok && len(img.Data) > 0 {
+								if safeCT, okCT := safeInlineImageMIME(img.ContentType); okCT {
+									attr.Val = "data:" + safeCT + ";base64," + base64.StdEncoding.EncodeToString(img.Data)
+									filtered = append(filtered, attr)
+									hasSafeImgSrc = true
+								} else {
+									dropImg = true
+								}
 							} else {
 								dropImg = true
 							}
@@ -798,7 +802,7 @@ func SanitizeEmailHTML(raw string, inlineImgs map[string]mailengine.InlineImage,
 								dropImg = true
 							}
 						case strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "https://"):
-							if blockRemoteImages || !isSafeWebURL(v) {
+							if blockRemoteImages || !isSafeRemoteImageURL(v) {
 								dropImg = true
 							} else {
 								filtered = append(filtered, attr)
