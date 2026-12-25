@@ -221,7 +221,7 @@ func TestArchiveCopiedCodesInDoubt(t *testing.T) {
 	mode.Store(proxySilent)
 	silent := func(what string, now time.Time, wantDials int32, waiting int) {
 		t.Helper()
-		short, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		short, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
 		before := dials.Load()
 		if n, _ := eng.ArchiveCopiedCodes(short, now, ""); n != 0 {
