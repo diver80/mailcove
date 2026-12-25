@@ -409,9 +409,13 @@ func (a *App) backgroundMailNotification(ctx context.Context, msgs []mailengine.
 			Subtitle: a.tr("Neue E-Mail", "New Email"), Body: m.Subject, Group: "mailcove-mail",
 		}, true
 	}
+	count := fmt.Sprint(len(msgs))
+	if len(msgs) >= mailengine.MaxNewInboxMail {
+		count += "+" // the engine reports no more at once, e.g. after quiet hours
+	}
 	return mygo.NotificationOptions{
 		ID:       fmt.Sprintf("%s%d", alertMailBatchPrefix, clockNow().UnixNano()),
-		Title:    a.trf("%d neue E-Mails", "%d new emails", len(msgs)),
+		Title:    a.trf("%s neue E-Mails", "%s new emails", count),
 		Subtitle: shortSender(msgs[0].From), Body: msgs[0].Subject, Group: "mailcove-mail",
 	}, true
 }

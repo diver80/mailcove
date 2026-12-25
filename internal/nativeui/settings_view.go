@@ -1023,6 +1023,7 @@ func (a *App) renderSettingsBody() {
 			}).Key("set-notify-c")
 		})
 		a.renderSystemNotifyHint()
+		a.renderQuietHoursSettings(field, note)
 		field("set-remind", a.tr("Termin-Erinnerung", "Event reminder"), func() {
 			// Applies at once: events without a reminder of their own (Google, subscriptions) and
 			// new events use it.

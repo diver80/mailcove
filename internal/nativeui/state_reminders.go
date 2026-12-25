@@ -83,6 +83,7 @@ func (a *App) tickMeetingReminders(ctx context.Context, lastKey *string) {
 		for k := range done {
 			a.notifiedEvents[k] = true
 		}
+		a.releaseHeldMails()
 		reminded := a.checkUpcomingMeetingReminders()
 		// A full rebuild interrupts typing (compose, quick reply), so the minute tick only asks
 		// for one when an alert was raised or a time-derived label on screen changed.
