@@ -475,11 +475,9 @@ type App struct {
 	readerHTML          bool           // opt-in original HTML view in sandboxed WebView
 	readerHTMLHost      ReaderHTMLHost // embedded sandboxed WebView host (nil if unavailable)
 	readerHTMLSeq       uint64         // guards async inline-image fetch against stale message loads
-	readerHTMLMsgID     string         // message ID currently loaded/loading in readerHTMLHost
-	readerHTMLAllowRem  bool           // allowRemote state used for the last rendered HTML doc
-	readerHTMLBusy      bool           // async inline-image fetch in progress for HTML view
-	readerHTMLErr       string         // error loading HTML view (if any)
-	readerHTMLDoc       string         // last loaded sandboxed HTML document
+	readerHTMLMsgID     string         // message shown or loading in readerHTMLHost
+	readerHTMLBusy      bool           // document being built (images fetched, HTML sanitized)
+	readerHTMLHeight    float32        // measured height of the document, 0 until known
 
 	// Reader image state (mutex-guarded because markdown.Options.LoadImage runs on worker goroutines)
 	readerImgMu         sync.RWMutex

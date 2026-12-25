@@ -583,7 +583,6 @@ func (a *App) jumpToNav(ctx context.Context, nav string) {
 	}
 	a.selectedID = ""
 	a.selectedMsg = nil
-	a.resetReaderHTML()
 	a.syncPreviewForMessage(nil)
 	a.setNav(nav)
 	switch nav {

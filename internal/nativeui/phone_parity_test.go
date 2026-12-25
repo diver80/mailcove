@@ -397,6 +397,7 @@ func TestPhoneFolderLongPressRenamesAndDeletes(t *testing.T) {
 		{ID: "f1", AccountID: "acc1", AccountName: "Arbeit", Name: "Posteingang", Path: "INBOX", Type: "inbox"},
 		{ID: "f9", AccountID: "acc1", AccountName: "Arbeit", Name: "Projekte", Path: "Projekte"},
 	}
+	accounts, folders := app.accounts, app.folders
 	tt := app.phoneTester()
 	tt.Frame()
 
@@ -432,7 +433,13 @@ func TestPhoneFolderLongPressRenamesAndDeletes(t *testing.T) {
 	if fd.renamed[0] != "f9→Projekte 2026" {
 		t.Fatalf("renamed %v", fd.renamed)
 	}
-	app.waitFor(t, "rename done", func() bool { return !app.direct.newFolderBusy })
+	app.waitFor(t, "rename done", func() bool { return !app.direct.newFolderBusy && !app.refreshing })
+	// The refresh after it took the test engine's empty lists: show the folder again.
+	app.accounts, app.folders = accounts, folders
+	app.NotifyUI()
+	if app.phone.folderSheet {
+		t.Fatal("choosing an action must close the folder sheet")
+	}
 
 	swipeSettle(tt, 400*time.Millisecond)
 	row, _ = tt.Find("Projekte")

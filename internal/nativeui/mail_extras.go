@@ -705,6 +705,12 @@ func sanitizeInlineStyle(raw string) string {
 // When inlineImgs is provided, cid: image references are rewritten to safe raster data: URIs.
 // When blockRemoteImages is true, external http(s) <img src> URLs are stripped.
 func SanitizeEmailHTML(raw string, inlineImgs map[string]mailengine.InlineImage, blockRemoteImages bool) string {
+	return sanitizeEmailHTML(raw, inlineImgs, blockRemoteImages, nil)
+}
+
+// sanitizeEmailHTML is SanitizeEmailHTML; a non-nil reader applies the rules of the sandboxed
+// HTML reading view instead of those of forwards, quotes and prints (see readerSanitize).
+func sanitizeEmailHTML(raw string, inlineImgs map[string]mailengine.InlineImage, blockRemoteImages bool, reader *readerSanitize) string {
 	doc, err := xhtml.Parse(strings.NewReader(raw))
 	if err != nil {
 		return "<pre>" + html.EscapeString(raw) + "</pre>"
@@ -768,6 +774,9 @@ func SanitizeEmailHTML(raw string, inlineImgs map[string]mailengine.InlineImage,
 					switch {
 					case k == "href" && c.DataAtom == atom.A:
 						if safe := safeHref(attr.Val); safe != "" {
+							if reader != nil {
+								safe = readerLinkHref(safe)
+							}
 							attr.Val = safe
 							filtered = append(filtered, attr)
 						}
@@ -781,14 +790,19 @@ func SanitizeEmailHTML(raw string, inlineImgs map[string]mailengine.InlineImage,
 								cid = unesc
 							}
 							cid = strings.ToLower(strings.Trim(strings.TrimSpace(cid), "<>"))
-							if img, ok := inlineImgs[cid]; ok && len(img.Data) > 0 {
-								if safeCT, okCT := safeInlineImageMIME(img.ContentType); okCT {
-									attr.Val = "data:" + safeCT + ";base64," + base64.StdEncoding.EncodeToString(img.Data)
-									filtered = append(filtered, attr)
-									hasSafeImgSrc = true
-								} else {
-									dropImg = true
-								}
+							ct, ok := "", false
+							img, found := inlineImgs[cid]
+							switch {
+							case !found || len(img.Data) == 0:
+							case reader != nil:
+								ct, ok = safeInlineImageMIME(img.ContentType)
+							default:
+								ct, ok = img.ContentType, !strings.Contains(strings.ToLower(img.ContentType), "svg")
+							}
+							if ok {
+								attr.Val = "data:" + ct + ";base64," + base64.StdEncoding.EncodeToString(img.Data)
+								filtered = append(filtered, attr)
+								hasSafeImgSrc = true
 							} else {
 								dropImg = true
 							}
@@ -802,7 +816,15 @@ func SanitizeEmailHTML(raw string, inlineImgs map[string]mailengine.InlineImage,
 								dropImg = true
 							}
 						case strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "https://"):
-							if blockRemoteImages || !isSafeRemoteImageURL(v) {
+							if reader != nil {
+								if uri := reader.remoteImages[v]; uri != "" && !pixelImage(c) {
+									attr.Val = uri
+									filtered = append(filtered, attr)
+									hasSafeImgSrc = true
+								} else {
+									dropImg = true
+								}
+							} else if blockRemoteImages || !isSafeWebURL(v) {
 								dropImg = true
 							} else {
 								filtered = append(filtered, attr)
@@ -818,7 +840,7 @@ func SanitizeEmailHTML(raw string, inlineImgs map[string]mailengine.InlineImage,
 							attr.Val = st
 							filtered = append(filtered, attr)
 						}
-					case allowedCommonHTMLAttrs[k]:
+					case allowedCommonHTMLAttrs[k], reader != nil && (k == "class" || k == "id"):
 						filtered = append(filtered, attr)
 					}
 				}

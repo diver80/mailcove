@@ -1319,7 +1319,7 @@ func (a *App) renderMailBody(msg *backend.MessageDetail) {
 					a.setReaderRemoteImagesAllowed(msg.ID, true)
 					a.readerBody = buildReaderBodyWithImages(msg, true)
 					if a.readerHTML {
-						a.ensureReaderHTMLLoaded(context.Background(), msg, true)
+						a.loadReaderHTML(context.Background(), msg)
 					}
 					a.notifyUI()
 				})
@@ -1329,7 +1329,7 @@ func (a *App) renderMailBody(msg *backend.MessageDetail) {
 						a.setReaderRemoteImagesAllowed(msg.ID, true)
 						a.readerBody = buildReaderBodyWithImages(msg, true)
 						if a.readerHTML {
-							a.ensureReaderHTMLLoaded(context.Background(), msg, true)
+							a.loadReaderHTML(context.Background(), msg)
 						}
 						a.toast(a.trf("Bilder von %s werden ab jetzt immer geladen", "Remote images from %s will always load", extractSenderEmail(msg.From)), "success")
 						a.notifyUI()
@@ -1348,7 +1348,7 @@ func (a *App) renderMailBody(msg *backend.MessageDetail) {
 						a.setReaderRemoteImagesAllowed(msg.ID, false)
 						a.readerBody = buildReaderBodyWithImages(msg, false)
 						if a.readerHTML {
-							a.ensureReaderHTMLLoaded(context.Background(), msg, true)
+							a.loadReaderHTML(context.Background(), msg)
 						}
 						a.notifyUI()
 					})
@@ -1357,7 +1357,7 @@ func (a *App) renderMailBody(msg *backend.MessageDetail) {
 						a.setReaderRemoteImagesAllowed(msg.ID, false)
 						a.readerBody = buildReaderBodyWithImages(msg, false)
 						if a.readerHTML {
-							a.ensureReaderHTMLLoaded(context.Background(), msg, true)
+							a.loadReaderHTML(context.Background(), msg)
 						}
 						a.notifyUI()
 					})
@@ -1396,12 +1396,8 @@ func (a *App) renderMailBody(msg *backend.MessageDetail) {
 		return
 	}
 	if a.readerHTML {
-		if msg.Security.Readable() && strings.TrimSpace(msg.BodyHtml) != "" && a.readerHTMLAvailable() {
-			a.ensureReaderHTMLLoaded(context.Background(), msg, false)
-			a.renderMailHTML(msg)
-			return
-		}
-		a.resetReaderHTML()
+		a.renderMailHTML(msg)
+		return
 	}
 	if strings.TrimSpace(md) == "" {
 		if !msg.Security.Readable() {

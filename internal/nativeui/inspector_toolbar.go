@@ -71,7 +71,7 @@ func (a *App) setReaderMode(ctx context.Context, msg *backend.MessageDetail, mod
 		return
 	}
 	if a.readerHTML {
-		a.ensureReaderHTMLLoaded(ctx, msg, true)
+		a.loadReaderHTML(ctx, msg)
 		return
 	}
 	a.clearReaderHTMLContent()

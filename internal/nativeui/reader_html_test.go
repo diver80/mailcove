@@ -23,6 +23,8 @@ type fakeReaderHTMLHost struct {
 	destroyed bool
 }
 
+func (f *fakeReaderHTMLHost) Remeasure() {}
+
 func (f *fakeReaderHTMLHost) Available() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -128,7 +130,7 @@ func TestBuildReaderHTMLSecurityAndCSP(t *testing.T) {
 	</body></html>`
 
 	// 1. Default: remote images blocked.
-	docBlocked := BuildReaderHTML(rawHTML, inlineImgs, false)
+	docBlocked := BuildReaderHTML(rawHTML, inlineImgs, nil)
 	for _, want := range []string{
 		"default-src 'none'",
 		"img-src data:;",
@@ -160,18 +162,18 @@ func TestBuildReaderHTMLSecurityAndCSP(t *testing.T) {
 		}
 	}
 
-	// 2. Remote images allowed: public https image permitted, localhost/private IP still blocked.
-	docAllowed := BuildReaderHTML(rawHTML, inlineImgs, true)
-	if !strings.Contains(docAllowed, "img-src data: https: http:;") {
-		t.Errorf("BuildReaderHTML(allowed) expected http/https in CSP img-src:\n%s", docAllowed)
+	// 2. Remote images allowed: only those MailCove fetched appear, embedded; the CSP stays closed.
+	docAllowed := BuildReaderHTML(rawHTML, inlineImgs, map[string]string{"https://cdn.example/banner.png": "data:image/png;base64,QkFOTkVS"})
+	if !strings.Contains(docAllowed, "img-src data:;") {
+		t.Errorf("BuildReaderHTML(allowed) must keep the CSP closed:\n%s", docAllowed)
 	}
 	if !strings.Contains(docAllowed, "script-src 'none'") {
 		t.Errorf("BuildReaderHTML(allowed) must still forbid scripts:\n%s", docAllowed)
 	}
-	if !strings.Contains(docAllowed, `src="https://cdn.example/banner.png"`) {
+	if !strings.Contains(docAllowed, `src="data:image/png;base64,QkFOTkVS"`) {
 		t.Errorf("BuildReaderHTML(allowed) should allow safe public remote image:\n%s", docAllowed)
 	}
-	for _, privateURL := range []string{"127.0.0.1", "192.168.1.1", "169.254.169.254", "localhost"} {
+	for _, privateURL := range []string{"cdn.example", "127.0.0.1", "192.168.1.1", "169.254.169.254", "localhost"} {
 		if strings.Contains(docAllowed, privateURL) {
 			t.Errorf("BuildReaderHTML(allowed) must still block private/local image %q:\n%s", privateURL, docAllowed)
 		}
@@ -240,6 +242,13 @@ func TestDesktopReaderHTMLToggleAndRemoteImages(t *testing.T) {
 	app, loop, _ := keymapApp(t)
 	host := &fakeReaderHTMLHost{available: true}
 	app.SetReaderHTMLHost(host)
+	stubReaderImages(t)
+	waitDocs := func(more int) {
+		t.Helper()
+		if !loop.waitUntil(t, 2*time.Second, func() bool { return host.docCount() > more }) {
+			t.Fatalf("no new document; count=%d", host.docCount())
+		}
+	}
 
 	msg := &backend.MessageDetail{
 		MessageHeader: app.messages[0],
@@ -267,9 +276,8 @@ func TestDesktopReaderHTMLToggleAndRemoteImages(t *testing.T) {
 	if app.readerMode() != 3 || !app.readerHTML {
 		t.Fatalf("expected HTML mode 3, got mode=%d html=%v", app.readerMode(), app.readerHTML)
 	}
-	if host.docCount() == 0 {
-		t.Fatal("expected HTML host to receive sanitized document")
-	}
+	waitDocs(0)
+	tt.Frame()
 	if strings.Contains(host.lastDoc(), "https://cdn.example/logo.png") {
 		t.Fatal("remote images must stay blocked by default in HTML view")
 	}
@@ -282,11 +290,9 @@ func TestDesktopReaderHTMLToggleAndRemoteImages(t *testing.T) {
 	if err := tt.Click("Bilder anzeigen"); err != nil {
 		t.Fatalf("click Bilder anzeigen: %v (texts=%v)", err, tt.Texts())
 	}
+	waitDocs(beforeCount)
 	tt.Frame()
-	if host.docCount() <= beforeCount {
-		t.Fatalf("expected HTML host reload after allowing remote images; count=%d", host.docCount())
-	}
-	if !strings.Contains(host.lastDoc(), `src="https://cdn.example/logo.png"`) {
+	if !strings.Contains(host.lastDoc(), `src="data:image/png;base64,`) {
 		t.Fatalf("expected remote image to appear after allowing; doc:\n%s", host.lastDoc())
 	}
 
@@ -295,11 +301,9 @@ func TestDesktopReaderHTMLToggleAndRemoteImages(t *testing.T) {
 	if err := tt.Click("Ausblenden"); err != nil {
 		t.Fatalf("click Ausblenden: %v (texts=%v)", err, tt.Texts())
 	}
+	waitDocs(beforeCount)
 	tt.Frame()
-	if host.docCount() <= beforeCount {
-		t.Fatalf("expected HTML host reload after hiding remote images; count=%d", host.docCount())
-	}
-	if strings.Contains(host.lastDoc(), "https://cdn.example/logo.png") {
+	if strings.Contains(host.lastDoc(), "data:image/png") {
 		t.Fatal("remote image must be removed again after hiding")
 	}
 
@@ -437,7 +441,7 @@ func TestReaderHTMLUnavailableAndEncryptedGuards(t *testing.T) {
 }
 
 func TestPhoneMoreSheetOffersReaderHTMLWhenAvailable(t *testing.T) {
-	app, _, _ := keymapApp(t)
+	app, loop, _ := keymapApp(t)
 	app.winW = 390
 	host := &fakeReaderHTMLHost{available: true}
 	app.SetReaderHTMLHost(host)
@@ -457,10 +461,18 @@ func TestPhoneMoreSheetOffersReaderHTMLWhenAvailable(t *testing.T) {
 	if !tt.HasText("Ansicht: HTML (Original)") {
 		t.Fatalf("phone more sheet missing HTML view option; texts=%v", tt.Texts())
 	}
+	// The sheet scrolls: bring the entry into view first.
+	tt.Wheel(pt(195, 700), 0, 400, false, 0)
+	swipeSettle(tt, 300*time.Millisecond)
 	if err := tt.Click("Ansicht: HTML (Original)"); err != nil {
 		t.Fatalf("click phone HTML view option: %v", err)
 	}
 	swipeSettle(tt, 300*time.Millisecond)
+	if app.phone.more {
+		t.Fatal("choosing a view must close the more sheet")
+	}
+	loop.waitUntil(t, 2*time.Second, func() bool { return host.docCount() > 0 })
+	tt.Frame()
 	if !app.readerHTML || app.readerMode() != 3 || host.docCount() == 0 {
 		t.Fatalf("expected phone HTML view active; html=%v mode=%d docs=%d", app.readerHTML, app.readerMode(), host.docCount())
 	}
@@ -474,5 +486,133 @@ func TestPhoneMoreSheetOffersReaderHTMLWhenAvailable(t *testing.T) {
 	tt.Frame()
 	if app.readerHTML || app.readerMode() != 0 {
 		t.Fatalf("expected phone Formatted mode restored; html=%v mode=%d", app.readerHTML, app.readerMode())
+	}
+}
+
+// stubReaderImages answers every remote image with a PNG and records what was asked for.
+func stubReaderImages(t *testing.T) func() []string {
+	t.Helper()
+	var mu sync.Mutex
+	var urls []string
+	orig := readerFetchImage
+	readerFetchImage = func(u string) ([]byte, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		urls = append(urls, u)
+		return []byte("\x89PNG\r\n\x1a\n0000"), nil
+	}
+	t.Cleanup(func() { readerFetchImage = orig })
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), urls...)
+	}
+}
+
+func TestReaderRemoteImagesSkipTrackingPixels(t *testing.T) {
+	asked := stubReaderImages(t)
+	imgs := fetchReaderRemoteImages(context.Background(), `<img src="https://cdn.example/a.png"><img src="https://cdn.example/a.png">
+		<img src="https://track.example/p.gif" width="1" height="1"><img src="https://track.example/q.gif" style="width:1px">`)
+	if got := asked(); len(got) != 1 || got[0] != "https://cdn.example/a.png" {
+		t.Fatalf("fetched %v, want only the picture, once", got)
+	}
+	if len(imgs) != 1 || !strings.HasPrefix(imgs["https://cdn.example/a.png"], "data:image/png;base64,") {
+		t.Fatalf("images = %v", imgs)
+	}
+}
+
+// Numeric and shortened forms of local addresses pass net.ParseIP; the dial must refuse them.
+func TestReaderRemoteImagesRefuseLocalAddresses(t *testing.T) {
+	for _, u := range []string{"http://127.0.0.1:9/x.png", "http://127.1:9/x.png", "http://2130706433:9/x.png", "http://localhost:9/x.png"} {
+		if imgs := fetchReaderRemoteImages(context.Background(), `<img src="`+u+`">`); len(imgs) != 0 {
+			t.Errorf("%s loaded", u)
+		}
+	}
+}
+
+// mailto: links reach compose through an https address, as Android's web view would hand
+// mailto: itself to another app without asking MailCove.
+func TestReaderHTMLMailtoLinksReachCompose(t *testing.T) {
+	doc := BuildReaderHTML(`<a href="mailto:a@example.org?subject=Hi%20there&amp;cc=b@example.org">x</a>`, nil, nil)
+	if strings.Contains(doc, `href="mailto:`) {
+		t.Fatalf("plain mailto: link left:\n%s", doc)
+	}
+	_, rest, ok := strings.Cut(doc, `href="`)
+	href, _, _ := strings.Cut(rest, `"`)
+	if !ok || !strings.HasPrefix(href, readerMailtoURL) {
+		t.Fatalf("href = %q", href)
+	}
+	app, loop, _ := keymapApp(t)
+	if !app.HandleReaderHTMLLink(href) {
+		t.Fatal("link not handled")
+	}
+	loop.drain()
+	if !app.composeOpen || app.composeTo != "a@example.org" || app.composeSubject != "Hi there" {
+		t.Fatalf("compose: open=%v to=%q subject=%q", app.composeOpen, app.composeTo, app.composeSubject)
+	}
+	for _, bad := range []string{readerHTMLBaseURL + "x", readerMailtoURL + "javascript%3Aalert(1)", readerMailtoURL + "https%3A%2F%2Fevil.example"} {
+		if app.HandleReaderHTMLLink(bad) {
+			t.Errorf("%q handled", bad)
+		}
+	}
+}
+
+func TestReaderHTMLKeepsMailStyles(t *testing.T) {
+	doc := BuildReaderHTML(`<html><head><style>@import url(https://t.example/a.css);
+		@font-face{font-family:x;src:url(https://t.example/f.woff)} .total{color:#c00;background:url("https://t.example/b.png")} .bar{position:fixed}</style></head>
+		<body bgcolor="#eeeeee" style="color:#123456;background-image:url(https://t.example/c.png)"><p class="total" id="sum">49 EUR</p></body></html>`, nil, nil)
+	for _, want := range []string{".total{color:#c00", `class="total"`, `id="sum"`, "background-color: #eeeeee", "color: #123456"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("missing %q:\n%s", want, doc)
+		}
+	}
+	for _, bad := range []string{"t.example", "@import", "@font-face", "position:fixed"} {
+		if strings.Contains(doc, bad) {
+			t.Errorf("leaked %q:\n%s", bad, doc)
+		}
+	}
+	if css := sanitizeReaderCSS(`a{background:u\72l(https://t.example/x)}`); css != "" {
+		t.Errorf("escaped CSS kept: %q", css)
+	}
+}
+
+// However the mail is left, its (possibly decrypted) document must not stay in the web view.
+func TestReaderHTMLClearedWhenMailCloses(t *testing.T) {
+	app, _, _ := keymapApp(t)
+	host := &fakeReaderHTMLHost{available: true}
+	app.SetReaderHTMLHost(host)
+	msg := &backend.MessageDetail{MessageHeader: app.messages[0], BodyHtml: "<p>secret</p>"}
+	open := func() int {
+		app.selectedID, app.selectedMsg = msg.ID, msg
+		app.setReaderMode(context.Background(), msg, 3)
+		app.notifyUI()
+		if !app.readerHTML {
+			t.Fatal("HTML view not open")
+		}
+		return host.clearCount()
+	}
+	n := open()
+	app.selectedID, app.selectedMsg = "", nil
+	app.notifyUI()
+	if app.readerHTML || host.clearCount() <= n {
+		t.Fatal("closing the mail must clear the HTML view")
+	}
+
+	app.winW = 390
+	app.phoneRouter().Push(phoneRouteList)
+	app.phoneRouter().Push(phoneRouteMail)
+	n = open()
+	app.phoneRouter().Back()
+	app.notifyUI()
+	if app.readerHTML || host.clearCount() <= n {
+		t.Fatal("back to the phone's list must clear the HTML view")
+	}
+}
+
+// Forwards and prints keep inline image types the reader's stricter list does not name.
+func TestForwardKeepsOtherInlineImageTypes(t *testing.T) {
+	out := SanitizeEmailHTML(`<img src="cid:a">`, map[string]mailengine.InlineImage{"a": {ContentType: "image/x-ms-bmp", Data: []byte("BM")}}, true)
+	if !strings.Contains(out, "data:image/x-ms-bmp;base64,") {
+		t.Fatalf("inline image lost: %s", out)
 	}
 }
