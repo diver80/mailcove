@@ -25,6 +25,7 @@ func (a *App) StartEventLoop(ctx context.Context) {
 			case <-reminderTicker.C:
 				a.tickMeetingReminders(ctx, &minuteKey)
 				a.wakeExpiredSnoozedTicker(ctx)
+				a.archiveCopiedCodesTicker(ctx)
 			}
 		}
 	}()

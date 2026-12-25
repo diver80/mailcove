@@ -100,6 +100,8 @@ type AppConfig struct {
 	HideSidebar   *bool `json:"hideSidebar,omitempty"`
 	ShowCopilot   *bool `json:"showCopilot,omitempty"`
 	NotifyEnabled *bool `json:"notifyEnabled,omitempty"`
+	// ArchiveCopiedCodes archives a sign-in code mail some minutes after its code was copied.
+	ArchiveCopiedCodes bool `json:"archiveCopiedCodes,omitempty"`
 	// QuietHours are times without new-mail notifications.
 	QuietHours   QuietHours `json:"quietHours,omitzero"`
 	SidebarSplit float32    `json:"sidebarSplit,omitempty"`

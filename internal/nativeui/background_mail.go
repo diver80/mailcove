@@ -274,6 +274,13 @@ func (s *desktopShell) setupBackgroundMail(ctx context.Context, opts Options) {
 			return err
 		}
 		s.notifyBackgroundMail(c, msgs)
+		stateMu.Lock()
+		inForeground = foreground
+		stateMu.Unlock()
+		if ca, ok := opts.Direct.(codeArchiver); ok && !inForeground { // open, archiveCopiedCodesTicker does it
+			// Last, so that a slow server does not hold up the notifications.
+			_, _ = ca.ArchiveCopiedCodes(c, clockNow(), "")
+		}
 		return nil
 	}
 	background.Handle(backgroundMailTask, func(c context.Context) error {

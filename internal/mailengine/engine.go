@@ -74,6 +74,8 @@ type Engine struct {
 	// activitySource is who the activity log names by default (Options.ActivitySource).
 	activitySource string
 
+	codeArchiveMu sync.Mutex // one ArchiveCopiedCodes at a time
+
 	// Test hooks for Google Calendar/Contacts/iCal httptest mocking.
 	gcalAPIBase        string
 	gcalPeopleBase     string
