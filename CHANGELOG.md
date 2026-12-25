@@ -10,7 +10,7 @@
 - **Sender authentication now works from the mail itself:** the receiving server's `Authentication-Results` is read when it is certainly the server's own (above the first `Received`, or Google's on Gmail accounts). Automatic web previews, which need an authenticated sender, use it too.
 
 ### Notifications
-- **Quiet hours** ([#26](https://github.com/diver80/mailcove/issues/26)): Settings → *General* → *Notifications* sets a daily time and weekdays without new-mail notifications, optionally not for every account. Afterwards one notification sums up what is still unread. Sync, the unread badge and event reminders carry on. Off by default.
+- **Quiet hours** ([#26](https://github.com/diver80/mailcove/issues/26)): Settings → *General* → *Notifications* sets a daily time and weekdays without new-mail notifications, optionally not for every account. Afterwards one notification sums up what is still unread (on the desktop only while MailCove keeps running). Sync, the unread badge and event reminders carry on. Off by default.
 
 ## 0.11.0 (2026-12-25)
 
