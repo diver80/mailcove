@@ -239,7 +239,7 @@ func (a *App) renderComposeContent(inWindow bool) {
 				}
 				a.composeRecipientInput("to", a.tr("Empfänger (Komma-getrennt)…", "Recipients (comma-separated)…")).Key("cmp-to").Style(style.Grow(1), style.CaretWidth(2))
 				if a.isDirectMode() {
-					ui.Button(a.tr("Kontakte…", "Contacts…")).Key("cmp-pick-contacts").Style(style.Padding(5, 9)).OnClick(func() {
+					ui.Button(a.tr("Kontakte…", "Contacts…")).Key("cmp-pick-contacts").Style(style.Padding(5, 9)).Style(phoneTapHeight()...).OnClick(func() {
 						a.composeContactPickerOpen = !a.composeContactPickerOpen
 						if a.composeContactPickerOpen && len(a.contacts.list) == 0 {
 							a.LoadContacts(context.Background())

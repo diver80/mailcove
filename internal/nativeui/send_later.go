@@ -62,7 +62,7 @@ func (a *App) ScheduleComposeSend(ctx context.Context, at time.Time) {
 
 // renderSendLaterButton is the "Send later…" menu next to Send.
 func (a *App) renderSendLaterButton() {
-	btn := ui.Button(a.tr("Später senden…", "Send later…")).Key("cmp-later").
+	btn := ui.Button(a.tr("Später senden…", "Send later…")).Key("cmp-later").Style(phoneTapHeight()...).
 		Tooltip(a.tr("Mail zu einem späteren Zeitpunkt senden (wartet im Postausgang)", "Send the email later (waits in the Outbox)"))
 	if a.composeBusy {
 		btn.Disabled(true)
