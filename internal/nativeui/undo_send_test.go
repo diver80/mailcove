@@ -276,3 +276,45 @@ func TestCountdownMailIsNotInTheOutboxViewToo(t *testing.T) {
 		t.Fatalf("%d pending, quits %d", len(app.pendingSends), *quits)
 	}
 }
+
+// The question about an encrypted draft goes when the draft does, in its own window: the countdowns
+// it had stopped go on.
+func TestDraftGoneBehindTheQuitQuestion(t *testing.T) {
+	for name, end := range map[string]func(*App){
+		"closed": func(app *App) { app.closeCompose() },
+		"sent":   func(app *App) { app.requestComposeSend(context.Background(), app.buildComposeReq(false)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			app, st, run, _ := quitApp(t)
+			run("not queued", func() bool { return app.pendingSends[0].OutboxID != "" })
+			app.OpenComposeNew()
+			app.composeTo, app.composeSubject, app.composeBody, app.composeEncrypt = "eva@example.com", "Geheim", "Hallo", true
+			if !app.AskBeforeQuit() || !app.composeQuitAsk {
+				t.Fatal("no question about the draft")
+			}
+			run("not held", func() bool { return st.rpc.lastParams("outbox.hold")["hold"] == true })
+			end(app)
+			run("the countdown must go on", func() bool { return st.rpc.lastParams("outbox.hold")["hold"] == false })
+			if app.composeQuitAsk || app.sendsHeld {
+				t.Fatal("question or hold left")
+			}
+		})
+	}
+}
+
+func TestQuitAgainWhileSendingForTheQuit(t *testing.T) {
+	app, st, run, quits := quitApp(t)
+	run("not queued", func() bool { return app.pendingSends[0].OutboxID != "" })
+	app.AskBeforeQuit()
+	run("not held", func() bool { return st.rpc.lastParams("outbox.hold")["hold"] == true })
+	clickQuitQuestion(t, app, "Jetzt senden & beenden")
+	st.answer("outbox.hold", `{}`)
+	held := app.sendsHoldSeq
+	if !app.AskBeforeQuit() || !app.sendQuitAsk || app.sendsHoldSeq != held {
+		t.Fatal("a second quit must ask without stopping the mails on their way")
+	}
+	sendResult(app, backend.OutboxResult{ID: "ob-1", Status: "sent"})
+	if *quits != 1 || app.sendQuitAsk {
+		t.Fatalf("quits %d, ask %v", *quits, app.sendQuitAsk)
+	}
+}

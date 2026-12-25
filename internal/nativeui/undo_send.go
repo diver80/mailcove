@@ -354,20 +354,33 @@ func (a *App) AskBeforeQuit() bool {
 	return !isMobileOS() && a.AskQuitWithPendingSends()
 }
 
+// forgetDraftQuitQuestion closes the question about an encrypted draft that is no longer open: it
+// was sent or closed in its own window meanwhile. The app stays, so the countdowns go on.
+func (a *App) forgetDraftQuitQuestion() {
+	asked := a.composeQuitAsk
+	a.composeQuitAsk, a.composeQuitConfirmed = false, false
+	if asked && a.sendsHeld && !a.sendQuitAsk && !a.sendQuitWait {
+		a.setSendsHeld(false)
+	}
+}
+
 // AskQuitWithPendingSends asks before quitting while a countdown runs, and reports whether it
-// does. The countdowns stand still until the answer.
+// does. The countdowns stand still until the answer, unless the mails are being sent for a quit
+// already: then the question only offers not to wait for them.
 func (a *App) AskQuitWithPendingSends() bool {
 	if len(a.pendingSends) == 0 || a.sendQuitConfirmed || a.readOnly {
 		return false
 	}
 	a.sendQuitAsk = true
-	a.setSendsHeld(true)
+	if !a.sendQuitWait {
+		a.setSendsHeld(true)
+	}
 	return true
 }
 
 // HoldPendingSends stops the countdowns while a question about quitting is open.
 func (a *App) HoldPendingSends() {
-	if len(a.pendingSends) > 0 {
+	if len(a.pendingSends) > 0 && !a.sendQuitWait {
 		a.setSendsHeld(true)
 	}
 }
@@ -461,10 +474,17 @@ func (a *App) renderQuitPendingSendsModal() {
 				title = a.trf("%d E-Mails noch nicht gesendet", "%d emails not sent yet", n)
 			}
 			a.modalHeader("quit-send-x", iconSend, title, "", nil, a.StayOpen)
-			ui.Text(a.tr(
+			text := a.tr(
 				"Die Frist zum Rückgängigmachen läuft noch und ist angehalten. Später beendet MailCove sofort und sendet beim nächsten Start.",
 				"The time to undo is not over yet and has been stopped. Later quits at once and sends when MailCove starts next.",
-			)).Style(style.FontSize(12.5), style.TextColor(style.Palette.Text))
+			)
+			if a.sendQuitWait {
+				text = a.tr(
+					"Das Senden läuft noch, danach beendet sich MailCove. Später beendet MailCove sofort und sendet den Rest beim nächsten Start.",
+					"Sending is still under way, then MailCove quits. Later quits at once and sends the rest when MailCove starts next.",
+				)
+			}
+			ui.Text(text).Style(style.FontSize(12.5), style.TextColor(style.Palette.Text))
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Justify(style.End), style.Wrap(true)).Children(func() {
 				ui.Button(a.tr("Nicht beenden", "Don't quit")).Key("quit-send-stay").OnClick(a.StayOpen)
 				ui.Button(a.tr("Später senden & beenden", "Send later & quit")).Key("quit-send-later").OnClick(func() {
@@ -478,6 +498,9 @@ func (a *App) renderQuitPendingSendsModal() {
 					a.sendQuitAsk, a.sendQuitWait = false, true
 					for _, ps := range append([]*pendingComposeSend(nil), a.pendingSends...) {
 						a.commitPendingSend(context.Background(), ps.Nonce)
+						if !a.sendQuitWait {
+							break // not possible now, and said so
+						}
 					}
 					a.notifyUI()
 				})

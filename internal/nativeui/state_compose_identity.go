@@ -257,7 +257,7 @@ func (a *App) initComposeCommon(accountID string) {
 	a.composeReplyEncrypted = false
 	a.composeBaseline, a.composeCloseAsk = "", false
 	a.composeSnapCache = composeSnapshotCache{}
-	a.composeQuitAsk, a.composeQuitConfirmed = false, false
+	a.forgetDraftQuitQuestion()
 	a.composeBodyHTML = ""
 	a.composeEditorLoadedGen = 0
 	a.composeEditorDirty = false

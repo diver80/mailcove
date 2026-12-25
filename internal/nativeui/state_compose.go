@@ -208,7 +208,7 @@ func (a *App) closeCompose() {
 	a.composeOpen, a.composeCloseAsk, a.composeBaseline = false, false, ""
 	a.composeSnapCache = composeSnapshotCache{}
 	a.disarmComposeSend()
-	a.composeQuitAsk, a.composeQuitConfirmed = false, false
+	a.forgetDraftQuitQuestion()
 	a.composeDraftID = ""
 	a.composeInReplyTo = ""
 	a.composeReferences = ""
