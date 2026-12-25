@@ -22,3 +22,14 @@ func TestSearchLeavesBadgesAlone(t *testing.T) {
 		t.Errorf("focus shows %d (total %d, unread %d), want 7", app.focusCount(), app.focusTotal, app.focusUnread)
 	}
 }
+
+// Focus holds nothing of the trash, so reading a hit there does not change its counts.
+func TestReadingTrashHitLeavesFocusCounts(t *testing.T) {
+	app, _, _ := keymapApp(t)
+	app.navID, app.focusTotal, app.focusUnread, app.listSearched = "focus", 7, 3, true
+	app.messages = []backend.MessageHeader{{ID: "t1", AccountID: "acc1", Folder: "Trash", Unread: true}}
+	app.setLocalRead("t1", true)
+	if app.focusTotal != 7 || app.focusUnread != 3 {
+		t.Errorf("total %d, unread %d, want 7 and 3", app.focusTotal, app.focusUnread)
+	}
+}
