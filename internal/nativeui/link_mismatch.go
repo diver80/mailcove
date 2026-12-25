@@ -53,24 +53,26 @@ type mailLinks struct {
 var (
 	schemeRe      = regexp.MustCompile(`(?i)^https?:[/\\]+`)
 	labelURLRe    = regexp.MustCompile(`(?i)(?:https?://|\bwww\.)[^\s<>"'()\[\]]+`)
-	labelWWWRe    = regexp.MustCompile(`(?i)www\.`)
 	labelGapRe    = regexp.MustCompile(`://\s+`)
 	labelDomainRe = regexp.MustCompile(`^(?:[\pL\d](?:[\pL\d-]*[\pL\d])?\.)+[\pL\d-]{2,}$`)
 	plainHostRe   = regexp.MustCompile(`^[a-z0-9_.-]+$`)
 	// labelFileRe are the usual files whose ending is a top-level domain, too.
-	labelFileRe = regexp.MustCompile(`(?i)\.(?:md|sh)$`)
+	labelFileRe = regexp.MustCompile(`\.(?:md|sh|zip|mov)$`)
 	// labelArchiveRe are names that are files, not sites, unless written as an address.
-	labelArchiveRe = regexp.MustCompile(`(?i)^[^./:]+\.(?:zip|mov)$`)
-	// labelCodeRe are source files with such an ending. Code and file hosts link their names to
-	// discussions and share links; elsewhere "allegro.pl" is a site.
-	labelCodeRe = regexp.MustCompile(`(?i)\.(?:md|sh|zip|mov|py|rs|pl|pm|cc|ps|so|ml|mk|mm|java|swift|app|do|in|ac|am|bz|gz|vi|st|sc|la|lib|properties)$`)
-	hostNames   = idna.New(idna.MapForLookup(), idna.StrictDomainName(false), idna.CheckHyphens(false), idna.CheckJoiners(true), idna.Transitional(false))
+	labelArchiveRe = regexp.MustCompile(`^[^.]+\.(?:zip|mov)$`)
+	// labelCodeRe are source files with such an ending. Code hosts link their names to
+	// discussions; elsewhere "allegro.pl" is a site.
+	labelCodeRe = regexp.MustCompile(`\.(?:md|sh|zip|mov|py|rs|pl|pm|cc|ps|so|ml|mk|mm|java|swift|app|do|in|ac|am|bz|gz|vi|st|sc|la|lib|properties)$`)
+	// labelScriptRe are the ones that file hosts give share links without the name.
+	labelScriptRe = regexp.MustCompile(`\.(?:md|sh|zip|mov|py)$`)
+	hostNames     = idna.New(idna.MapForLookup(), idna.StrictDomainName(false), idna.CheckHyphens(false), idna.CheckJoiners(true), idna.Transitional(false))
 )
 
-var fileHosts = map[string]bool{
-	"github.com": true, "gitlab.com": true, "bitbucket.org": true, "atlassian.net": true, "codeberg.org": true,
-	"dropbox.com": true, "google.com": true, "sharepoint.com": true, "onedrive.live.com": true, "1drv.ms": true, "box.com": true,
-}
+var (
+	codeHosts = map[string]bool{"github.com": true, "gitlab.com": true, "bitbucket.org": true, "atlassian.net": true, "codeberg.org": true}
+	// Without google.com: it passes on to any address, and anyone can make a page there.
+	fileHosts = map[string]bool{"dropbox.com": true, "drive.google.com": true, "sharepoint.com": true, "onedrive.live.com": true, "1drv.ms": true, "box.com": true}
+)
 
 const maxHostLen = 253
 
@@ -278,42 +280,104 @@ func fullDomain(host string) bool {
 	return (icann || strings.Contains(suffix, ".")) && suffix != host
 }
 
-// labelHost returns the host that a link's text names, "" when the text is an ordinary label.
-// cut says that the text breaks off in it ("https://www.exam…").
-func labelHost(label string) (host string, cut bool) {
-	label = cleanLabel(label)
-	m := ""
-	if strings.Contains(label, ":/") || strings.Contains(label, ".") && labelWWWRe.MatchString(label) {
-		m = labelURLRe.FindString(label)
-	}
-	if m != "" {
-		if schemeRe.FindString(m) == "" {
-			m = "https://" + m
+// namedHost is a host that a link's text names.
+type namedHost struct {
+	host, rest string // rest is what follows it in an address
+	scheme     bool   // written with https://
+	bare       bool   // only a name, neither https:// nor www.
+	cut        bool   // the text breaks off in it ("https://www.exam…")
+}
+
+// maxLabelHosts is how many addresses of one text are looked at.
+const maxLabelHosts = 20
+
+// labelHosts returns the hosts that a link's text (see cleanLabel) names, none when the text is
+// an ordinary label.
+func labelHosts(label string) []namedHost {
+	if strings.Contains(label, ":/") || strings.Contains(strings.ToLower(label), "www.") {
+		var out []namedHost
+		found := false
+		for range maxLabelHosts {
+			loc := labelURLRe.FindStringIndex(label)
+			if loc == nil {
+				break
+			}
+			found = true
+			n, end := addressHost(label[loc[0]:loc[1]])
+			if n.host != "" {
+				out = append(out, n)
+			}
+			label = label[loc[0]+end:]
 		}
-		user, _, _, ok := splitWebURL(m)
-		if !ok {
-			return "", false
+		if found {
+			return out
 		}
-		// "https://bank.example@…": the reader sees the first part.
-		if h := domainOf(lenientUnescape(user)); h != "" {
-			return h, false
-		}
-		auth := m[len(schemeRe.FindString(m)):]
-		if user != "" {
-			_, auth, _ = strings.Cut(auth, user+"@")
-		}
-		end := strings.IndexFunc(auth, func(r rune) bool {
-			return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.Is(unicode.M, r) && r != '-' && r != '.'
-		})
-		if end < 0 {
-			end = len(auth)
-		}
-		return asciiHost(strings.TrimRight(auth[:end], ".-")), strings.HasSuffix(auth[:end], "...")
 	}
 	if strings.Contains(strings.TrimFunc(label, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }), " ") {
-		return "", false
+		return nil
 	}
-	return domainOf(label), false
+	if h := domainOf(label); h != "" {
+		return []namedHost{{host: h, bare: true}}
+	}
+	return nil
+}
+
+// addressHost reads the host of an address in a text. The address ends at end: "https://a.example–https://b.example"
+// are two.
+func addressHost(m string) (n namedHost, end int) {
+	prefix := len(schemeRe.FindString(m))
+	n.scheme = prefix > 0
+	full := m
+	if !n.scheme {
+		full = "https://" + m
+	}
+	user, _, _, ok := splitWebURL(full)
+	if !ok {
+		return namedHost{}, len(m)
+	}
+	// "https://bank.example@…": the reader sees the first part.
+	if h := domainOf(lenientUnescape(user)); h != "" {
+		return namedHost{host: h, scheme: n.scheme}, len(m)
+	}
+	auth := m[prefix:]
+	if user != "" {
+		if _, after, ok := strings.Cut(auth, user+"@"); ok {
+			auth = after
+		}
+	}
+	i := strings.IndexFunc(auth, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.Is(unicode.M, r) && r != '-' && r != '.'
+	})
+	if i < 0 {
+		i = len(auth)
+	}
+	n.host, n.rest = asciiHost(strings.TrimRight(auth[:i], ".-")), auth[i:]
+	n.cut = strings.HasSuffix(auth[:i], "...")
+	if n.rest == "" || strings.ContainsRune(`/\?#:`, rune(n.rest[0])) {
+		return n, len(m)
+	}
+	return n, max(len(m)-len(n.rest), 1)
+}
+
+// linkTarget is where a link leads. It is worked out once per link, however many texts it has.
+type linkTarget struct {
+	host, rest       string // behind a mail filter's rewriting
+	ownHost, ownRest string // as the link says
+	file             string // the path in lower case, with a slash in front
+}
+
+func newLinkTarget(host, rest string) *linkTarget {
+	t := &linkTarget{host: host, rest: rest, ownHost: host, ownRest: rest}
+	for range 3 { // two companies' filters may both have rewritten it
+		h, r := rewrittenTarget(t.host, t.rest)
+		if h == "" {
+			break
+		}
+		t.host, t.rest = h, r
+	}
+	p, _ := urlPath(t.rest)
+	t.file = "/" + strings.ToLower(lenientUnescape(p))
+	return t
 }
 
 // rewrittenTarget returns the address behind a link that a company's mail filter has rewritten
@@ -324,7 +388,7 @@ func rewrittenTarget(host, rest string) (realHost, realRest string) {
 	switch {
 	case strings.HasSuffix(host, ".safelinks.protection.outlook.com"):
 		_, query := urlPath(rest)
-		for _, part := range strings.Split(query, "&") {
+		for part := range strings.SplitSeq(query, "&") {
 			if k, v, _ := strings.Cut(part, "="); strings.EqualFold(lenientUnescape(k), "url") {
 				if target != "" {
 					return "", "" // which one counts?
@@ -335,50 +399,77 @@ func rewrittenTarget(host, rest string) (realHost, realRest string) {
 	case host == "urldefense.com":
 		if t, ok := strings.CutPrefix(rest, "/v3/__"); ok {
 			target, _, _ = strings.Cut(t, "__;")
+			// "*" stands for a special character that is listed at the end. Before the path it
+			// could be one that ends the host.
+			auth := target[len(schemeRe.FindString(target)):]
+			if i := strings.IndexAny(auth, `/\?#`); i >= 0 {
+				auth = auth[:i]
+			}
+			if strings.Contains(auth, "*") {
+				return "", ""
+			}
 		}
 	}
 	_, realHost, realRest, _ = splitWebURL(target)
 	return realHost, realRest
 }
 
-// labelMisleads returns the host that label names when it is another site than host.
-func labelMisleads(label, host, rest string) string {
-	if real, realRest := rewrittenTarget(host, rest); real != "" {
-		host, rest = real, realRest
-	}
-	shown, cut := labelHost(label)
-	if shown == "" || siteOf(shown) == siteOf(host) {
-		return ""
-	}
-	if cut && strings.HasPrefix(host, shown) && (!fullDomain(shown) || !strings.Contains(host[len(shown):], ".")) {
-		return "" // the text breaks off within the link's own host
-	}
-	name := strings.ToLower(cleanLabel(label))
-	if labelArchiveRe.MatchString(name) {
-		return ""
-	}
-	if labelCodeRe.MatchString(name) && (fileHosts[siteOf(host)] || fileHosts[host]) {
-		return ""
-	}
-	if labelFileRe.MatchString(name) {
-		if p, _ := urlPath(rest); strings.HasSuffix("/"+strings.ToLower(lenientUnescape(p)), "/"+name) {
-			return ""
+// misledBy returns the host that label names when it is another site than t's.
+func (t *linkTarget) misledBy(label string) string {
+	label = cleanLabel(label)
+	for _, n := range labelHosts(label) {
+		if n.host == t.ownHost && t.host != t.ownHost && strings.HasPrefix(t.ownRest, strings.TrimRight(n.rest, ".")) {
+			continue // the text is the rewritten address itself
 		}
+		if real, _ := rewrittenTarget(n.host, n.rest); real != "" {
+			n.host = real
+		}
+		if siteOf(n.host) == siteOf(t.host) {
+			continue
+		}
+		if !fullDomain(n.host) {
+			// "www.firma" of "www.<b>firma</b>.de" names no site yet.
+			if !n.scheme || n.host == "www" || strings.Contains("."+t.host, "."+n.host) {
+				continue
+			}
+		} else if n.cut {
+			// The text breaks off within the link's own host.
+			more, ok := strings.CutPrefix(strings.TrimPrefix(t.host, "www."), strings.TrimPrefix(n.host, "www."))
+			if ok && !strings.Contains(more, ".") {
+				continue
+			}
+		}
+		if n.bare && t.isFile(label) {
+			continue
+		}
+		return n.host
 	}
-	return shown
+	return ""
+}
+
+// isFile reports whether label, which could be a site as well, is the name of a file.
+func (t *linkTarget) isFile(label string) bool {
+	if len(label) > maxHostLen || strings.ContainsAny(label, `/\:`) {
+		return false
+	}
+	name := strings.ToLower(label)
+	return labelArchiveRe.MatchString(name) ||
+		labelFileRe.MatchString(name) && strings.HasSuffix(t.file, "/"+name) ||
+		labelCodeRe.MatchString(name) && codeHosts[siteOf(t.host)] ||
+		labelScriptRe.MatchString(name) && (fileHosts[siteOf(t.host)] || fileHosts[t.host])
 }
 
 // collectMailLinks lists the web links of msg and what their texts name. It parses the whole
 // mail: buildReaderBody runs it with the rest of the conversion.
 func collectMailLinks(msg *backend.MessageDetail) *mailLinks {
 	out := &mailLinks{honest: map[string]bool{}}
-	add := func(href string, misleads func(host, rest string) string) {
+	add := func(href string, misleads func(t *linkTarget) string) {
 		_, host, rest, ok := splitWebURL(href)
 		if !ok {
 			return
 		}
 		key := mailLinkKey(rest)
-		if shown := misleads(host, rest); shown != "" {
+		if shown := misleads(newLinkTarget(host, rest)); shown != "" {
 			out.misleading = append(out.misleading, readerLink{host: host, key: key, shown: shown})
 			if _, ok := readHost(host); !ok {
 				out.odd = true
@@ -390,7 +481,7 @@ func collectMailLinks(msg *backend.MessageDetail) *mailLinks {
 	bare := func(text string) { // addresses in the text, which the views make links of
 		if strings.Contains(text, "://") {
 			for _, u := range plainURLRe.FindAllString(text, -1) {
-				add(u, func(string, string) string { return "" })
+				add(u, func(*linkTarget) string { return "" })
 			}
 		}
 	}
@@ -404,7 +495,7 @@ func collectMailLinks(msg *backend.MessageDetail) *mailLinks {
 				case n.Type == xhtml.TextNode:
 					bare(n.Data)
 				case n.Type == xhtml.ElementNode && (n.DataAtom == atom.A || n.DataAtom == atom.Area):
-					add(attrVal(n, "href"), func(host, rest string) string { return linkMisleads(n, host, rest) })
+					add(attrVal(n, "href"), func(t *linkTarget) string { return linkMisleads(n, t) })
 				}
 			}
 		}
@@ -419,23 +510,23 @@ func collectMailLinks(msg *backend.MessageDetail) *mailLinks {
 		_, next := quoteDepth(lines[i])
 		if m := bracketURLRe.FindStringSubmatch(next); m != nil {
 			_, label := quoteDepth(lines[i-1])
-			add(m[1], func(host, rest string) string { return labelMisleads(label, host, rest) })
+			add(m[1], func(t *linkTarget) string { return t.misledBy(label) })
 		}
 	}
 	return out
 }
 
 // linkMisleads tries every text a reader may take for the link's: all of it, only what is not
-// hidden (the views differ in what they hide), each piece alone, the text from and up to each of
-// the first pieces, and what stands for its pictures.
-func linkMisleads(n *xhtml.Node, host, rest string) string {
+// hidden (the views differ in what they hide), each piece alone, the first pieces in every row, and
+// what stands for its pictures.
+func linkMisleads(n *xhtml.Node, t *linkTarget) string {
 	const maxStarts, maxStartLen = 12, 1000
 	var all, visible strings.Builder
 	var starts []int // where the first pieces begin in all
 	shown := ""
 	try := func(s string) {
 		if shown == "" {
-			shown = labelMisleads(s, host, rest)
+			shown = t.misledBy(s)
 		}
 	}
 	var walk func(*xhtml.Node, bool)
@@ -468,9 +559,11 @@ func linkMisleads(n *xhtml.Node, host, rest string) string {
 	text := all.String()
 	try(text)
 	if len(text) <= maxStartLen && len(starts) > 1 {
-		for _, i := range starts[1:] {
-			try(text[i:])
-			try(text[:i])
+		ends := append(starts[1:len(starts):len(starts)], len(text))
+		for i, from := range starts {
+			for _, to := range ends[i:] {
+				try(text[from:to])
+			}
 		}
 	}
 	return shown

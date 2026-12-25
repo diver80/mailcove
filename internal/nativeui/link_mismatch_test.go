@@ -39,7 +39,11 @@ func TestLabelHost(t *testing.T) {
 		"me@bank.de":                      "",
 		"":                                "",
 	} {
-		if got, _ := labelHost(label); got != want {
+		got := ""
+		if hosts := labelHosts(cleanLabel(label)); len(hosts) > 0 {
+			got = hosts[0].host
+		}
+		if got != want {
 			t.Errorf("%q: %q, want %q", label, got, want)
 		}
 	}
@@ -91,6 +95,35 @@ func TestMisleadingLinks(t *testing.T) {
 		{"https://safelinks.protection.outlook.com.evil.com/?url=https%3A%2F%2Fbank.de", "bank.de", "https://safelinks.protection.outlook.com.evil.com/?url=https%3A%2F%2Fbank.de", "bank.de"},
 		{"https://urldefense.com/v3/__https://bank.de/x__;!!a", "bank.de", "https://urldefense.com/v3/__https://bank.de/x__;!!a", ""},
 		{"https://urldefense.com/v3/__https://evil.com/x__;!!a", "bank.de", "https://urldefense.com/v3/__https://evil.com/x__;!!a", "bank.de"},
+		// Fourth review.
+		{"https://evil.com/b", `<i style="font-size:0">x </i>bank.<b>de</b><i style="font-size:0"> x</i>`, "https://evil.com/b", "bank.de"},
+		{"https://www.google.com/url?q=https://evil.com", "https://allegro.pl", "https://www.google.com/url?q=https://evil.com", "allegro.pl"},
+		{"https://docs.google.com/forms/d/e/1/viewform", "www.onlinesbi.co.in", "https://docs.google.com/forms/d/e/1/viewform", "www.onlinesbi.co.in"},
+		{"https://sites.google.com/view/x", "allegro.pl", "https://sites.google.com/view/x", "allegro.pl"},
+		{"https://x.sharepoint.com/p", "https://cash.app", "https://x.sharepoint.com/p", "cash.app"},
+		{"https://x.sharepoint.com/:u:/g/abc", "Projekt.zip", "https://x.sharepoint.com/:u:/g/abc", ""},
+		{"https://github.com/x", "https://allegro.pl", "https://github.com/x", "allegro.pl"},
+		{"https://evil.com/www.bank.sh", "www.bank.sh", "https://evil.com/www.bank.sh", "www.bank.sh"},
+		{"https://evil.com/https://bank.sh", "https://bank.sh", "https://evil.com/https://bank.sh", "bank.sh"},
+		{"https://example.com/dl/tool-1.2.zip", "tool-1.2.zip", "https://example.com/dl/tool-1.2.zip", ""},
+		{"https://urldefense.com/v3/__https://evil.com*.bank.de/__;Iw!!a", "https://bank.de", "https://urldefense.com/v3/__https://evil.com*.bank.de/__;Iw!!a", "bank.de"},
+		{"https://urldefense.com/v3/__https://evil.com*@bank.de/__;Lw!!a", "bank.de", "https://urldefense.com/v3/__https://evil.com*@bank.de/__;Lw!!a", "bank.de"},
+		{"https://urldefense.com/v3/__https://firma.de/x__;!!a", "https://urldefense.com/v3/__https://firma.de/x__;!!a", "https://urldefense.com/v3/__https://firma.de/x__;!!a", ""},
+		{"https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Ffirma.de%2Fx&data=1", "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Ffirma.de%2Fx&amp;data=1", "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Ffirma.de%2Fx&data=1", ""},
+		{"https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Ffirma.de%2Fx&data=1", "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Ffir…", "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Ffirma.de%2Fx&data=1", ""},
+		{"https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fevil.com", "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fbank.de", "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fevil.com", "bank.de"},
+		{"https://www.firma.de/", "www.<b>firma</b>.de", "https://www.firma.de/", ""},
+		{"https://www.firma.de/", `<span class="SpellE">www.firma</span>.de`, "https://www.firma.de/", ""},
+		{"https://www.firma.de/", "www.firma<wbr>.de", "https://www.firma.de/", ""},
+		{"https://www.firma.de/", "https://<b>www.</b>firma.de", "https://www.firma.de/", ""},
+		{"https://www.firma.de/", "https://www.<b>firma</b>.de", "https://www.firma.de/", ""},
+		{"https://www.firma.de/", "https://firma<b>.de</b>", "https://www.firma.de/", ""},
+		{"https://firma.de/x", "www.firma.d…", "https://firma.de/x", ""},
+		{"https://firma.de/x", "siehe www.…", "https://firma.de/x", ""},
+		{"https://firma.com/x", "www.firma.co…", "https://firma.com/x", ""},
+		{"https://evil.com/b", "www.evil.com – https://bank.de", "https://evil.com/b", "bank.de"},
+		{"https://evil.com/b", "https://evil.com–https://bank.de", "https://evil.com/b", "bank.de"},
+		{"https://web.example.org/web/https://firma.de/", "https://web.example.org/web/https://firma.de/", "https://web.example.org/web/https://firma.de/", ""},
 		// Second review.
 		{"&#1;https://evil.com/b", "bank.de", "https://evil.com/b", "bank.de"},
 		{"https://evil.com/", `<span style="display:none">` + strings.Repeat("a", 20001) + `</span>bank.de`, "https://evil.com/", "bank.de"},
@@ -164,10 +197,17 @@ func TestMisleadingLinkInConversation(t *testing.T) {
 
 // Very long labels must not hold up opening the mail.
 func TestCollectMailLinksLongLabels(t *testing.T) {
-	start := time.Now()
-	collectMailLinks(&backend.MessageDetail{BodyHtml: `<a href="https://evil.com">` + strings.Repeat("a.", 900<<10) + `de</a>`})
-	if d := time.Since(start); d > 15*time.Second {
-		t.Errorf("took %v", d)
+	pieces := func(piece string) string { return strings.Repeat("<b>"+piece+"</b>", 2<<10) + "</a>" }
+	for name, html := range map[string]string{
+		"long label":                 `<a href="https://evil.com">` + strings.Repeat("a.", 900<<10) + `de</a>`,
+		"rewritten link, many texts": `<a href="https://a.safelinks.protection.outlook.com/?` + strings.Repeat("&", 16<<10) + `">` + pieces("x"),
+		"long path, many texts":      `<a href="https://a.com/` + strings.Repeat("/", 16<<10) + `a.md">` + pieces("a.md"),
+	} {
+		start := time.Now()
+		collectMailLinks(&backend.MessageDetail{BodyHtml: html})
+		if d := time.Since(start); d > 3*time.Second {
+			t.Errorf("%s took %v", name, d)
+		}
 	}
 }
 
