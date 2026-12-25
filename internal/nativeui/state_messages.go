@@ -270,7 +270,8 @@ func (a *App) applyMessageLoad(req messageLoad, msgs []backend.MessageHeader, to
 	}
 	a.setMessages(msgs)
 	a.totalMessages = total
-	if req.navID == "focus" && req.filter.Query == "" {
+	a.listSearched = req.filter.Query != ""
+	if a.focusListed() {
 		unread, active := 0, 0
 		for _, m := range msgs {
 			if m.Unread && !a.isQuietAccount(m.AccountID) {
@@ -357,7 +358,7 @@ func (a *App) removeListedMessages(ids ...string) {
 	} else {
 		a.totalMessages = len(a.messages)
 	}
-	if a.navID == "focus" {
+	if a.focusListed() {
 		a.focusTotal = max(a.focusTotal-removedCount, 0)
 		a.focusUnread = max(a.focusUnread-removedUnread, 0)
 	}

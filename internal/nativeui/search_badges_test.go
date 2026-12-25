@@ -11,13 +11,12 @@ func TestSearchLeavesBadgesAlone(t *testing.T) {
 	app, _, _ := keymapApp(t)
 	app.navID, app.focusTotal, app.focusUnread = "focus", 7, 3
 	app.searchQuery = "invoice"
-	app.lastSearchQuery = "invoice"
-	if !app.searchActive() {
-		t.Fatal("no search is active")
-	}
 	req := app.newMessageLoad()
 	if !app.applyMessageLoad(req, []backend.MessageHeader{{ID: "a", Unread: true}}, 101) {
 		t.Fatal("load dropped")
+	}
+	if app.unreadCount() != 3 {
+		t.Errorf("unread %d, want 3", app.unreadCount())
 	}
 	if app.focusCount() != 7 || app.focusTotal != 7 || app.focusUnread != 3 {
 		t.Errorf("focus shows %d (total %d, unread %d), want 7", app.focusCount(), app.focusTotal, app.focusUnread)

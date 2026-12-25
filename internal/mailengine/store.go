@@ -230,9 +230,11 @@ func OpenStore(path string) (*Store, error) {
 	db.SetMaxIdleConns(1)
 
 	pragmas := []string{
+		// Another process (the app or its MCP server) may be rebuilding the search index just now,
+		// which takes seconds on a large mailbox. First, as the others need the database, too.
+		fmt.Sprintf(`PRAGMA busy_timeout=%d;`, migrateBusyTimeout.Milliseconds()),
 		`PRAGMA journal_mode=WAL;`,
 		`PRAGMA synchronous=NORMAL;`,
-		`PRAGMA busy_timeout=5000;`,
 		`PRAGMA foreign_keys=ON;`,
 	}
 	for _, p := range pragmas {
@@ -242,18 +244,13 @@ func OpenStore(path string) (*Store, error) {
 		}
 	}
 	st := &Store{db: db, rdb: db, path: path}
-	// Another process (the app or its MCP server) may be rebuilding the search index just now,
-	// which takes seconds on a large mailbox.
-	err = st.exec(fmt.Sprintf(`PRAGMA busy_timeout=%d;`, migrateBusyTimeout.Milliseconds()))
-	if err == nil {
-		err = st.migrate()
-	}
-	if err == nil {
-		err = st.exec(`PRAGMA busy_timeout=5000;`)
-	}
-	if err != nil {
+	if err := st.migrate(); err != nil {
 		_ = db.Close()
 		return nil, err
+	}
+	if _, err := db.Exec(`PRAGMA busy_timeout=5000;`); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("sqlite busy timeout: %w", err)
 	}
 	if isFile {
 		dsn, ok, err := sqliteReadDSN(path)
@@ -282,11 +279,6 @@ func OpenStore(path string) (*Store, error) {
 
 // migrateBusyTimeout is how long opening the database waits for another process's migration.
 const migrateBusyTimeout = 2 * time.Minute
-
-func (s *Store) exec(q string) error {
-	_, err := s.db.Exec(q)
-	return err
-}
 
 func (s *Store) Close() error {
 	if s == nil {
@@ -584,8 +576,9 @@ var ftsMigrateBatch = 500
 // the tokenizer of createFTS. fts_rowid_v1: every FTS row shares its message's SQLite rowid. This turns per-message FTS deletes/upserts and joins from O(N) full-table
 // scans on the unindexed id column into O(log N) rowid lookups.
 func (s *Store) migrateFTS() error {
+	const flags = `SELECT COUNT(*) FROM kv_meta WHERE k IN ('fts_rowid_v1', 'fts_fold_v1') AND v='1'`
 	var done int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM kv_meta WHERE k IN ('fts_rowid_v1', 'fts_fold_v1') AND v='1'`).Scan(&done); err == nil && done == 2 {
+	if err := s.db.QueryRow(flags).Scan(&done); err == nil && done == 2 {
 		return nil
 	}
 	tx, err := s.db.Begin()
@@ -593,6 +586,14 @@ func (s *Store) migrateFTS() error {
 		return err
 	}
 	defer tx.Rollback()
+	// A DROP does not wait for another process that is writing, an ordinary write does (this one
+	// changes nothing). That process may have rebuilt the index meanwhile.
+	if _, err := tx.Exec(`DELETE FROM kv_meta WHERE k='fts_lock'`); err != nil {
+		return err
+	}
+	if err := tx.QueryRow(flags).Scan(&done); err == nil && done == 2 {
+		return nil
+	}
 	if _, err := tx.Exec(`DROP TABLE IF EXISTS messages_fts`); err != nil {
 		return err
 	}

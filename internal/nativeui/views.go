@@ -296,7 +296,7 @@ func (a *App) renderSidebar() {
 				})
 				a.renderTriageSidebarItems()
 				ui.SidebarItem("recent", iconMails, a.tr("Aktuelle Mails", "Recent Mail")).Children(func() {
-					if a.totalMessages > 0 && a.navID == "recent" && !searching {
+					if a.totalMessages > 0 && a.navID == "recent" && !a.listSearched {
 						ui.Badge(fmt.Sprintf("%d", a.totalMessages))
 					}
 				})

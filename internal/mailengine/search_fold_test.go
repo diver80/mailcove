@@ -90,6 +90,57 @@ func TestSearchIgnoresDiacritics(t *testing.T) {
 			t.Errorf("%q does not find the mail of an older version", q)
 		}
 	}
+	// Symbols beside such a word find what they do beside any other: nothing of their own.
+	for _, q := range []string{"Gruß - Tromsø", "Gruß – aus", "Gruß 😀", "Gruß €", `"Gruß" – aus`, "Gruß/- aus", "Gruß from:- aus", "- Gruß"} {
+		if searchTotal(t, st, q) != 1 {
+			t.Errorf("%q: %d hits, want 1", q, searchTotal(t, st, q))
+		}
+	}
+	all := searchTotal(t, st, "is:read") + searchTotal(t, st, "is:unread")
+	for _, q := range []string{"-Gruß/-", "-Gruß"} {
+		if got := searchTotal(t, st, q); got != all-1 {
+			t.Errorf("%q: %d hits, want %d", q, got, all-1)
+		}
+	}
+}
+
+// The rebuild itself waits, too, and does not repeat what the other process did meanwhile.
+func TestMigrateFTSWaits(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "m.db")
+	st, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	other, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if _, err := st.db.Exec(`DELETE FROM kv_meta WHERE k='fts_fold_v1'`); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := st.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(`INSERT INTO kv_meta(k, v) VALUES('fts_fold_v1', '1')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(`INSERT INTO messages_fts(rowid, id, subject) VALUES(99, 'x', 'kept')`); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(500 * time.Millisecond)
+		_ = tx.Commit()
+	}()
+	if err := other.migrateFTS(); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := other.db.QueryRow(`SELECT COUNT(*) FROM messages_fts WHERE messages_fts MATCH 'kept'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("the index was rebuilt a second time (%d, %v)", n, err)
+	}
 }
 
 // Opening waits for another process that is migrating.

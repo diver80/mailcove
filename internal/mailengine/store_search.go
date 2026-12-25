@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // traceListMessagesSQL, when set (tests only), receives the page query ListMessages runs, so
@@ -376,21 +377,30 @@ func parseLocalSearchDate(val string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// joinTerms joins terms that all have to match. FTS5 wants the AND beside brackets.
+// joinTerms joins terms that all have to match. FTS5 wants the AND beside brackets, and then finds
+// nothing for a term without a letter or digit, such as the "-" of "Straße - Bonn", which it leaves
+// out otherwise.
 func joinTerms(terms []string) string {
-	sep := " "
-	if slices.ContainsFunc(terms, func(t string) bool { return strings.HasPrefix(t, "(") }) {
-		sep = " AND "
+	if !slices.ContainsFunc(terms, func(t string) bool { return strings.HasPrefix(t, "(") }) {
+		return strings.Join(terms, " ")
 	}
-	return strings.Join(terms, sep)
+	var words []string
+	for _, t := range terms {
+		_, val, _ := strings.Cut(t, `"`) // without the column
+		if strings.ContainsFunc(val, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.Is(unicode.Co, r) }) {
+			words = append(words, t)
+		}
+	}
+	return strings.Join(words, " AND ")
 }
 
 // ftsTermsForToken returns the FTS5 terms of a word or phrase, all of which have to match.
 func ftsTermsForToken(colPrefix, val string, quoted bool) []string {
 	if folded := foldSearch(val); folded != val {
 		// Also as it is: an older version of the app may have indexed mails after the rebuild.
-		f := strings.Join(ftsTermsForToken(colPrefix, folded, quoted), " AND ")
-		return []string{"(" + f + " OR " + strings.Join(ftsTerms(colPrefix, val, quoted), " AND ") + ")"}
+		// Terms side by side bind tighter than OR.
+		return []string{"(" + strings.Join(ftsTerms(colPrefix, folded, quoted), " ") + " OR " +
+			strings.Join(ftsTerms(colPrefix, val, quoted), " ") + ")"}
 	}
 	return ftsTerms(colPrefix, val, quoted)
 }
