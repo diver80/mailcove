@@ -109,6 +109,7 @@ func (a *App) renderMessageInspector() {
 							}
 						})
 
+						a.renderSignInCard(msg)
 						a.renderWaitingFollowUpBanner(msg)
 						a.renderSuggestionCard(msg)
 						a.renderICSBanner(msg)

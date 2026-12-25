@@ -300,7 +300,7 @@ func (s *desktopShell) setupBackgroundMail(ctx context.Context, opts Options) {
 // notifyBackgroundMail shows one notification per new mail, or one for several. It runs off the
 // UI thread: the app may have been started for the task alone, without a window.
 func (s *desktopShell) notifyBackgroundMail(ctx context.Context, msgs []mailengine.StoredMessage) {
-	opts, ok := s.app.backgroundMailNotification(msgs)
+	opts, ok := s.app.backgroundMailNotification(ctx, msgs)
 	if !ok || !mygo.NotificationsSupported() {
 		return
 	}
@@ -364,7 +364,7 @@ func (a *App) backgroundEventNotifications(evs []backend.CalendarEvent, now time
 // backgroundMailNotification is the notification for mail that arrived in the background, or
 // false when there is none or the user turned notifications off. Safe off the UI thread: the
 // switch is read from the saved settings, not from the UI's state.
-func (a *App) backgroundMailNotification(msgs []mailengine.StoredMessage) (mygo.NotificationOptions, bool) {
+func (a *App) backgroundMailNotification(ctx context.Context, msgs []mailengine.StoredMessage) (mygo.NotificationOptions, bool) {
 	if len(msgs) == 0 {
 		return mygo.NotificationOptions{}, false
 	}
@@ -395,6 +395,14 @@ func (a *App) backgroundMailNotification(msgs []mailengine.StoredMessage) (mygo.
 	}
 	if len(msgs) == 1 {
 		m := msgs[0]
+		if bc, err := a.client(); err == nil && signInSubjectRe.MatchString(m.Subject) {
+			if readSignIn(ctx, bc, m.ID).Code != "" {
+				return mygo.NotificationOptions{
+					ID: alertCodePrefix + m.ID, Title: shortSender(m.From),
+					Subtitle: a.tr("Anmeldecode", "Sign-in code"), Body: a.signInAlertText(), Group: "mailcove-mail",
+				}, true
+			}
+		}
 		return mygo.NotificationOptions{
 			ID: alertMailPrefix + m.ID, Title: shortSender(m.From),
 			Subtitle: a.tr("Neue E-Mail", "New Email"), Body: m.Subject, Group: "mailcove-mail",

@@ -387,11 +387,11 @@ func TestQuickRuleAISuggestionUpdatesExistingRule(t *testing.T) {
 func TestNotificationSwitchInSettingsAndBackground(t *testing.T) {
 	app := newAuditApp(t, nil)
 	msgs := []mailengine.StoredMessage{{ID: "m1", From: "Erika <erika@example.org>", Subject: "Hallo"}}
-	if opts, ok := app.backgroundMailNotification(msgs); !ok || opts.ID != alertMailPrefix+"m1" {
+	if opts, ok := app.backgroundMailNotification(context.Background(), msgs); !ok || opts.ID != alertMailPrefix+"m1" {
 		t.Fatalf("default: %+v %v", opts, ok)
 	}
 	two := append(msgs, mailengine.StoredMessage{ID: "m2", Subject: "Zweite"})
-	if opts, ok := app.backgroundMailNotification(two); !ok || !strings.HasPrefix(opts.ID, alertMailBatchPrefix) {
+	if opts, ok := app.backgroundMailNotification(context.Background(), two); !ok || !strings.HasPrefix(opts.ID, alertMailBatchPrefix) {
 		t.Fatalf("batch: %+v %v", opts, ok)
 	}
 
@@ -412,7 +412,7 @@ func TestNotificationSwitchInSettingsAndBackground(t *testing.T) {
 		cfg, _ := app.box.load()
 		return cfg.App.NotifyEnabled != nil && !*cfg.App.NotifyEnabled
 	})
-	if _, ok := app.backgroundMailNotification(msgs); ok {
+	if _, ok := app.backgroundMailNotification(context.Background(), msgs); ok {
 		t.Fatal("background mail must not notify when notifications are off")
 	}
 }

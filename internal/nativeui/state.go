@@ -586,6 +586,8 @@ type App struct {
 	seenMails      map[string]bool
 	notifiedEvents map[string]bool
 	recentAlerts   []AlertItem
+	readerSignIn   readerSignIn
+	signIn         *signInOffer // banner with the newest sign-in code or link
 
 	// Config persistence guard & load-error state.
 	cfgMu                sync.Mutex
@@ -878,8 +880,13 @@ func (a *App) HandleNotificationClick(id string) {
 		a.setNav("focus")
 		a.startMessageLoad(ctx)
 		a.phoneShowRoutes(phoneRouteList)
-	case strings.HasPrefix(id, alertMailPrefix):
-		msgID := strings.TrimPrefix(id, alertMailPrefix)
+	case strings.HasPrefix(id, alertMailPrefix), strings.HasPrefix(id, alertCodePrefix):
+		msgID, isCode := strings.CutPrefix(id, alertCodePrefix)
+		if isCode {
+			a.copySignInCodeOf(ctx, msgID)
+		} else {
+			msgID = strings.TrimPrefix(id, alertMailPrefix)
+		}
 		a.setNav("recent")
 		a.startMessageLoad(ctx)
 		a.SelectMessage(ctx, msgID)
