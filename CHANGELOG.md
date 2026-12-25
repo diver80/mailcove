@@ -4,6 +4,7 @@
 
 ### Reading
 - **Sign-in codes and links** ([#8](https://github.com/diver80/mailcove/issues/8)): a one-time code in a new mail shows a banner with *Copy code*, clicking its notification copies it, and the open mail offers it too. *Open link* appears only when the sender is authenticated (DMARC, aligned DKIM or a trusted signature) and the link leads to the sender's own domain. Found on the device, never in encrypted mail; the notification shows neither code nor subject.
+- **Hidden from AI and agents:** mails with a one-time code, a sign-in link or a password reset reach AI backends, the assistant and MCP only as sender and date, so nobody who steers an agent can sign in with them.
 - **Sender authentication now works from the mail itself:** the receiving server's `Authentication-Results` is read when it is certainly the server's own (above the first `Received`, or Google's on Gmail accounts). Automatic web previews, which need an authenticated sender, use it too.
 
 ## 0.11.0 (2026-12-25)

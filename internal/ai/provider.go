@@ -288,17 +288,18 @@ Return ONLY valid JSON matching this schema:
 
 // ClassifyWithBase runs Stage 1 LLM classification using a precomputed Stage 0 base result.
 func ClassifyWithBase(ctx context.Context, cfg config.AIConfig, msg triage.MessageInput, base triage.Classification) (triage.Classification, error) {
-	snippet := msg.Snippet
-	attachments := msg.Attachments
+	shown := triage.HideSignIn(msg) // what the model gets; the result keeps the real subject
+	snippet := shown.Snippet
+	attachments := shown.Attachments
 	if msg.Encrypted {
 		snippet = triage.EncryptedPlaceholder
 		attachments = nil
 	} else if snippet == "" {
-		snippet = triage.PrepareSnippet(msg.BodyForAI(), cfg.MaxSnippetChars)
+		snippet = triage.PrepareSnippet(shown.BodyForAI(), cfg.MaxSnippetChars)
 	}
 
 	payload := map[string]any{
-		"subject":     msg.Subject,
+		"subject":     shown.Subject,
 		"from":        msg.From,
 		"date":        msg.Date,
 		"folder":      msg.Folder,
@@ -429,8 +430,10 @@ func Analyze(ctx context.Context, cfg config.AIConfig, req AnalyzeRequest) (Anal
 		}
 		return out
 	}
+	req.PrimaryMessage = triage.HideSignIn(req.PrimaryMessage)
 	msgs := make([]threadMsg, 0, 1+len(req.ThreadMessages))
 	for _, m := range req.ThreadMessages {
+		m = triage.HideSignIn(m)
 		msgs = append(msgs, threadMsg{
 			From: m.From, Date: m.Date, Subject: m.Subject,
 			Headers: filterHeadersForAI(m.Headers),

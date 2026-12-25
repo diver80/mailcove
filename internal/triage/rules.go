@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/diver80/mailcove/internal/signin"
 )
 
 type Bucket string
@@ -50,6 +52,16 @@ type MessageInput struct {
 	KnownSender bool `json:"knownSender,omitempty"`
 	OwnThread   bool `json:"ownThread,omitempty"`
 	Invite      bool `json:"invite,omitempty"`
+}
+
+// HideSignIn returns m as AI and agents may see it: without subject, text and attachments when it
+// holds a one-time code, a sign-in link or a password reset.
+func HideSignIn(m MessageInput) MessageInput {
+	if !signin.Secret(m.Subject, m.Snippet) && !signin.Secret(m.Subject, m.BodyText+"\n"+signin.HTMLText(m.BodyHTML)) {
+		return m
+	}
+	m.Subject, m.Snippet, m.BodyText, m.BodyHTML, m.Attachments = signin.Hidden, "", signin.Hidden, "", nil
+	return m
 }
 
 // EncryptedPlaceholder stands in for the body of an encrypted mail that was not decrypted, so a

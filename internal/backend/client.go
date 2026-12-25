@@ -15,6 +15,7 @@ import (
 	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/events"
 	"github.com/diver80/mailcove/internal/jobs"
+	"github.com/diver80/mailcove/internal/signin"
 	"github.com/diver80/mailcove/internal/triage"
 )
 
@@ -48,6 +49,26 @@ type Options struct {
 // Client gives the app the engine, the AI layer and the jobs, all in-process.
 type Client struct {
 	opts Options
+	// forAgents hides sign-in mails (ForAgents).
+	forAgents bool
+}
+
+// ForAgents returns a client for the AI assistant and MCP: mails with a one-time code, a sign-in
+// link or a password reset arrive without subject, text and attachments, so that whoever steers
+// an agent cannot sign in as the user.
+func (c *Client) ForAgents() *Client {
+	if c == nil {
+		return nil
+	}
+	return &Client{opts: c.opts, forAgents: true}
+}
+
+func hideSignIn(h *MessageHeader, text string) bool {
+	if !signin.Secret(h.Subject, h.Snippet) && !signin.Secret(h.Subject, text) {
+		return false
+	}
+	h.Subject, h.Snippet = signin.Hidden, ""
+	return true
 }
 
 // ErrOffline is returned when no engine is wired.
@@ -217,6 +238,11 @@ func (c *Client) Messages(ctx context.Context, f MessagesFilter) (MessagesPage, 
 	}
 	var res MessagesPage
 	err := c.call(ctx, 45*time.Second, "messages.list", params, &res)
+	if c.forAgents {
+		for i := range res.Messages {
+			hideSignIn(&res.Messages[i], "")
+		}
+	}
 	return res, err
 }
 
@@ -228,9 +254,21 @@ func (c *Client) Message(ctx context.Context, id, format string) (MessageDetail,
 
 func (c *Client) MessageWithOptions(ctx context.Context, id string, opts MessageOptions) (MessageDetail, error) {
 	var res MessageDetail
+	format := strings.TrimSpace(opts.Format)
+	if c.forAgents && format != "both" {
+		format = "both" // the code may only be in the HTML
+	}
 	err := c.call(ctx, DefaultRequestTimeout, "messages.get", map[string]any{
-		"id": id, "format": strings.TrimSpace(opts.Format), "decrypt": opts.Decrypt,
+		"id": id, "format": format, "decrypt": opts.Decrypt,
 	}, &res)
+	if c.forAgents {
+		if hideSignIn(&res.MessageHeader, res.BodyText+"\n"+signin.HTMLText(res.BodyHtml)) {
+			res.BodyText, res.BodyHtml, res.Attachments = signin.Hidden, "", nil
+			res.HasICS, res.ICSInvite = false, nil
+		} else if want := strings.TrimSpace(opts.Format); want != "both" && want != "html" {
+			res.BodyHtml = ""
+		}
+	}
 	return res, err
 }
 
@@ -259,6 +297,11 @@ func (c *Client) MessageThread(ctx context.Context, id string, limit int) ([]tri
 		Messages []triage.MessageInput `json:"messages"`
 	}
 	err := c.call(ctx, 45*time.Second, "messages.thread", map[string]any{"id": id, "limit": min(limit, 50)}, &res)
+	if c.forAgents {
+		for i := range res.Messages {
+			res.Messages[i] = triage.HideSignIn(res.Messages[i])
+		}
+	}
 	return res.Messages, err
 }
 

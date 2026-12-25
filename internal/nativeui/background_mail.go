@@ -14,6 +14,7 @@ import (
 	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/mailengine"
 	"github.com/diver80/mailcove/internal/safe"
+	"github.com/diver80/mailcove/internal/signin"
 )
 
 // Mail while the app is not open (phones). Android pauses an app in the background, so its IMAP
@@ -395,7 +396,7 @@ func (a *App) backgroundMailNotification(ctx context.Context, msgs []mailengine.
 	}
 	if len(msgs) == 1 {
 		m := msgs[0]
-		if bc, err := a.client(); err == nil && signInSubjectRe.MatchString(m.Subject) {
+		if bc, err := a.client(); err == nil && signin.SubjectRe.MatchString(m.Subject) {
 			if readSignIn(ctx, bc, m.ID).Code != "" {
 				return mygo.NotificationOptions{
 					ID: alertCodePrefix + m.ID, Title: shortSender(m.From),

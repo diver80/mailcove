@@ -17,6 +17,7 @@ import (
 	"github.com/diver80/mailcove/internal/ai"
 	"github.com/diver80/mailcove/internal/backend"
 	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/signin"
 	"github.com/diver80/mailcove/internal/triage"
 )
 
@@ -105,9 +106,9 @@ func (r *Runner) resolveBackend() *backend.Client {
 		return nil
 	}
 	if r.ClientFunc != nil {
-		return r.ClientFunc()
+		return r.ClientFunc().ForAgents()
 	}
-	return r.Backend
+	return r.Backend.ForAgents()
 }
 
 func trLang(lang, de, en string) string {
@@ -598,6 +599,9 @@ type triageCard struct {
 func compactTriage(st triage.State, limit int) map[string]any {
 	cards := make([]triageCard, 0, len(st.Classifications))
 	for id, c := range st.Classifications {
+		if signin.Secret(c.Subject, c.Summary) {
+			c.Subject, c.Summary = signin.Hidden, ""
+		}
 		cards = append(cards, triageCard{
 			ID: id, Subject: TruncateRunes(c.Subject, 160), From: c.From, Date: c.Date,
 			Column: c.KanbanColumn, Summary: TruncateRunes(c.Summary, 240),
