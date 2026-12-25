@@ -141,7 +141,7 @@ func (a *App) renderQuietHoursSettings(field func(key, label string, body func()
 	q := a.cfg.App.QuietHours
 	field("set-quiet", a.tr("Ruhezeiten", "Quiet hours"), func() {
 		on := q.Enabled
-		quietCheckbox(on, a.tr("Neue Mails zu festen Zeiten nicht melden", "No new-mail notifications at certain times"), func(v bool) {
+		configCheckbox(on, a.tr("Neue Mails zu festen Zeiten nicht melden", "No new-mail notifications at certain times"), func(v bool) {
 			a.changeQuietHours(func(q *config.QuietHours) { q.Enabled = v })
 		}).Key("set-quiet-c")
 	})
@@ -185,7 +185,7 @@ func (a *App) renderQuietHoursSettings(field func(key, label string, body func()
 						name = acc.Email
 					}
 					on := !slices.Contains(q.SkipAccounts, id)
-					quietCheckbox(on, name, func(v bool) {
+					configCheckbox(on, name, func(v bool) {
 						a.changeQuietHours(func(q *config.QuietHours) {
 							q.SkipAccounts = slices.DeleteFunc(q.SkipAccounts, func(s string) bool { return s == id })
 							if !v {
@@ -205,8 +205,8 @@ func (a *App) renderQuietHoursSettings(field func(key, label string, body func()
 	note(text, style.Palette.TextMuted)
 }
 
-// quietCheckbox is a checkbox for a value that lives in the configuration (cf. selectValue).
-func quietCheckbox(on bool, label string, change func(bool)) ui.Element {
+// configCheckbox is a checkbox for a value that lives in the configuration (cf. selectValue).
+func configCheckbox(on bool, label string, change func(bool)) ui.Element {
 	sig := ui.NewSignal(on)
 	el := ui.Checkbox(sig, label)
 	el.OnChange(func() { change(sig.Peek()) })

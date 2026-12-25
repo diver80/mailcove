@@ -1060,6 +1060,21 @@ func (a *App) renderSettingsBody() {
 		field("set-read", a.tr("Als gelesen markieren", "Mark as read"), func() {
 			a.segmented(&s.markRead, a.tr("Beim Öffnen", "On open"), a.tr("Nach 3 Sekunden", "After 3 seconds"), a.tr("Nie", "Never")).Key("set-read-s")
 		})
+		field("set-codes", a.tr("Anmeldecodes", "Sign-in codes"), func() {
+			// Applies at once, like the notification settings.
+			configCheckbox(a.cfg.App.ArchiveCopiedCodes, a.tr("Code-Mails nach dem Kopieren archivieren", "Archive code mails after copying"), func(v bool) {
+				if cfg, err := a.updateConfig(func(c *config.Config) error {
+					c.App.ArchiveCopiedCodes = v
+					return nil
+				}); err == nil {
+					a.applyConfig(cfg)
+				}
+				a.notifyUI()
+			}).Key("set-codes-c")
+		})
+		if a.cfg.App.ArchiveCopiedCodes {
+			note(a.tr("10 Minuten nach dem Kopieren. Mails mit Stern oder Antwort bleiben im Posteingang. Rückgängig geht unter Aktivität.", "10 minutes after copying. Starred mails and those you replied to stay in the inbox. Undo is in Activity."), style.Palette.TextMuted)
+		}
 		a.checkbox(&s.readOnlyOn, a.tr("Nur-lesen-Modus: MailCove ändert nichts in deinen Postfächern", "Read-only mode: MailCove changes nothing in your mailboxes")).Key("set-readonly")
 		if s.readOnlyOn {
 			note(a.tr("Mails bleiben ungelesen; Verschieben, Löschen und Senden sind gesperrt.", "Emails stay unread; moving, deleting and sending are blocked."), style.Palette.Warning)
