@@ -49,7 +49,7 @@ func (s *Store) SetCalendarColor(ctx context.Context, calID, color string) error
 }
 
 func (s *Store) ListCalendars(ctx context.Context) ([]StoredCalendar, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, source, read_only, color, sync_token, etag, external_id, last_sync FROM calendars ORDER BY CASE WHEN source='local' THEN 0 WHEN source='google' THEN 1 ELSE 2 END, lower(name)`)
+	rows, err := s.readDB().QueryContext(ctx, `SELECT id, name, source, read_only, color, sync_token, etag, external_id, last_sync FROM calendars ORDER BY CASE WHEN source='local' THEN 0 WHEN source='google' THEN 1 ELSE 2 END, lower(name)`)
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +70,7 @@ func (s *Store) ListCalendars(ctx context.Context) ([]StoredCalendar, error) {
 func (s *Store) GetCalendar(ctx context.Context, id string) (StoredCalendar, error) {
 	var c StoredCalendar
 	var ro int
-	err := s.db.QueryRowContext(ctx, `SELECT id, name, source, read_only, color, sync_token, etag, external_id, last_sync FROM calendars WHERE id=?`, id).
+	err := s.readDB().QueryRowContext(ctx, `SELECT id, name, source, read_only, color, sync_token, etag, external_id, last_sync FROM calendars WHERE id=?`, id).
 		Scan(&c.ID, &c.Name, &c.Source, &ro, &c.Color, &c.SyncToken, &c.ETag, &c.ExternalID, &c.LastSync)
 	c.ReadOnly = ro != 0
 	return c, err
@@ -292,7 +292,7 @@ func (s *Store) DeleteEventAndChildren(ctx context.Context, calendarID, eventID,
 // FindCalendarMasterEvent returns the master (recurrence_id = ”) row for a CalDAV resource.
 func (s *Store) FindCalendarMasterEvent(ctx context.Context, calendarID, href, uid string) (StoredEvent, error) {
 	if href != "" {
-		row := s.db.QueryRowContext(ctx, `
+		row := s.readDB().QueryRowContext(ctx, `
 			SELECT `+calendarEventSelectCols+`
 			FROM calendar_events e LEFT JOIN calendars c ON c.id = e.calendar_id
 			WHERE e.calendar_id=? AND e.href=? AND e.recurrence_id='' LIMIT 1`, calendarID, href)
@@ -301,7 +301,7 @@ func (s *Store) FindCalendarMasterEvent(ctx context.Context, calendarID, href, u
 		}
 	}
 	if uid != "" {
-		row := s.db.QueryRowContext(ctx, `
+		row := s.readDB().QueryRowContext(ctx, `
 			SELECT `+calendarEventSelectCols+`
 			FROM calendar_events e LEFT JOIN calendars c ON c.id = e.calendar_id
 			WHERE e.calendar_id=? AND e.uid=? AND e.recurrence_id='' LIMIT 1`, calendarID, uid)
@@ -311,7 +311,7 @@ func (s *Store) FindCalendarMasterEvent(ctx context.Context, calendarID, href, u
 }
 
 func (s *Store) GetEvent(ctx context.Context, calendarID, eventID string) (StoredEvent, error) {
-	row := s.db.QueryRowContext(ctx, `
+	row := s.readDB().QueryRowContext(ctx, `
 		SELECT `+calendarEventSelectCols+`
 		FROM calendar_events e LEFT JOIN calendars c ON c.id = e.calendar_id
 		WHERE e.calendar_id=? AND (e.id=? OR e.external_id=?)
@@ -374,7 +374,7 @@ func (s *Store) listEvents(ctx context.Context, cols string, calendarIDs []strin
 		q += ` AND e.calendar_id IN (` + strings.Join(ph, ",") + `)`
 	}
 	q += ` ORDER BY e.start_unix ASC`
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := s.readDB().QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -395,7 +395,7 @@ func (s *Store) listEvents(ctx context.Context, cols string, calendarIDs []strin
 func (s *Store) FindEventsByUIDOrMatch(ctx context.Context, uid, title string, startUnix int64) ([]StoredEvent, error) {
 	uid = strings.TrimSpace(uid)
 	if uid != "" {
-		rows, err := s.db.QueryContext(ctx, `
+		rows, err := s.readDB().QueryContext(ctx, `
 			SELECT `+calendarEventSelectCols+`
 			FROM calendar_events e LEFT JOIN calendars c ON c.id = e.calendar_id
 			WHERE e.status != 'cancelled' AND e.uid != '' AND lower(e.uid) = lower(?)`, uid)
@@ -417,7 +417,7 @@ func (s *Store) FindEventsByUIDOrMatch(ctx context.Context, uid, title string, s
 	if title == "" || startUnix <= 0 {
 		return nil, nil
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.readDB().QueryContext(ctx, `
 		SELECT `+calendarEventSelectCols+`
 		FROM calendar_events e LEFT JOIN calendars c ON c.id = e.calendar_id
 		WHERE e.status != 'cancelled' AND lower(trim(e.title)) = lower(trim(?)) AND abs(e.start_unix - ?) <= 120`, title, startUnix)
@@ -462,12 +462,12 @@ func (s *Store) SetICSRSVP(ctx context.Context, uid, msgID, status string) {
 func (s *Store) GetICSRSVP(ctx context.Context, uid, msgID string) string {
 	var v string
 	if u := strings.ToLower(strings.TrimSpace(uid)); u != "" {
-		if err := s.db.QueryRowContext(ctx, `SELECT v FROM kv_meta WHERE k=?`, "ics_rsvp:"+u).Scan(&v); err == nil && v != "" {
+		if err := s.readDB().QueryRowContext(ctx, `SELECT v FROM kv_meta WHERE k=?`, "ics_rsvp:"+u).Scan(&v); err == nil && v != "" {
 			return v
 		}
 	}
 	if m := strings.TrimSpace(msgID); m != "" {
-		if err := s.db.QueryRowContext(ctx, `SELECT v FROM kv_meta WHERE k=?`, "ics_rsvp_msg:"+m).Scan(&v); err == nil && v != "" {
+		if err := s.readDB().QueryRowContext(ctx, `SELECT v FROM kv_meta WHERE k=?`, "ics_rsvp_msg:"+m).Scan(&v); err == nil && v != "" {
 			return v
 		}
 	}

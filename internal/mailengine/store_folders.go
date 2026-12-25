@@ -67,7 +67,7 @@ func (s *Store) ListFolders(ctx context.Context, accountID string) ([]StoredFold
 		     LEFT JOIN (SELECT folder_id, COUNT(*) AS cnt FROM messages WHERE read = 0 GROUP BY folder_id) u ON u.folder_id = f.id`
 	}
 	q += ` ORDER BY CASE WHEN lower(f.type)='inbox' OR upper(f.path)='INBOX' THEN 0 ELSE 1 END, lower(f.path)`
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := s.readDB().QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +94,7 @@ func (s *Store) listFoldersMeta(ctx context.Context, accountID string) ([]Stored
 		args = append(args, accountID)
 	}
 	q += ` ORDER BY CASE WHEN lower(type)='inbox' OR upper(path)='INBOX' THEN 0 ELSE 1 END, lower(path)`
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := s.readDB().QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -170,24 +170,34 @@ func (s *Store) DeleteMissingAccountFolders(ctx context.Context, accountID strin
 	if accountID == "" || len(keepPaths) == 0 {
 		return nil
 	}
-	existing, err := s.listFoldersMeta(ctx, accountID)
-	if err != nil {
-		return err
-	}
-	var staleIDs []string
-	for _, f := range existing {
-		if !keepPaths[f.Path] {
-			staleIDs = append(staleIDs, f.ID)
-		}
-	}
-	if len(staleIDs) == 0 {
-		return nil
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `SELECT id, path FROM folders WHERE account_id=?`, accountID)
+	if err != nil {
+		return err
+	}
+	var staleIDs []string
+	for rows.Next() {
+		var id, path string
+		if err := rows.Scan(&id, &path); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		if !keepPaths[path] {
+			staleIDs = append(staleIDs, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	_ = rows.Close()
+	if len(staleIDs) == 0 {
+		return nil
+	}
 	for _, fid := range staleIDs {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid IN (SELECT rowid FROM messages WHERE folder_id=?)`, fid); err != nil {
 			return err
@@ -238,7 +248,7 @@ func (s *Store) ClearFolderMessages(ctx context.Context, folderID string) error 
 
 // FolderUIDFlags returns cached UID -> (read, flagged, bodyFetched) for incremental diffing.
 func (s *Store) FolderUIDFlags(ctx context.Context, folderID string) (map[uint32][3]bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT uid, read, flagged, body_fetched FROM messages WHERE folder_id=?`, folderID)
+	rows, err := s.readDB().QueryContext(ctx, `SELECT uid, read, flagged, body_fetched FROM messages WHERE folder_id=?`, folderID)
 	if err != nil {
 		return nil, err
 	}
@@ -302,13 +312,13 @@ func (s *Store) UnreadFolders(ctx context.Context, accountID string) ([]StoredFo
 // CountFolderMessages counts the cached messages of one folder.
 func (s *Store) CountFolderMessages(ctx context.Context, folderID string) int {
 	var n int
-	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages WHERE folder_id=?`, folderID).Scan(&n)
+	_ = s.readDB().QueryRowContext(ctx, `SELECT COUNT(*) FROM messages WHERE folder_id=?`, folderID).Scan(&n)
 	return n
 }
 
 func (s *Store) CountAccountMessages(ctx context.Context, accountID string) int {
 	var n int
-	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages WHERE account_id=?`, accountID).Scan(&n)
+	_ = s.readDB().QueryRowContext(ctx, `SELECT COUNT(*) FROM messages WHERE account_id=?`, accountID).Scan(&n)
 	return n
 }
 
@@ -327,9 +337,9 @@ func (s *Store) UnfetchedRecentUIDsMaxSize(ctx context.Context, folderID string,
 		err  error
 	)
 	if maxSize > 0 {
-		rows, err = s.db.QueryContext(ctx, `SELECT uid FROM messages WHERE folder_id=? AND body_fetched=0 AND (size <= 0 OR size <= ?) ORDER BY date_unix DESC LIMIT ?`, folderID, maxSize, limit)
+		rows, err = s.readDB().QueryContext(ctx, `SELECT uid FROM messages WHERE folder_id=? AND body_fetched=0 AND (size <= 0 OR size <= ?) ORDER BY date_unix DESC LIMIT ?`, folderID, maxSize, limit)
 	} else {
-		rows, err = s.db.QueryContext(ctx, `SELECT uid FROM messages WHERE folder_id=? AND body_fetched=0 ORDER BY date_unix DESC LIMIT ?`, folderID, limit)
+		rows, err = s.readDB().QueryContext(ctx, `SELECT uid FROM messages WHERE folder_id=? AND body_fetched=0 ORDER BY date_unix DESC LIMIT ?`, folderID, limit)
 	}
 	if err != nil {
 		return nil, err

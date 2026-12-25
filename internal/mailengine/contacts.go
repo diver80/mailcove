@@ -150,7 +150,7 @@ func (s *Store) SuggestRecipients(ctx context.Context, query string, limit int) 
 
 	// 2. Complement with recent senders from cached messages.
 	like := "%" + q + "%"
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.readDB().QueryContext(ctx, `
 		SELECT from_addr FROM messages
 		WHERE from_addr != '' AND (lower(from_addr) LIKE ?)
 		ORDER BY date_unix DESC LIMIT 60`, like)
@@ -834,7 +834,7 @@ func (e *Engine) MailsFromSender(ctx context.Context, emails []string, limit int
 	if len(conds) == 0 || limit <= 0 {
 		return nil, nil
 	}
-	rows, err := e.store.db.QueryContext(ctx, `SELECT id FROM messages WHERE body_fetched=1 AND (`+
+	rows, err := e.store.readDB().QueryContext(ctx, `SELECT id FROM messages WHERE body_fetched=1 AND (`+
 		strings.Join(conds, " OR ")+`) ORDER BY date_unix DESC LIMIT 40`, args...)
 	if err != nil {
 		return nil, err

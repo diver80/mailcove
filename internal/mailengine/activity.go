@@ -198,7 +198,7 @@ func (e *Engine) ListActivity(ctx context.Context, q ActivityQuery) ([]ActivityE
 		args = append(args, like, like, like)
 	}
 	sql += fmt.Sprintf(` ORDER BY id DESC LIMIT %d`, q.Limit)
-	rows, err := e.store.db.QueryContext(ctx, sql, args...)
+	rows, err := e.store.readDB().QueryContext(ctx, sql, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -240,7 +240,7 @@ func (e *Engine) LocateActivityMessage(ctx context.Context, a ActivityEntry) (Ac
 	if mid == "" {
 		return ActivityMessage{}, false
 	}
-	row := e.store.db.QueryRowContext(ctx, `SELECT id, account_id, folder_id, folder_path FROM messages
+	row := e.store.readDB().QueryRowContext(ctx, `SELECT id, account_id, folder_id, folder_path FROM messages
 		WHERE message_id IN (?, ?) AND (? = '' OR account_id = ?) ORDER BY date_unix DESC LIMIT 1`,
 		mid, "<"+mid+">", a.AccountID, a.AccountID)
 	var m ActivityMessage
