@@ -6,7 +6,7 @@ For subsystem architecture, see `docs/ARCHITECTURE.md`.
 ## 1. Language & Documentation Rules
 - **Code, comments, commit messages, PRs, `README.md`, `CHANGELOG.md`, `docs/*.md`, `AGENTS.md`:** English.
 - **Bilingual (EN + DE):**
-  - `docs/index.html` (GitHub Pages site supports `?lang=en` and `?lang=de`; the README links both instead of having a German section).
+  - `docs/index.html` (GitHub Pages site, holds the texts of both languages; run `go run ./scripts/sitegen` after changing it, which writes the German page `docs/de/index.html`; the README links both instead of having a German section).
   - In-app UI strings: always bilingual via `a.tr(de, en)` / `a.trf(de, en, ...)`.
 - **Internal / local notes (e.g. `HANDOFF.md`, internal wiki pages):** match the user's language (usually German); keep `HANDOFF.md` local and untracked.
 - **User responses:** concise German by default unless the user writes in English.

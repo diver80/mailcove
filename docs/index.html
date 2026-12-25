@@ -3,13 +3,38 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>MailCove — Every inbox. One calm cove.</title>
-  <meta name="description" content="Native email, calendar &amp; contacts for macOS, Linux, Windows and Android — with local &amp; cloud AI, scheduled AI triage, S/MIME &amp; OpenPGP, built-in MCP server, and zero Electron. MIT License." />
+  <title data-i18n="meta.title">MailCove: Open-Source Email Client with Local AI and Calendar</title>
+  <meta name="description" data-i18n-content="meta.desc" content="Free, native email client with calendar and contacts for macOS, Linux, Windows and Android. Local or cloud AI, S/MIME, OpenPGP, no middleman server." />
+  <link rel="canonical" href="https://diver80.github.io/mailcove/" />
+  <link rel="alternate" hreflang="en" href="https://diver80.github.io/mailcove/" />
+  <link rel="alternate" hreflang="de" href="https://diver80.github.io/mailcove/de/" />
+  <link rel="alternate" hreflang="x-default" href="https://diver80.github.io/mailcove/" />
   <meta name="color-scheme" content="dark light" />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="MailCove — Every inbox. One calm cove." />
-  <meta property="og:description" content="Native Go + mygo email, calendar &amp; contacts suite for macOS, Linux, Windows &amp; Android. Local AI, S/MIME &amp; OpenPGP, 1-click MCP, MIT License." />
-  <meta property="og:image" content="screenshots/app-main-en.png" />
+  <meta property="og:site_name" content="MailCove" />
+  <meta property="og:url" content="https://diver80.github.io/mailcove/" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:locale:alternate" content="de_DE" />
+  <meta property="og:title" data-i18n-content="meta.title" content="MailCove: Open-Source Email Client with Local AI and Calendar" />
+  <meta property="og:description" data-i18n-content="meta.desc" content="Free, native email client with calendar and contacts for macOS, Linux, Windows and Android. Local or cloud AI, S/MIME, OpenPGP, no middleman server." />
+  <meta property="og:image" content="https://diver80.github.io/mailcove/screenshots/app-main-en.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "MailCove",
+    "description": "Free, native email client with calendar and contacts for macOS, Linux, Windows and Android. Local or cloud AI, S/MIME, OpenPGP, no middleman server.",
+    "url": "https://diver80.github.io/mailcove/",
+    "image": "https://diver80.github.io/mailcove/screenshots/app-main-en.png",
+    "applicationCategory": "CommunicationApplication",
+    "operatingSystem": "macOS, Linux, Windows, Android",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
+    "license": "https://opensource.org/license/mit",
+    "downloadUrl": "https://github.com/diver80/mailcove/releases/latest",
+    "sameAs": "https://github.com/diver80/mailcove"
+  }
+  </script>
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <style>
     /* MailCove · Diver Dark (Dusk) & Diver Light (Day) */
@@ -164,7 +189,7 @@
       padding: 3px;
       gap: 2px;
     }
-    .pill-switch button {
+    .pill-switch button, .pill-switch a {
       border: 0;
       background: transparent;
       color: var(--muted);
@@ -175,7 +200,7 @@
       cursor: pointer;
       transition: background 0.15s, color 0.15s;
     }
-    .pill-switch button.active {
+    .pill-switch button.active, .pill-switch a.active {
       background: var(--accent);
       color: var(--accent-ink);
     }
@@ -921,8 +946,8 @@
           <button type="button" id="theme-light" title="Diver Light">☀</button>
         </div>
         <div class="pill-switch" role="group" aria-label="Language">
-          <button type="button" id="btn-en" class="active">EN</button>
-          <button type="button" id="btn-de">DE</button>
+          <a id="btn-en" class="active" href="./" hreflang="en" lang="en" title="English">EN</a>
+          <a id="btn-de" href="de/" hreflang="de" lang="de" title="Deutsch">DE</a>
         </div>
         <a class="nav-dl" href="https://github.com/diver80/mailcove/releases/latest" target="_blank" rel="noopener" data-i18n="nav.download">Download</a>
       </div>
@@ -939,7 +964,7 @@
         </a>
         <h1 data-i18n-html="hero.title">Every inbox. <em>One calm cove.</em></h1>
         <p class="lead" data-i18n="hero.lead">
-          Native email, calendar &amp; contacts for macOS, Linux, Windows and Android — built in Go with GPU rendering, local AI, S/MIME &amp; OpenPGP, and zero Electron.
+          Open-source email client with calendar &amp; contacts for macOS, Linux, Windows and Android — built in Go with GPU rendering, local AI, S/MIME &amp; OpenPGP, and zero Electron.
         </p>
         <div class="cta-row">
           <a class="btn primary" href="https://github.com/diver80/mailcove/releases/latest" target="_blank" rel="noopener" data-i18n="hero.download">Download free (MIT)</a>
@@ -968,8 +993,8 @@
         <!-- 4 crisp KPIs -->
         <div class="metrics">
           <div class="metric">
-            <strong data-i18n="m1.t">Zero Electron</strong>
-            <span data-i18n="m1.d">Single compiled Go + mygo GPU binary</span>
+            <strong data-i18n="m1.t">AI Native</strong>
+            <span data-i18n="m1.d">Local or cloud AI · Triage · MCP server</span>
           </div>
           <div class="metric">
             <strong data-i18n="m2.t">Zero Middleman</strong>
@@ -1529,11 +1554,13 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
   <script>
     const i18n = {
       en: {
+        "meta.title": "MailCove: Open-Source Email Client with Local AI and Calendar",
+        "meta.desc": "Free, native email client with calendar and contacts for macOS, Linux, Windows and Android. Local or cloud AI, S/MIME, OpenPGP, no middleman server.",
         "nav.triage": "AI Triage", "nav.mcp": "MCP & AI", "nav.privacy": "Privacy", "nav.mobile": "Android",
         "nav.install": "Install", "nav.roadmap": "Roadmap", "nav.download": "Download",
         "hero.badge": "Opt-in HTML view · Per-account MCP access · Quiet Inbox · MIT Open Source",
         "hero.title": "Every inbox. <em>One calm cove.</em>",
-        "hero.lead": "Native email, calendar & contacts for macOS, Linux, Windows and Android — built in Go with GPU rendering, local AI, S/MIME & OpenPGP, and zero Electron.",
+        "hero.lead": "Open-source email client with calendar & contacts for macOS, Linux, Windows and Android — built in Go with GPU rendering, local AI, S/MIME & OpenPGP, and zero Electron.",
         "hero.download": "Download free (MIT)", "hero.tour": "▶ Watch 1-min tour", "hero.source": "GitHub",
         "hero.subnote": "Free & open source forever · Daily-driven on macOS & Android · No account, no middleman server.",
         "stage.main": "Focus Inbox", "stage.triage": "AI Triage", "stage.calendar": "Cron Calendar",
@@ -1543,7 +1570,7 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
         "stage.cap.calendar": "Cron-Style Calendar · Diver Light · Live-Meeting Pill",
         "stage.cap.compose": "Compose & Reply · Consistent Right-side AI Assist",
         "stage.cap.settings": "Unified AI, Triage & 1-Click MCP Settings",
-        "m1.t": "Zero Electron", "m1.d": "Single compiled Go + mygo GPU binary",
+        "m1.t": "AI Native", "m1.d": "Local or cloud AI · Triage · MCP server",
         "m2.t": "Zero Middleman", "m2.d": "Direct IMAP/SMTP/DAV · Local SQLite",
         "m3.t": "S/MIME + OpenPGP", "m3.d": "Native crypto · Never sent to AI",
         "m4.t": "4 Platforms", "m4.d": "macOS · Linux · Windows · Android",
@@ -1693,11 +1720,13 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
         "foot.mit": "MIT Licensed Open Source", "foot.localai": "Local AI", "foot.arch": "Architecture", "foot.setup": "Setup", "foot.history": "History"
       },
       de: {
+        "meta.title": "MailCove: Open-Source-E-Mail-Client mit lokaler KI und Kalender",
+        "meta.desc": "Kostenloser E-Mail-Client mit Kalender und Kontakten für macOS, Linux, Windows und Android. Lokale KI, S/MIME, OpenPGP, kein Zwischenserver.",
         "nav.triage": "KI-Triage", "nav.mcp": "MCP & KI", "nav.privacy": "Datenschutz", "nav.mobile": "Android",
         "nav.install": "Installieren", "nav.roadmap": "Roadmap", "nav.download": "Download",
         "hero.badge": "Optionale HTML-Ansicht · MCP-Zugriff pro Mailkonto · Leises Postfach · MIT Open Source",
         "hero.title": "Alle Postfächer. <em>Ein ruhiger Hafen.</em>",
-        "hero.lead": "Nativer E-Mail-, Kalender- & Kontakt-Client für macOS, Linux, Windows und Android — in Go mit GPU-Oberfläche, lokaler KI, S/MIME & OpenPGP und ganz ohne Electron.",
+        "hero.lead": "Open-Source-E-Mail-Client mit Kalender & Kontakten für macOS, Linux, Windows und Android — in Go mit GPU-Oberfläche, lokaler KI, S/MIME & OpenPGP und ganz ohne Electron.",
         "hero.download": "Kostenlos laden (MIT)", "hero.tour": "▶ 1-Min.-Tour ansehen", "hero.source": "GitHub",
         "hero.subnote": "Dauerhaft kostenlos & Open Source · Täglich auf macOS & Android im Einsatz · Kein Konto, kein Zwischenserver.",
         "stage.main": "Fokus-Posteingang", "stage.triage": "KI-Triage", "stage.calendar": "Cron-Kalender",
@@ -1707,7 +1736,7 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
         "stage.cap.calendar": "Cron-Kalender · Diver Light · Live-Meeting-Pill",
         "stage.cap.compose": "Verfassen & Antworten · Konsistentes rechtes KI-Panel",
         "stage.cap.settings": "Einheitliche KI-, Triage- & 1-Klick-MCP-Einstellungen",
-        "m1.t": "Ohne Electron", "m1.d": "Ein kompiliertes Go- + mygo-GPU-Binary",
+        "m1.t": "KI-nativ", "m1.d": "Lokale oder Cloud-KI · Triage · MCP-Server",
         "m2.t": "Kein Zwischenserver", "m2.d": "Direktes IMAP/SMTP/DAV · Lokales SQLite",
         "m3.t": "S/MIME + OpenPGP", "m3.d": "Native Krypto · Nie an KI gesendet",
         "m4.t": "4 Plattformen", "m4.d": "macOS · Linux · Windows · Android",
@@ -1858,7 +1887,8 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
       }
     };
 
-    let currentLang = "en";
+    const pageLang = document.documentElement.lang === "de" ? "de" : "en";
+    let currentLang = pageLang;
     let currentStage = "main";
 
     const stages = {
@@ -1895,11 +1925,14 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
         const k = el.getAttribute("data-i18n-html");
         if (dict[k]) el.innerHTML = dict[k];
       });
+      document.querySelectorAll("[data-i18n-content]").forEach((el) => {
+        const k = el.getAttribute("data-i18n-content");
+        if (dict[k]) el.setAttribute("content", dict[k]);
+      });
       document.getElementById("btn-en").classList.toggle("active", currentLang === "en");
       document.getElementById("btn-de").classList.toggle("active", currentLang === "de");
       renderStage();
       updateTriageCounter();
-      try { localStorage.setItem("mailcove_lang", currentLang); } catch (_) {}
     }
 
     function applyTheme(theme) {
@@ -1910,8 +1943,19 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
       try { localStorage.setItem("mailcove_theme", t); } catch (_) {}
     }
 
-    document.getElementById("btn-en").addEventListener("click", () => applyLang("en"));
-    document.getElementById("btn-de").addEventListener("click", () => applyLang("de"));
+    // Each language has a page of its own; the links also work without this script.
+    ["en", "de"].forEach((lang) => {
+      const link = document.getElementById("btn-" + lang);
+      link.addEventListener("click", (e) => {
+        try { localStorage.setItem("mailcove_lang", lang); } catch (_) {}
+        if (pageLang === "en" && lang === "en") {
+          e.preventDefault();
+          applyLang("en");
+        } else {
+          link.hash = location.hash;
+        }
+      });
+    });
     document.getElementById("theme-dark").addEventListener("click", () => applyTheme("dark"));
     document.getElementById("theme-light").addEventListener("click", () => applyTheme("light"));
 
@@ -2043,7 +2087,7 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
     const paramLang = params.get("lang");
     let savedLang = null;
     try { savedLang = localStorage.getItem("mailcove_lang"); } catch (_) {}
-    const initLang = (paramLang === "de" || paramLang === "en")
+    const initLang = pageLang === "de" ? "de" : (paramLang === "de" || paramLang === "en")
       ? paramLang
       : (savedLang === "de" || savedLang === "en")
         ? savedLang
