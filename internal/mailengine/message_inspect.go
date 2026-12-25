@@ -303,11 +303,11 @@ var (
 	// "host.example [192.0.2.1]" and "[192.0.2.1]", with more after it at some servers, or the address
 	// alone.
 	receivedPeerRe = regexp.MustCompile(`^(?:(\S+) )?\[([^\]\s]+)\](.*)$`)
-	// relayProtocols pass mail on between servers. Others, such as ESMTPSA, are for people's devices,
-	// which can hand over any headers.
 	// relayRe matches the entry of a server that got the mail from another: "from name (host [address]) by
 	// host". It is compared as a whole, so that no name can bring in a part of its own.
-	relayRe        = regexp.MustCompile(`(?i)^from [^\s()\\]+ \([^()\\]+\) by [^\s()\\]+ `)
+	relayRe = regexp.MustCompile(`(?i)^from [^\s()\\]+ \([^()\\]+\) by [^\s()\\]+ `)
+	// relayProtocols pass mail on between servers. Others, such as ESMTPSA, are for people's devices,
+	// which can hand over any headers.
 	relayProtocols = map[string]bool{"smtp": true, "esmtp": true, "esmtps": true, "lmtp": true, "lmtps": true, "utf8smtp": true, "utf8smtps": true, "microsoft": true}
 )
 
@@ -360,7 +360,7 @@ func parseReceived(v string) (hop MailHop, internal bool) {
 	case is(0, "by"):
 		internal = internal && count["from"] == 0
 	case is(0, "from"): // "from name (host [address]) by"
-		internal = internal && count["from"] == 1 && len(peers) == 1 && plain && relayRe.MatchString(strings.Join(strings.Fields(v), " ")) &&
+		internal = internal && count["from"] == 1 && len(peers) == 1 && plain && is(3, "by") && relayRe.MatchString(strings.Join(strings.FieldsFunc(v, isHeaderSpace), " ")) &&
 			(ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast())
 	default:
 		internal = false
@@ -417,6 +417,9 @@ func receivedPeer(s string) (host string, ip netip.Addr, plain bool) {
 	return shortText(host), ip.Unmap().WithZone(""), plain
 }
 
+// isHeaderSpace knows only the spaces that separate words in a header, not others that a name may hold.
+func isHeaderSpace(r rune) bool { return r == ' ' || r == '\t' || r == '\n' || r == '\r' }
+
 type receivedWord struct {
 	text    string
 	comment bool
@@ -455,7 +458,7 @@ func receivedWords(v string) (words []receivedWord, date string, open bool) {
 			}
 		case depth > 0:
 			b.WriteByte(c)
-		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
+		case isHeaderSpace(rune(c)):
 			flush(false)
 		case c == ';':
 			flush(false)

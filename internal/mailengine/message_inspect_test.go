@@ -30,6 +30,8 @@ func TestParseReceived(t *testing.T) {
 		{"from a ([10.0.0.1]) by mx.b.example with ESMTP ( (evil.example [198.51.100.6]) by mx.b.example with ESMTP id 1", "a", "", "10.0.0.1", "mx.b.example", "ESMTP", false},
 		{"from\tmx.b.example  (mx.b.example [10.0.0.4])\tby store.b.example (Postfix) with ESMTPS id x", "mx.b.example", "mx.b.example", "10.0.0.4", "store.b.example", "ESMTPS", true},
 		{"from [198.51.100.6]:2525 (helo=mail.x) by mx.b.example with esmtp", "mail.x", "", "198.51.100.6", "mx.b.example", "esmtp", false},
+		{"from a\v([10.0.0.1])\vby\vx\v()with (evil.example [198.51.100.6]) by mx.b.example with ESMTP id 1", "a", "", "10.0.0.1", "mx.b.example", "ESMTP", false},
+		{"from a\u00a0([10.0.0.1])\u00a0by\u00a0x\u00a0()with (evil.example [198.51.100.6]) by mx.b.example with ESMTP id 1", "a", "", "10.0.0.1", "mx.b.example", "ESMTP", false},
 		{"from x ((a) [10.0.0.1]) by mx.b.example with ESMTP", "x", "(a)", "10.0.0.1", "mx.b.example", "ESMTP", false},
 		{"from [198.51.100.6] (port=1 helo=[10.0.0.1]) by mx.b.example with esmtp (Exim 4.9)", "10.0.0.1", "", "198.51.100.6", "mx.b.example", "esmtp", false},
 		{"from evil.example ([198.51.100.6] helo=[8.8.8.8]) by mx.b.example with esmtp", "8.8.8.8", "evil.example", "198.51.100.6", "mx.b.example", "esmtp", false},
