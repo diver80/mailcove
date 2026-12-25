@@ -156,6 +156,9 @@ func init() {
 		{id: "mail.snooze", scope: keyScopeMail, keys: "B", presets: map[string]string{keyPresetSuperhuman: "H", keyPresetThunderbird: ""},
 			de: "Zurückstellen (Zeit in der Befehlspalette wählen)", en: "Snooze (pick the time in the Command Palette)",
 			run: func(a *App, _ context.Context, _ *ui.Context) { a.snoozeKey() }},
+		{id: "mail.mute", scope: keyScopeMail, keys: "M", presets: map[string]string{keyPresetSuperhuman: "Shift+M", keyPresetThunderbird: "K"},
+			de: "Unterhaltung stummschalten: neue Antworten ohne Fokus und Mitteilung", en: "Mute conversation: new replies skip Focus and notifications",
+			run: func(a *App, ctx context.Context, _ *ui.Context) { a.muteKey(ctx) }},
 		{id: "mail.reply", scope: keyScopeMail, keys: "R", presets: bird("CmdOrCtrl+R"),
 			de: "Antworten", en: "Reply",
 			run: func(a *App, _ context.Context, _ *ui.Context) { a.replyKey("reply") }},
@@ -201,7 +204,16 @@ func init() {
 		{id: "app.compose", keys: "C CmdOrCtrl+N", presets: bird("CmdOrCtrl+N"),
 			de: "Neue E-Mail", en: "New email",
 			run: func(a *App, _ context.Context, _ *ui.Context) { a.composeNewKey() }},
-		{id: "app.search", keys: "/ CmdOrCtrl+F",
+		{id: "app.find", keys: "CmdOrCtrl+F",
+			de: "In der geöffneten Mail suchen (ohne offene Mail: Suche)", en: "Find in the open email (no email open: search)",
+			run: func(a *App, _ context.Context, _ *ui.Context) {
+				if a.selectedMsg != nil && isMailNav(a.navID) {
+					a.findInMail()
+				} else {
+					a.focusSearch = true
+				}
+			}},
+		{id: "app.search", keys: "/",
 			de: "Suche (↩ sucht und verlässt das Feld)", en: "Search (↩ searches and leaves the field)",
 			run: func(a *App, _ context.Context, _ *ui.Context) { a.focusSearch = true }},
 		{id: "app.search-scope", keys: "CmdOrCtrl+Shift+F",
@@ -392,13 +404,13 @@ func reservedKey(k ui.KeyShortcut, goos string) bool {
 	switch k.Mods {
 	case ui.Cmd:
 		switch k.Key {
-		case ui.KeyA, ui.KeyC, ui.KeyV, ui.KeyX, ui.KeyY, ui.KeyZ, ui.KeyQ, ui.KeyW, ui.KeyS:
+		case ui.KeyA, ui.KeyC, ui.KeyV, ui.KeyX, ui.KeyY, ui.KeyZ, ui.KeyQ, ui.KeyW, ui.KeyS, ui.KeyG:
 			return true
 		case ui.KeyH, ui.KeyM:
 			return goos == "darwin"
 		}
 	case ui.Cmd | ui.Shift:
-		return k.Key == ui.KeyZ || k.Key == ui.KeyV
+		return k.Key == ui.KeyZ || k.Key == ui.KeyV || k.Key == ui.KeyG
 	}
 	return false
 }

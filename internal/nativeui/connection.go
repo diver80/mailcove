@@ -112,7 +112,7 @@ func (a *App) notifyNewMail(msgs []backend.MessageHeader) {
 	for _, m := range msgs {
 		if m.ID != "" && !a.seenMails[m.ID] {
 			a.seenMails[m.ID] = true
-			if a.isQuietAccount(m.AccountID) {
+			if m.Muted || a.isQuietAccount(m.AccountID) {
 				continue
 			}
 			incoming = append(incoming, m)

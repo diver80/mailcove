@@ -131,6 +131,8 @@ func resolveThreadID(ctx context.Context, q querier, m StoredMessage) string {
 	if len(found) > 0 {
 		for _, other := range found[1:] {
 			_, _ = q.ExecContext(ctx, `UPDATE messages SET thread_id=? WHERE thread_id=?`, found[0], other)
+			_, _ = q.ExecContext(ctx, `INSERT OR IGNORE INTO muted_threads(thread_id, muted_at) SELECT ?, muted_at FROM muted_threads WHERE thread_id=?`, found[0], other)
+			_, _ = q.ExecContext(ctx, `DELETE FROM muted_threads WHERE thread_id=?`, other)
 		}
 		return found[0]
 	}
@@ -147,7 +149,7 @@ func resolveThreadID(ctx context.Context, q querier, m StoredMessage) string {
 }
 
 // threadVersion changes when resolveThreadID groups differently; stored mails are then grouped
-// again once.
+// again once. muted_threads has to follow a change of the IDs then.
 const threadVersion = "2"
 
 // rethreadOnce regroups all stored mails, oldest first, after the thread logic changed.

@@ -59,6 +59,7 @@ func (a *App) renderMessageInspector() {
 			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 				a.renderInspectorActionBar(msg)
 
+				a.renderFindBar(msg, ensureScroll(&a.widgets.inspectorScroll))
 				ui.ScrollView().Key("insp-scroll").TrackScroll(ensureScroll(&a.widgets.inspectorScroll)).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 					ui.Column().Style(style.Width(style.Fill), style.Padding(20, 24), style.Gap(14)).Children(func() {
 						// Calm Reader Header with sender avatar + privacy/tracker pill
@@ -67,7 +68,7 @@ func (a *App) renderMessageInspector() {
 							if subj == "" {
 								subj = a.tr("(Kein Betreff)", "(No Subject)")
 							}
-							ui.Text(subj).Style(style.FontSize(19), style.FontWeight(style.Bold)).Selectable()
+							a.markFound(ui.Text(subj).Style(style.FontSize(19), style.FontWeight(style.Bold)).Selectable(), "subject", subj)
 							ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Center)).Children(func() {
 								a.renderSenderAvatar(msg.From, 36)
 								ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
@@ -89,10 +90,13 @@ func (a *App) renderMessageInspector() {
 										ui.Text("CC: "+strings.Join(msg.CC, ", ")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted)).Selectable()
 									}
 									hasPrivPill := a.readerBody.MsgID == msg.ID && (a.readerBody.TrackingPixels > 0 || a.readerBody.BlockedImages > 0)
-									if msg.Folder != "" || msg.SnoozedUntil > clockNow().Unix() || hasPrivPill {
+									if msg.Folder != "" || msg.Muted || msg.SnoozedUntil > clockNow().Unix() || hasPrivPill {
 										ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 											if msg.Folder != "" {
 												pillBadge(msg.Folder, style.Palette.Surface, style.Palette.TextMuted)
+											}
+											if msg.Muted {
+												pillBadge(a.tr("Stumm", "Muted"), style.Palette.Surface, style.Palette.TextMuted)
 											}
 											if msg.SnoozedUntil > clockNow().Unix() {
 												pillBadge(a.tr("Bis ", "Until ")+formatSnoozeWake(msg.SnoozedUntil, a.uiLang()), withAlpha(style.Palette.Accent, 0.14), style.Palette.Accent)
@@ -131,6 +135,7 @@ func (a *App) renderMessageInspector() {
 
 						a.renderConversationGroup("older", a.trf("Frühere Mails in dieser Unterhaltung (%d)", "Earlier emails in this conversation (%d)", len(olderMails)), olderMails)
 					})
+					a.foundAll()
 				})
 			})
 		}

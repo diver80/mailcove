@@ -1319,7 +1319,7 @@ func (a *App) renderPhoneMailRow(idx int, m backend.MessageHeader, crossFolder, 
 				hasFolder := crossFolder && m.Folder != ""
 				showSnippet := m.Snippet != "" && a.cfg.App.EffectiveListSnippets()
 				hasSuggestion := a.openSuggestion(m.ID) != nil
-				if showSnippet || hasSnooze || hasWaiting || hasFolder || hasSuggestion {
+				if showSnippet || m.Muted || hasSnooze || hasWaiting || hasFolder || hasSuggestion {
 					ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
 						if showSnippet {
 							ui.Text(m.Snippet).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
@@ -1328,6 +1328,9 @@ func (a *App) renderPhoneMailRow(idx int, m backend.MessageHeader, crossFolder, 
 						}
 						if hasSnooze {
 							miniTag(formatSnoozeWake(m.SnoozedUntil, a.uiLang()), s.Palette.Accent, withAlpha(s.Palette.Accent, 0.14))
+						}
+						if m.Muted {
+							miniTag(a.tr("Stumm", "Muted"), s.Palette.TextMuted, withAlpha(s.Palette.TextMuted, 0.14))
 						}
 						if hasWaiting {
 							miniTag(a.tr("Wartet", "Waiting"), s.Palette.Warning, withAlpha(s.Palette.Warning, 0.16))
@@ -1430,13 +1433,15 @@ func (a *App) renderPhoneMail() {
 			})
 			return
 		}
-		ui.ScrollView().Key("ph-mail-scroll-"+msg.ID).TrackScroll(a.scrollState("ph-mail-scroll")).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		mailScroll := a.scrollState("ph-mail-scroll")
+		a.renderFindBar(msg, mailScroll)
+		ui.ScrollView().Key("ph-mail-scroll-"+msg.ID).TrackScroll(mailScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(14, 16, 24, 16), s.Gap(12)).Children(func() {
 				subj := msg.Subject
 				if subj == "" {
 					subj = a.tr("(Kein Betreff)", "(No Subject)")
 				}
-				ui.Text(subj).Style(s.FontSize(20), s.FontWeight(s.Bold)).Selectable()
+				a.markFound(ui.Text(subj).Style(s.FontSize(20), s.FontWeight(s.Bold)).Selectable(), "subject", subj)
 				ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
 					a.renderSenderAvatar(msg.From, 34)
 					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
@@ -1450,6 +1455,9 @@ func (a *App) renderPhoneMail() {
 						}
 						ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
 							ui.Text(formatDateTimeLang(msg.Date, a.uiLang())).Style(s.FontSize(12.5), s.FontFeatures("tnum"), s.TextColor(s.Palette.TextMuted))
+							if msg.Muted {
+								pillBadge(a.tr("Stumm", "Muted"), s.Palette.Surface, s.Palette.TextMuted)
+							}
 							if msg.SnoozedUntil > clockNow().Unix() {
 								pillBadge(a.tr("Bis ", "Until ")+formatSnoozeWake(msg.SnoozedUntil, a.uiLang()), withAlpha(s.Palette.Accent, 0.14), s.Palette.Accent)
 							}
@@ -1481,6 +1489,7 @@ func (a *App) renderPhoneMail() {
 				a.renderInlineQuickReplyCard(msg)
 				a.renderConversationGroup("older", a.trf("Frühere Mails (%d)", "Earlier emails (%d)", len(older)), older)
 			})
+			a.foundAll()
 		})
 		a.renderPhoneMailActions(msg)
 	})
@@ -1667,6 +1676,7 @@ func (a *App) renderPhoneMoreSheet(msg *backend.MessageDetail) {
 		}})
 	}
 	actions := []mobile.Action{
+		{Label: a.tr("In dieser Mail suchen", "Find in this email"), OnTap: a.findInMail},
 		{Label: readLbl, OnTap: func() {
 			a.PerformMessageAction(context.Background(), id, backend.MessageActionsRequest{Read: &read}, "")
 		}},
@@ -1687,6 +1697,12 @@ func (a *App) renderPhoneMoreSheet(msg *backend.MessageDetail) {
 		})
 	}
 	if !a.readOnly {
+		muted := msg.Muted
+		actions = append(actions, mobile.Action{Label: a.muteLabel(muted), OnTap: func() { a.setMailsMuted(context.Background(), []string{id}, !muted) }})
+		if a.canBlockSender(msg) {
+			blocked := msg.SenderBlocked
+			actions = append(actions, mobile.Action{Label: a.blockLabel(msg), OnTap: func() { a.setSenderBlocked(context.Background(), msg, !blocked) }})
+		}
 		actions = append(actions, mobile.Action{Label: a.tr("Verschieben nach…", "Move to…"), OnTap: func() { a.OpenMovePicker() }})
 		if a.isDirectMode() {
 			if a.isJunkMessage(msg) {

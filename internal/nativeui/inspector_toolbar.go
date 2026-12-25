@@ -241,6 +241,10 @@ func (a *App) inspectorMoreMenu(m *ui.Menu, msg *backend.MessageDetail) {
 			a.RunInspectorAI(ctx, "translate")
 		})
 	}
+	m.Item(a.tr("In dieser Mail suchen", "Find in this email")).OnClick(func() {
+		a.findInMail()
+		a.notifyUI()
+	})
 	m.Item(a.tr("Drucken…", "Print…")).Shortcut(ui.Cmd, ui.KeyP).OnClick(func() {
 		defer a.notifyUI()
 		a.PrintSelectedMessage(ctx)
@@ -275,6 +279,20 @@ func (a *App) inspectorMoreMenu(m *ui.Menu, msg *backend.MessageDetail) {
 		defer a.notifyUI()
 		a.PerformMessageAction(ctx, msg.ID, backend.MessageActionsRequest{Read: &targetRead}, a.tr("Lesestatus aktualisiert", "Read status updated"))
 	})
+	if !a.readOnly {
+		muted := msg.Muted
+		m.Item(a.muteLabel(muted)).OnClick(func() {
+			a.setMailsMuted(ctx, []string{msg.ID}, !muted)
+			a.notifyUI()
+		})
+	}
+	if a.canBlockSender(msg) {
+		blocked := msg.SenderBlocked
+		m.Item(a.blockLabel(msg)).OnClick(func() {
+			a.setSenderBlocked(ctx, msg, !blocked)
+			a.notifyUI()
+		})
+	}
 	if !a.readOnly && a.isDirectMode() && !a.isJunkMessage(msg) {
 		m.Item(a.tr("Als Spam markieren", "Mark as Spam")).OnClick(func() {
 			defer a.notifyUI()

@@ -88,6 +88,7 @@ func (a *App) viewLoad() messageLoad {
 	case req.navID == "focus":
 		req.filter.UnreadOrFlagged = true
 		req.filter.ExcludeSnoozed = true
+		req.filter.ExcludeMuted = true
 		req.filter.Days = 14
 	case req.navID == "snoozed":
 		req.filter.SnoozedOnly = true

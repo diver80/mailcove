@@ -473,6 +473,10 @@ func (a *App) neighborOutside(id string, leaving []string) string {
 
 // escapeKey clears the checked mails, else closes the open mail (the list cursor stays).
 func (a *App) escapeKey() {
+	if a.find.open && a.selectedMsg != nil {
+		a.closeFind()
+		return
+	}
 	if len(a.checkedIDs) > 0 {
 		a.ClearMailSelection()
 		return
@@ -514,6 +518,7 @@ func (a *App) shortcutHelp() []keyHelpSection {
 	h := func(keys, de, en string) keyHint { return keyHint{Keys: formatShortcuts(keys), Label: a.tr(de, en)} }
 	return append(out, keyHelpSection{a.tr("Feste Tasten", "Fixed keys"), []keyHint{
 		h("esc", "Auswahl aufheben / Mail schließen (aus einem Eingabefeld: erst nur das Feld verlassen)", "Clear selection / close email (in a text field: only leaves the field first)"),
+		h("↩ / ⇧↩  ·  ⌘G / ⇧⌘G", "Nächster / voriger Treffer (Suche in der Mail)", "Next / previous match (find in the email)"),
 		h("↑ / ↓  ·  ↩", "Empfänger-Vorschläge wählen / übernehmen", "Choose / accept recipient suggestions"),
 		h("⌘J", "KI-Hilfe ein/aus (Schreiben)", "Toggle AI Assist (Compose)"),
 		h("⌘S", "Entwurf speichern (Schreiben)", "Save draft (Compose)"),

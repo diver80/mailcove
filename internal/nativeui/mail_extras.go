@@ -987,7 +987,7 @@ func ensureAutoPrintScript(htmlDoc string) string {
 // --- Undo state ---
 
 type undoAction struct {
-	Kind      string // "move" | "read" | "flag" | "snooze" | "pending"
+	Kind      string // "move" | "read" | "flag" | "snooze" | "call" | "pending"
 	Label     string
 	CreatedAt time.Time
 	// For "move" (Archive, Move to folder, non-permanent Trash):
@@ -998,6 +998,8 @@ type undoAction struct {
 	PrevValue   bool
 	// For "snooze": each mail's snooze before the action (0 = none).
 	SnoozeItems []undoSnoozeItem
+	// For "call": takes the action back and returns how many mails or senders it changed.
+	revert func(ctx context.Context, bc *backend.Client) (int, error)
 	// Pending marks the slot of an action still running: ⌘Z must not undo the action before
 	// it. prev is the undo it replaced, restored when the running action leaves none.
 	Pending bool

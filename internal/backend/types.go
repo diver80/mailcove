@@ -148,6 +148,8 @@ type MessageHeader struct {
 	HasAttachments bool     `json:"hasAttachments,omitempty"`
 	External       bool     `json:"external,omitempty"`
 	SnoozedUntil   int64    `json:"snoozedUntil,omitempty"`
+	// Muted: the mail's conversation is muted.
+	Muted bool `json:"muted,omitempty"`
 	// ThreadCount is the number of mails in this mail's conversation (lists only; 0 = unknown).
 	ThreadCount int `json:"threadCount,omitempty"`
 	// Snippet is the start of the mail's own text for the list's preview line ("" when the body
@@ -223,14 +225,16 @@ type ActivityLogRequest struct {
 
 type MessageDetail struct {
 	MessageHeader
-	BCC         []string          `json:"bcc,omitempty"`
-	Headers     map[string]string `json:"headers,omitempty"`
-	BodyText    string            `json:"bodyText"`
-	BodyHtml    string            `json:"bodyHtml,omitempty"`
-	Security    MessageSecurity   `json:"security"`
-	Attachments []Attachment      `json:"attachments,omitempty"`
-	HasICS      bool              `json:"hasIcs,omitempty"`
-	ICSInvite   *CalendarEvent    `json:"icsInvite,omitempty"`
+	BCC      []string          `json:"bcc,omitempty"`
+	Headers  map[string]string `json:"headers,omitempty"`
+	BodyText string            `json:"bodyText"`
+	BodyHtml string            `json:"bodyHtml,omitempty"`
+	Security MessageSecurity   `json:"security"`
+	// SenderBlocked: a blocked-senders rule moves new mails of the sender to the trash.
+	SenderBlocked bool           `json:"senderBlocked,omitempty"`
+	Attachments   []Attachment   `json:"attachments,omitempty"`
+	HasICS        bool           `json:"hasIcs,omitempty"`
+	ICSInvite     *CalendarEvent `json:"icsInvite,omitempty"`
 }
 
 // MessageSecurity says whether a mail is encrypted and signed. Signatures are not verified:
@@ -269,6 +273,7 @@ type MessagesFilter struct {
 	UnreadOrFlagged bool
 	SnoozedOnly     bool
 	ExcludeSnoozed  bool
+	ExcludeMuted    bool // starred mails stay
 	Days            int
 	// ByIDs limits the list to IDs (none: no mail), plus starred mails with OrFlagged.
 	ByIDs     bool

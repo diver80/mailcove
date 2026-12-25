@@ -275,6 +275,7 @@ func (a *App) refreshBackground(ctx context.Context, snap refreshSnapshot) {
 			AccountID:       snap.account,
 			UnreadOrFlagged: true,
 			ExcludeSnoozed:  true,
+			ExcludeMuted:    true,
 			Days:            14,
 			Limit:           100,
 		})
@@ -410,6 +411,7 @@ func (a *App) refreshFoldersBackground(ctx context.Context) {
 				AccountID:       acc,
 				UnreadOrFlagged: true,
 				ExcludeSnoozed:  true,
+				ExcludeMuted:    true,
 				Days:            14,
 				Limit:           100,
 			}); ferr == nil {

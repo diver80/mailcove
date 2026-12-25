@@ -242,7 +242,7 @@ func (a *App) historyMarkdownOpts() *markdown.Options {
 
 // renderReplyHistory draws quoted history folded behind a toggle, or open with a muted bar.
 func (a *App) renderReplyHistory(key, history string) {
-	open := a.readerHistOpen[key]
+	open := a.readerHistOpen[key] || a.find.open // finding looks in it too
 	label := a.tr("Verlauf anzeigen", "Show history")
 	icon := iconChevronRt
 	if open {
@@ -255,6 +255,7 @@ func (a *App) renderReplyHistory(key, history string) {
 	b := ui.Button("").Key(key+"-hist-toggle").Label(label).
 		Style(style.Width(style.Fill), style.Padding(4, 8), style.Radius(6), style.MinHeight(minH), style.Gap(6), style.Align(style.Center)).
 		Tooltip(a.tr("Zitierte frühere Mails ein- oder ausblenden", "Show or hide the quoted earlier mails"))
+	b.Disabled(a.find.open)
 	b.OnClick(func() {
 		if a.readerHistOpen == nil || len(a.readerHistOpen) > 200 {
 			a.readerHistOpen = map[string]bool{}
@@ -278,5 +279,6 @@ func (a *App) renderReplyHistory(key, history string) {
 		ui.Box().Style(style.Width(2), style.Height(style.Fill), style.Background(style.Palette.Border), style.NoShrink(true))
 		v := markdown.View(history, a.historyMarkdownOpts())
 		v.Key(key + "-hist-md").Style(style.Grow(1))
+		a.markFound(v.Element, key+"-hist", history)
 	})
 }
