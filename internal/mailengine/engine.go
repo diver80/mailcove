@@ -37,6 +37,8 @@ type AccountSyncStatus struct {
 	AccountID     string
 	Name          string
 	Email         string
+	Color         string
+	Quiet         bool
 	Enabled       bool
 	NeedsPassword bool
 	State         string // "idle", "syncing", "error", "stopped"

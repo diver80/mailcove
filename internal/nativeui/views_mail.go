@@ -331,7 +331,7 @@ func (a *App) renderMailWorkspace() {
 			}
 			// Rows say where a mail lies when the list spans folders; across accounts, also which.
 			crossFolder := !strings.HasPrefix(a.navID, "folder:") || (a.searchActive() && a.effectiveSearchScope() != searchFolder)
-			crossAccount := len(a.accounts) > 1 && (a.selectedAccount == "" && !strings.HasPrefix(a.navID, "folder:") || a.searchActive() && a.effectiveSearchScope() == searchEverywhere)
+			crossAccount := a.isUnifiedMultiAccountView()
 			outboundView := a.isCurrentViewOutbound()
 			showSnippet := a.cfg.App.EffectiveListSnippets()
 			nowUnix := clockNow().Unix()
@@ -362,7 +362,13 @@ func (a *App) renderMailWorkspace() {
 					rowOuter.Style(style.Background(withAlpha(style.Palette.Accent, 0.16)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Accent, 0.42)))
 				}
 				rowOuter.Children(func() {
-					if selected && !isChecked {
+					if crossAccount && m.AccountID != "" {
+						barClr := withAlpha(a.accountColor(m.AccountID), 0.78)
+						if selected && !isChecked {
+							barClr = a.accountColor(m.AccountID)
+						}
+						ui.Box().Key("acc-bar-"+m.ID).Style(style.Width(3), style.Height(38), style.Radius(2), style.Margin(0, 0, 0, 3), style.Background(barClr), style.NoShrink(true))
+					} else if selected && !isChecked {
 						ui.Box().Style(style.Width(3), style.Height(38), style.Radius(2), style.Margin(0, 0, 0, 3), style.Background(style.Palette.Accent), style.NoShrink(true))
 					} else {
 						ui.Box().Style(style.Width(3), style.Height(38), style.Margin(0, 0, 0, 3), style.NoShrink(true))

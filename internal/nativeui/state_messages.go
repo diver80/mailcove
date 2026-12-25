@@ -271,7 +271,7 @@ func (a *App) applyMessageLoad(req messageLoad, msgs []backend.MessageHeader, to
 	if req.navID == "focus" {
 		unread, active := 0, 0
 		for _, m := range msgs {
-			if m.Unread {
+			if m.Unread && !a.isQuietAccount(m.AccountID) {
 				unread++
 			}
 			if m.Unread || m.Flagged {
@@ -336,7 +336,7 @@ func (a *App) removeListedMessages(ids ...string) {
 	for _, m := range a.messages {
 		if drop[m.ID] {
 			removedCount++
-			if m.Unread {
+			if m.Unread && !a.isQuietAccount(m.AccountID) {
 				removedUnread++
 			}
 			delete(a.checkedIDs, m.ID)

@@ -59,32 +59,53 @@ const maxNewInboxMail = 50
 // TakeNewInboxMail returns the unread INBOX mails stored since the last call or MarkInboxSeen,
 // newest first, and moves the watermark past them. An inbox without a watermark gets one and
 // reports nothing, so a first run does not announce the whole mailbox.
+// Accounts marked Quiet still advance their inbox watermark cleanly (so un-quieting later never
+// floods old notifications) but their mails are omitted from the returned slice.
 func (e *Engine) TakeNewInboxMail(ctx context.Context) ([]StoredMessage, error) {
-	return e.store.takeNewInboxMail(ctx, true)
+	return e.store.takeNewInboxMailExcluding(ctx, true, e.quietAccountIDs())
 }
 
 // MarkInboxSeen moves every inbox's watermark past what is stored: the user has the app open
 // and saw new mail there.
 func (e *Engine) MarkInboxSeen(ctx context.Context) error {
-	_, err := e.store.takeNewInboxMail(ctx, false)
+	_, err := e.store.takeNewInboxMailExcluding(ctx, false, nil)
 	return err
 }
 
+func (e *Engine) quietAccountIDs() map[string]bool {
+	cfg := e.loadConfig()
+	var quiet map[string]bool
+	for _, a := range cfg.Direct.Accounts {
+		if a.Quiet && a.ID != "" {
+			if quiet == nil {
+				quiet = make(map[string]bool)
+			}
+			quiet[a.ID] = true
+		}
+	}
+	return quiet
+}
+
 func (s *Store) takeNewInboxMail(ctx context.Context, collect bool) ([]StoredMessage, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT f.id, f.uid_validity, COALESCE(MAX(m.uid), 0) FROM folders f
+	return s.takeNewInboxMailExcluding(ctx, collect, nil)
+}
+
+func (s *Store) takeNewInboxMailExcluding(ctx context.Context, collect bool, quietAccounts map[string]bool) ([]StoredMessage, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT f.id, f.account_id, f.uid_validity, COALESCE(MAX(m.uid), 0) FROM folders f
 		LEFT JOIN messages m ON m.folder_id = f.id WHERE f.type = 'inbox' GROUP BY f.id`)
 	if err != nil {
 		return nil, err
 	}
 	type inbox struct {
 		id          string
+		accountID   string
 		uidValidity int64
 		maxUID      int64
 	}
 	var inboxes []inbox
 	for rows.Next() {
 		var in inbox
-		if err := rows.Scan(&in.id, &in.uidValidity, &in.maxUID); err != nil {
+		if err := rows.Scan(&in.id, &in.accountID, &in.uidValidity, &in.maxUID); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
@@ -107,7 +128,7 @@ func (s *Store) takeNewInboxMail(ctx context.Context, collect bool) ([]StoredMes
 			// Restart from what is stored now, like a first run.
 			raw = ""
 		}
-		if collect && raw != "" && in.maxUID > mark && len(out) < maxNewInboxMail {
+		if collect && !quietAccounts[in.accountID] && raw != "" && in.maxUID > mark && len(out) < maxNewInboxMail {
 			msgRows, err := s.db.QueryContext(ctx, `
 				SELECT id, account_id, folder_id, folder_path, uid, message_id, thread_id, in_reply_to, references_hdr,
 				       subject, from_addr, to_json, cc_json, date_iso, date_unix, read, flagged, size,

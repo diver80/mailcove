@@ -170,6 +170,8 @@ func (e *Engine) AccountsStatus(ctx context.Context) []AccountSyncStatus {
 			AccountID:     a.ID,
 			Name:          a.Name,
 			Email:         a.Email,
+			Color:         a.Color,
+			Quiet:         a.Quiet,
 			Enabled:       a.Enabled,
 			NeedsPassword: a.NeedsPassword,
 			State:         st,
@@ -274,6 +276,7 @@ func (e *Engine) SaveAccount(ctx context.Context, acc config.DirectAccount, pass
 		acc.SMTPTLS = "tls"
 	}
 	acc.TrustedCertFingerprints = config.NormalizeCertFingerprints(acc.TrustedCertFingerprints)
+	acc.Color = config.NormalizeHexColor(acc.Color)
 	// Remember whether a password existed before this save: accounts imported from Thunderbird
 	// start paused without one and switch on once the user supplies it.
 	// Only asked when a password comes along (for an OAuth account accountPassword would
