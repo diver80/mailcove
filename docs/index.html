@@ -935,7 +935,7 @@
       <div class="container">
         <a class="eyebrow" href="#triage">
           <span class="eyebrow-badge">0.10</span>
-          <span data-i18n="hero.badge">Scheduled AI Triage · TLS Pinning · Proton Bridge · MIT Open Source</span>
+          <span data-i18n="hero.badge">Opt-in HTML view · Per-account AI access · Quiet Inbox · MIT Open Source</span>
         </a>
         <h1 data-i18n-html="hero.title">Every inbox. <em>One calm cove.</em></h1>
         <p class="lead" data-i18n="hero.lead">
@@ -1092,7 +1092,7 @@
         <div class="story-grid flip">
           <div class="story-card">
             <h3 data-i18n="mcp.h3">1-Click MCP Client Setup</h3>
-            <p data-i18n="mcp.desc">Pick your permission tier below — MailCove writes the config with one click under Settings → Devices &amp; MCP and keeps a backup.</p>
+            <p data-i18n="mcp.desc">Pick your permission tier below — MailCove writes the config with one click under Settings → Devices &amp; MCP and keeps a backup. Choose which accounts agents may see; what they do is listed in Activity.</p>
             <div class="mcp-modes" role="group" aria-label="MCP Permission Mode">
               <button type="button" class="mcp-mode active" data-mcp="ro" data-i18n="mcp.m.ro">Read-only (default)</button>
               <button type="button" class="mcp-mode" data-mcp="drafts" data-i18n="mcp.m.drafts">+ Save Drafts</button>
@@ -1103,7 +1103,7 @@
               <button type="button" class="copy-btn" data-copy-target="mcp-cmd" data-i18n="btn.copy">Copy</button>
             </div>
             <div class="mcp-perms" id="mcp-perms">
-              <div class="perm-item"><span data-i18n="mcp.p.read">Search &amp; read mail/calendar</span><span class="perm-on">✓</span></div>
+              <div class="perm-item"><span data-i18n="mcp.p.read">Search &amp; read mail, attachments, calendar</span><span class="perm-on">✓</span></div>
               <div class="perm-item"><span data-i18n="mcp.p.drafts">Save drafts</span><span id="perm-drafts" class="perm-off">✕</span></div>
               <div class="perm-item"><span data-i18n="mcp.p.org">Events, star, move, read</span><span id="perm-writes" class="perm-off">✕</span></div>
               <div class="perm-item"><span data-i18n="mcp.p.never">Send, delete, decrypt crypto</span><span class="perm-off" data-i18n="mcp.p.blocked">Never</span></div>
@@ -1147,7 +1147,7 @@
               <li data-i18n="priv.l2">Encrypted or decrypted mails are strictly blocked from ever reaching any AI backend or MCP.</li>
               <li data-i18n="priv.l3">Per-account SHA-256 TLS certificate pinning (built-in Proton Mail Bridge preset).</li>
               <li data-i18n="priv.l4">Remote images blocked by default, 1×1 tracker-pixel counter pill, and SSRF-guarded One-Click unsubscribe.</li>
-              <li data-i18n="priv.l5">Zero scripts in mail: HTML renders cleanly without an embedded browser engine.</li>
+              <li data-i18n="priv.l5">Mails render natively, without a browser engine. The optional HTML view for complex layouts is locked down: no scripts, no direct network access.</li>
             </ul>
           </div>
 
@@ -1155,7 +1155,7 @@
             <img src="screenshots/app-conversation.png" alt="Calm reading pane with tracker counter and Quick-Reply" loading="lazy" />
             <figcaption class="shot-cap">
               <strong data-i18n="priv.shot.t">Calm Focus inbox, tracker counter &amp; inline Quick-Reply</strong>
-              <span data-i18n="priv.shot.d">Formatted, Text &amp; raw Source views, remote-image allowlist per sender, and 0-token filter rules.</span>
+              <span data-i18n="priv.shot.d">Formatted, Text, Source &amp; optional HTML views, remote-image allowlist per sender, and 0-token filter rules.</span>
             </figcaption>
           </figure>
         </div>
@@ -1457,6 +1457,10 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
         </div>
         <ol class="timeline">
           <li class="tl-item">
+            <div><span class="tl-ver">0.11.0</span><span class="tl-date">Dec 25, 2026</span></div>
+            <div class="tl-body"><strong data-i18n="ms.n.t">HTML view, account colors &amp; scoped MCP</strong><p data-i18n="ms.n.d">Opt-in sandboxed HTML view, colors and Quiet Inbox per account, MCP access per account with attachment tools, optional update check, and a steadier Android start.</p></div>
+          </li>
+          <li class="tl-item">
             <div><span class="tl-ver">0.10.27 – 0.10.31</span><span class="tl-date">Dec 20–23, 2026</span></div>
             <div class="tl-body"><strong data-i18n="ms.a.t">TLS pinning, Proton Bridge &amp; 360° security review</strong><p data-i18n="ms.a.d">Per-account SHA-256 TLS pinning, Proton Mail Bridge preset, DAV same-origin &amp; SSRF guards, verified signed-part rendering, read-only enforcement, and faster large mailboxes.</p></div>
           </li>
@@ -1527,7 +1531,7 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
       en: {
         "nav.triage": "AI Triage", "nav.mcp": "MCP & AI", "nav.privacy": "Privacy", "nav.mobile": "Android",
         "nav.install": "Install", "nav.roadmap": "Roadmap", "nav.download": "Download",
-        "hero.badge": "Scheduled AI Triage · TLS Pinning · Proton Bridge · MIT Open Source",
+        "hero.badge": "Opt-in HTML view · Per-account AI access · Quiet Inbox · MIT Open Source",
         "hero.title": "Every inbox. <em>One calm cove.</em>",
         "hero.lead": "Native email, calendar & contacts for macOS, Linux, Windows and Android — built in Go with GPU rendering, local AI, S/MIME & OpenPGP, and zero Electron.",
         "hero.download": "Download free (MIT)", "hero.tour": "▶ Watch 1-min tour", "hero.source": "GitHub",
@@ -1565,9 +1569,9 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
         "mcp.title": "Let Claude & Cursor in. <em>On your terms.</em>",
         "mcp.sub": "Connect Claude Code, Claude Desktop, Cursor, or Antigravity over local stdio with zero open ports — and use your favorite local or cloud model inside the consistent right-side AI dock.",
         "mcp.h3": "1-Click MCP Client Setup",
-        "mcp.desc": "Pick your permission tier below — MailCove writes the config with one click under Settings → Devices & MCP and keeps a backup.",
+        "mcp.desc": "Pick your permission tier below — MailCove writes the config with one click under Settings → Devices & MCP and keeps a backup. Choose which accounts agents may see; what they do is listed in Activity.",
         "mcp.m.ro": "Read-only (default)", "mcp.m.drafts": "+ Save Drafts", "mcp.m.writes": "+ Calendar & Triage",
-        "mcp.p.read": "Search & read mail/calendar", "mcp.p.drafts": "Save drafts",
+        "mcp.p.read": "Search & read mail, attachments, calendar", "mcp.p.drafts": "Save drafts",
         "mcp.p.org": "Events, star, move, read", "mcp.p.never": "Send, delete, decrypt crypto", "mcp.p.blocked": "Never",
         "mcp.shot.t": "Consistent right-side AI dock in main & compose windows",
         "mcp.shot.d": "MTPLX (Apple Silicon), Ollama, llama.cpp, llamafile, Claude, Gemini, OpenAI & sandboxed CLIs.",
@@ -1580,9 +1584,9 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
         "priv.l2": "Encrypted or decrypted mails are strictly blocked from ever reaching any AI backend or MCP.",
         "priv.l3": "Per-account SHA-256 TLS certificate pinning (built-in Proton Mail Bridge preset).",
         "priv.l4": "Remote images blocked by default, 1×1 tracker-pixel counter pill, and SSRF-guarded One-Click unsubscribe.",
-        "priv.l5": "Zero scripts in mail: HTML renders cleanly without an embedded browser engine.",
+        "priv.l5": "Mails render natively, without a browser engine. The optional HTML view for complex layouts is locked down: no scripts, no direct network access.",
         "priv.shot.t": "Calm Focus inbox, tracker counter & inline Quick-Reply",
-        "priv.shot.d": "Formatted, Text & raw Source views, remote-image allowlist per sender, and 0-token filter rules.",
+        "priv.shot.d": "Formatted, Text, Source & optional HTML views, remote-image allowlist per sender, and 0-token filter rules.",
         "keys.kicker": "Keyboard-First",
         "keys.title": "Your whole morning in <em>a few keystrokes.</em>",
         "keys.sub": "Single keys only act while no text field is focused. Press h anytime for the full cheat sheet or ⌘K for the Command Palette.",
@@ -1670,6 +1674,8 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
         "faq.a4": "MailCove is 100 % free and open source under the MIT License — including macOS, Linux, Windows, Android, and every feature.",
         "ms.kicker": "Built in the open", "ms.title": "Recent milestones",
         "ms.sub": "From Thunderbird add-on to standalone 4-platform suite — shipping fast and daily-driven.",
+        "ms.n.t": "HTML view, account colors & scoped MCP",
+        "ms.n.d": "Opt-in sandboxed HTML view, colors and Quiet Inbox per account, MCP access per account with attachment tools, optional update check, and a steadier Android start.",
         "ms.a.t": "TLS pinning, Proton Bridge & 360° security review",
         "ms.a.d": "Per-account SHA-256 TLS pinning, Proton Mail Bridge preset, DAV same-origin & SSRF guards, verified signed-part rendering, read-only enforcement, and faster large mailboxes.",
         "ms.b.t": "Scheduled AI Triage & virtual AI folders",
@@ -1689,7 +1695,7 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
       de: {
         "nav.triage": "KI-Triage", "nav.mcp": "MCP & KI", "nav.privacy": "Datenschutz", "nav.mobile": "Android",
         "nav.install": "Installieren", "nav.roadmap": "Roadmap", "nav.download": "Download",
-        "hero.badge": "Geplante KI-Triage · TLS-Pinning · Proton Bridge · MIT Open Source",
+        "hero.badge": "Optionale HTML-Ansicht · KI-Zugriff pro Konto · Ruhiger Posteingang · MIT Open Source",
         "hero.title": "Alle Postfächer. <em>Ein ruhiger Hafen.</em>",
         "hero.lead": "Nativer E-Mail-, Kalender- & Kontakt-Client für macOS, Linux, Windows und Android — in Go mit GPU-Oberfläche, lokaler KI, S/MIME & OpenPGP und ganz ohne Electron.",
         "hero.download": "Kostenlos laden (MIT)", "hero.tour": "▶ 1-Min.-Tour ansehen", "hero.source": "GitHub",
@@ -1727,9 +1733,9 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
         "mcp.title": "Lass Claude & Cursor rein. <em>Nach deinen Regeln.</em>",
         "mcp.sub": "Verbinde Claude Code, Claude Desktop, Cursor oder Antigravity lokal über stdio ganz ohne offene Ports — und nutze dein lokales oder Cloud-Modell im einheitlichen KI-Panel rechts.",
         "mcp.h3": "1-Klick-MCP-Einrichtung",
-        "mcp.desc": "Wähle deine Berechtigungsstufe — MailCove trägt die Konfiguration unter Einstellungen → Geräte & MCP per Klick ein und legt ein Backup an.",
+        "mcp.desc": "Wähle deine Berechtigungsstufe — MailCove trägt die Konfiguration unter Einstellungen → Geräte & MCP per Klick ein und legt ein Backup an. Du bestimmst, welche Konten Agenten sehen; was sie tun, steht in der Aktivität.",
         "mcp.m.ro": "Nur lesen (Standard)", "mcp.m.drafts": "+ Entwürfe speichern", "mcp.m.writes": "+ Kalender & Triage",
-        "mcp.p.read": "Mails & Kalender suchen/lesen", "mcp.p.drafts": "Entwürfe speichern",
+        "mcp.p.read": "Mails, Anhänge & Kalender suchen/lesen", "mcp.p.drafts": "Entwürfe speichern",
         "mcp.p.org": "Termine, Stern, Verschieben, Lesen", "mcp.p.never": "Senden, Löschen, Krypto entschlüsseln", "mcp.p.blocked": "Niemals",
         "mcp.shot.t": "Konsistentes KI-Panel rechts im Haupt- & Antwortfenster",
         "mcp.shot.d": "MTPLX (Apple Silicon), Ollama, llama.cpp, llamafile, Claude, Gemini, OpenAI & CLI-Sandbox.",
@@ -1742,9 +1748,9 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
         "priv.l2": "Verschlüsselte oder lokal entschlüsselte Mails werden niemals an KI-Backends oder MCP gesendet.",
         "priv.l3": "SHA-256-TLS-Zertifikat-Pinning pro Konto (eingebaute Proton-Mail-Bridge-Vorlage).",
         "priv.l4": "Externe Bilder standardmäßig blockiert, 1×1-Tracker-Zähler und SSRF-geschützte 1-Klick-Abmeldung.",
-        "priv.l5": "Keine Skripte in Mails: HTML wird sauber ohne eingebettete Browser-Engine gerendert.",
+        "priv.l5": "Mails werden nativ ohne Browser-Engine dargestellt. Die optionale HTML-Ansicht für komplexe Layouts ist abgeschottet: keine Skripte, kein direkter Netzzugriff.",
         "priv.shot.t": "Ruhiger Fokus-Posteingang, Tracker-Zähler & Schnellantwort",
-        "priv.shot.d": "Formatiert-, Text- & Quelltext-Ansicht, Absender-Allowlist für Bilder und 0-Token-Filterregeln.",
+        "priv.shot.d": "Formatiert-, Text-, Quelltext- & optionale HTML-Ansicht, Absender-Allowlist für Bilder und 0-Token-Filterregeln.",
         "keys.kicker": "Tastatur zuerst",
         "keys.title": "Dein ganzer Morgen in <em>wenigen Tasten.</em>",
         "keys.sub": "Einzeltasten greifen nur, wenn kein Textfeld fokussiert ist. Drücke jederzeit h für alle Kürzel oder ⌘K für die Befehlspalette.",
@@ -1832,6 +1838,8 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
         "faq.a4": "MailCove ist zu 100 % kostenlos und Open Source unter der MIT-Lizenz — inklusive macOS, Linux, Windows, Android und aller Funktionen.",
         "ms.kicker": "Offen entwickelt", "ms.title": "Aktuelle Meilensteine",
         "ms.sub": "Vom Thunderbird-Add-on zur eigenständigen 4-Plattform-Suite — schnell weiterentwickelt und täglich im Einsatz.",
+        "ms.n.t": "HTML-Ansicht, Kontofarben & MCP pro Konto",
+        "ms.n.d": "Optionale abgeschottete HTML-Ansicht, Farben und Ruhiger Posteingang pro Konto, MCP-Zugriff pro Konto mit Anhang-Werkzeugen, optionale Update-Prüfung und ruhigerer Android-Start.",
         "ms.a.t": "TLS-Pinning, Proton Bridge & 360°-Sicherheits-Review",
         "ms.a.d": "SHA-256-TLS-Pinning pro Konto, Proton-Mail-Bridge-Vorlage, DAV-Same-Origin- & SSRF-Schutz, streng verifizierte Signaturen, Read-only in der Engine und schnellere große Postfächer.",
         "ms.b.t": "Geplante KI-Triage & virtuelle KI-Ordner",
