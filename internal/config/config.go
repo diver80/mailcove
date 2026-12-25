@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -675,6 +676,7 @@ func Normalize(cfg Config) Config {
 	cfg.AI = normalizeAI(cfg.AI)
 	if legacyAI && cfg.AI.Classifier != cfg.AI.Default {
 		// Jobs without a provider used the classifier's; they now follow the standard AI.
+		cfg.Mailbox.TriageJobs = slices.Clone(cfg.Mailbox.TriageJobs) // the caller keeps its own
 		for i := range cfg.Mailbox.TriageJobs {
 			if strings.TrimSpace(cfg.Mailbox.TriageJobs[i].Provider.Backend) == "" {
 				cfg.Mailbox.TriageJobs[i].Provider = cfg.AI.Classifier

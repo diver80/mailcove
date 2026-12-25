@@ -615,6 +615,7 @@ func (a *App) accountsNeedingPasswordCount() int {
 // password and (desktop) the first failing account with a plain-language reason. Phones show the
 // sync error in their own bar (phone.go).
 func (a *App) renderAccountBanners(phone bool) {
+	a.renderSignInBanner(phone)
 	a.renderCrashHintBanner(phone)
 	a.renderUpdateBanner(phone)
 	a.renderTriageBanner(phone)

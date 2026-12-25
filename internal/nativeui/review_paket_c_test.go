@@ -108,8 +108,8 @@ func TestDirectAccountStaleTestCallbackIgnoredAndHostChangeClearsCert(t *testing
 		t.Fatalf("stale callback mutated reset form: certs=%d msg=%q", len(app.direct.pendingUntrustedCerts), app.direct.accStatusMsg)
 	}
 
-	// Now run a fresh non-blocking test and verify changing IMAP host clears the pending cert card.
-	ctrl.gate = nil
+	// Now run a fresh test (the closed gate no longer blocks) and verify changing IMAP host clears the
+	// pending cert card.
 	app.direct.accEmail = "user@example.org"
 	app.direct.accPassword = "secret"
 	app.direct.imapHost = "127.0.0.1"
