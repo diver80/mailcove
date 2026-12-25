@@ -53,23 +53,46 @@ func (e *Engine) SyncBackgroundExtras(ctx context.Context) {
 	_ = e.SyncCalendarsNow(ctx)
 }
 
-// maxNewInboxMail bounds the mails one wake-up reports.
-const maxNewInboxMail = 50
+// MaxNewInboxMail bounds the mails one wake-up reports.
+const MaxNewInboxMail = 50
 
 // TakeNewInboxMail returns the unread INBOX mails stored since the last call or MarkInboxSeen,
 // newest first, and moves the watermark past them. An inbox without a watermark gets one and
 // reports nothing, so a first run does not announce the whole mailbox.
 // Accounts marked Quiet still advance their inbox watermark cleanly (so un-quieting later never
 // floods old notifications) but their mails are omitted from the returned slice.
+// In their quiet hours, accounts keep their watermark instead: the first call afterwards returns
+// what arrived meanwhile and is still unread.
 func (e *Engine) TakeNewInboxMail(ctx context.Context) ([]StoredMessage, error) {
-	return e.store.takeNewInboxMailExcluding(ctx, true, e.quietAccountIDs())
+	hours, now := e.loadConfig().App.QuietHours, time.Now()
+	return e.store.takeNewInboxMailExcluding(ctx, true, e.quietAccountIDs(), func(accountID string) bool {
+		return hours.ActiveFor(accountID, now)
+	})
 }
 
 // MarkInboxSeen moves every inbox's watermark past what is stored: the user has the app open
 // and saw new mail there.
 func (e *Engine) MarkInboxSeen(ctx context.Context) error {
-	_, err := e.store.takeNewInboxMailExcluding(ctx, false, nil)
+	_, err := e.store.takeNewInboxMailExcluding(ctx, false, nil, nil)
 	return err
+}
+
+// StillUnread returns which of the mails exist and are unread.
+func (e *Engine) StillUnread(ctx context.Context, ids []string) (map[string]bool, error) {
+	out := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		m, err := e.store.GetMessageHeader(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !m.Read {
+			out[id] = true
+		}
+	}
+	return out, nil
 }
 
 func (e *Engine) quietAccountIDs() map[string]bool {
@@ -87,10 +110,11 @@ func (e *Engine) quietAccountIDs() map[string]bool {
 }
 
 func (s *Store) takeNewInboxMail(ctx context.Context, collect bool) ([]StoredMessage, error) {
-	return s.takeNewInboxMailExcluding(ctx, collect, nil)
+	return s.takeNewInboxMailExcluding(ctx, collect, nil, nil)
 }
 
-func (s *Store) takeNewInboxMailExcluding(ctx context.Context, collect bool, quietAccounts map[string]bool) ([]StoredMessage, error) {
+// hold (may be nil) names accounts whose watermark stays where it is for now.
+func (s *Store) takeNewInboxMailExcluding(ctx context.Context, collect bool, quietAccounts map[string]bool, hold func(accountID string) bool) ([]StoredMessage, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT f.id, f.account_id, f.uid_validity, COALESCE(MAX(m.uid), 0) FROM folders f
 		LEFT JOIN messages m ON m.folder_id = f.id WHERE f.type = 'inbox' GROUP BY f.id`)
 	if err != nil {
@@ -128,13 +152,16 @@ func (s *Store) takeNewInboxMailExcluding(ctx context.Context, collect bool, qui
 			// Restart from what is stored now, like a first run.
 			raw = ""
 		}
-		if collect && !quietAccounts[in.accountID] && raw != "" && in.maxUID > mark && len(out) < maxNewInboxMail {
+		if raw != "" && hold != nil && !quietAccounts[in.accountID] && hold(in.accountID) {
+			continue
+		}
+		if collect && !quietAccounts[in.accountID] && raw != "" && in.maxUID > mark && len(out) < MaxNewInboxMail {
 			msgRows, err := s.db.QueryContext(ctx, `
 				SELECT id, account_id, folder_id, folder_path, uid, message_id, thread_id, in_reply_to, references_hdr,
 				       subject, from_addr, to_json, cc_json, date_iso, date_unix, read, flagged, size,
 				       '', '', body_fetched, '[]', '{}', NULL, has_ics, '', snippet, snoozed_until
 				FROM messages WHERE folder_id=? AND uid>? AND read=0 ORDER BY uid DESC LIMIT ?`,
-				in.id, mark, maxNewInboxMail-len(out))
+				in.id, mark, MaxNewInboxMail-len(out))
 			if err != nil {
 				return nil, err
 			}
