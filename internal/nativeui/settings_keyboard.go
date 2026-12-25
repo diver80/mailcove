@@ -99,9 +99,12 @@ func (a *App) recordingKeyPress(ev ui.KeyEvent) bool {
 	if a.settings.recording == "" {
 		return false
 	}
+	st := &a.settings
 	switch {
-	case ev.Key == ui.KeyUnknown || ev.Repeat:
-		return true // a modifier alone, or a key without a name
+	case ev.Repeat || ev.Key == ui.KeyUnknown && (ev.Code == 0 || ev.Code == ui.CodeCapsLock || ev.Code >= ui.CodeControlLeft && ev.Code <= ui.CodeSuperRight):
+		return true // a modifier alone
+	case ev.Key == ui.KeyEnter && ev.Mods == 0 && st.keyClashFor != "":
+		a.assignKey(keyActionByID(st.recording), st.keyClash)
 	case ev.Key == ui.KeyTab && ev.Mods&^ui.Shift == 0:
 		a.settings.stopRecordingKey()
 		a.notifyUI()
@@ -134,8 +137,8 @@ func (a *App) renderSettingsKeyboard(field func(string, string, func()), note fu
 		note(a.tr("So nah am Vorbild, wie es geht: Tastenfolgen (g i) und # gibt es in MailCove nicht.",
 			"As close to the original as possible: MailCove has no key sequences (g i) and no #."), s.Palette.TextMuted)
 	}
-	note(a.tr("Klicke auf eine Taste und drücke die neue. Esc bricht ab. Einzeltasten wirken nur, wenn kein Eingabefeld aktiv ist.",
-		"Click a key and press the new one. Esc cancels. Single keys only act while no text field has focus."), s.Palette.TextMuted)
+	note(a.tr("Klicke auf eine Taste und drücke die neue; sie ersetzt alle bisherigen dieser Aktion. Esc bricht ab. Einzeltasten wirken nur, wenn kein Eingabefeld aktiv ist.",
+		"Click a key and press the new one; it replaces all the action had. Esc cancels. Single keys only act while no text field has focus."), s.Palette.TextMuted)
 	if n := len(st.keyboard.Custom); n > 0 {
 		ui.Row().Key("set-key-own").Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(a.trf("Eigene Belegungen: %d", "Keys of your own: %d", n)).Style(s.FontSize(12), s.Grow(1))
@@ -190,6 +193,14 @@ func (a *App) renderKeyRow(act *keyAction, km *keymap) {
 			})
 			btn.OnKey(a.recordingKeyPress)
 			if recording {
+				st.recordRender++
+				render := st.recordRender // a redraw replaces the button, which then loses the focus to the new one
+				btn.OnFocus(func(in bool) {
+					if !in && st.recording == act.id && render == st.recordRender {
+						st.stopRecordingKey()
+						a.notifyUI()
+					}
+				})
 				btn.Focus()
 			}
 			// As wide as both buttons, so that the keys stay in one column.
@@ -216,7 +227,7 @@ func (a *App) renderKeyRow(act *keyAction, km *keymap) {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text(st.keyRefused).Style(s.FontSize(11.5), s.TextColor(s.Palette.Danger), s.Grow(1), s.MinWidth(0))
 				if st.keyClashFor != "" {
-					ui.Button(a.tr("Trotzdem hier verwenden", "Use it here instead")).Key("set-key-take").OnClick(func() {
+					ui.Button(a.tr("Trotzdem hier verwenden (↩)", "Use it here instead (↩)")).Key("set-key-take").KeepFocus().OnClick(func() {
 						a.assignKey(act, st.keyClash)
 						a.notifyUI()
 					})

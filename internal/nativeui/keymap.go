@@ -515,6 +515,7 @@ func (a *App) shortcutHelp() []keyHelpSection {
 	return append(out, keyHelpSection{a.tr("Feste Tasten", "Fixed keys"), []keyHint{
 		h("esc", "Auswahl aufheben / Mail schließen (aus einem Eingabefeld: erst nur das Feld verlassen)", "Clear selection / close email (in a text field: only leaves the field first)"),
 		h("↑ / ↓  ·  ↩", "Empfänger-Vorschläge wählen / übernehmen", "Choose / accept recipient suggestions"),
+		h("⌘J", "KI-Hilfe ein/aus (Schreiben)", "Toggle AI Assist (Compose)"),
 		h("⌘S", "Entwurf speichern (Schreiben)", "Save draft (Compose)"),
 		h("⌘↩", "E-Mail senden (zweimal innerhalb von 4 s) / Schnellantwort / Chat · KI-Text generieren", "Send email (twice within 4 s) / quick reply / chat · generate AI draft"),
 		h(a.tr("⌘/shift-Klick", "⌘/shift-click"), "Mehrfachauswahl in der Liste", "Multi-select in the list"),

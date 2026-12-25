@@ -2,6 +2,9 @@ package nativeui
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -245,10 +248,22 @@ func TestSettingsKeyboardHeadless(t *testing.T) {
 	if !tt.HasText("e gehört schon zu „Archivieren") {
 		t.Fatalf("a key in use must be refused: %v", tt.Texts())
 	}
-	click("Trotzdem hier verwenden")
+	click("Trotzdem hier verwenden (↩)")
 	km := resolveKeymap(app.settings.keyboard, runtime.GOOS)
 	if app.keyTexts(km.keys["mail.next"], " ") != "e" || len(km.keys["mail.archive"]) != 0 || !app.settingsDirty() {
 		t.Fatalf("e not taken over: %v", app.settings.keyboard)
+	}
+	// The recorder ends with the focus, and Enter takes a key over like the button.
+	click("Taste ändern: Mail markieren (x)")
+	click("Voreinstellung")
+	if app.settings.recording != "" || !tt.HasText("Voreinstellung") {
+		t.Fatal("recording must end when the button loses the focus")
+	}
+	click("Taste ändern: Mail markieren (x)")
+	press(0, ui.KeyS)
+	press(0, ui.KeyEnter)
+	if km := resolveKeymap(app.settings.keyboard, runtime.GOOS); app.keyTexts(km.keys["mail.check"], " ") != "s" || app.settings.recording != "" {
+		t.Fatalf("Enter must take s over: %v", app.settings.keyboard)
 	}
 	// Taking it back leaves the loser without a key, and the archive with a key that wins.
 	app.assignKey(keyActionByID("mail.archive"), ui.KeyShortcut{Key: ui.KeyE})
@@ -280,5 +295,42 @@ func TestSettingsKeyboardHeadless(t *testing.T) {
 	click("Alle zurücksetzen")
 	if len(app.settings.keyboard.Custom) != 0 || len(app.cfg.App.Keyboard.Custom) == 0 {
 		t.Fatal("reset must clear the draft only")
+	}
+}
+
+// Keys that can be changed are named through withKey and its like, never in a text itself.
+func TestNoFixedKeysInTexts(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hint := regexp.MustCompile(`"[^"\n]*(?:[⌘⇧]+[A-Z0-9,/]\b| \([a-z]\)|\([a-z] / )[^"\n]*"`)
+	fixed := map[string]string{ // keys that never change
+		"handoff.go": "⌘V", "views_compose.go": "⌘J", "views_copilot.go": "⌘Enter", "keymap.go": "", "i18n.go": "", "compose_editor.go": "",
+	}
+	for _, name := range files {
+		ok, known := fixed[name]
+		if strings.HasSuffix(name, "_test.go") || known && ok == "" {
+			continue
+		}
+		src, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(src), "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), "//") {
+				continue
+			}
+			for _, m := range hint.FindAllString(line, -1) {
+				if !known || !strings.Contains(m, ok) {
+					t.Errorf("%s:%d names a key itself: %s", name, i+1, m)
+				}
+			}
+		}
+	}
+	app := &App{cfg: config.Default()}
+	app.cfg.App.Keyboard.Custom = map[string][]string{"app.search": {}, "app.palette": {"Y"}}
+	if got := app.withKeys("Suche{app.search}, Palette{app.palette}"); got != "Suche, Palette (y)" {
+		t.Errorf("withKeys = %q", got)
 	}
 }

@@ -57,10 +57,10 @@ func (a *App) renderToolbar() {
 						a.LoadMessages(context.Background())
 					}
 				}).Placeholder(a.searchPlaceholder(false))
-				sf.Key("tb-mail-search").Tooltip(a.tr(
-					"Suche: from: to: subject: is:unread is:read is:starred has:attachment before:JJJJ-MM-TT after:JJJJ-MM-TT -ausschließen \"exakte Phrase\" · ⌘⇧F wechselt Bereich",
-					"Search: from: to: subject: is:unread is:read is:starred has:attachment before:YYYY-MM-DD after:YYYY-MM-DD -exclude \"exact phrase\" · ⌘⇧F cycles scope",
-				))
+				sf.Key("tb-mail-search").Tooltip(a.withKeys(a.tr(
+					"Suche: from: to: subject: is:unread is:read is:starred has:attachment before:JJJJ-MM-TT after:JJJJ-MM-TT -ausschließen \"exakte Phrase\" · Bereich wechseln{app.search-scope}",
+					"Search: from: to: subject: is:unread is:read is:starred has:attachment before:YYYY-MM-DD after:YYYY-MM-DD -exclude \"exact phrase\" · cycle scope{app.search-scope}",
+				)))
 				if a.focusSearch {
 					sf.AutoFocus()
 					a.focusSearch = false
@@ -119,7 +119,7 @@ func (a *App) renderToolbar() {
 	})
 }
 
-// searchBox lays out a top-bar search field (made by field) with the ⌘K badge inside its right
+// searchBox lays out a top-bar search field (made by field) with the palette's key as a badge inside its right
 // end while it is empty (the field's clear button takes that spot once it has text). A click
 // on the badge opens the Command Palette, which used to have a button of its own.
 func (a *App) searchBox(query *string, field func() *ui.TextInputElement) {
@@ -129,8 +129,12 @@ func (a *App) searchBox(query *string, field func() *ui.TextInputElement) {
 		ui.Show(func() bool { return sig.Get() == "" }, func() {
 			tip := a.withKey(a.tr("Befehlspalette öffnen", "Open Command Palette"), "app.palette")
 			badge := ui.ButtonBase().Key("tb-cmdk").Style(s.Position(s.Absolute), s.Right(7), s.Top(0), s.Bottom(0), s.Align(s.Center), s.Justify(s.Center)).Label(tip).Tooltip(tip)
+			key := a.keyText(a.actionKey("app.palette"))
+			if key == "" {
+				key = a.tr("Befehle", "Commands")
+			}
 			badge.Children(func() {
-				ui.Text(a.keyText(a.actionKey("app.palette"))).Style(s.Font("monospace"), s.FontSize(10.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.SingleLine(true),
+				ui.Text(key).Style(s.Font("monospace"), s.FontSize(10.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.SingleLine(true),
 					s.Padding(1, 6), s.Radius(5), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
 			})
 			badge.OnClick(func() {

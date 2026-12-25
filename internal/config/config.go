@@ -66,6 +66,38 @@ type Keyboard struct {
 	Custom map[string][]string `json:"custom,omitempty"`
 }
 
+// UnmarshalJSON also takes a single key instead of a list, and skips what is neither: a slip in the
+// key list must not make the whole config.json unreadable.
+func (k *Keyboard) UnmarshalJSON(b []byte) error {
+	var raw struct {
+		Preset json.RawMessage            `json:"preset"`
+		Custom map[string]json.RawMessage `json:"custom"`
+	}
+	*k = Keyboard{}
+	if json.Unmarshal(b, &raw) != nil {
+		return nil
+	}
+	_ = json.Unmarshal(raw.Preset, &k.Preset)
+	for id, v := range raw.Custom {
+		var keys []string
+		if json.Unmarshal(v, &keys) != nil {
+			var one string
+			if json.Unmarshal(v, &one) != nil {
+				continue
+			}
+			keys = []string{one}
+		}
+		if keys == nil {
+			continue // null
+		}
+		if k.Custom == nil {
+			k.Custom = map[string][]string{}
+		}
+		k.Custom[id] = keys
+	}
+	return nil
+}
+
 // Equal reports whether both choose the same keys.
 func (k Keyboard) Equal(o Keyboard) bool {
 	return k.Preset == o.Preset && maps.EqualFunc(k.Custom, o.Custom, slices.Equal)

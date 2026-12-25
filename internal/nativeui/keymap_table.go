@@ -6,6 +6,7 @@ package nativeui
 
 import (
 	"context"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -517,6 +518,15 @@ func (a *App) withKey(tip, id string) string {
 	}
 	return tip
 }
+
+// withKeys fills in the keys of a longer text: "Search{app.search}" becomes "Search (/)".
+func (a *App) withKeys(text string) string {
+	return keyPlaceholderRe.ReplaceAllStringFunc(text, func(m string) string {
+		return a.withKey("", m[1:len(m)-1])
+	})
+}
+
+var keyPlaceholderRe = regexp.MustCompile(`\{[a-z]+\.[a-z-]+\}`)
 
 // paletteKey is the key the command palette shows for an action. The one with ⌘/Ctrl wins, as it
 // also works while typing.

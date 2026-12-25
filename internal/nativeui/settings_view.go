@@ -82,11 +82,12 @@ type settingsUI struct {
 
 	// Keyboard: the draft of config.Keyboard, the action a key is being recorded for, and what the
 	// last key was refused for (with the action that has it).
-	keyboard    config.Keyboard
-	recording   string
-	keyRefused  string
-	keyClash    ui.KeyShortcut
-	keyClashFor string
+	keyboard     config.Keyboard
+	recording    string
+	recordRender int
+	keyRefused   string
+	keyClash     ui.KeyShortcut
+	keyClashFor  string
 
 	undoSendOpt int // 0: off, 1: 5s, 2: 10s, 3: 20s
 	autoSaveOpt int // 0: off, 1: 15s, 2: 25s, 3: 60s

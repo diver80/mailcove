@@ -801,7 +801,12 @@ func (s *desktopShell) appMenu() *mygo.Menu {
 			{Label: s.app.tr("Command Center öffnen", "Open Command Center"), Click: do(func() { s.showMain() })},
 			{Label: s.app.tr("Befehlspalette…", "Command Palette…"), Accelerator: s.app.menuAccelerator("app.palette"), Click: do(func() {
 				if s.app.settings.open && s.app.settings.recording != "" {
-					return // the key is being recorded
+					// The menu takes its key before the window sees it.
+					if keys := parseKeys([]string{s.app.menuAccelerator("app.palette")}); len(keys) > 0 {
+						s.app.recordKey(keys[0])
+						s.app.notifyUI()
+					}
+					return
 				}
 				s.showMain()
 				s.app.OpenCommandPalette()
