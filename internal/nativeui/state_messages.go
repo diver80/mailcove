@@ -75,11 +75,13 @@ func (a *App) viewLoad() messageLoad {
 	if query != "" {
 		// A search looks where the scope bar says, not only in the view on screen.
 		req.filter.AccountID, req.filter.FolderID = a.searchScopeIDs()
+		req.filter.NoTotal = true // the badges count their view, not the search
 		return req
 	}
 	switch {
 	case strings.HasPrefix(req.navID, "folder:"):
 		req.filter.FolderID = strings.TrimPrefix(req.navID, "folder:")
+		req.filter.NoTotal = true // not shown
 	case req.navID == "recent" && query == "":
 		// "Recent mail" across all folders; searches and folders reach back to the first mail.
 		req.filter.Days = 30
@@ -177,7 +179,7 @@ func (a *App) loadMessagesBackground(ctx context.Context, bc *backend.Client, re
 			}
 			a.waitingReplyIDs = wm
 		}
-		if req.navID == "snoozed" && req.seq == a.msgLoadSeq {
+		if req.navID == "snoozed" && req.filter.Query == "" && req.seq == a.msgLoadSeq {
 			a.snoozedCount = total
 		}
 		if a.applyMessageLoad(req, msgs, total) {
@@ -268,7 +270,8 @@ func (a *App) applyMessageLoad(req messageLoad, msgs []backend.MessageHeader, to
 	}
 	a.setMessages(msgs)
 	a.totalMessages = total
-	if req.navID == "focus" {
+	a.listSearched = req.filter.Query != ""
+	if a.focusListed() {
 		unread, active := 0, 0
 		for _, m := range msgs {
 			if m.Unread && !a.isQuietAccount(m.AccountID) {
@@ -355,7 +358,7 @@ func (a *App) removeListedMessages(ids ...string) {
 	} else {
 		a.totalMessages = len(a.messages)
 	}
-	if a.navID == "focus" {
+	if a.focusListed() {
 		a.focusTotal = max(a.focusTotal-removedCount, 0)
 		a.focusUnread = max(a.focusUnread-removedUnread, 0)
 	}

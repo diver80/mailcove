@@ -268,7 +268,7 @@ func (a *App) refreshBackground(ctx context.Context, snap refreshSnapshot) {
 		return err
 	})
 	load(5, func(c context.Context) error {
-		if snap.msgLoad.navID == "focus" {
+		if snap.msgLoad.navID == "focus" && snap.msgLoad.filter.Query == "" {
 			return nil
 		}
 		page, err := bc.Messages(c, backend.MessagesFilter{
@@ -331,7 +331,7 @@ func (a *App) refreshBackground(ctx context.Context, snap refreshSnapshot) {
 		if res.errs[4] == nil && res.rules != nil {
 			a.direct.rules = res.rules
 		}
-		if res.hasFocusCounts && a.navID != "focus" {
+		if res.hasFocusCounts && !a.focusListed() {
 			unread := 0
 			for _, m := range res.focusMessages {
 				if m.Unread && !a.isQuietAccount(m.AccountID) {
@@ -397,7 +397,7 @@ func (a *App) refreshFoldersBackground(ctx context.Context) {
 		return
 	}
 	acc := a.selectedAccount
-	wantFocusCount := a.navID != "focus"
+	wantFocusCount := !a.focusListed()
 	go func() {
 		c, cancel := context.WithTimeout(ctx, 8*time.Second)
 		defer cancel()
@@ -426,7 +426,7 @@ func (a *App) refreshFoldersBackground(ctx context.Context) {
 				if err == nil && folders != nil {
 					a.folders = folders
 				}
-				if hasFocus && a.navID != "focus" {
+				if hasFocus && !a.focusListed() {
 					focusUnread := 0
 					for _, m := range focusMsgs {
 						if m.Unread && !a.isQuietAccount(m.AccountID) {

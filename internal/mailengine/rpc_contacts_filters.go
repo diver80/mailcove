@@ -164,6 +164,7 @@ func (e *Engine) rpcFiltersRun(ctx context.Context, params any) (json.RawMessage
 				FolderID:  sf.ID,
 				Limit:     filterRunPageSize,
 				Offset:    offset,
+				NoTotal:   true,
 			})
 			if merr != nil {
 				return nil, merr

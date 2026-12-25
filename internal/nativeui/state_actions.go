@@ -437,6 +437,7 @@ func (a *App) SearchMessagesOnServer(ctx context.Context) {
 				})
 				a.setMessages(merged)
 				a.totalMessages = len(merged)
+				a.listSearched = true
 			}
 			a.serverSearchDoneQuery = q
 			a.serverSearchDoneKey = scopeKey

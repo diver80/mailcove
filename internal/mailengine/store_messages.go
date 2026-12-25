@@ -88,7 +88,7 @@ func (s *Store) UpsertMessage(ctx context.Context, m StoredMessage) error {
 	}
 	_, err = tx.ExecContext(ctx,
 		`INSERT INTO messages_fts(rowid, id, subject, from_addr, to_text, body_text) VALUES(?, ?, ?, ?, ?, ?)`,
-		msgRowID, m.ID, m.Subject, m.From, strings.Join(m.To, " "), bodyForFTS,
+		msgRowID, m.ID, foldSearch(m.Subject), foldSearch(m.From), foldSearch(strings.Join(m.To, " ")), foldSearch(bodyForFTS),
 	)
 	if err != nil {
 		return err
