@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/backend"
@@ -14,11 +13,6 @@ import (
 // engine keeps it in its outbox (surviving restarts) and its outbox flush – every 30 s while the
 // app runs, and in Android's background task – sends it once the time has come. The outbox view
 // lists it with its time, to send now or take back into the drafts.
-
-type sendLaterUI struct {
-	open bool
-	at   time.Time
-}
 
 // sendLaterPresets returns the menu's times: in an hour, tomorrow 8:00 and next Monday 8:00
 // (a week ahead on a Monday).
@@ -83,50 +77,9 @@ func (a *App) renderSendLaterButton() {
 			a.notifyUI()
 		})
 		m.Separator()
-		m.Item(a.tr("Datum und Uhrzeit wählen…", "Pick date and time…")).ID("custom").OnClick(func() {
-			a.sendLater = sendLaterUI{open: true, at: tomorrow}
+		m.Item(a.tr("Anderer Zeitpunkt…", "Another time…")).ID("custom").OnClick(func() {
+			a.when = whenUI{open: true, at: tomorrow}
 			a.notifyUI()
-		})
-	})
-}
-
-// renderSendLaterModal picks a custom send time with the date and time inputs of the event form.
-func (a *App) renderSendLaterModal() {
-	a.trackDialog(&a.sendLater.open)
-	if !a.sendLater.open {
-		return
-	}
-	if !a.composeOpen {
-		a.sendLater.open = false
-		return
-	}
-
-	a.modal(&a.sendLater.open, func() {
-		ui.Column().Style(s.Width(a.modalW(380)), s.Padding(16), s.Radius(12), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(12)).Children(func() {
-			ui.Text(a.tr("Später senden", "Send later")).Style(s.FontSize(15), s.FontWeight(s.Bold))
-			ui.Row().Key("sl-when").Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-				a.dateInput(&a.sendLater.at).Key("sl-date").Label(a.tr("Datum", "Date")).Style(s.Grow(1), s.MinWidth(0))
-				a.timeInput(&a.sendLater.at).Key("sl-time").Label(a.tr("Uhrzeit", "Time")).Style(s.NoShrink(true))
-			})
-			valid := sendLaterValid(a.sendLater.at, clockNow())
-			if !valid {
-				ui.Text(a.tr("Der Zeitpunkt muss in der Zukunft liegen.", "The time must be in the future.")).Style(s.FontSize(12), s.TextColor(s.Palette.Danger)).Role(ui.RoleAlert)
-			}
-			ui.Text(a.tr("Die Mail wartet bis dahin im Postausgang; dort lässt sie sich sofort senden oder zurück in die Entwürfe legen.",
-				"The email waits in the Outbox until then; there it can be sent at once or moved back to Drafts.")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
-			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(a.tr("Abbrechen", "Cancel")).Key("sl-cancel").OnClick(func() {
-					a.sendLater.open = false
-					a.notifyUI()
-				})
-				ui.PrimaryButton(a.tr("Planen", "Schedule")).Key("sl-ok").Disabled(!valid).OnClick(func() {
-					if valid {
-						a.sendLater.open = false
-						a.ScheduleComposeSend(context.Background(), a.sendLater.at)
-						a.notifyUI()
-					}
-				})
-			})
 		})
 	})
 }

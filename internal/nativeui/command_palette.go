@@ -165,6 +165,8 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 			}
 			add(it)
 		}
+		add(command.Item{ID: "snooze:__pick__", Title: a.tr("Zurückstellen: anderer Zeitpunkt…", "Snooze: another time…"), Detail: roDetail,
+			Keywords: "snooze date time zurückstellen datum uhrzeit", Disabled: a.readOnly})
 		if anySnoozed {
 			add(command.Item{ID: "snooze:__clear__", Title: a.tr("Zurückstellen: aufheben", "Snooze: clear"), Detail: roDetail,
 				Keywords: "unsnooze wake snooze zurückstellen aufheben", Disabled: a.readOnly})
@@ -521,6 +523,9 @@ func (a *App) dispatchCommandPalette(ctx context.Context, id string) {
 		a.OpenMovePicker()
 	case id == "snooze:__clear__":
 		a.snoozeFromPalette(ctx, time.Time{})
+	case id == "snooze:__pick__":
+		ids, _ := a.snoozeTargets()
+		a.openSnoozeDialog(ids, nil)
 	case strings.HasPrefix(id, "snooze:"):
 		if p, ok := a.snoozePresetByID(strings.TrimPrefix(id, "snooze:")); ok {
 			a.snoozeFromPalette(ctx, p.Until)

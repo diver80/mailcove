@@ -257,7 +257,7 @@ func (a *App) renderDialogs() {
 	a.renderOutboxModal()
 	a.renderSelectionSummaryModal()
 	a.renderSubscriptionsModal()
-	a.renderSendLaterModal()
+	a.renderWhenModal()
 	a.renderSettingsModal()
 	a.renderDirectModal()
 	a.renderHelpModal()
