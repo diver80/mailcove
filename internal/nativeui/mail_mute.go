@@ -56,7 +56,7 @@ func (a *App) setMailsMuted(ctx context.Context, ids []string, muted bool) {
 		neighbor = a.neighborAfterRemoval(ids[0])
 	}
 	// show sets it in what is on the screen, also when the open mail is another one of the conversation.
-	show := func(on bool) {
+	show := func(ids []string, on bool) {
 		for i := range a.messages {
 			if slices.Contains(ids, a.messages[i].ID) {
 				a.messages[i].Muted = on
@@ -82,13 +82,13 @@ func (a *App) setMailsMuted(ctx context.Context, ids []string, muted bool) {
 				done = &undoAction{Kind: "call", Label: label, CreatedAt: clockNow(), revert: func(c context.Context, bc *backend.Client) (int, error) {
 					back, err := bc.MuteConversations(c, changed, !muted)
 					if err == nil {
-						a.emitUpdate(func() { show(!muted) })
+						a.emitUpdate(func() { show(changed, !muted) })
 					}
 					return len(back), err
 				}}
 			}
 			a.finishUndoable(marker, done)
-			show(muted)
+			show(ids, muted)
 			for _, id := range ids {
 				delete(a.checkedIDs, id)
 			}

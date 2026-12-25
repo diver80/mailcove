@@ -76,8 +76,8 @@ func ExtractEmailAddress(from string) string {
 	return ""
 }
 
-// SenderAddress is the one address a From header names, in lower case: "" when it names none or
-// several. The display name may hold anything, also commas and another address.
+// SenderAddress is the one address a From header names, in lower case: "" when it names none, or
+// clearly several. The display name may hold anything, also commas and another address.
 func SenderAddress(from string) string {
 	if strings.Count(from, "<") > 1 {
 		return ""
