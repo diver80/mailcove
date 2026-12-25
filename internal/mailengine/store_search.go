@@ -2,6 +2,7 @@ package mailengine
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 )
@@ -375,8 +376,26 @@ func parseLocalSearchDate(val string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+// joinTerms joins terms that all have to match. FTS5 wants the AND beside brackets.
+func joinTerms(terms []string) string {
+	sep := " "
+	if slices.ContainsFunc(terms, func(t string) bool { return strings.HasPrefix(t, "(") }) {
+		sep = " AND "
+	}
+	return strings.Join(terms, sep)
+}
+
+// ftsTermsForToken returns the FTS5 terms of a word or phrase, all of which have to match.
 func ftsTermsForToken(colPrefix, val string, quoted bool) []string {
-	val = foldSearch(val)
+	if folded := foldSearch(val); folded != val {
+		// Also as it is: an older version of the app may have indexed mails after the rebuild.
+		f := strings.Join(ftsTermsForToken(colPrefix, folded, quoted), " AND ")
+		return []string{"(" + f + " OR " + strings.Join(ftsTerms(colPrefix, val, quoted), " AND ") + ")"}
+	}
+	return ftsTerms(colPrefix, val, quoted)
+}
+
+func ftsTerms(colPrefix, val string, quoted bool) []string {
 	if quoted {
 		phrase := strings.TrimSpace(strings.Map(func(r rune) rune {
 			if r < 32 {
@@ -489,7 +508,7 @@ func parseSearchQuery(raw string) parsedSearchQuery {
 		}
 		if tok.negated {
 			res.hasStructured = true
-			res.ftsNegatives = append(res.ftsNegatives, strings.Join(terms, " "))
+			res.ftsNegatives = append(res.ftsNegatives, joinTerms(terms))
 		} else {
 			if tok.quoted {
 				res.hasStructured = true
@@ -497,7 +516,7 @@ func parseSearchQuery(raw string) parsedSearchQuery {
 			posParts = append(posParts, terms...)
 		}
 	}
-	res.ftsPositive = strings.Join(posParts, " ")
+	res.ftsPositive = joinTerms(posParts)
 	return res
 }
 

@@ -21,7 +21,7 @@ func (a *App) actionWaitingCount() int {
 // focusCount returns the exact number of items in Focus (Unread & ★): unread mails from the
 // last 14 days plus starred mails, excluding any read & unflagged mail temporarily kept open.
 func (a *App) focusCount() int {
-	if a.navID == "focus" {
+	if a.navID == "focus" && !a.searchActive() {
 		active := 0
 		for _, m := range a.messages {
 			if m.Unread || m.Flagged {

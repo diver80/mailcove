@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func searchTotal(t *testing.T, st *Store, q string) int {
@@ -26,7 +27,7 @@ func TestSearchIgnoresDiacritics(t *testing.T) {
 	}
 	words := map[string]string{
 		"Müller": "muller", "Straße": "strasse", "STRASSE": "straße", "København": "kobenhavn", "Łódź": "lodz",
-		"Đorđe": "dorde", "Dvořák": "dvorak", "Ærø": "aero", "Nguyễn": "nguyen", "Åse": "ase", "Þór": "thor", "Mu\u0308nchen": "münchen",
+		"Đorđe": "dorde", "Dvořák": "dvorak", "Ærø": "aero", "Nguyễn": "nguyen", "Åse": "ase", "Þór": "thor", "Ǽlf": "aelf", "Mu\u0308nchen": "münchen",
 	}
 	i := uint32(0)
 	for word := range words {
@@ -79,6 +80,46 @@ func TestSearchIgnoresDiacritics(t *testing.T) {
 	}
 	defer st.Close()
 	check("upgraded")
+
+	// An older version of the app indexes a mail in the new table: at least the exact word finds it.
+	if _, err := st.db.Exec(`UPDATE messages_fts SET subject='Gruß aus Tromsø' WHERE rowid=(SELECT MIN(rowid) FROM messages)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"Tromsø", "Gruß Tromsø", `"Gruß aus Tromsø"`, "subject:Gruß", "aus Tromsø"} {
+		if searchTotal(t, st, q) != 1 {
+			t.Errorf("%q does not find the mail of an older version", q)
+		}
+	}
+}
+
+// Opening waits for another process that is migrating.
+func TestOpenStoreWaitsForMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "m.db")
+	st, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	tx, err := st.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(`INSERT INTO kv_meta(k, v) VALUES('busy', '1')`); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(6 * time.Second) // longer than the usual limit of 5 s
+		_ = tx.Commit()
+	}()
+	other, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	var ms int
+	if err := other.db.QueryRow(`PRAGMA busy_timeout`).Scan(&ms); err != nil || ms != 5000 {
+		t.Fatalf("busy_timeout is %d afterwards (%v)", ms, err)
+	}
 }
 
 // Without a total, the pages are the same and the total tells whether there is another.

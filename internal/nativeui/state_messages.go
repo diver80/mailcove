@@ -75,7 +75,7 @@ func (a *App) viewLoad() messageLoad {
 	if query != "" {
 		// A search looks where the scope bar says, not only in the view on screen.
 		req.filter.AccountID, req.filter.FolderID = a.searchScopeIDs()
-		req.filter.NoTotal = true // not shown
+		req.filter.NoTotal = true // the badges count their view, not the search
 		return req
 	}
 	switch {
@@ -179,7 +179,7 @@ func (a *App) loadMessagesBackground(ctx context.Context, bc *backend.Client, re
 			}
 			a.waitingReplyIDs = wm
 		}
-		if req.navID == "snoozed" && req.seq == a.msgLoadSeq {
+		if req.navID == "snoozed" && req.filter.Query == "" && req.seq == a.msgLoadSeq {
 			a.snoozedCount = total
 		}
 		if a.applyMessageLoad(req, msgs, total) {
@@ -270,7 +270,7 @@ func (a *App) applyMessageLoad(req messageLoad, msgs []backend.MessageHeader, to
 	}
 	a.setMessages(msgs)
 	a.totalMessages = total
-	if req.navID == "focus" {
+	if req.navID == "focus" && req.filter.Query == "" {
 		unread, active := 0, 0
 		for _, m := range msgs {
 			if m.Unread && !a.isQuietAccount(m.AccountID) {

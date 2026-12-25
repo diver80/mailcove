@@ -242,7 +242,16 @@ func OpenStore(path string) (*Store, error) {
 		}
 	}
 	st := &Store{db: db, rdb: db, path: path}
-	if err := st.migrate(); err != nil {
+	// Another process (the app or its MCP server) may be rebuilding the search index just now,
+	// which takes seconds on a large mailbox.
+	err = st.exec(fmt.Sprintf(`PRAGMA busy_timeout=%d;`, migrateBusyTimeout.Milliseconds()))
+	if err == nil {
+		err = st.migrate()
+	}
+	if err == nil {
+		err = st.exec(`PRAGMA busy_timeout=5000;`)
+	}
+	if err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -269,6 +278,14 @@ func OpenStore(path string) (*Store, error) {
 		}
 	}
 	return st, nil
+}
+
+// migrateBusyTimeout is how long opening the database waits for another process's migration.
+const migrateBusyTimeout = 2 * time.Minute
+
+func (s *Store) exec(q string) error {
+	_, err := s.db.Exec(q)
+	return err
 }
 
 func (s *Store) Close() error {

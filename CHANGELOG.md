@@ -14,7 +14,7 @@
 - **Quiet hours** ([#26](https://github.com/diver80/mailcove/issues/26)): Settings → *General* → *Notifications* sets a daily time and weekdays without new-mail notifications, optionally not for every account. Afterwards one notification sums up what is still unread (on the desktop only while MailCove keeps running). Sync, the unread badge and event reminders carry on. Off by default.
 
 ### Search
-- **Letters like ø, ł, đ, ß and æ** ([#17](https://github.com/diver80/mailcove/issues/17)): "Lodz" finds "Łódź", "Strasse" finds "Straße", and Vietnamese works without its marks. The search index is rebuilt once at the first start.
+- **Letters like ø, ł, đ, ß and æ** ([#17](https://github.com/diver80/mailcove/issues/17)): "Lodz" finds "Łódź", "Strasse" finds "Straße", and Vietnamese works without its marks. The search index is rebuilt once at the first start; 50,000 mails take a phone about 20 seconds.
 - **Faster lists and searches:** folders and searches load a page without counting all matches first.
 
 ## 0.11.0 (2026-12-25)

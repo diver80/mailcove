@@ -7,7 +7,7 @@ import "strings"
 // "Łódź", "Strasse" finds "Straße".
 var searchFolder = strings.NewReplacer(
 	"ß", "ss", "ẞ", "ss", "ø", "o", "Ø", "o", "ł", "l", "Ł", "l", "đ", "d", "Đ", "d", "ð", "d", "Ð", "d",
-	"æ", "ae", "Æ", "ae", "œ", "oe", "Œ", "oe", "þ", "th", "Þ", "th", "ħ", "h", "Ħ", "h", "ŧ", "t", "Ŧ", "t", "ı", "i",
+	"æ", "ae", "Æ", "ae", "ǽ", "ae", "Ǽ", "ae", "œ", "oe", "Œ", "oe", "þ", "th", "Þ", "th", "ħ", "h", "Ħ", "h", "ŧ", "t", "Ŧ", "t", "ı", "i",
 )
 
 func foldSearch(s string) string {
