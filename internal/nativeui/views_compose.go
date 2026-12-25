@@ -239,7 +239,7 @@ func (a *App) renderComposeContent(inWindow bool) {
 				}
 				a.composeRecipientInput("to", a.tr("Empfänger (Komma-getrennt)…", "Recipients (comma-separated)…")).Key("cmp-to").Style(style.Grow(1), style.CaretWidth(2))
 				if a.isDirectMode() {
-					ui.Button(a.tr("Kontakte…", "Contacts…")).Key("cmp-pick-contacts").Style(style.Padding(5, 9)).OnClick(func() {
+					ui.Button(a.tr("Kontakte…", "Contacts…")).Key("cmp-pick-contacts").Style(style.Padding(5, 9)).Style(phoneTapHeight()...).OnClick(func() {
 						a.composeContactPickerOpen = !a.composeContactPickerOpen
 						if a.composeContactPickerOpen && len(a.contacts.list) == 0 {
 							a.LoadContacts(context.Background())
@@ -248,7 +248,7 @@ func (a *App) renderComposeContent(inWindow bool) {
 					})
 				}
 				if !a.composeCcShown() {
-					ui.Button("Cc/Bcc").Key("cmp-cc-tog").Style(style.Padding(5, 9)).Tooltip(a.tr("CC- und BCC-Felder einblenden", "Show the CC and BCC fields")).OnClick(func() {
+					ui.Button("Cc/Bcc").Key("cmp-cc-tog").Style(style.Padding(5, 9)).Style(phoneTapHeight()...).Tooltip(a.tr("CC- und BCC-Felder einblenden", "Show the CC and BCC fields")).OnClick(func() {
 						a.composeCcOpen = true
 						a.notifyUI()
 					})
@@ -272,11 +272,8 @@ func (a *App) renderComposeContent(inWindow bool) {
 				a.renderComposeSuggestionRow("bcc")
 			}
 
-			ui.Row().Key("cmp-sub-row").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-				if !a.isPhone() {
-					ui.Text(a.tr("Betreff:", "Subject:")).Style(style.FontSize(12), style.Width(48), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
-				}
-				a.textInput(&a.composeSubject).Placeholder(a.tr("Betreff…", "Subject…")).Key("cmp-sub").Style(style.Grow(1), style.CaretWidth(2))
+			// Phones: the subject has the row to itself, its tools follow below.
+			subjectTools := func() {
 				if a.aiActionsVisible() {
 					togglePillBtn("cmp-ai-tog", iconSparkles, a.tr("KI-Hilfe", "AI Assist"), a.composeAIOpen, a.tr("KI-Assistent zum Entwerfen, Verbessern, Übersetzen & Prüfen (⌘J)", "AI assistant to draft, polish, translate & review (⌘J)")).OnClick(func() {
 						a.composeAIOpen = !a.composeAIOpen
@@ -290,12 +287,22 @@ func (a *App) renderComposeContent(inWindow bool) {
 				if n := len(a.cfg.App.ComposeTemplates); n > 0 {
 					tplLabel = fmt.Sprintf("%s (%d) ▾", a.tr("Vorlagen", "Templates"), n)
 				}
-				ui.Button(tplLabel).Key("cmp-tpl-btn").Style(style.Padding(5, 9)).OnClick(func() {
+				ui.Button(tplLabel).Key("cmp-tpl-btn").Style(style.Padding(5, 9)).Style(phoneTapHeight()...).OnClick(func() {
 					a.composeTplOpen = !a.composeTplOpen
 					a.notifyUI()
 				})
+			}
+			ui.Row().Key("cmp-sub-row").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+				if !a.isPhone() {
+					ui.Text(a.tr("Betreff:", "Subject:")).Style(style.FontSize(12), style.Width(48), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+				}
+				a.textInput(&a.composeSubject).Placeholder(a.tr("Betreff…", "Subject…")).Key("cmp-sub").Style(style.Grow(1), style.CaretWidth(2))
+				if !a.isPhone() {
+					subjectTools()
+				}
 			})
 			if a.isPhone() {
+				ui.Row().Key("cmp-sub-tools").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(subjectTools)
 				a.renderComposeAIAssist()
 			}
 			if a.composeTplOpen {
@@ -599,7 +606,7 @@ func (a *App) renderComposeContent(inWindow bool) {
 				a.renderComposeAutoSaveStatus()
 				ui.Spacer()
 				if !a.readOnly {
-					ui.Button(a.tr("Entwurf speichern", "Save Draft")).Key("cmp-draft").OnClick(func() {
+					ui.Button(a.tr("Entwurf speichern", "Save Draft")).Key("cmp-draft").Style(phoneTapHeight()...).OnClick(func() {
 						defer a.notifyUI()
 						a.SaveDraft(context.Background(), a.buildComposeReq(false), a.composeDraftSavedMsg())
 					})
@@ -614,7 +621,7 @@ func (a *App) renderComposeContent(inWindow bool) {
 					if a.isDirectMode() {
 						a.renderSendLaterButton()
 					}
-					ui.PrimaryButton(sendLabel).Key("cmp-send").Tooltip(a.tr("Senden (⌘↩)", "Send (⌘↩)")).OnClick(func() {
+					ui.PrimaryButton(sendLabel).Key("cmp-send").Style(phoneTapHeight()...).Tooltip(a.tr("Senden (⌘↩)", "Send (⌘↩)")).OnClick(func() {
 						if a.composeBusy {
 							return
 						}

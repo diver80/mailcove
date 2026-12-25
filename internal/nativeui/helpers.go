@@ -223,7 +223,7 @@ func iconBtn(key string, svg *ui.SVG, tooltip string, fg style.Color, active boo
 // using a soft accent tint when active instead of competing with solid primary CTAs.
 func togglePillBtn(key string, svg *ui.SVG, label string, active bool, tooltip string) ui.Element {
 	fg := style.Palette.Text
-	btnAttrs := []style.Attr{style.Padding(5, 10), style.Gap(6), style.Align(style.Center)}
+	btnAttrs := append([]style.Attr{style.Padding(5, 10), style.Gap(6), style.Align(style.Center)}, phoneTapHeight()...)
 	if active {
 		btnAttrs = append(btnAttrs, style.Background(withAlpha(style.Palette.Accent, 0.16)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Accent, 0.50)))
 		fg = style.Palette.Accent

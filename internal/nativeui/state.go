@@ -352,6 +352,9 @@ type App struct {
 	// then an empty a.accounts means "not loaded yet", not "no account configured", so the
 	// welcome/onboarding card must not show (it looked like a lost setup on slow starts).
 	accountsLoaded bool
+	// foldersLoaded is the same for a.folders: until then the phone's home shows placeholders
+	// where the accounts' folders will be.
+	foldersLoaded  bool
 	networkOffline bool
 
 	netOfflineGen int // noteNetworkOffline: a newer report cancels a pending "offline"
