@@ -52,7 +52,7 @@ type mailLinks struct {
 
 var (
 	schemeRe      = regexp.MustCompile(`(?i)^https?:[/\\]+`)
-	labelURLRe    = regexp.MustCompile(`(?i)(?:https?://|\bwww\.)[^\s<>"'()\[\]]+`)
+	labelURLRe    = regexp.MustCompile(`(?i)https?://|\bwww\.`) // where an address begins
 	labelGapRe    = regexp.MustCompile(`://\s+`)
 	labelDomainRe = regexp.MustCompile(`^(?:[\pL\d](?:[\pL\d-]*[\pL\d])?\.)+[\pL\d-]{2,}$`)
 	plainHostRe   = regexp.MustCompile(`^[a-z0-9_.-]+$`)
@@ -167,16 +167,22 @@ func lenientUnescape(s string) string {
 	return b.String()
 }
 
-// splitWebURL takes a web address apart the way browsers read it, however oddly it is written:
-// url.Parse refuses some that they open. user is what stands before an "@".
-func splitWebURL(raw string) (user, host, rest string, ok bool) {
+// tidyURL leaves out what browsers ignore in an address: control characters and space around it,
+// tabs and line breaks anywhere.
+func tidyURL(raw string) string {
 	raw = strings.TrimFunc(raw, func(r rune) bool { return r <= ' ' }) // as safeHref
-	raw = strings.Map(func(r rune) rune {
+	return strings.Map(func(r rune) rune {
 		if r == '\t' || r == '\n' || r == '\r' {
 			return -1
 		}
 		return r
 	}, raw)
+}
+
+// splitWebURL takes a web address apart the way browsers read it, however oddly it is written:
+// url.Parse refuses some that they open. user is what stands before an "@".
+func splitWebURL(raw string) (user, host, rest string, ok bool) {
+	raw = tidyURL(raw)
 	scheme := schemeRe.FindString(raw)
 	if scheme == "" {
 		return "", "", "", false
@@ -288,42 +294,51 @@ type namedHost struct {
 	cut        bool   // the text breaks off in it ("https://www.exam…")
 }
 
-// maxLabelHosts is how many addresses of one text are looked at.
-const maxLabelHosts = 20
+// Of one text, so many addresses are looked at, and so much of each.
+const maxLabelHosts, maxLabelURL = 20, 2000
 
 // labelHosts returns the hosts that a link's text (see cleanLabel) names, none when the text is
 // an ordinary label.
 func labelHosts(label string) []namedHost {
-	if strings.Contains(label, ":/") || strings.Contains(strings.ToLower(label), "www.") {
-		var out []namedHost
-		found := false
-		for range maxLabelHosts {
-			loc := labelURLRe.FindStringIndex(label)
-			if loc == nil {
-				break
-			}
-			found = true
-			n, end := addressHost(label[loc[0]:loc[1]])
-			if n.host != "" {
-				out = append(out, n)
-			}
-			label = label[loc[0]+end:]
-		}
-		if found {
-			return out
+	var out []namedHost
+	// The text itself, also when there is an address further on: "bank.example/www.x".
+	if !strings.Contains(strings.TrimFunc(label, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }), " ") {
+		if h := domainOf(label); h != "" {
+			cut := strings.HasSuffix(label, "...") && !strings.ContainsAny(label, `/\?#:`)
+			out = append(out, namedHost{host: h, bare: true, cut: cut})
 		}
 	}
-	if strings.Contains(strings.TrimFunc(label, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }), " ") {
-		return nil
+	if !strings.Contains(label, ":/") && !strings.Contains(strings.ToLower(label), "www.") {
+		return out
 	}
-	if h := domainOf(label); h != "" {
-		return []namedHost{{host: h, bare: true}}
+	for range maxLabelHosts {
+		loc := labelURLRe.FindStringIndex(label)
+		if loc == nil {
+			break
+		}
+		start := loc[1]
+		label = label[loc[0]:]
+		start -= loc[0]
+		m := label[:min(len(label), maxLabelURL)]
+		if i := strings.IndexFunc(m[start:], func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune(`<>"'()[]`, r) }); i >= 0 {
+			m = m[:start+i]
+		}
+		if len(m) == start {
+			label = label[start:]
+			continue
+		}
+		n, end := addressHost(m)
+		if n.host != "" {
+			out = append(out, n)
+		}
+		label = label[max(end, start):]
 	}
-	return nil
+	return out
 }
 
-// addressHost reads the host of an address in a text. The address ends at end: "https://a.example–https://b.example"
-// are two.
+// addressHost reads the host of an address in a text. The search for the next address goes on
+// at end: behind the address, or behind the host when that names no site or the address ends with it
+// ("https://a.example–https://b.example" are two).
 func addressHost(m string) (n namedHost, end int) {
 	prefix := len(schemeRe.FindString(m))
 	n.scheme = prefix > 0
@@ -333,7 +348,7 @@ func addressHost(m string) (n namedHost, end int) {
 	}
 	user, _, _, ok := splitWebURL(full)
 	if !ok {
-		return namedHost{}, len(m)
+		return namedHost{}, prefix
 	}
 	// "https://bank.example@…": the reader sees the first part.
 	if h := domainOf(lenientUnescape(user)); h != "" {
@@ -353,10 +368,10 @@ func addressHost(m string) (n namedHost, end int) {
 	}
 	n.host, n.rest = asciiHost(strings.TrimRight(auth[:i], ".-")), auth[i:]
 	n.cut = strings.HasSuffix(auth[:i], "...")
-	if n.rest == "" || strings.ContainsRune(`/\?#:`, rune(n.rest[0])) {
+	if fullDomain(n.host) && (n.rest == "" || strings.ContainsRune(`/\?#:`, rune(n.rest[0]))) {
 		return n, len(m)
 	}
-	return n, max(len(m)-len(n.rest), 1)
+	return n, len(m) - len(n.rest)
 }
 
 // linkTarget is where a link leads. It is worked out once per link, however many texts it has.
@@ -401,6 +416,7 @@ func rewrittenTarget(host, rest string) (realHost, realRest string) {
 			target, _, _ = strings.Cut(t, "__;")
 			// "*" stands for a special character that is listed at the end. Before the path it
 			// could be one that ends the host.
+			target = tidyURL(target)
 			auth := target[len(schemeRe.FindString(target)):]
 			if i := strings.IndexAny(auth, `/\?#`); i >= 0 {
 				auth = auth[:i]
@@ -427,17 +443,9 @@ func (t *linkTarget) misledBy(label string) string {
 		if siteOf(n.host) == siteOf(t.host) {
 			continue
 		}
-		if !fullDomain(n.host) {
-			// "www.firma" of "www.<b>firma</b>.de" names no site yet.
-			if !n.scheme || n.host == "www" || strings.Contains("."+t.host, "."+n.host) {
-				continue
-			}
-		} else if n.cut {
-			// The text breaks off within the link's own host.
-			more, ok := strings.CutPrefix(strings.TrimPrefix(t.host, "www."), strings.TrimPrefix(n.host, "www."))
-			if ok && !strings.Contains(more, ".") {
-				continue
-			}
+		// "www.firma" of "www.<b>firma</b>.de" names no site yet.
+		if !fullDomain(n.host) && (!n.scheme || n.host == "www") || n.partOf(t.host) || n.partOf(t.ownHost) {
+			continue
 		}
 		if n.bare && t.isFile(label) {
 			continue
@@ -445,6 +453,16 @@ func (t *linkTarget) misledBy(label string) string {
 		return n.host
 	}
 	return ""
+}
+
+// partOf reports whether n is an incomplete piece of host: no site by itself, or broken off.
+func (n namedHost) partOf(host string) bool {
+	name, host := strings.TrimPrefix(n.host, "www."), strings.TrimPrefix(host, "www.")
+	if !fullDomain(n.host) {
+		return strings.Contains("."+host, "."+name)
+	}
+	more, ok := strings.CutPrefix(host, name)
+	return n.cut && ok && !strings.Contains(more, ".")
 }
 
 // isFile reports whether label, which could be a site as well, is the name of a file.
@@ -463,6 +481,7 @@ func (t *linkTarget) isFile(label string) bool {
 // mail: buildReaderBody runs it with the rest of the conversion.
 func collectMailLinks(msg *backend.MessageDetail) *mailLinks {
 	out := &mailLinks{honest: map[string]bool{}}
+	rows := maxLinkRows
 	add := func(href string, misleads func(t *linkTarget) string) {
 		_, host, rest, ok := splitWebURL(href)
 		if !ok {
@@ -495,7 +514,7 @@ func collectMailLinks(msg *backend.MessageDetail) *mailLinks {
 				case n.Type == xhtml.TextNode:
 					bare(n.Data)
 				case n.Type == xhtml.ElementNode && (n.DataAtom == atom.A || n.DataAtom == atom.Area):
-					add(attrVal(n, "href"), func(t *linkTarget) string { return linkMisleads(n, t) })
+					add(attrVal(n, "href"), func(t *linkTarget) string { return linkMisleads(n, t, &rows) })
 				}
 			}
 		}
@@ -516,10 +535,14 @@ func collectMailLinks(msg *backend.MessageDetail) *mailLinks {
 	return out
 }
 
+// maxLinkRows bounds the work on a mail that is made to be slow; ordinary newsletters need a few
+// thousand.
+const maxLinkRows = 10000
+
 // linkMisleads tries every text a reader may take for the link's: all of it, only what is not
 // hidden (the views differ in what they hide), each piece alone, the first pieces in every row, and
-// what stands for its pictures.
-func linkMisleads(n *xhtml.Node, t *linkTarget) string {
+// what stands for its pictures. rows is how many rows of pieces may still be tried in this mail.
+func linkMisleads(n *xhtml.Node, t *linkTarget, rows *int) string {
 	const maxStarts, maxStartLen = 12, 1000
 	var all, visible strings.Builder
 	var starts []int // where the first pieces begin in all
@@ -555,13 +578,19 @@ func linkMisleads(n *xhtml.Node, t *linkTarget) string {
 		}
 	}
 	walk(n, false)
-	try(visible.String())
 	text := all.String()
 	try(text)
+	if v := visible.String(); v != text {
+		try(v)
+	}
 	if len(text) <= maxStartLen && len(starts) > 1 {
 		ends := append(starts[1:len(starts):len(starts)], len(text))
 		for i, from := range starts {
 			for _, to := range ends[i:] {
+				if *rows <= 0 || shown != "" {
+					return shown
+				}
+				*rows--
 				try(text[from:to])
 			}
 		}
