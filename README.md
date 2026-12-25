@@ -39,7 +39,7 @@
 
 <table align="center">
   <tr>
-    <td align="center" width="230"><b>Zero Electron</b><br/><sub>Single compiled Go + mygo GPU binary</sub></td>
+    <td align="center" width="230"><b>AI Native</b><br/><sub>Local or cloud AI · Triage · MCP server</sub></td>
     <td align="center" width="230"><b>Zero Middleman</b><br/><sub>Direct IMAP/SMTP/DAV · Local SQLite</sub></td>
     <td align="center" width="230"><b>S/MIME + OpenPGP</b><br/><sub>Native crypto · Never sent to AI</sub></td>
     <td align="center" width="230"><b>4 Platforms</b><br/><sub>macOS · Linux · Windows · Android</sub></td>
