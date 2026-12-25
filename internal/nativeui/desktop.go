@@ -311,6 +311,11 @@ func (s *desktopShell) ready(opts Options) {
 			mygo.App.SetMenu(s.appMenu())
 		}
 	})
+	s.app.SetKeymapHook(func() {
+		if !isMobile {
+			mygo.App.SetMenu(s.appMenu())
+		}
+	})
 	s.app.SetFilePickerHook(func(req FilePickRequest, onDone func(paths []string)) {
 		go s.runFileDialog(req, onDone)
 	})
@@ -794,7 +799,13 @@ func (s *desktopShell) appMenu() *mygo.Menu {
 			{Role: mygo.RoleAbout},
 			mygo.Separator(),
 			{Label: s.app.tr("Command Center öffnen", "Open Command Center"), Click: do(func() { s.showMain() })},
-			{Label: s.app.tr("Befehlspalette…", "Command Palette…"), Accelerator: "CmdOrCtrl+K", Click: do(func() { s.showMain(); s.app.OpenCommandPalette() })},
+			{Label: s.app.tr("Befehlspalette…", "Command Palette…"), Accelerator: s.app.menuAccelerator("app.palette"), Click: do(func() {
+				if s.app.settings.open && s.app.settings.recording != "" {
+					return // the key is being recorded
+				}
+				s.showMain()
+				s.app.OpenCommandPalette()
+			})},
 			{Label: s.app.tr("Tages-Briefing (KI)", "Daily Briefing (AI)"), Click: do(func() { s.app.OpenDayBriefing(s.ctx) })},
 			mygo.Separator(),
 			{Role: mygo.RoleHide},

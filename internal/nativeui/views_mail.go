@@ -36,9 +36,9 @@ func (a *App) renderMailWorkspace() {
 					} else if someChecked {
 						chkBg, chkBorder = withAlpha(style.Palette.Accent, 0.25), style.Palette.Accent
 					}
-					selTip := a.tr("Alle sichtbaren Mails auswählen (⌘A)", "Select all visible emails (⌘A)")
+					selTip := a.withKey(a.tr("Alle sichtbaren Mails auswählen", "Select all visible emails"), "mail.check-all")
 					if allChecked {
-						selTip = a.tr("Auswahl aufheben (⌘A)", "Clear selection (⌘A)")
+						selTip = a.withKey(a.tr("Auswahl aufheben", "Clear selection"), "mail.check-all")
 					}
 					selAllBtn := ui.ButtonBase().Key("list-select-all").Style(style.Padding(2, 0), style.Radius(4), style.NoShrink(true)).Label(selTip).Tooltip(selTip)
 					selAllBtn.Children(func() {
@@ -155,7 +155,7 @@ func (a *App) renderMailWorkspace() {
 				ui.Row().Key("undo-bar").Style(style.Width(style.Fill), style.Padding(6, 10), style.Gap(8), style.Align(style.Center), style.NoShrink(true), style.Background(withAlpha(style.Palette.Accent, 0.10)), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 					ui.Icon(iconUndo).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.Accent), style.NoShrink(true))
 					ui.Text(u.Label).Style(style.FontSize(11.5), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-					undoBtn := ui.Button(a.tr("Rückgängig (⌘Z)", "Undo (⌘Z)")).Key("undo-do").Style(style.Padding(2, 8))
+					undoBtn := ui.Button(a.withKey(a.tr("Rückgängig", "Undo"), "app.undo")).Key("undo-do").Style(style.Padding(2, 8))
 					if a.undoBusy {
 						undoBtn.Disabled(true)
 					}
@@ -180,7 +180,7 @@ func (a *App) renderMailWorkspace() {
 						if a.AllVisibleMailsChecked() {
 							allBtnLbl = a.tr("Keine", "None")
 						}
-						ui.Button(allBtnLbl).Key("bulk-select-all").Style(style.Padding(2, 7)).Tooltip(a.tr("Alle sichtbaren Mails auswählen / abwählen (⌘A)", "Select / deselect all visible emails (⌘A)")).OnClick(func() {
+						ui.Button(allBtnLbl).Key("bulk-select-all").Style(style.Padding(2, 7)).Tooltip(a.withKey(a.tr("Alle sichtbaren Mails auswählen / abwählen", "Select / deselect all visible emails"), "mail.check-all")).OnClick(func() {
 							a.ToggleSelectAllVisibleMails()
 							a.notifyUI()
 						})
@@ -212,10 +212,10 @@ func (a *App) renderMailWorkspace() {
 									anyUnflagged = true
 								}
 							}
-							readIcon, readTip, readTarget := iconMailOpen, a.tr("Markierte als gelesen markieren (u)", "Mark selected as read (u)"), true
+							readIcon, readTip, readTarget := iconMailOpen, a.withKey(a.tr("Markierte als gelesen markieren", "Mark selected as read"), "mail.toggle-read"), true
 							readClr := style.Palette.Accent
 							if !anyUnread {
-								readIcon, readTip, readTarget = iconMailUnread, a.tr("Markierte als ungelesen markieren (u)", "Mark selected as unread (u)"), false
+								readIcon, readTip, readTarget = iconMailUnread, a.withKey(a.tr("Markierte als ungelesen markieren", "Mark selected as unread"), "mail.toggle-read"), false
 								readClr = style.Color{}
 							}
 							iconBtn("bulk-read", readIcon, readTip, readClr, false).OnClick(func() {
@@ -228,9 +228,9 @@ func (a *App) renderMailWorkspace() {
 								a.ClearMailSelection()
 								a.notifyUI()
 							})
-							starIcon, starClr, starTip := iconStarFilled, style.Palette.Warning, a.tr("Markierung entfernen (s)", "Remove star (s)")
+							starIcon, starClr, starTip := iconStarFilled, style.Palette.Warning, a.withKey(a.tr("Markierung entfernen", "Remove star"), "mail.star")
 							if anyUnflagged {
-								starIcon, starClr, starTip = iconStar, style.Color{}, a.tr("Markierte mit Stern markieren (s)", "Star selected (s)")
+								starIcon, starClr, starTip = iconStar, style.Color{}, a.withKey(a.tr("Markierte mit Stern markieren", "Star selected"), "mail.star")
 							}
 							iconBtn("bulk-star", starIcon, starTip, starClr, !anyUnflagged).OnClick(func() {
 								flagVal := anyUnflagged
@@ -238,7 +238,7 @@ func (a *App) renderMailWorkspace() {
 								a.ClearMailSelection()
 								a.notifyUI()
 							})
-							iconBtn("bulk-arch", iconArchive, a.tr("Markierte archivieren (e)", "Archive selected (e)"), style.Color{}, false).OnClick(func() {
+							iconBtn("bulk-arch", iconArchive, a.withKey(a.tr("Markierte archivieren", "Archive selected"), "mail.archive"), style.Color{}, false).OnClick(func() {
 								a.PerformBatchAction(context.Background(), checked, backend.MessageActionsRequest{Archive: true}, a.tr("Archiviert", "Archived"))
 								a.ClearMailSelection()
 								a.notifyUI()
@@ -265,7 +265,7 @@ func (a *App) renderMailWorkspace() {
 								})
 							})
 
-							iconBtn("bulk-move", iconFolderInput, a.tr("Markierte verschieben nach… (v)", "Move selected to… (v)"), style.Color{}, false).OnClick(func() {
+							iconBtn("bulk-move", iconFolderInput, a.withKey(a.tr("Markierte verschieben nach…", "Move selected to…"), "mail.move"), style.Color{}, false).OnClick(func() {
 								a.OpenMovePicker()
 								a.notifyUI()
 							})
@@ -419,7 +419,7 @@ func (a *App) renderMailWorkspace() {
 							}
 							if m.Flagged {
 								if !a.readOnly {
-									sTip := a.tr("Markierung entfernen (s)", "Remove star (s)")
+									sTip := a.withKey(a.tr("Markierung entfernen", "Remove star"), "mail.star")
 									sb := ui.ButtonBase().Key("row-star-"+m.ID).Style(style.Padding(2), style.Radius(4), style.NoShrink(true)).Label(sTip).Tooltip(sTip)
 									sb.Children(func() {
 										ui.Icon(iconStarFilled).Style(style.Width(12), style.Height(12), style.TextColor(style.Palette.Warning))

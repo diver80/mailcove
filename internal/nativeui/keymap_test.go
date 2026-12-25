@@ -42,7 +42,7 @@ func TestShortcutListHidesWriteKeysWhenReadOnly(t *testing.T) {
 	}
 	app.readOnly = true
 	for _, h := range app.shortcutList() {
-		if h.Keys == "d / ⌫" || h.Keys == "e" || h.Keys == "s / u" || h.Keys == "v" {
+		if h.Keys == "d / ⌫" || h.Keys == "e" || h.Keys == "s" || h.Keys == "u" || h.Keys == "v" {
 			t.Fatalf("read-only must not advertise %q", h.Keys)
 		}
 	}
@@ -179,7 +179,7 @@ func TestReadAndStarKeysToggleOpenMail(t *testing.T) {
 	ctx := context.Background()
 
 	app.selectedID = "m1" // unread → u marks read
-	app.readKey(ctx)
+	app.readKey(ctx, nil)
 	app.selectedID = "m3" // flagged → s removes the star
 	app.starKey(ctx)
 	if !loop.waitUntil(t, 3*time.Second, func() bool { w, _ := st.rpc.snapshot(); return len(w) == 2 }) {
@@ -235,7 +235,7 @@ func TestStarNextKey(t *testing.T) {
 	}
 
 	hints := hintKeys(app.shortcutList())
-	if !strings.Contains(hints, formatShortcuts("shift+s")) || !strings.Contains(hints, formatShortcuts("shift+a")) {
+	if !strings.Contains(hints, "⇧S") || !strings.Contains(hints, "⇧A") {
 		t.Fatalf("the shortcuts dialog must list ⇧S and ⇧A: %q", hints)
 	}
 }

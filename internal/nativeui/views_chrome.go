@@ -98,7 +98,7 @@ func (a *App) renderToolbar() {
 			if isMailNav(a.navID) && len(a.accountLabels) > 1 {
 				a.renderAccountFilter()
 			}
-			refresh := a.topbarIconButton("tb-refresh", a.tr("Aktualisieren (⌘R)", "Refresh (⌘R)"))
+			refresh := a.topbarIconButton("tb-refresh", a.withKey(a.tr("Aktualisieren", "Refresh"), "app.refresh"))
 			refresh.Children(func() {
 				ui.Icon(iconRefresh).Style(s.Width(16), s.Height(16))
 			})
@@ -127,10 +127,10 @@ func (a *App) searchBox(query *string, field func() *ui.TextInputElement) {
 		field().Style(s.Width(s.Fill), s.CaretWidth(2), s.Padding(7, 52, 7, 28))
 		sig := a.strSig(query)
 		ui.Show(func() bool { return sig.Get() == "" }, func() {
-			tip := a.tr("Befehlspalette öffnen (⌘K)", "Open Command Palette (⌘K)")
+			tip := a.withKey(a.tr("Befehlspalette öffnen", "Open Command Palette"), "app.palette")
 			badge := ui.ButtonBase().Key("tb-cmdk").Style(s.Position(s.Absolute), s.Right(7), s.Top(0), s.Bottom(0), s.Align(s.Center), s.Justify(s.Center)).Label(tip).Tooltip(tip)
 			badge.Children(func() {
-				ui.Text(formatShortcuts("⌘K")).Style(s.Font("monospace"), s.FontSize(10.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.SingleLine(true),
+				ui.Text(a.keyText(a.actionKey("app.palette"))).Style(s.Font("monospace"), s.FontSize(10.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.SingleLine(true),
 					s.Padding(1, 6), s.Radius(5), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
 			})
 			badge.OnClick(func() {
@@ -178,7 +178,7 @@ func (a *App) renderAIToggle() {
 	if !a.aiActionsVisible() {
 		return // switched off under Settings → AI & Sync
 	}
-	tip := a.tr("KI-Assistent ein/aus (⌘J)", "Toggle AI Assistant (⌘J)")
+	tip := a.withKey(a.tr("KI-Assistent ein/aus", "Toggle AI Assistant"), "app.assistant")
 	attrs := []s.Attr{s.Padding(6, 12), s.Radius(8), s.Gap(6), s.Align(s.Center)}
 	fg := s.Palette.Text
 	if a.showCopilot {
@@ -411,7 +411,7 @@ func (a *App) renderFooter() {
 		}
 
 		ui.Spacer()
-		tip := a.trf("Tastenkürzel anzeigen (%s)", "Show keyboard shortcuts (%s)", helpKeysLabel())
+		tip := a.withKey(a.tr("Tastenkürzel anzeigen", "Show keyboard shortcuts"), "app.shortcuts")
 		sc := ui.ButtonBase().Key("ft-shortcuts").Style(s.Padding(2, 8), s.Radius(6), s.Gap(5), s.Align(s.Center), s.TextColor(s.Palette.TextMuted),
 			s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text))).Label(a.tr("Tastenkürzel", "Shortcuts")).Tooltip(tip)
 		sc.Children(func() {

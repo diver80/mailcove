@@ -70,14 +70,23 @@ const (
 	settingsTabAI           = 4
 	settingsTabAccounts     = 5
 	settingsTabIntegrations = 6
+	settingsTabKeyboard     = 7
 )
 
 type settingsUI struct {
 	open      bool
-	tab       int // 0: General, 1: Compose, 2: Folders, 3: Web & Images, 4: AI, 5: Accounts, 6: Devices & MCP
+	tab       int // 0: General, 1: Compose, 2: Folders, 3: Web & Images, 4: AI, 5: Accounts, 6: Devices & MCP, 7: Keyboard
 	providers []string
 
 	markRead int // 0: at once, 1: after 3 s, 2: never
+
+	// Keyboard: the draft of config.Keyboard, the action a key is being recorded for, and what the
+	// last key was refused for (with the action that has it).
+	keyboard    config.Keyboard
+	recording   string
+	keyRefused  string
+	keyClash    ui.KeyShortcut
+	keyClashFor string
 
 	undoSendOpt int // 0: off, 1: 5s, 2: 10s, 3: 20s
 	autoSaveOpt int // 0: off, 1: 15s, 2: 25s, 3: 60s
@@ -114,10 +123,10 @@ type settingsUI struct {
 	savedEndpoints map[string]string
 	readyCache     map[string]settingsReady
 
-	classifyAI         bool
-	maxCalls           string
-	allowCLI           bool
-	customInstructions string
+	classifyAI          bool
+	maxCalls            string
+	allowCLI            bool
+	customInstructions  string
 	mcpMode             int // 0: read-only, 1: +drafts, 2: +writes
 	mcpTargets          []mcpClientTarget
 	mcpCmd              string
@@ -207,6 +216,7 @@ func (a *App) OpenSettings() {
 	}
 	s := settingsUI{
 		open:                true,
+		keyboard:            cloneKeyboard(cfg.App.Keyboard),
 		linkPreviewEnabled:  cfg.App.LinkPreview.Enabled,
 		linkPreviewAutoLoad: cfg.App.LinkPreview.AutoLoad,
 		linkPreviewLayout:   lpLayout,
@@ -758,6 +768,7 @@ func (a *App) SaveSettings() bool {
 		cfg.App.AllowedImageSenders = append([]string(nil), s.allowedImageSenders...)
 		cleanLinks := s.cleanLinks
 		cfg.App.CleanLinks = &cleanLinks
+		cfg.App.Keyboard = cloneKeyboard(s.keyboard)
 		// The switch saves itself in the background; this save must not bring back the old value.
 		notify := a.notifyEnabled
 		cfg.App.NotifyEnabled = &notify
@@ -828,6 +839,9 @@ func (a *App) renderSettingsModal() {
 				tabSpec{settingsTabAI, a.tr("KI", "AI")},
 				tabSpec{settingsTabIntegrations, a.tr("Geräte & MCP", "Devices & MCP")},
 			)
+			if !a.isPhone() {
+				tabs = append(tabs, tabSpec{settingsTabKeyboard, a.tr("Tastatur", "Keyboard")})
+			}
 			tabLabels := make([]string, len(tabs))
 			selIdx := 0
 			for i, tb := range tabs {
@@ -840,6 +854,7 @@ func (a *App) renderSettingsModal() {
 				if i >= 0 && i < len(tabs) {
 					prevTab := s.tab
 					s.tab = tabs[i].id
+					s.stopRecordingKey()
 					if s.tab == settingsTabAccounts && prevTab != settingsTabAccounts {
 						a.initDirectTabState(a.direct.tab)
 					}
@@ -1499,6 +1514,9 @@ func (a *App) renderSettingsBody() {
 		}
 
 		a.renderTriageJobSettings(field, note)
+
+	case settingsTabKeyboard:
+		a.renderSettingsKeyboard(field, note)
 
 	case settingsTabIntegrations:
 		a.renderSettingsLANQRSection()
