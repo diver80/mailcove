@@ -59,6 +59,9 @@ type readerBody struct {
 	// MarkdownSig / PlainSig cut Markdown / Plain around the sender's signature (empty when
 	// none was recognized), so the view shows it smaller and muted.
 	MarkdownSig, PlainSig sigSplit
+
+	// Links are the mail's links whose text names another site (nil: not looked for).
+	Links *[]readerLink
 }
 
 func buildReaderBody(msg *backend.MessageDetail) readerBody {
@@ -69,6 +72,8 @@ func buildReaderBodyWithImages(msg *backend.MessageDetail, showRemote bool) read
 	b := readerBody{MsgID: msg.ID, Plain: plainMailMarkdown(msg.BodyText), ShowRemote: showRemote}
 	b.PlainSig = plainMailSigSplit(msg.BodyText)
 	b.Markdown, b.MarkdownSig = b.Plain, b.PlainSig
+	links := misleadingLinks(msg)
+	b.Links = &links
 	if h := msg.BodyHtml; strings.TrimSpace(h) != "" && len(h) <= maxBodyHTMLBytes {
 		if md, split, blocked, remote, pixels := htmlReaderMarkdownSig(h, showRemote); strings.TrimSpace(md) != "" || pixels > 0 {
 			if strings.TrimSpace(md) != "" {
@@ -301,8 +306,11 @@ func (m *mdWriter) writeLink(label, href string, lead bool) {
 // markdownDest encodes what would end or break a link destination.
 func markdownDest(u string) string {
 	r := strings.NewReplacer(" ", "%20", "(", "%28", ")", "%29", "<", "%3C", ">", "%3E", "\\", "%5C", "\n", "", "\r", "", "\t", "")
-	return r.Replace(u)
+	// "&amp;" in an address stays one: the Markdown parser would undo it.
+	return destEntityRe.ReplaceAllString(r.Replace(u), "&amp;$1")
 }
+
+var destEntityRe = regexp.MustCompile(`&(#?[0-9A-Za-z]+;)`)
 
 // safeHref returns href when a click may open it (http, https, mailto), else "".
 func safeHref(href string) string {

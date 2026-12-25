@@ -105,7 +105,7 @@ func (a *App) aiAnswerMarkdownOpts(o *markdown.Options) *markdown.Options {
 // aiAnswerLink handles a click on a link in AI output (see aiAnswerMarkdownOpts).
 func (a *App) aiAnswerLink(u string) bool {
 	u = strings.TrimSpace(u)
-	if isSafeWebURL(u) {
+	if isSafeWebURL(u) && a.openMailMisleads(u) == "" { // else a question comes first
 		if pu, err := url.Parse(u); err == nil && pu.Hostname() != "" {
 			host := pu.Hostname()
 			a.emitUpdate(func() {
