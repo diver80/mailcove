@@ -86,7 +86,8 @@ func TestSetWorkersPausedPreventsBackgroundIdleAndClearsTransientErrors(t *testi
 	transientErr := eng.accLastErr["acc-pause"]
 	authErr := eng.accLastErr["acc-auth"]
 	eng.mu.RUnlock()
-	if transientErr != "" {
+	// The worker that starts now may already have failed again, for want of a password.
+	if IsTransientNetworkErrorMsg(transientErr) {
 		t.Fatalf("resuming must clear transient DNS error, still got %q", transientErr)
 	}
 	if authErr == "" {
