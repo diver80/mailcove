@@ -564,7 +564,7 @@ func (e *Engine) rpcMessagesUndoMove(ctx context.Context, params any) (json.RawM
 					continue
 				}
 				a := ActivityEntry{Kind: ActivityRestore, AccountID: accID, MessageID: it.MessageID, Folder: it.ToFolderPath, Target: it.FromFolderPath}
-				_ = e.store.db.QueryRowContext(ctx, `SELECT id, subject, from_addr FROM messages WHERE message_id IN (?, ?) AND account_id = ? ORDER BY date_unix DESC LIMIT 1`,
+				_ = e.store.readDB().QueryRowContext(ctx, `SELECT id, subject, from_addr FROM messages WHERE message_id IN (?, ?) AND account_id = ? ORDER BY date_unix DESC LIMIT 1`,
 					mid, "<"+mid+">", accID).Scan(&a.LocalID, &a.Subject, &a.Peer)
 				acts = append(acts, a)
 			}

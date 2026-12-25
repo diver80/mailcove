@@ -184,7 +184,7 @@ func (s *Store) ListMessages(ctx context.Context, q MessageQuery) ([]StoredMessa
 	}
 
 	var total int
-	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) "+fromClause+whereSQL, args...).Scan(&total); err != nil {
+	if err := s.readDB().QueryRowContext(ctx, "SELECT COUNT(*) "+fromClause+whereSQL, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
@@ -207,7 +207,7 @@ func (s *Store) ListMessages(ctx context.Context, q MessageQuery) ([]StoredMessa
 	if traceListMessagesSQL != nil {
 		traceListMessagesSQL(selectSQL, queryArgs)
 	}
-	rows, err := s.db.QueryContext(ctx, selectSQL, queryArgs...)
+	rows, err := s.readDB().QueryContext(ctx, selectSQL, queryArgs...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -232,7 +232,7 @@ func (s *Store) resolveFolderIDs(ctx context.Context, accountID, idOrPath string
 		q += ` AND account_id = ?`
 		args = append(args, accountID)
 	}
-	rows, err := s.db.QueryContext(ctx, q+` ORDER BY id`, args...)
+	rows, err := s.readDB().QueryContext(ctx, q+` ORDER BY id`, args...)
 	if err != nil {
 		return nil, err
 	}

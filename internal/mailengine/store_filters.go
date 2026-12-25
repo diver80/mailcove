@@ -21,7 +21,7 @@ func (s *Store) ListFilters(ctx context.Context, accountID string) ([]StoredFilt
 		args = append(args, accountID)
 	}
 	q += ` ORDER BY position ASC, lower(name) ASC`
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := s.readDB().QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}

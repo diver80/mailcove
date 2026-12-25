@@ -27,13 +27,13 @@ func (s *Store) CountSnoozed(ctx context.Context, accountID string, nowUnix int6
 	}
 	var count int
 	if strings.TrimSpace(accountID) != "" {
-		_ = s.db.QueryRowContext(ctx,
+		_ = s.readDB().QueryRowContext(ctx,
 			`SELECT COUNT(*) FROM messages m LEFT JOIN folders f ON f.id = m.folder_id
 			 WHERE m.account_id=? AND m.snoozed_until > ? AND COALESCE(f.type, '') NOT IN ('trash', 'junk')`,
 			accountID, nowUnix).Scan(&count)
 		return count
 	}
-	_ = s.db.QueryRowContext(ctx,
+	_ = s.readDB().QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM messages m LEFT JOIN folders f ON f.id = m.folder_id
 		 WHERE m.snoozed_until > ? AND COALESCE(f.type, '') NOT IN ('trash', 'junk')`,
 		nowUnix).Scan(&count)
@@ -139,7 +139,7 @@ func (s *Store) ListWaitingReplyMessages(ctx context.Context, accountID string, 
 		FROM messages m LEFT JOIN folders f ON f.id = m.folder_id
 		WHERE ` + strings.Join(where, " AND ") + `
 		ORDER BY m.date_unix DESC LIMIT 250`
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := s.readDB().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

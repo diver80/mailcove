@@ -17,7 +17,7 @@ func (s *Store) SearchContacts(ctx context.Context, query string) ([]backend.Con
 
 func (s *Store) GetContact(ctx context.Context, id string) (backend.ContactRecord, error) {
 	var c backend.ContactRecord
-	row := s.db.QueryRowContext(ctx, `SELECT id, address_book_id, display_name, first_name, last_name, email, second_email, phone, mobile, company, job_title, website, address, notes FROM contacts WHERE id=?`, id)
+	row := s.readDB().QueryRowContext(ctx, `SELECT id, address_book_id, display_name, first_name, last_name, email, second_email, phone, mobile, company, job_title, website, address, notes FROM contacts WHERE id=?`, id)
 	err := row.Scan(&c.ID, &c.AddressBookID, &c.DisplayName, &c.FirstName, &c.LastName, &c.Email, &c.SecondEmail, &c.Phone, &c.Mobile, &c.Company, &c.JobTitle, &c.Website, &c.Address, &c.Notes)
 	return c, err
 }
@@ -54,7 +54,7 @@ func (s *Store) DeleteMissingAddressBookContacts(ctx context.Context, bookID str
 // ListDirtyAddressBookContacts returns the contacts of bookID with a pending local edit
 // (local_dirty=1) that still need to be uploaded to the CardDAV server.
 func (s *Store) ListDirtyAddressBookContacts(ctx context.Context, bookID string) ([]backend.ContactRecord, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, address_book_id, display_name, first_name, last_name, email, second_email, phone, mobile, company, job_title, website, address, notes FROM contacts WHERE address_book_id=? AND local_dirty=1 ORDER BY id`, bookID)
+	rows, err := s.readDB().QueryContext(ctx, `SELECT id, address_book_id, display_name, first_name, last_name, email, second_email, phone, mobile, company, job_title, website, address, notes FROM contacts WHERE address_book_id=? AND local_dirty=1 ORDER BY id`, bookID)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +87,7 @@ func (s *Store) listContacts(ctx context.Context, query string, limit int) ([]ba
 	if limit > 0 {
 		q += fmt.Sprintf(" LIMIT %d", limit)
 	}
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := s.readDB().QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -182,7 +182,7 @@ func (s *Store) UpsertContact(ctx context.Context, req backend.ContactUpsertRequ
 func (s *Store) GetContactDAVMeta(ctx context.Context, id string) (ContactDAVMeta, error) {
 	var m ContactDAVMeta
 	var dirty int
-	err := s.db.QueryRowContext(ctx, `SELECT uid, href, etag, raw_vcard, local_dirty FROM contacts WHERE id=?`, id).
+	err := s.readDB().QueryRowContext(ctx, `SELECT uid, href, etag, raw_vcard, local_dirty FROM contacts WHERE id=?`, id).
 		Scan(&m.UID, &m.Href, &m.ETag, &m.RawVCard, &dirty)
 	m.LocalDirty = dirty != 0
 	return m, err

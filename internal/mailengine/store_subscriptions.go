@@ -38,7 +38,7 @@ func subscriptionsQuery(accountID string) (string, []any) {
 func (s *Store) ListSubscriptions(ctx context.Context, accountID string) ([]SubscriptionSummary, error) {
 	singleAccount := strings.TrimSpace(accountID) != ""
 	query, args := subscriptionsQuery(accountID)
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := s.readDB().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
