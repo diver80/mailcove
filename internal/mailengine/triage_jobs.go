@@ -64,7 +64,7 @@ func (e *Engine) rpcHostTriagePresent(ctx context.Context, params any) (json.Raw
 		for i, id := range chunk {
 			args[i] = id
 		}
-		rows, err := e.store.db.QueryContext(ctx, `SELECT id, folder_id, read, flagged, snoozed_until FROM messages WHERE id IN (?`+strings.Repeat(`,?`, len(chunk)-1)+`)`, args...)
+		rows, err := e.store.readDB().QueryContext(ctx, `SELECT id, folder_id, read, flagged, snoozed_until FROM messages WHERE id IN (?`+strings.Repeat(`,?`, len(chunk)-1)+`)`, args...)
 		if err != nil {
 			continue
 		}
@@ -365,7 +365,7 @@ func (e *Engine) knownCorrespondents(ctx context.Context) map[string]bool {
 			}
 		}
 	}
-	rows, err := e.store.db.QueryContext(ctx, `SELECT m.to_json, m.cc_json FROM messages m LEFT JOIN folders f ON f.id = m.folder_id
+	rows, err := e.store.readDB().QueryContext(ctx, `SELECT m.to_json, m.cc_json FROM messages m LEFT JOIN folders f ON f.id = m.folder_id
 		WHERE f.type = 'sent' OR lower(m.folder_path) IN ('sent', 'gesendet', 'sent items', 'sent messages', 'sent mail', 'gesendete', 'gesendete objekte', 'gesendete elemente')
 		ORDER BY m.date_unix DESC LIMIT 3000`)
 	if err != nil {
@@ -408,7 +408,7 @@ func (e *Engine) threadsWithSender(ctx context.Context, ids map[string]bool, sen
 		for i, id := range chunk {
 			args[i] = id
 		}
-		rows, err := e.store.db.QueryContext(ctx, `SELECT thread_id, from_addr FROM messages WHERE thread_id IN (?`+strings.Repeat(`,?`, len(chunk)-1)+`)`, args...)
+		rows, err := e.store.readDB().QueryContext(ctx, `SELECT thread_id, from_addr FROM messages WHERE thread_id IN (?`+strings.Repeat(`,?`, len(chunk)-1)+`)`, args...)
 		if err != nil {
 			continue
 		}

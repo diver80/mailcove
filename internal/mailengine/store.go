@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,11 +27,22 @@ const (
 
 // Store wraps the local SQLite database (+ FTS5) for instant reads, search,
 // offline access, local calendars, contacts, and filter rules.
+// Writes are serialized through db (MaxOpenConns(1)); concurrent reads use rdb
+// (MaxOpenConns(4), read-only WAL connections) so UI queries never stall behind sync writes.
 type Store struct {
 	db   *sql.DB
+	rdb  *sql.DB
 	path string
 	// remindMu guards the read-modify-write of the reminded-events set (background.go).
 	remindMu sync.Mutex
+}
+
+// readDB returns the read-only WAL connection pool (or db for in-memory/URI stores).
+func (s *Store) readDB() *sql.DB {
+	if s.rdb != nil {
+		return s.rdb
+	}
+	return s.db
 }
 
 // StoredFolder represents a cached IMAP folder.
@@ -164,9 +176,47 @@ type StoredFilter struct {
 	Position   int
 }
 
+// sqliteReadMaxOpenConns bounds the concurrent read-only WAL connection pool.
+const sqliteReadMaxOpenConns = 4
+
+// sqliteReadDSNForSlash builds a read-only SQLite file URI from a slash-separated absolute path.
+// It returns ok=false for UNC or extended-length Windows paths (starting with "//"), where SQLite
+// file URIs are ambiguous or rejected and a single-pool fallback is safer.
+func sqliteReadDSNForSlash(slash string) (dsn string, ok bool) {
+	if strings.HasPrefix(slash, "//") {
+		return "", false
+	}
+	if !strings.HasPrefix(slash, "/") {
+		// Windows drive paths (e.g. "C:/Users/...") require a leading slash in file:// URIs.
+		slash = "/" + slash
+	}
+	q := url.Values{}
+	q.Add("mode", "ro")
+	q.Add("_pragma", "busy_timeout(5000)")
+	q.Add("_pragma", "query_only(1)")
+	u := url.URL{
+		Scheme:   "file",
+		Path:     slash,
+		RawQuery: q.Encode(),
+	}
+	return u.String(), true
+}
+
+// sqliteReadDSN builds a read-only SQLite file URI with per-connection pragmas
+// for modernc.org/sqlite so every pooled connection gets query_only and busy_timeout.
+func sqliteReadDSN(path string) (string, bool, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", false, err
+	}
+	dsn, ok := sqliteReadDSNForSlash(filepath.ToSlash(abs))
+	return dsn, ok, nil
+}
+
 // OpenStore opens (or creates) the SQLite database at path and initializes the schema.
 func OpenStore(path string) (*Store, error) {
-	if path != ":memory:" && !strings.HasPrefix(path, "file:") {
+	isFile := path != "" && path != ":memory:" && !strings.HasPrefix(path, "file:")
+	if isFile {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			return nil, fmt.Errorf("create db dir: %w", err)
 		}
@@ -191,19 +241,52 @@ func OpenStore(path string) (*Store, error) {
 			return nil, fmt.Errorf("sqlite pragma %s: %w", p, err)
 		}
 	}
-	st := &Store{db: db, path: path}
+	st := &Store{db: db, rdb: db, path: path}
 	if err := st.migrate(); err != nil {
 		_ = db.Close()
 		return nil, err
+	}
+	if isFile {
+		dsn, ok, err := sqliteReadDSN(path)
+		if err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("sqlite read dsn: %w", err)
+		}
+		if ok {
+			rdb, err := sql.Open("sqlite", dsn)
+			if err != nil {
+				_ = db.Close()
+				return nil, fmt.Errorf("open sqlite read pool: %w", err)
+			}
+			rdb.SetMaxOpenConns(sqliteReadMaxOpenConns)
+			rdb.SetMaxIdleConns(sqliteReadMaxOpenConns)
+			if err := rdb.Ping(); err != nil {
+				_ = rdb.Close()
+				_ = db.Close()
+				return nil, fmt.Errorf("ping sqlite read pool: %w", err)
+			}
+			st.rdb = rdb
+		}
 	}
 	return st, nil
 }
 
 func (s *Store) Close() error {
-	if s == nil || s.db == nil {
+	if s == nil {
 		return nil
 	}
-	return s.db.Close()
+	var firstErr error
+	if s.rdb != nil && s.rdb != s.db {
+		if err := s.rdb.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	if s.db != nil {
+		if err := s.db.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }
 
 func (s *Store) migrate() error {
@@ -468,6 +551,9 @@ func (s *Store) migrate() error {
 	if err := s.migrateActivity(); err != nil {
 		return fmt.Errorf("migrate activity: %w", err)
 	}
+	if err := s.ensureOutboxTable(); err != nil {
+		return fmt.Errorf("migrate outbox: %w", err)
+	}
 	if err := s.migrateFTSRowID(); err != nil {
 		return fmt.Errorf("migrate fts rowid: %w", err)
 	}
@@ -558,7 +644,7 @@ func (s *Store) GetIdempotency(ctx context.Context, key string) (json.RawMessage
 		return nil, false
 	}
 	var raw string
-	if err := s.db.QueryRowContext(ctx, `SELECT result_json FROM idempotency_keys WHERE key=?`, key).Scan(&raw); err != nil {
+	if err := s.readDB().QueryRowContext(ctx, `SELECT result_json FROM idempotency_keys WHERE key=?`, key).Scan(&raw); err != nil {
 		return nil, false
 	}
 	return json.RawMessage(raw), true

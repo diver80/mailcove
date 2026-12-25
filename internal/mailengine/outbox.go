@@ -71,9 +71,6 @@ func (s *Store) ensureOutboxTable() error {
 }
 
 func (s *Store) EnqueueOutbox(ctx context.Context, item OutboxItem) error {
-	if err := s.ensureOutboxTable(); err != nil {
-		return err
-	}
 	rcptJSON, _ := json.Marshal(item.Recipients)
 	now := time.Now().Unix()
 	if item.CreatedAt == 0 {
@@ -98,10 +95,7 @@ func (s *Store) EnqueueOutbox(ctx context.Context, item OutboxItem) error {
 // the outbox list only need the metadata, and loading every queued blob each time added up to
 // hundreds of MB with a few large attachments. GetOutbox / outboxRaw load one message.
 func (s *Store) ListOutbox(ctx context.Context) ([]OutboxItem, error) {
-	if err := s.ensureOutboxTable(); err != nil {
-		return nil, err
-	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+outboxMetaCols+` FROM outbox ORDER BY created_at ASC`)
+	rows, err := s.readDB().QueryContext(ctx, `SELECT `+outboxMetaCols+` FROM outbox ORDER BY created_at ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -134,20 +128,14 @@ func scanOutboxMeta(row interface{ Scan(dest ...any) error }) (OutboxItem, error
 
 // CountOutbox returns the number of outbox entries.
 func (s *Store) CountOutbox(ctx context.Context) (int, error) {
-	if err := s.ensureOutboxTable(); err != nil {
-		return 0, err
-	}
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM outbox`).Scan(&n)
+	err := s.readDB().QueryRowContext(ctx, `SELECT COUNT(*) FROM outbox`).Scan(&n)
 	return n, err
 }
 
 // GetOutbox returns one outbox entry with its message.
 func (s *Store) GetOutbox(ctx context.Context, id string) (OutboxItem, error) {
-	if err := s.ensureOutboxTable(); err != nil {
-		return OutboxItem{}, err
-	}
-	it, err := scanOutboxMeta(s.db.QueryRowContext(ctx, `SELECT `+outboxMetaCols+` FROM outbox WHERE id = ?`, id))
+	it, err := scanOutboxMeta(s.readDB().QueryRowContext(ctx, `SELECT `+outboxMetaCols+` FROM outbox WHERE id = ?`, id))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return OutboxItem{}, fmt.Errorf("not_found: Postausgang-Eintrag %q", id)
@@ -163,7 +151,7 @@ func (s *Store) GetOutbox(ctx context.Context, id string) (OutboxItem, error) {
 // outboxRaw loads the message of one outbox entry.
 func (s *Store) outboxRaw(ctx context.Context, id string) ([]byte, error) {
 	var raw []byte
-	err := s.db.QueryRowContext(ctx, `SELECT raw_eml FROM outbox WHERE id = ?`, id).Scan(&raw)
+	err := s.readDB().QueryRowContext(ctx, `SELECT raw_eml FROM outbox WHERE id = ?`, id).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("not_found: Postausgang-Eintrag %q", id)
 	}
@@ -173,17 +161,11 @@ func (s *Store) outboxRaw(ctx context.Context, id string) ([]byte, error) {
 // RescheduleOutbox moves a scheduled entry's time to at (send now: at = now) and lets it be
 // tried at once.
 func (s *Store) RescheduleOutbox(ctx context.Context, id string, at int64) error {
-	if err := s.ensureOutboxTable(); err != nil {
-		return err
-	}
 	_, err := s.db.ExecContext(ctx, `UPDATE outbox SET scheduled_at = ?, next_retry_at = ?, status = 'queued' WHERE id = ? AND scheduled_at > 0`, at, at, id)
 	return err
 }
 
 func (s *Store) DeleteOutbox(ctx context.Context, id string) error {
-	if err := s.ensureOutboxTable(); err != nil {
-		return err
-	}
 	_, err := s.db.ExecContext(ctx, `DELETE FROM outbox WHERE id = ?`, id)
 	return err
 }
@@ -193,9 +175,6 @@ func (s *Store) UpdateOutboxRetry(ctx context.Context, id string, attempts int, 
 }
 
 func (s *Store) UpdateOutboxStatus(ctx context.Context, id string, attempts int, status, lastErr string, nextRetryAt int64) error {
-	if err := s.ensureOutboxTable(); err != nil {
-		return err
-	}
 	if status == "" {
 		status = OutboxStatusQueued
 	}
@@ -206,9 +185,6 @@ func (s *Store) UpdateOutboxStatus(ctx context.Context, id string, attempts int,
 // ClaimOutboxItem atomically transitions an outbox row from one of allowedStatuses to 'sending'
 // and returns true only if this caller won the claim (RowsAffected == 1).
 func (s *Store) ClaimOutboxItem(ctx context.Context, id string, allowedStatuses ...string) (bool, error) {
-	if err := s.ensureOutboxTable(); err != nil {
-		return false, err
-	}
 	if len(allowedStatuses) == 0 {
 		allowedStatuses = []string{OutboxStatusQueued}
 	}
@@ -234,9 +210,6 @@ func (s *Store) ClaimOutboxItem(ctx context.Context, id string, allowedStatuses 
 // RecoverInterruptedOutbox marks any rows left in 'sending' from a previous interrupted run as
 // 'outcome_unknown' so they are never automatically resent after restart.
 func (s *Store) RecoverInterruptedOutbox(ctx context.Context) (int64, error) {
-	if err := s.ensureOutboxTable(); err != nil {
-		return 0, err
-	}
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE outbox
 		SET status = ?,

@@ -312,7 +312,7 @@ func (e *Engine) RecordBackgroundRun(ctx context.Context, at time.Time, runErr e
 // LastBackgroundRun returns the last background wake-up; ok is false when there was none yet.
 func (e *Engine) LastBackgroundRun(ctx context.Context) (run BackgroundRun, ok bool, err error) {
 	var v string
-	switch err = e.store.db.QueryRowContext(ctx, `SELECT v FROM kv_meta WHERE k=?`, backgroundRunKey).Scan(&v); {
+	switch err = e.store.readDB().QueryRowContext(ctx, `SELECT v FROM kv_meta WHERE k=?`, backgroundRunKey).Scan(&v); {
 	case errors.Is(err, sql.ErrNoRows):
 		return run, false, nil
 	case err != nil:

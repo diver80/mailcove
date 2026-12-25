@@ -224,7 +224,7 @@ func normalizeThreadSubject(subj string) string {
 }
 
 func (s *Store) GetMessage(ctx context.Context, id string) (StoredMessage, error) {
-	row := s.db.QueryRowContext(ctx, `
+	row := s.readDB().QueryRowContext(ctx, `
 		SELECT id, account_id, folder_id, folder_path, uid, message_id, thread_id, in_reply_to, references_hdr,
 		       subject, from_addr, to_json, cc_json, date_iso, date_unix, read, flagged, size,
 		       body_text, body_html, body_fetched, attachments_json, headers_json, raw_eml, has_ics, ics_body, snippet, snoozed_until
@@ -236,7 +236,7 @@ func (s *Store) GetMessage(ctx context.Context, id string) (StoredMessage, error
 // body_html, body_text, or ics_body. Use this for mail actions and batch operations to avoid
 // loading large message payloads into memory.
 func (s *Store) GetMessageHeader(ctx context.Context, id string) (StoredMessage, error) {
-	row := s.db.QueryRowContext(ctx, `
+	row := s.readDB().QueryRowContext(ctx, `
 		SELECT id, account_id, folder_id, folder_path, uid, message_id, thread_id, in_reply_to, references_hdr,
 		       subject, from_addr, to_json, cc_json, date_iso, date_unix, read, flagged, size,
 		       '', '', body_fetched, '[]', '{}', NULL, has_ics, '', snippet, snoozed_until
@@ -282,7 +282,7 @@ func (s *Store) ThreadSizes(ctx context.Context, threadIDs []string) (map[string
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.readDB().QueryContext(ctx, `
 		SELECT m.thread_id, COUNT(DISTINCT CASE WHEN m.message_id != '' THEN m.message_id ELSE m.id END)
 		FROM messages m LEFT JOIN folders f ON f.id = m.folder_id
 		WHERE COALESCE(f.type, '') NOT IN ('trash', 'junk') AND m.thread_id IN (?`+strings.Repeat(",?", len(ids)-1)+`)
@@ -308,7 +308,7 @@ func (s *Store) ConversationMessages(ctx context.Context, threadID string, limit
 	if limit <= 0 || limit > 200 {
 		limit = 100
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.readDB().QueryContext(ctx, `
 		SELECT m.id, m.account_id, m.folder_id, m.folder_path, m.uid, m.message_id, m.thread_id, m.in_reply_to, m.references_hdr,
 		       m.subject, m.from_addr, m.to_json, m.cc_json, m.date_iso, m.date_unix, m.read, m.flagged, m.size,
 		       substr(m.body_text, 1, 400), '', m.body_fetched, '[]', '{}', NULL, m.has_ics, '',
@@ -369,7 +369,7 @@ func (s *Store) ListThreadMessages(ctx context.Context, threadID string, limit i
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.readDB().QueryContext(ctx, `
 		SELECT id, account_id, folder_id, folder_path, uid, message_id, thread_id, in_reply_to, references_hdr,
 		       subject, from_addr, to_json, cc_json, date_iso, date_unix, read, flagged, size,
 		       body_text, body_html, body_fetched, attachments_json, headers_json, NULL, has_ics, ics_body, snippet, snoozed_until
