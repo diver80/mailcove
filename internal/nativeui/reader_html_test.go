@@ -463,10 +463,14 @@ func TestPhoneMoreSheetOffersReaderHTMLWhenAvailable(t *testing.T) {
 	if !tt.HasText("Ansicht: HTML (Original)") {
 		t.Fatalf("phone more sheet missing HTML view option; texts=%v", tt.Texts())
 	}
-	// The sheet scrolls: bring the entry into view first.
-	tt.Wheel(pt(195, 700), 0, 400, false, 0)
-	swipeSettle(tt, 300*time.Millisecond)
-	if err := tt.Click("Ansicht: HTML (Original)"); err != nil {
+	// The sheet scrolls, by a different amount in each platform's look.
+	err := tt.Click("Ansicht: HTML (Original)")
+	for i := 0; err != nil && i < 40; i++ {
+		tt.Wheel(pt(195, 620), 0, 40, false, 0)
+		swipeSettle(tt, 100*time.Millisecond)
+		err = tt.Click("Ansicht: HTML (Original)")
+	}
+	if err != nil {
 		t.Fatalf("click phone HTML view option: %v", err)
 	}
 	swipeSettle(tt, 300*time.Millisecond)
