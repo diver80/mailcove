@@ -17,6 +17,7 @@ import (
 
 	"github.com/diver80/mailcove/internal/backend"
 	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/signin"
 	"github.com/diver80/mailcove/internal/triage"
 )
 
@@ -58,6 +59,18 @@ func (a *App) OpenConversationIn(ctx context.Context, msg *backend.MessageDetail
 	open := *msg
 	go func() {
 		thread := threadForAI(ctx, bc, open.ID, convSize)
+		if target != handoffCopy && target != handoffShare {
+			if signin.Secret(open.Subject, open.BodyText+"\n"+signin.HTMLText(open.BodyHtml)) {
+				a.emitUpdate(func() {
+					a.toast(a.tr("Mails mit Anmeldecodes, Anmeldelinks oder Passwort-Resets werden nicht an KI-Assistenten übergeben.",
+						"Emails with sign-in codes, sign-in links or password resets are not handed to AI assistants."), "warning")
+				})
+				return
+			}
+			for i := range thread {
+				thread[i] = triage.HideSignIn(thread[i])
+			}
+		}
 		md := conversationMarkdown(&open, thread, lang)
 		err := a.deliverHandoff(target, md, open.Subject)
 		a.emitUpdate(func() {

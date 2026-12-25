@@ -12,6 +12,7 @@ import (
 	anyllm "github.com/mozilla-ai/any-llm-go"
 
 	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/signin"
 	"github.com/diver80/mailcove/internal/triage"
 )
 
@@ -288,17 +289,18 @@ Return ONLY valid JSON matching this schema:
 
 // ClassifyWithBase runs Stage 1 LLM classification using a precomputed Stage 0 base result.
 func ClassifyWithBase(ctx context.Context, cfg config.AIConfig, msg triage.MessageInput, base triage.Classification) (triage.Classification, error) {
-	snippet := msg.Snippet
-	attachments := msg.Attachments
+	shown := triage.HideSignIn(msg) // what the model gets; the result keeps the real subject
+	snippet := shown.Snippet
+	attachments := shown.Attachments
 	if msg.Encrypted {
 		snippet = triage.EncryptedPlaceholder
 		attachments = nil
 	} else if snippet == "" {
-		snippet = triage.PrepareSnippet(msg.BodyForAI(), cfg.MaxSnippetChars)
+		snippet = triage.PrepareSnippet(shown.BodyForAI(), cfg.MaxSnippetChars)
 	}
 
 	payload := map[string]any{
-		"subject":     msg.Subject,
+		"subject":     shown.Subject,
 		"from":        msg.From,
 		"date":        msg.Date,
 		"folder":      msg.Folder,
@@ -429,8 +431,38 @@ func Analyze(ctx context.Context, cfg config.AIConfig, req AnalyzeRequest) (Anal
 		}
 		return out
 	}
+	if mode == "extract_contacts" { // one sign-in mail must not spoil the signatures of the others
+		var rest []triage.MessageInput
+		for _, m := range req.ThreadMessages {
+			if triage.HideSignIn(m).Subject != signin.Hidden {
+				rest = append(rest, m)
+			}
+		}
+		if len(rest) > 0 {
+			req.PrimaryMessage, req.ThreadMessages = rest[0], rest
+		}
+	}
+	// Without an ID it is only the subject of a mail the user is writing.
+	if req.PrimaryMessage.ID != "" {
+		req.PrimaryMessage = triage.HideSignIn(req.PrimaryMessage)
+	}
+	if req.PrimaryMessage.Subject == signin.Hidden {
+		switch mode {
+		case "summarize", "extract_events", "extract_contacts", "draft_reply", "translate", "quick_replies":
+			if req.Language == "en" {
+				return AnalyzeResponse{}, errors.New("Emails with sign-in codes, sign-in links or password resets are not sent to AI.")
+			}
+			return AnalyzeResponse{}, errors.New("Mails mit Anmeldecodes, Anmeldelinks oder Passwort-Resets werden nicht an die KI gesendet.")
+		}
+		if req.FilterDiagnostic != nil {
+			d := *req.FilterDiagnostic
+			d.MessageSubject = signin.Hidden
+			req.FilterDiagnostic = &d
+		}
+	}
 	msgs := make([]threadMsg, 0, 1+len(req.ThreadMessages))
 	for _, m := range req.ThreadMessages {
+		m = triage.HideSignIn(m)
 		msgs = append(msgs, threadMsg{
 			From: m.From, Date: m.Date, Subject: m.Subject,
 			Headers: filterHeadersForAI(m.Headers),

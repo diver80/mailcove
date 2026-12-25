@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/signin"
 )
 
 const (
@@ -121,7 +122,7 @@ func (a *App) notifyNewMail(msgs []backend.MessageHeader) {
 	single := a.notifyEnabled && len(fresh) == 1
 	looks := 0
 	for _, m := range fresh {
-		if looks == signInMaxLooks || !signInSubjectRe.MatchString(m.Subject) {
+		if looks == signInMaxLooks || !signin.SubjectRe.MatchString(m.Subject) {
 			continue
 		}
 		looks++

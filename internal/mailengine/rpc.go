@@ -265,6 +265,8 @@ func (e *Engine) rpcMessagesList(ctx context.Context, params any) (json.RawMessa
 		ByIDs           bool     `json:"byIds"`
 		IDs             []string `json:"ids"`
 		OrFlagged       bool     `json:"orFlagged"`
+		// ForAgents: the list goes to an AI or MCP client, which must not learn sign-in codes.
+		ForAgents bool `json:"forAgents"`
 	}
 	_ = decodeParams(params, &p)
 	offset := 0
@@ -277,7 +279,7 @@ func (e *Engine) rpcMessagesList(ctx context.Context, params any) (json.RawMessa
 	if limit <= 0 {
 		limit = 80
 	}
-	list, total, err := e.store.ListMessages(ctx, MessageQuery{
+	q := MessageQuery{
 		AccountID:       p.AccountID,
 		AccountIDs:      p.AccountIDs,
 		FolderID:        p.FolderID,
@@ -295,7 +297,12 @@ func (e *Engine) rpcMessagesList(ctx context.Context, params any) (json.RawMessa
 		Limit:           limit,
 		Offset:          offset,
 		HeadersOnly:     true,
-	})
+	}
+	listMessages := e.store.ListMessages
+	if p.ForAgents {
+		listMessages = e.store.listMessagesForAgents
+	}
+	list, total, err := listMessages(ctx, q)
 	if err != nil {
 		return nil, err
 	}

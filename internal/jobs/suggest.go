@@ -11,6 +11,7 @@ import (
 	"github.com/diver80/mailcove/internal/ai"
 	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/safe"
+	"github.com/diver80/mailcove/internal/signin"
 	"github.com/diver80/mailcove/internal/triage"
 )
 
@@ -169,6 +170,11 @@ func (r *Runner) RunJob(ctx context.Context, job config.TriageJob, runID, reason
 				cls.Suggestion = r.newSuggestion(job, runID, m, act, conf, localReason(lang, base.Bucket), "", now)
 				fresh[m.ID] = true
 			}
+			results = append(results, cls)
+			continue
+		}
+		if triage.HideSignIn(m).Subject == signin.Hidden {
+			// The model sees no such mail, so it must not propose to file or trash it.
 			results = append(results, cls)
 			continue
 		}
