@@ -4,6 +4,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -75,31 +76,85 @@ func TestMisleadingLinks(t *testing.T) {
 		{"https://login.bank.de/x?a=1&amp;b=2", "www.bank.de", "https://login.bank.de/x?a=1&b=2", ""},
 		{"https://münchen.de/", "xn--mnchen-3ya.de", "https://xn--mnchen-3ya.de/", ""},
 		{"https://www.longdomain.com/very/long", "https://www.longdomain.com/ve…", "https://www.longdomain.com/very/long", ""},
-		{"https://bank.de.com/x", "https://bank.de…", "https://bank.de.com/x", ""},
+		{"https://bank.de.com/x", "https://bank.de…", "https://bank.de.com/x", "bank.de"},
 		{"https://github.com/a/README.md", "README.md", "https://github.com/a/README.md", ""},
+		// Second review.
+		{"&#1;https://evil.com/b", "bank.de", "https://evil.com/b", "bank.de"},
+		{"https://evil.com/", `<span style="display:none">` + strings.Repeat("a", 20001) + `</span>bank.de`, "https://evil.com/", "bank.de"},
+		{"https://evil.com/", strings.Repeat(`<i hidden>a.b </i>`, 60) + "bank.de", "https://evil.com/", "bank.de"},
+		{"https://evil.com/", `<span class="h">Click </span>bank.<b>de</b>`, "https://evil.com/", "bank.de"},
+		{"http://0xcb007107/", "bank.de", "http://203.0.113.7/", "bank.de"},
+		{"https://ü_x.evil.com/b", "bank.de", "https://xn--_x-wka.evil.com/b", "bank.de"},
+		{"https://[2001:db8:0:0:0:0:0:1]/", "bank.de", "https://[2001:db8::1]/", "bank.de"},
+		{"https://evil.com/a//../b", "bank.de", "https://evil.com/a/b", "bank.de"},
+		{"https://evil.com/a%2Fx/../b", "bank.de", "https://evil.com/b", "bank.de"},
+		{"https://www.bank.de.evil.com/b", "https://www.bank.de…", "https://www.bank.de.evil.com/b", "www.bank.de"},
+		{"https://evil.com/", "bank\u2024de", "https://evil.com/", "bank.de"},
+		{"https://evil.com/", "https://\u200abank\u2024de/x", "https://evil.com/", "bank.de"},
+		{"https://github.com/o/r/pull/3#discussion_r1", "main.rs", "https://github.com/o/r/pull/3#discussion_r1", ""},
+		{"https://github.com/o/r/pull/3", "Fix <code>setup.py</code> build", "https://github.com/o/r/pull/3", ""},
+		{"https://git.example.org/x/README.md?plain=1", "README.md", "https://git.example.org/x/README.md?plain=1", ""},
+		{"https://git@github.com/o/r", "https://git@github.com/o/r", "https://git@github.com/o/r", ""},
+		{"https://www.longdomain.com/x", "https://www.longdomain.co…", "https://www.longdomain.com/x", ""},
 		{"https://evil.com/", "Click here", "https://evil.com/", ""},
 		{"https://evil.com/", "Rechnung.pdf", "https://evil.com/", ""},
 	} {
-		msg := &backend.MessageDetail{BodyHtml: `<p><a href="` + tc.href + `">` + tc.label + `</a> <a href="https://evil.com/other">Click here</a></p>`}
-		if got := misleadingLabel(msg, misleadingLinks(msg), tc.clicked); got != tc.want {
+		links := collectMailLinks(&backend.MessageDetail{BodyHtml: `<p><a href="` + tc.href + `">` + tc.label + `</a> <a href="https://evil.com/other">Click here</a></p>`})
+		if got := misleadingLabel(tc.clicked, links); got != tc.want {
 			t.Errorf("%s as %q: %q, want %q", tc.href, tc.label, got, tc.want)
 		}
 		if tc.href != "https://evil.com/other" {
-			if got := misleadingLabel(msg, misleadingLinks(msg), "https://evil.com/other"); got != "" {
+			if got := misleadingLabel("https://evil.com/other", links); got != "" {
 				t.Errorf("%s: the ordinary link beside it asks for %q", tc.href, got)
 			}
 		}
 	}
 	big := &backend.MessageDetail{BodyHtml: "<p>" + strings.Repeat("padding ", 300<<10) + `</p><a href="https://evil.com">bank.de</a>`}
-	if got := misleadingLabel(big, misleadingLinks(big), "https://evil.com/"); got != "bank.de" {
+	if got := misleadingLabel("https://evil.com/", collectMailLinks(big)); got != "bank.de" {
 		t.Errorf("large mail: %q", got)
 	}
 	text := &backend.MessageDetail{BodyText: "> bank.de\r\n> [https://evil.com/x]\r\n"}
-	if got := misleadingLabel(text, misleadingLinks(text), "https://evil.com/x"); got != "bank.de" {
+	if got := misleadingLabel("https://evil.com/x", collectMailLinks(text)); got != "bank.de" {
 		t.Errorf("text mail: %q", got)
 	}
 	if got := passedOnSite("https://click.tracker.com/c?id=1&u=https%253A%252F%252Fbank.de%252Fx"); got != "bank.de" {
 		t.Errorf("tracker target: %q", got)
+	}
+}
+
+// Ordinary links beside a misleading one with the same host open without a question, however the
+// view spells them; an address that the mail does not have asks.
+func TestMisleadingLinkFallback(t *testing.T) {
+	links := collectMailLinks(&backend.MessageDetail{BodyHtml: `<a href="https://trk.shop.com/1">shop.de</a>
+		<a href="https://trk.shop.com/2?a=x y">Go</a> <a href="https://trk.shop.com/3?a=(1)">Go</a> <a href="https://TRK.shop.com/4">Go</a>
+		https://trk.shop.com/5 <!-- https://trk.shop.com/6 -->`})
+	for target, want := range map[string]string{
+		"https://trk.shop.com/1": "shop.de", "https://trk.shop.com/2?a=x%20y": "", "https://trk.shop.com/3?a=%281%29": "",
+		"https://trk.shop.com/4": "", "https://trk.shop.com/5": "", "https://trk.shop.com/6": "shop.de", "https://other.com/": "",
+	} {
+		if got := misleadingLabel(target, links); got != want {
+			t.Errorf("%s: %q, want %q", target, got, want)
+		}
+	}
+}
+
+// Mails unfolded in the conversation are checked, too.
+func TestMisleadingLinkInConversation(t *testing.T) {
+	app := newAuditApp(t, nil)
+	app.selectedMsg = &backend.MessageDetail{ID: "m1", BodyText: "hi"}
+	other := &backend.MessageDetail{ID: "m2", BodyHtml: `<a href="https://evil.com/x">bank.de</a>`}
+	app.conversation.open = map[string]*convItem{"m2": {detail: other, body: buildReaderBody(other)}, "m3": {loading: true}}
+	if got := app.openMailMisleads("https://evil.com/x"); got != "bank.de" {
+		t.Errorf("%q", got)
+	}
+}
+
+// Very long labels must not hold up opening the mail.
+func TestCollectMailLinksLongLabels(t *testing.T) {
+	start := time.Now()
+	collectMailLinks(&backend.MessageDetail{BodyHtml: `<a href="https://evil.com">` + strings.Repeat("a.", 900<<10) + `de</a>`})
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("took %v", d)
 	}
 }
 
