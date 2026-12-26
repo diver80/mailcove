@@ -243,6 +243,9 @@ func TestMailActionsReachServer(t *testing.T) {
 			if _, err := h.bc.MessageActions(ctx, msgID, req); err != nil {
 				t.Fatalf("action %+v: %v", req, err)
 			}
+			if err := h.eng.FlushActions(ctx, acc.ID, true); err != nil { // sent in the background
+				t.Fatalf("sending action %+v: %v", req, err)
+			}
 		}
 		serverFlags := func(subject string) serverMsg {
 			t.Helper()
@@ -282,7 +285,7 @@ func TestMailActionsReachServer(t *testing.T) {
 		}
 		h.sync(acc.ID)
 		trashF := h.folderByType(acc.ID, "trash")
-		act(h.messageBySubject(acc.ID, trashF.ID, m3.Subject).ID, backend.MessageActionsRequest{Trash: true})
+		act(h.messageBySubject(acc.ID, trashF.ID, m3.Subject).ID, backend.MessageActionsRequest{Trash: true, Permanent: true})
 		if _, n := findBySubject(mailboxState(t, srv, user, "Trash"), m3.Subject); n != 0 {
 			t.Errorf("deleting from Trash left %d copies on the server", n)
 		}

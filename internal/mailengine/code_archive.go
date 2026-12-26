@@ -172,7 +172,7 @@ func (e *Engine) archiveCodeMail(ctx context.Context, it codeArchiveItem, m Stor
 // serverFlags reads the flags m has on the server now. found is false when it is not there.
 func (e *Engine) serverFlags(ctx context.Context, acc config.DirectAccount, m StoredMessage) (flags []imap.Flag, found bool, err error) {
 	f, ok := e.store.FindFolderByIDOrPath(ctx, acc.ID, m.FolderPath)
-	if !ok || m.UID == 0 {
+	if !ok || m.UID == 0 || m.UID >= localUIDs {
 		return nil, false, nil
 	}
 	pass, err := e.accountPassword(acc.ID)

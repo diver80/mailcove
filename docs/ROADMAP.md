@@ -6,14 +6,6 @@ GitHub Issues are the single source of truth for scope, progress, and discussion
 
 ---
 
-## P1 – High-Impact Daily UX, Performance & MCP
-
-| Issue | Area | Summary |
-|---|---|---|
-| [#3](https://github.com/diver80/mailcove/issues/3) | Engine / Perf | **Local-first mail action queue & IMAP connection pooling** — reuse warm per-account IMAP connections and apply read/star/move/archive/trash optimistically offline with background sync |
-
----
-
 ## Exploring / Later
 
 Ideas under consideration (not yet scheduled as issues):

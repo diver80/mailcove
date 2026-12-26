@@ -37,6 +37,9 @@ type Store struct {
 	remindMu sync.Mutex
 	// blockMu guards the read-modify-write of the blocked-senders rules (mute.go).
 	blockMu sync.Mutex
+	// renamed maps the ID of a moved mail to its new one (action_queue.go).
+	renamed sync.Map
+	leaseID string // this process, for claimActions
 }
 
 // readDB returns the read-only WAL connection pool (or db for in-memory/URI stores).
@@ -563,6 +566,9 @@ func (s *Store) migrate() error {
 	}
 	if err := s.ensureOutboxTable(); err != nil {
 		return fmt.Errorf("migrate outbox: %w", err)
+	}
+	if err := s.ensureActionQueue(); err != nil {
+		return fmt.Errorf("migrate action queue: %w", err)
 	}
 	if err := s.migrateFTS(); err != nil {
 		return fmt.Errorf("migrate fts: %w", err)

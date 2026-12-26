@@ -2,7 +2,9 @@ package mailengine
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -22,6 +24,8 @@ func (e *Engine) rpcMessagesActions(ctx context.Context, params any) (json.RawMe
 		MoveToPath        string `json:"moveToPath"`
 		Trash             bool   `json:"trash"`
 		Archive           bool   `json:"archive"`
+		Queue             bool   `json:"queue"`
+		Permanent         bool   `json:"permanent"`
 	}
 	_ = decodeParams(params, &p)
 	m, err := e.store.GetMessageHeader(ctx, p.ID)
@@ -31,6 +35,12 @@ func (e *Engine) rpcMessagesActions(ctx context.Context, params any) (json.RawMe
 	if p.ExpectedMessageID != "" && m.MessageID != "" && p.ExpectedMessageID != m.MessageID {
 		return nil, fmt.Errorf("message_changed: message-id mismatch")
 	}
+	queue := p.Queue && e.canQueue() && m.UID > 0
+	if !queue {
+		if m, err = e.settled(ctx, m, nil); err != nil {
+			return nil, err
+		}
+	}
 
 	var moveTarget string
 	permanentDelete := false
@@ -38,7 +48,8 @@ func (e *Engine) rpcMessagesActions(ctx context.Context, params any) (json.RawMe
 	case p.Trash:
 		if f, ok := e.store.FindFolderByType(ctx, m.AccountID, "trash"); ok {
 			if strings.EqualFold(f.Path, m.FolderPath) {
-				permanentDelete = true
+				// Only for who says so: a second press of the key must not delete for good.
+				permanentDelete = p.Permanent
 			} else {
 				moveTarget = f.Path
 				// Mark trashed emails as read so Trash doesn't accumulate unread badges.
@@ -86,7 +97,22 @@ func (e *Engine) rpcMessagesActions(ctx context.Context, params any) (json.RawMe
 		moveTarget = e.resolveTargetFolderPath(ctx, m.AccountID, p.MoveToPath)
 	}
 
+	if queue && permanentDelete { // never without the server's word
+		queue = false
+		if m, err = e.settled(ctx, m, nil); err != nil {
+			return nil, err
+		}
+	}
 	moved := moveTarget != "" && !strings.EqualFold(moveTarget, m.FolderPath)
+	if queue {
+		if p.Read != nil || p.Flagged != nil || moved {
+			if err := e.store.queueAction(ctx, localAction{m: m, read: p.Read, flagged: p.Flagged, target: moveTarget}); err != nil {
+				return nil, err
+			}
+			e.kickActions()
+		}
+		return e.actionResult(ctx, m, p.Read, p.Flagged, p.Trash, p.Archive, moved, false, moveTarget)
+	}
 	inPlaceFlags := !moved && !permanentDelete && (p.Read != nil || p.Flagged != nil)
 	prevRead, prevFlagged := m.Read, m.Flagged
 	if inPlaceFlags {
@@ -111,7 +137,40 @@ func (e *Engine) rpcMessagesActions(ctx context.Context, params any) (json.RawMe
 	} else if !inPlaceFlags {
 		_ = e.store.UpdateMessageLocal(ctx, m.ID, p.Read, p.Flagged)
 	}
-	e.logActivity(ctx, actionActivities(m, p.Read, p.Flagged, p.Trash, p.Archive, moved, permanentDelete, moveTarget, "")...)
+	return e.actionResult(ctx, m, p.Read, p.Flagged, p.Trash, p.Archive, moved, permanentDelete, moveTarget)
+}
+
+// settled returns m once the server knows where it is, for actions that need the server. done
+// remembers for several mails which accounts were settled.
+func (e *Engine) settled(ctx context.Context, m StoredMessage, done map[string]error) (StoredMessage, error) {
+	if _, ok := e.store.pendingActionOf(ctx, m.ID); !ok && m.UID < localUIDs {
+		return m, nil
+	}
+	err, ok := done[m.AccountID]
+	if !ok {
+		err = e.settleActions(ctx, m.AccountID)
+		if done != nil {
+			done[m.AccountID] = err
+		}
+	}
+	if err != nil {
+		return m, err
+	}
+	now, err := e.store.GetMessageHeader(ctx, m.ID)
+	if errors.Is(err, sql.ErrNoRows) && m.MessageID != "" { // the sync brought it anew
+		var id string
+		if err = e.store.db.QueryRowContext(ctx, `SELECT id FROM messages WHERE message_id=? AND folder_id=? ORDER BY uid DESC LIMIT 1`, m.MessageID, m.FolderID).Scan(&id); err == nil {
+			now, err = e.store.GetMessageHeader(ctx, id)
+		}
+	}
+	if err != nil || now.UID >= localUIDs {
+		return m, errActionPending
+	}
+	return now, nil
+}
+
+func (e *Engine) actionResult(ctx context.Context, m StoredMessage, read, flagged *bool, trash, archive, moved, permanentDelete bool, moveTarget string) (json.RawMessage, error) {
+	e.logActivity(ctx, actionActivities(m, read, flagged, trash, archive, moved, permanentDelete, moveTarget, "")...)
 	e.emitMailSync(m.AccountID)
 	resp := map[string]any{"ok": true}
 	if moved {
@@ -165,8 +224,16 @@ func (e *Engine) rpcMessagesBatchActions(ctx context.Context, params any) (json.
 	}
 	defer func() { e.logActivity(ctx, acts...) }()
 
-	for _, item := range req.Items {
-		m, err := e.store.GetMessageHeader(ctx, item.ID)
+	// All mails first: settling the queue for one gives others a new ID.
+	mails, mailErrs := make([]StoredMessage, len(req.Items)), make([]error, len(req.Items))
+	for i, item := range req.Items {
+		mails[i], mailErrs[i] = e.store.GetMessageHeader(ctx, item.ID)
+	}
+	settled := map[string]error{}
+	asked := map[string]string{} // the caller's ID by ours
+	var queued []localAction
+	for i, item := range req.Items {
+		m, err := mails[i], mailErrs[i]
 		if err != nil {
 			recordErr(fmt.Errorf("not_found: message %q", item.ID))
 			continue
@@ -174,6 +241,13 @@ func (e *Engine) rpcMessagesBatchActions(ctx context.Context, params any) (json.
 		if item.ExpectedMessageID != "" && m.MessageID != "" && item.ExpectedMessageID != m.MessageID {
 			recordErr(fmt.Errorf("message_changed: message-id mismatch"))
 			continue
+		}
+		queue := p.Queue && e.canQueue() && m.UID > 0
+		if !queue {
+			if m, err = e.settled(ctx, m, settled); err != nil {
+				recordErr(err)
+				continue
+			}
 		}
 
 		var moveTarget string
@@ -183,7 +257,7 @@ func (e *Engine) rpcMessagesBatchActions(ctx context.Context, params any) (json.
 		case p.Trash:
 			if f, ok := e.store.FindFolderByType(ctx, m.AccountID, "trash"); ok {
 				if strings.EqualFold(f.Path, m.FolderPath) {
-					permanentDelete = true
+					permanentDelete = p.Permanent
 				} else {
 					moveTarget = f.Path
 					// Mark trashed emails as read so Trash doesn't accumulate unread badges.
@@ -235,6 +309,23 @@ func (e *Engine) rpcMessagesBatchActions(ctx context.Context, params any) (json.
 			moveTarget = e.resolveTargetFolderPath(ctx, m.AccountID, p.MoveToPath)
 		}
 
+		if queue && permanentDelete {
+			queue = false
+			if m, err = e.settled(ctx, m, settled); err != nil {
+				recordErr(err)
+				continue
+			}
+		}
+		asked[m.ID] = item.ID
+		if queue && opRead == nil && p.Flagged == nil && (moveTarget == "" || strings.EqualFold(moveTarget, m.FolderPath)) {
+			resp.OKIDs = append(resp.OKIDs, item.ID) // it is there already
+			continue
+		}
+		if queue {
+			queued = append(queued, localAction{m: m, asked: item.ID, read: opRead, flagged: p.Flagged, target: moveTarget})
+			continue
+		}
+
 		g, ok := groups[m.AccountID]
 		if !ok {
 			acc, hasAcc := e.findAccount(m.AccountID)
@@ -262,6 +353,28 @@ func (e *Engine) rpcMessagesBatchActions(ctx context.Context, params any) (json.
 			})
 		}
 		g.ops[idx].Messages = append(g.ops[idx].Messages, m)
+	}
+
+	if len(queued) > 0 {
+		errs, err := e.store.queueActions(ctx, queued)
+		synced := map[string]bool{}
+		for i, l := range queued {
+			if err := cmpErr(err, errs[i]); err != nil {
+				recordErr(err)
+				continue
+			}
+			moved := l.target != "" && !strings.EqualFold(l.target, l.m.FolderPath)
+			if moved {
+				resp.MovedTargetPath[l.asked] = l.target
+			}
+			resp.OKIDs = append(resp.OKIDs, l.asked)
+			acts = append(acts, actionActivities(l.m, p.Read, p.Flagged, p.Trash, p.Archive, moved, false, l.target, batch)...)
+			if !synced[l.m.AccountID] {
+				synced[l.m.AccountID] = true
+				e.emitMailSync(l.m.AccountID)
+			}
+		}
+		e.kickActions()
 	}
 
 	for _, accID := range accOrder {
@@ -299,12 +412,12 @@ func (e *Engine) rpcMessagesBatchActions(ctx context.Context, params any) (json.
 				if moved || op.PermanentDelete {
 					_ = e.store.DeleteMessage(ctx, m.ID)
 					if moved {
-						resp.MovedTargetPath[m.ID] = op.MoveTargetPath
+						resp.MovedTargetPath[asked[m.ID]] = op.MoveTargetPath
 					}
 				} else if !inPlaceFlags {
 					_ = e.store.UpdateMessageLocal(ctx, m.ID, p.Read, p.Flagged)
 				}
-				resp.OKIDs = append(resp.OKIDs, m.ID)
+				resp.OKIDs = append(resp.OKIDs, asked[m.ID])
 				acts = append(acts, actionActivities(m, p.Read, p.Flagged, p.Trash, p.Archive, moved, op.PermanentDelete, op.MoveTargetPath, batch)...)
 				anyOK = true
 			}
@@ -370,6 +483,10 @@ func (e *Engine) rpcMessagesMarkAllRead(ctx context.Context, params any) (json.R
 		}
 		succeededPaths := paths
 		if acc, ok := e.findAccount(accID); ok {
+			if err := e.settleActions(ctx, accID); err != nil { // or a mail marked unread before would become unread again
+				firstErr = cmpErr(firstErr, err)
+				continue
+			}
 			var imapErr error
 			succeededPaths, _, imapErr = e.markFoldersReadIMAP(ctx, acc, paths)
 			if imapErr != nil && firstErr == nil {
@@ -532,6 +649,29 @@ func (e *Engine) rpcMessagesUndoMove(ctx context.Context, params any) (json.RawM
 		acc, ok := e.findAccount(accID)
 		if !ok {
 			continue
+		}
+		if req.Queue && e.canQueue() {
+			var rest []backend.UndoMoveItem
+			for _, it := range byAcc[accID] {
+				m, ok := e.undoQueuedMove(ctx, acc, it)
+				if !ok {
+					rest = append(rest, it)
+					continue
+				}
+				allRestoredIDs = append(allRestoredIDs, cleanMsgID(it.MessageID))
+				a := activityFor(ActivityRestore, m)
+				a.Folder, a.Target = it.ToFolderPath, it.FromFolderPath
+				e.logActivity(ctx, a)
+			}
+			if len(rest) < len(byAcc[accID]) {
+				e.emitMailSync(accID)
+				e.kickActions()
+			}
+			if byAcc[accID] = rest; len(rest) == 0 {
+				continue
+			}
+		} else if err := e.settleActions(ctx, accID); err != nil {
+			return nil, err
 		}
 		restoredIDs, err := e.undoMoveIMAP(ctx, acc, byAcc[accID])
 		if err != nil {

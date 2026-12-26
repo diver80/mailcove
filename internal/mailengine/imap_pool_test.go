@@ -12,15 +12,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/emersion/go-imap/v2"
+
 	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/secretstore"
 )
 
 // poolEngine is an engine with one account behind a proxy that counts the connections.
-func poolEngine(t *testing.T) (*Engine, config.DirectAccount, *atomic.Int32, *atomic.Int32, []StoredMessage) {
+func poolEngine(t *testing.T, caps ...imap.Cap) (*Engine, config.DirectAccount, *atomic.Int32, *atomic.Int32, []StoredMessage) {
 	t.Helper()
 	ctx := context.Background()
-	addr, u, stop := startTestIMAPServer(t, "me@example.org", "pw")
+	addr, u, stop := startTestIMAPServerCaps(t, "me@example.org", "pw", caps...)
 	t.Cleanup(stop)
 	for i := 1; i <= 6; i++ {
 		appendMemMsg(t, u, "INBOX", fmt.Sprintf("From: a@b.de\nTo: me@example.org\nSubject: Mail %d\nMessage-ID: <p%d@x>\n\nText %d\n", i, i, i))
