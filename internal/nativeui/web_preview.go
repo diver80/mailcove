@@ -521,7 +521,7 @@ func authResultsVouchForDomain(header, fromDomain string) bool {
 	}
 	vouched := false
 	for _, res := range parts[1:] { // parts[0] is the authserv-id
-		fields := strings.Fields(res)
+		fields := authFields(res)
 		if len(fields) == 0 {
 			continue
 		}
@@ -551,6 +551,18 @@ func authResultsVouchForDomain(header, fromDomain string) bool {
 		}
 	}
 	return vouched
+}
+
+var (
+	authEqualsRe  = regexp.MustCompile(`\s*=\s*`)
+	authVersionRe = regexp.MustCompile(`^(\S+?)\s*/\s*\d+\s*=`)
+)
+
+// authFields returns the fields of one result, the first being "method=result". RFC 8601 allows spaces
+// around "=" and a version after the method ("dkim/1 = pass").
+func authFields(result string) []string {
+	result = authVersionRe.ReplaceAllString(strings.TrimSpace(result), "$1=")
+	return strings.Fields(authEqualsRe.ReplaceAllString(result, "="))
 }
 
 // splitAuthResults splits an Authentication-Results value at its semicolons, without RFC 5322

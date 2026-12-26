@@ -1407,7 +1407,7 @@ func (a *App) renderMailBody(msg *backend.MessageDetail) {
 		})
 	}
 	if a.readerSource {
-		a.renderMailSource(msg)
+		a.renderSourceInspector(msg)
 		return
 	}
 	if a.readerHTML {
@@ -1612,7 +1612,7 @@ func (a *App) renderMailSource(msg *backend.MessageDetail) {
 			a.textInput(&a.readerSourceFilter).
 				Placeholder(a.tr("Header / Text filtern (z. B. X-, List-Id, Received)…", "Filter headers / text (e.g. X-, List-Id, Received)…")).Key("src-filter").
 				Style(style.Grow(1))
-			ui.Button(a.tr("Kopieren", "Copy")).Key("src-copy").Style(style.Padding(3, 9)).OnClick(func() {
+			ui.Button(a.tr("Kopieren", "Copy")).Key("src-copy").Style(tapStyle(style.Padding(3, 9))...).OnClick(func() {
 				defer a.notifyUI()
 				displayText, _, _ := formatSourceDisplayText(src, onlyHdr, a.readerSourceFilter)
 				if displayText != "" {
@@ -1620,6 +1620,11 @@ func (a *App) renderMailSource(msg *backend.MessageDetail) {
 					a.toast(a.tr("Quelltext / Header in Zwischenablage kopiert", "Source / headers copied to clipboard"), "success")
 				}
 			})
+			if a.opts.Direct != nil {
+				ui.Button(a.tr("Als .eml speichern", "Save as .eml")).Key("src-eml").Style(tapStyle(style.Padding(3, 9))...).OnClick(func() {
+					a.SaveSelectedMessageEML(context.Background())
+				})
+			}
 		})
 
 		if a.readerSourceBusy {
@@ -1632,6 +1637,10 @@ func (a *App) renderMailSource(msg *backend.MessageDetail) {
 		if a.readerSourceErr != "" {
 			ui.Row().Style(style.Width(style.Fill), style.Padding(8, 10), style.Radius(6), style.Background(withAlpha(style.Palette.Danger, 0.12)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Danger, 0.35))).Children(func() {
 				ui.Text(a.tr("Quelltext konnte nicht geladen werden: ", "Could not load raw source: ")+a.readerSourceErr).Style(style.FontSize(12), style.TextColor(style.Palette.Danger), style.Grow(1))
+				softBtn("src-retry", nil, a.tr("Erneut versuchen", "Try again"), "").OnClick(func() {
+					a.readerSourceMsgID, a.readerSourceErr = "", ""
+					a.notifyUI()
+				})
 			})
 		}
 

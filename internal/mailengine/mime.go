@@ -55,43 +55,50 @@ func splitRawHeaderAndBody(raw []byte) (headerPart []byte, bodyPart []byte) {
 // ExtractRawHeaderLines parses every RFC 5322 header field from raw in original wire order,
 // unfolding continuation lines and decoding RFC 2047 encoded words for readability.
 func ExtractRawHeaderLines(raw []byte) []MessageHeaderLine {
+	out := rawHeaderLines(raw)
+	for i := range out {
+		out[i].Value = decodeHeader(out[i].Value)
+	}
+	return out
+}
+
+// rawHeaderLines is ExtractRawHeaderLines without the decoding.
+func rawHeaderLines(raw []byte) []MessageHeaderLine {
 	hdrBytes, _ := splitRawHeaderAndBody(raw)
 	if len(hdrBytes) == 0 {
 		return nil
 	}
 	norm := strings.ReplaceAll(string(hdrBytes), "\r\n", "\n")
-	rawLines := strings.Split(norm, "\n")
 	var out []MessageHeaderLine
-	for _, line := range rawLines {
+	var value []string // the lines of the last header; joined once, as there may be very many
+	finish := func() {
+		if len(out) > 0 {
+			out[len(out)-1].Value = strings.Join(value, " ")
+		}
+		value = nil
+	}
+	for line := range strings.SplitSeq(norm, "\n") {
 		if line == "" {
 			break
 		}
 		if (line[0] == ' ' || line[0] == '\t') && len(out) > 0 {
 			// RFC 5322 folded continuation line
-			cont := strings.TrimSpace(line)
-			if cont != "" {
-				if out[len(out)-1].Value != "" {
-					out[len(out)-1].Value += " " + cont
-				} else {
-					out[len(out)-1].Value = cont
-				}
+			if cont := strings.TrimSpace(line); cont != "" {
+				value = append(value, cont)
 			}
 			continue
 		}
-		colon := strings.IndexByte(line, ':')
-		if colon <= 0 {
+		name, val, ok := strings.Cut(line, ":")
+		if name = strings.TrimSpace(name); !ok || name == "" {
 			continue
 		}
-		name := strings.TrimSpace(line[:colon])
-		val := strings.TrimSpace(line[colon+1:])
-		if name == "" {
-			continue
+		finish()
+		out = append(out, MessageHeaderLine{Name: name})
+		if val = strings.TrimSpace(val); val != "" {
+			value = append(value, val)
 		}
-		out = append(out, MessageHeaderLine{Name: name, Value: val})
 	}
-	for i := range out {
-		out[i].Value = decodeHeader(out[i].Value)
-	}
+	finish()
 	return out
 }
 
