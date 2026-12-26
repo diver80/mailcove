@@ -348,6 +348,7 @@ func (c *Client) MessageActions(ctx context.Context, id string, req MessageActio
 	if err := c.errReadOnly(); err != nil {
 		return nil, err
 	}
+	req.Queue = !c.forAgents
 	params, err := withField(req, "id", id)
 	if err != nil {
 		return nil, err
@@ -362,6 +363,7 @@ func (c *Client) BatchMessageActions(ctx context.Context, req BatchActionsReques
 	if err := c.errReadOnly(); err != nil {
 		return BatchActionsResponse{}, err
 	}
+	req.Action.Queue = !c.forAgents
 	var res BatchActionsResponse
 	err := c.call(ctx, 90*time.Second, "messages.batchActions", req, &res)
 	return res, err
@@ -403,6 +405,7 @@ func (c *Client) UndoMove(ctx context.Context, req UndoMoveRequest) (UndoMoveRes
 	if err := c.errReadOnly(); err != nil {
 		return UndoMoveResponse{}, err
 	}
+	req.Queue = !c.forAgents
 	var res UndoMoveResponse
 	err := c.call(ctx, 60*time.Second, "messages.undoMove", req, &res)
 	return res, err

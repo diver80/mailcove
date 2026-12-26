@@ -49,7 +49,16 @@ func appendMemMsg(t *testing.T, u *imapmemserver.User, mbox, raw string, flags .
 }
 
 func startTestIMAPServer(t *testing.T, user, pass string) (addr string, memUser *imapmemserver.User, cleanup func()) {
+	return startTestIMAPServerCaps(t, user, pass)
+}
+
+// startTestIMAPServerCaps announces caps besides IMAP4rev1.
+func startTestIMAPServerCaps(t *testing.T, user, pass string, caps ...imap.Cap) (addr string, memUser *imapmemserver.User, cleanup func()) {
 	t.Helper()
+	set := imap.CapSet{imap.CapIMAP4rev1: {}}
+	for _, c := range caps {
+		set[c] = struct{}{}
+	}
 	memSrv := imapmemserver.New()
 	u := imapmemserver.NewUser(user, pass)
 	if err := u.Create("INBOX", nil); err != nil {
@@ -71,6 +80,7 @@ func startTestIMAPServer(t *testing.T, user, pass string) (addr string, memUser 
 			return memSrv.NewSession(), nil, nil
 		},
 		InsecureAuth: true,
+		Caps:         set,
 	})
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

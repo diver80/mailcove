@@ -3,6 +3,7 @@ package nativeui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sync"
 	"time"
 
@@ -76,6 +77,13 @@ func (a *App) handleEngineEvent(ctx context.Context, name string, payload json.R
 		a.msgReload.trigger(func() { a.LoadMessages(ctx) })
 	case "calendar.changed":
 		a.calReload.trigger(func() { a.RefreshAll(ctx) })
+	case "mail.actions.failed":
+		var p backend.ActionsFailed
+		if json.Unmarshal(payload, &p) == nil && p.Count > 0 {
+			a.emitUpdate(func() {
+				a.toast(a.trf("Der Mailserver hat eine Änderung an %d Mail(s) abgelehnt, sie wurde zurückgenommen: %s", "The mail server refused a change to %d email(s), so it was taken back: %s", p.Count, a.errText(errors.New(p.Error))), "error")
+			})
+		}
 	case "outbox.result":
 		a.emitUpdate(func() { a.handleOutboxResult(ctx, payload) })
 	case "outbox.changed":

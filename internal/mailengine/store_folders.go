@@ -221,7 +221,7 @@ func (s *Store) DeleteAccountData(ctx context.Context, accountID string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid IN (SELECT rowid FROM messages WHERE account_id=?)`, accountID); err != nil {
 		return err
 	}
-	for _, tbl := range []string{"messages", "folders", "filters", "activity"} {
+	for _, tbl := range []string{"messages", "folders", "filters", "activity", "pending_actions"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+tbl+` WHERE account_id=?`, accountID); err != nil {
 			return err
 		}
@@ -231,16 +231,18 @@ func (s *Store) DeleteAccountData(ctx context.Context, accountID string) error {
 
 // --- Messages ---
 
+// ClearFolderMessages forgets the mails of a folder, except those just moved there that the server
+// does not know of yet.
 func (s *Store) ClearFolderMessages(ctx context.Context, folderID string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid IN (SELECT rowid FROM messages WHERE folder_id=?)`, folderID); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid IN (SELECT rowid FROM messages WHERE folder_id=? AND uid<?)`, folderID, int64(localUIDs)); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE folder_id=?`, folderID); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE folder_id=? AND uid<?`, folderID, int64(localUIDs)); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -248,7 +250,7 @@ func (s *Store) ClearFolderMessages(ctx context.Context, folderID string) error 
 
 // FolderUIDFlags returns cached UID -> (read, flagged, bodyFetched) for incremental diffing.
 func (s *Store) FolderUIDFlags(ctx context.Context, folderID string) (map[uint32][3]bool, error) {
-	rows, err := s.readDB().QueryContext(ctx, `SELECT uid, read, flagged, body_fetched FROM messages WHERE folder_id=?`, folderID)
+	rows, err := s.readDB().QueryContext(ctx, `SELECT uid, read, flagged, body_fetched FROM messages WHERE folder_id=? AND uid<?`, folderID, int64(localUIDs))
 	if err != nil {
 		return nil, err
 	}
@@ -337,9 +339,9 @@ func (s *Store) UnfetchedRecentUIDsMaxSize(ctx context.Context, folderID string,
 		err  error
 	)
 	if maxSize > 0 {
-		rows, err = s.readDB().QueryContext(ctx, `SELECT uid FROM messages WHERE folder_id=? AND body_fetched=0 AND (size <= 0 OR size <= ?) ORDER BY date_unix DESC LIMIT ?`, folderID, maxSize, limit)
+		rows, err = s.readDB().QueryContext(ctx, `SELECT uid FROM messages WHERE folder_id=? AND uid<? AND body_fetched=0 AND (size <= 0 OR size <= ?) ORDER BY date_unix DESC LIMIT ?`, folderID, int64(localUIDs), maxSize, limit)
 	} else {
-		rows, err = s.readDB().QueryContext(ctx, `SELECT uid FROM messages WHERE folder_id=? AND body_fetched=0 ORDER BY date_unix DESC LIMIT ?`, folderID, limit)
+		rows, err = s.readDB().QueryContext(ctx, `SELECT uid FROM messages WHERE folder_id=? AND uid<? AND body_fetched=0 ORDER BY date_unix DESC LIMIT ?`, folderID, int64(localUIDs), limit)
 	}
 	if err != nil {
 		return nil, err

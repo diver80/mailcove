@@ -89,6 +89,7 @@ type Engine struct {
 
 	cfgMu            sync.Mutex
 	imapPool         imapPool
+	actionMu         sync.Mutex    // one flush of the action queue at a time
 	outboxMu         sync.Mutex    // one outbox flush at a time
 	outboxWake       chan struct{} // a countdown started or changed, or the network is back (wakeOutbox)
 	mu               sync.RWMutex
@@ -274,7 +275,7 @@ func (e *Engine) runOutboxLoop(ctx context.Context) {
 	defer ticker.Stop()
 	undo := time.NewTimer(0) // the end of the next undo countdown; first now, for what the last run left
 	defer undo.Stop()
-	lastPrune := time.Now()
+	lastPrune, first := time.Now(), true
 	for {
 		select {
 		case <-ctx.Done():
@@ -284,6 +285,10 @@ func (e *Engine) runOutboxLoop(ctx context.Context) {
 		case <-undo.C:
 			if !e.IsWorkersPaused() {
 				_ = safe.Run("engine.outbox.undo", func() { _, _ = e.FlushOutbox(ctx) })
+			}
+			if first { // what the last run left
+				first = false
+				e.kickActions()
 			}
 			if at := e.store.nextUndoAt(ctx); at > 0 {
 				wait := time.Until(time.Unix(at, 0))
@@ -303,6 +308,7 @@ func (e *Engine) runOutboxLoop(ctx context.Context) {
 			_ = safe.Run("engine.outbox.flush", func() {
 				_, _ = e.FlushOutbox(ctx)
 			})
+			e.kickActions()
 			if time.Since(lastPrune) >= 24*time.Hour {
 				lastPrune = time.Now()
 				_ = safe.Run("engine.idempotency.prune", func() {
@@ -465,6 +471,7 @@ func (e *Engine) SetWorkersPaused(paused bool) {
 
 	if started && wasPaused {
 		e.wakeOutbox() // countdowns that ended meanwhile
+		e.kickActions()
 		e.reconcileAccountWorkers()
 	}
 }

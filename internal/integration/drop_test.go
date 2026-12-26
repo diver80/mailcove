@@ -243,3 +243,61 @@ func TestConnectionDropDuringSend(t *testing.T) {
 		}
 	})
 }
+
+// Actions while the server is away show at once and reach it later, each mail exactly once.
+func TestActionsWhileOffline(t *testing.T) {
+	forEachServer(t, false, func(t *testing.T, srv mailServer) {
+		user := srv.newUser(t, "offline")
+		provisionUser(t, srv, user, "Projects")
+		moved, starred, undone := newMail(user, "Offline move"), newMail(user, "Offline star"), newMail(user, "Offline undo")
+		appendRaw(t, srv, user, "INBOX", nil, moved, starred, undone)
+
+		proxy := newFaultProxy(t, srv.IMAP)
+		h := newHarness(t)
+		in := accountInput(t, srv, user)
+		in.IMAPPort = proxy.port()
+		acc := h.addAccount(srv, in)
+		h.sync(acc.ID)
+		inbox := h.folderByType(acc.ID, "inbox")
+		projects := h.folderByPath(acc.ID, "Projects")
+		ctx := ctxT(t, 3*time.Minute)
+
+		proxy.setDown(true)
+		act := func(subject string, req backend.MessageActionsRequest) {
+			t.Helper()
+			if _, err := h.bc.MessageActions(ctx, h.messageBySubject(acc.ID, inbox.ID, subject).ID, req); err != nil {
+				t.Fatalf("offline action on %q: %v", subject, err)
+			}
+		}
+		act(moved.Subject, backend.MessageActionsRequest{MoveToPath: "Projects"})
+		act(starred.Subject, backend.MessageActionsRequest{Flagged: ptr(true), Read: ptr(true)})
+		act(undone.Subject, backend.MessageActionsRequest{MoveToPath: "Projects"})
+		if _, err := h.bc.UndoMove(ctx, backend.UndoMoveRequest{Items: []backend.UndoMoveItem{{
+			AccountID: acc.ID, MessageID: undone.MessageID, FromFolderPath: "INBOX", ToFolderPath: "Projects",
+		}}}); err != nil {
+			t.Fatalf("offline undo: %v", err)
+		}
+		local := func(when string) {
+			t.Helper()
+			if in, pr := h.messages(acc.ID, inbox.ID), h.messages(acc.ID, projects.ID); len(in) != 2 || len(pr) != 1 || pr[0].Subject != moved.Subject {
+				t.Errorf("%s: %d mails in INBOX, %d in Projects, want 2 and 1", when, len(in), len(pr))
+			}
+		}
+		local("offline")
+
+		proxy.setDown(false)
+		h.sync(acc.ID)
+		if err := h.eng.FlushActions(ctx, acc.ID, true); err != nil {
+			t.Fatalf("sending the waiting actions: %v", err)
+		}
+		h.sync(acc.ID)
+		local("online again")
+		serverInbox := mailboxState(t, srv, user, "INBOX")
+		if s, n := findBySubject(serverInbox, starred.Subject); n != 1 || !s.Flagged || !s.Seen || len(serverInbox) != 2 {
+			t.Errorf("server INBOX: %v", serverInbox)
+		}
+		if pr := mailboxState(t, srv, user, "Projects"); len(pr) != 1 || pr[0].Subject != moved.Subject {
+			t.Errorf("server Projects: %v", pr)
+		}
+	})
+}

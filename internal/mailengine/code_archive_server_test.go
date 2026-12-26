@@ -24,6 +24,8 @@ const (
 	proxyCut    // closes the connection then
 	proxySilent // accepts connections and never answers
 	proxyFull   // refuses to store mails
+	proxyGone   // hangs up at once
+	proxyNoDel  // closes the connection when a mail is marked deleted
 )
 
 // faultyIMAPProxy forwards to target and misbehaves as mode says. It counts connections in dials.
@@ -61,7 +63,7 @@ func faultyIMAPProxy(t *testing.T, target string, mode, dials *atomic.Int32) str
 			if err != nil {
 				return
 			}
-			if m := mode.Load(); strings.Contains(line, "UID FETCH") && m == proxyCut {
+			if m := mode.Load(); strings.Contains(line, "UID FETCH") && m == proxyCut || strings.Contains(line, `\Deleted`) && m == proxyNoDel {
 				return
 			} else if strings.Contains(line, "UID FETCH") && m == proxyRefuse {
 				out.Lock()
@@ -84,6 +86,10 @@ func faultyIMAPProxy(t *testing.T, target string, mode, dials *atomic.Int32) str
 				return
 			}
 			dials.Add(1)
+			if mode.Load() == proxyGone {
+				_ = c.Close()
+				continue
+			}
 			if mode.Load() == proxySilent {
 				t.Cleanup(func() { _ = c.Close() })
 				continue

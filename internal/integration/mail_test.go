@@ -243,6 +243,9 @@ func TestMailActionsReachServer(t *testing.T) {
 			if _, err := h.bc.MessageActions(ctx, msgID, req); err != nil {
 				t.Fatalf("action %+v: %v", req, err)
 			}
+			if err := h.eng.FlushActions(ctx, acc.ID, true); err != nil { // sent in the background
+				t.Fatalf("sending action %+v: %v", req, err)
+			}
 		}
 		serverFlags := func(subject string) serverMsg {
 			t.Helper()

@@ -50,6 +50,7 @@ func (e *Engine) SyncInboxes(ctx context.Context) error {
 // SyncBackgroundExtras flushes any queued Outbox emails and refreshes calendars during WorkManager wakes.
 func (e *Engine) SyncBackgroundExtras(ctx context.Context) {
 	_, _ = e.FlushOutbox(ctx)
+	_ = e.FlushActions(ctx, "", false)
 	_ = e.SyncCalendarsNow(ctx)
 }
 
@@ -116,7 +117,7 @@ func (s *Store) takeNewInboxMail(ctx context.Context, collect bool) ([]StoredMes
 // hold (may be nil) names accounts whose watermark stays where it is for now.
 func (s *Store) takeNewInboxMailExcluding(ctx context.Context, collect bool, quietAccounts map[string]bool, hold func(accountID string) bool) ([]StoredMessage, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT f.id, f.account_id, f.uid_validity, COALESCE(MAX(m.uid), 0) FROM folders f
-		LEFT JOIN messages m ON m.folder_id = f.id WHERE f.type = 'inbox' GROUP BY f.id`)
+		LEFT JOIN messages m ON m.folder_id = f.id AND m.uid < ? WHERE f.type = 'inbox' GROUP BY f.id`, int64(localUIDs))
 	if err != nil {
 		return nil, err
 	}
@@ -160,8 +161,8 @@ func (s *Store) takeNewInboxMailExcluding(ctx context.Context, collect bool, qui
 				SELECT id, account_id, folder_id, folder_path, uid, message_id, thread_id, in_reply_to, references_hdr,
 				       subject, from_addr, to_json, cc_json, date_iso, date_unix, read, flagged, size,
 				       '', '', body_fetched, '[]', '{}', NULL, has_ics, '', snippet, snoozed_until
-				FROM messages m WHERE folder_id=? AND uid>? AND read=0 AND NOT `+inMutedThread+` ORDER BY uid DESC LIMIT ?`,
-				in.id, mark, MaxNewInboxMail-len(out))
+				FROM messages m WHERE folder_id=? AND uid>? AND uid<? AND read=0 AND NOT `+inMutedThread+` ORDER BY uid DESC LIMIT ?`,
+				in.id, mark, int64(localUIDs), MaxNewInboxMail-len(out))
 			if err != nil {
 				return nil, err
 			}
