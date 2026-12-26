@@ -31,6 +31,7 @@ type ComposeThemePalette struct {
 	Dark        bool
 	ToolbarOpen bool
 	Snippets    []composeSnippetKey // aliases for ;alias + Tab
+	AI          bool                // the AI buttons over selected text, and "/" requests
 }
 
 // ComposeEditorHost abstracts the embedded HTML WYSIWYG editor (mygo.WebView on desktop).
@@ -43,8 +44,18 @@ type ComposeEditorHost interface {
 	InsertHTML(fragHTML string)
 	SetUserHTML(fragHTML string)
 	ReadContent(ctx context.Context) (htmlBody string, plainText string, ok bool)
+	// AIPassage returns the passage the page marked for the AI (see NotifyComposeInlineAI), and
+	// PlaceAI puts HTML in its place, unless the text there has changed.
+	AIPassage(ctx context.Context) (p editorPassage, ok bool)
+	PlaceAI(ctx context.Context, id int, fragHTML string) bool
 	Focus()
 	Destroy()
+}
+
+// editorPassage is a selected passage of the HTML editor, or a line with a "/" request.
+type editorPassage struct {
+	ID         int
+	HTML, Text string
 }
 
 // SetComposeEditorHost wires the desktop HTML WYSIWYG editor into App (nil in headless tests/mobile).
@@ -65,6 +76,7 @@ func (a *App) composeThemePalette() ComposeThemePalette {
 	// Light/dark heuristic uses current theme colors when initialized.
 	pal := ComposeThemePalette{
 		Snippets: a.composeSnippetKeys(),
+		AI:       a.cfg.Features.Assistant,
 		Bg:       "#151821",
 		Surface:  "#1e222d",
 		Text:     "#e6edf3",
@@ -482,6 +494,8 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
     min-width: 28px; height: 26px; padding: 0 7px; border: none; border-radius: 5px;
     background: transparent; color: var(--text); font-size: 12.5px; cursor: pointer;
   }
+  #float-ai { display: none; margin-left: 2px; padding-left: 4px; border-left: 1px solid var(--border); }
+  #float-tb.ai #float-ai { display: flex; }
   #float-tb button:hover { background: rgba(127, 127, 127, 0.2); color: var(--accent); }
 </style>
 </head>
@@ -563,6 +577,7 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
     <button data-fcmd="italic" title="%s"><i>I</i></button>
     <button data-fcmd="code" title="%s">&lt;/&gt;</button>
     <button data-fcmd="link" title="%s">🔗</button>
+    <span id="float-ai">%s</span>
   </div>
 
   <div id="ed-wrap">
@@ -592,6 +607,9 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
   let seq = 0;
 
   let snippets = %s;
+  let aiOn = %t;
+  let aiSeq = 0;
+  const aiPassages = new Map(); // passages the AI is working on, by id
   ed.innerHTML = %s;
   try { document.execCommand('defaultParagraphSeparator', false, 'p'); } catch (_) {}
 
@@ -880,6 +898,7 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
       hideFloatTb();
       return;
     }
+    floatTb.classList.toggle('ai', aiOn && inUserText(sel.getRangeAt(0)) && !splitsTable(sel.getRangeAt(0)));
     floatTb.classList.add('open');
     const w = floatTb.offsetWidth, h = floatTb.offsetHeight;
     const left = Math.max(6, Math.min(window.innerWidth - w - 6, r.left + r.width / 2 - w / 2));
@@ -894,6 +913,90 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
     const esc = sel.toString().replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     document.execCommand('insertHTML', false, '<code style="background:rgba(127,127,127,0.15);padding:1px 4px;border-radius:4px;font-family:ui-monospace,Menlo,monospace;font-size:12.5px;">' + esc + '</code>');
   }
+  // Passages for the AI: only the user's own text, never the signature, a quote or a forwarded mail.
+  function inUserText(r) {
+    const box = ed.querySelector('[data-mdv-user="1"]') || ed;
+    const other = '[data-mdv-sig="1"],[data-mdv-quote="1"],[data-mdv-fwd="1"]';
+    if (!box.contains(r.startContainer) || !box.contains(r.endContainer)) return false;
+    return !Array.from(box.querySelectorAll(other)).some((el) => r.intersectsNode(el));
+  }
+  const elementOf = (n) => n.nodeType === 1 ? n : n.parentElement;
+  // Text across the cells of a table cannot be put back as one passage.
+  function splitsTable(r) {
+    const a = elementOf(r.startContainer), b = elementOf(r.endContainer);
+    return (a && a.closest('td,th')) !== (b && b.closest('td,th'));
+  }
+  // A selection of all of a link's or a bold word's text means the element, too.
+  function takeWhole(r) {
+    let el = elementOf(r.commonAncestorContainer);
+    while (el && el !== ed && /^(A|B|STRONG|I|EM|U|S|SPAN|CODE|FONT|SUB|SUP|MARK)$/.test(el.tagName) && r.toString() === el.textContent) {
+      const up = el.parentElement;
+      r.setStartBefore(el);
+      r.setEndAfter(el);
+      el = up;
+    }
+  }
+  function askAI(op, r) {
+    r = r.cloneRange();
+    takeWhole(r);
+    const tmp = document.createElement('div');
+    tmp.appendChild(r.cloneContents());
+    aiPassages.set(++aiSeq, { id: aiSeq, range: r, text: r.toString(), html: tmp.innerHTML });
+    if (aiPassages.size > 20) aiPassages.delete(aiPassages.keys().next().value);
+    // Nothing inserted meanwhile may replace the passage by accident.
+    const sel = window.getSelection();
+    if (sel.rangeCount) sel.collapseToEnd();
+    notify('mdv:ai:' + op);
+  }
+  document.querySelectorAll('#float-ai [data-ai]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0 || sel.isCollapsed || !inUserText(sel.getRangeAt(0)) || splitsTable(sel.getRangeAt(0))) return;
+      hideFloatTb();
+      askAI(btn.dataset.ai, sel.getRangeAt(0));
+    });
+  });
+  // "/" and what to write, alone in its line, then Tab.
+  function slashRequest() {
+    const sel = window.getSelection();
+    if (!aiOn || !sel || !sel.isCollapsed || !sel.anchorNode || !inUserText(sel.getRangeAt(0))) return false;
+    const el = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+    const block = el && el.closest('p,li,div,blockquote,h1,h2,h3');
+    if (!block || block.closest('td,th') || block === ed || !ed.contains(block) || block.hasAttribute('data-mdv-user') || block.querySelector('img,table,br,ul,ol,li,p,div,blockquote')) return false;
+    if (!/^\s*\/\s*[^\s\/]\s*\S/.test(block.textContent)) return false;
+    const r = document.createRange();
+    r.selectNodeContents(block);
+    askAI('prompt', r);
+    return true;
+  }
+  window.__mdvAIPassage = () => {
+    const p = aiPassages.get(aiSeq);
+    return p ? { id: p.id, html: p.html, text: p.text } : null;
+  };
+  window.__mdvPlaceAI = function(id, frag) {
+    const p = aiPassages.get(id);
+    aiPassages.delete(id);
+    if (!p || !p.range.startContainer.isConnected || !p.range.endContainer.isConnected || p.range.toString() !== p.text || !inUserText(p.range)) return false;
+    ed.focus();
+    const sel = window.getSelection();
+    // Who writes on elsewhere keeps the caret there.
+    const now = sel.rangeCount ? sel.getRangeAt(0) : null;
+    const elsewhere = now && ed.contains(now.startContainer) && ed.contains(now.endContainer) &&
+      (now.compareBoundaryPoints(Range.START_TO_END, p.range) < 0 || now.compareBoundaryPoints(Range.END_TO_START, p.range) > 0) ? now.cloneRange() : null;
+    sel.removeAllRanges();
+    sel.addRange(p.range);
+    let done = false;
+    try { done = document.execCommand('insertHTML', false, frag); } catch (_) {}
+    if (elsewhere && elsewhere.startContainer.isConnected && elsewhere.endContainer.isConnected) {
+      sel.removeAllRanges();
+      sel.addRange(elsewhere);
+    }
+    if (!done) return false;
+    saveSel();
+    notify('mdv:dirty');
+    return true;
+  };
+
   floatTb.addEventListener('mousedown', (e) => e.preventDefault());
   floatTb.querySelectorAll('[data-fcmd]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1319,7 +1422,7 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
     if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
       clampSelectionBeforeSig();
     }
-    if (e.key === 'Tab' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && expandSnippet()) {
+    if (e.key === 'Tab' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (expandSnippet() || slashRequest())) {
       e.preventDefault();
       return;
     }
@@ -1462,6 +1565,7 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
     if (!pal) return;
     const rs = document.documentElement.style;
     if (pal.snippets) snippets = pal.snippets;
+    if (typeof pal.ai === 'boolean') aiOn = pal.ai;
     if (pal.bg) rs.setProperty('--bg', pal.bg);
     if (pal.surface) rs.setProperty('--surface', pal.surface);
     if (pal.text) rs.setProperty('--text', pal.text);
@@ -1699,8 +1803,10 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
 		lbl("Kursiv (⌘I)", "Italic (⌘I)"),
 		lbl("Code", "Code"),
 		lbl("Link einfügen", "Insert link"),
+		inlineAIButtonsHTML(lang),
 		cspNonce,
 		string(snippetJSON),
+		pal.AI,
 		string(initJSON),
 		lbl("Spalte", "Column"),
 		lbl("Spalte", "Column"),

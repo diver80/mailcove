@@ -119,22 +119,53 @@ func (a *App) resetComposeAIState() {
 	a.composeAIUndoReady = false
 }
 
+// composeAIRun is one request to the AI from the compose window.
+type composeAIRun struct {
+	mode, tone, prompt string
+	passage            string // only this text is sent as the draft, not the whole one
+	// place puts the answer where it was asked for in the text instead of showing it in the AI
+	// panel. It runs off the UI thread and calls done on it; done(false) shows the answer after all.
+	place func(ctx context.Context, answer string, done func(placed bool))
+}
+
 // RunComposeAI invokes MailCove's configured AI provider (local or cloud) directly from the
 // open Compose/Reply window to draft, improve, shorten, formalize, translate, or review the mail.
 func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
+	a.runComposeAI(ctx, composeAIRun{mode: mode, tone: tone, prompt: strings.TrimSpace(a.composeAIPrompt)})
+}
+
+func (a *App) runComposeAI(ctx context.Context, r composeAIRun) {
 	if a.composeAILoading {
 		return
 	}
-	a.composeAIOpen = true
+	// fail shows an error in the panel, and where nobody sees that as a toast (UI thread).
+	fail := func(msg string) {
+		a.composeAIError = msg
+		if !a.composeAIOpen {
+			a.toast(msg, "error")
+		}
+	}
+	if r.place == nil {
+		a.composeAIOpen = true
+	}
+	mode, tone, prompt := r.mode, r.tone, r.prompt
 	if a.composeHasDecrypted || a.composeEncrypt || (a.composeSourceMsg != nil && detailIsEncrypted(*a.composeSourceMsg)) {
-		a.composeAIError = a.tr(
+		fail(a.tr(
 			"Verschlüsselte Mail-Inhalte werden aus Datenschutzgründen nicht an die KI gesendet.",
 			"Encrypted email content is not sent to AI for privacy.",
-		)
+		))
 		return
 	}
-	if !a.aiGate(a.agentBackend, func() { a.RunComposeAI(ctx, mode, tone) }) {
+	session := a.composeSessionSeq
+	if !a.aiGate(a.agentBackend, func() {
+		if a.composeOpen && session == a.composeSessionSeq { // else r belongs to another mail
+			a.runComposeAI(ctx, r)
+		}
+	}) {
 		return
+	}
+	if r.place != nil && !a.composeAIOpen {
+		a.toast(a.tr("KI schreibt…", "AI is writing…"), "info")
 	}
 	a.composeAISeq++
 	seq := a.composeAISeq
@@ -146,7 +177,6 @@ func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 
 	aiBackend, model := a.agentBackend, a.agentModel
 	lang := a.uiLang()
-	prompt := strings.TrimSpace(a.composeAIPrompt)
 	subject := strings.TrimSpace(a.composeSubject)
 	accountID := a.composeAccountID
 	plainFallback := a.composeBody
@@ -184,7 +214,7 @@ func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 		wantMode := strings.TrimSpace(mode)
 
 		var preWG sync.WaitGroup
-		if useWYSIWYG && ed != nil {
+		if useWYSIWYG && ed != nil && r.passage == "" {
 			preWG.Add(1)
 			go func() {
 				defer preWG.Done()
@@ -196,7 +226,7 @@ func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 				}
 			}()
 		}
-		if srcCopy != nil && (wantMode == "" || wantMode == "draft_reply" || wantMode == "review_draft") {
+		if srcCopy != nil && (wantMode == "" || wantMode == "draft_reply" || wantMode == "review_draft" || wantMode == "write_passage") {
 			preWG.Add(1)
 			go func() {
 				defer preWG.Done()
@@ -213,6 +243,9 @@ func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 		preWG.Wait()
 
 		userDraft := extractComposeUserTextOnly(rawDraft)
+		if r.passage != "" {
+			userDraft = r.passage
+		}
 
 		effMode := wantMode
 		if effMode == "" {
@@ -268,7 +301,7 @@ func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 			DraftAttachments: attNames,
 			Tone:             tone,
 		}
-		if srcCopy != nil {
+		if srcCopy != nil && effMode != "rewrite_selection" {
 			bodyText := strings.TrimSpace(srcCopy.BodyText)
 			if bodyText == "" && strings.TrimSpace(srcCopy.BodyHtml) != "" {
 				if md, _ := htmlMailMarkdown(srcCopy.BodyHtml); strings.TrimSpace(md) != "" {
@@ -283,13 +316,13 @@ func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 				Date:     srcCopy.Date,
 				BodyText: bodyText,
 			}
-			if effMode == "draft_reply" || effMode == "review_draft" {
+			if effMode == "draft_reply" || effMode == "review_draft" || effMode == "write_passage" {
 				req.ThreadMessages = threadMsgs
 			}
 			if effMode == "draft_reply" {
 				req.CalendarHint = calHint
 			}
-		} else if subject != "" {
+		} else if subject != "" && effMode != "rewrite_selection" {
 			req.PrimaryMessage = triage.MessageInput{Subject: subject}
 		}
 
@@ -318,7 +351,7 @@ func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 					return
 				}
 				a.composeAILoading = false
-				a.composeAIError = a.errText(err)
+				fail(a.errText(err))
 			})
 			return
 		}
@@ -327,13 +360,37 @@ func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 		// in the compose window and are left out. In review_draft, only use an explicit draft
 		// proposal so review commentary is never inserted as email body text.
 		draftBody := ""
-		if effMode != "review_draft" {
+		if effMode != "review_draft" && r.place == nil {
 			draftBody = strings.TrimSpace(res.Answer)
 		}
 		draftSubj := ""
 		if p, ok := res.DraftProposal(); ok {
 			draftBody = strings.TrimSpace(p.Body)
 			draftSubj = strings.TrimSpace(p.Subject)
+		}
+		if r.place != nil {
+			a.emitUpdate(func() {
+				if seq != a.composeAISeq || !a.composeOpen {
+					return
+				}
+				if draftBody == "" {
+					a.composeAILoading = false
+					fail(a.tr("Die KI hat keinen Text geliefert.", "The AI returned no text."))
+					return
+				}
+				go r.place(ctx, draftBody, func(placed bool) {
+					if seq != a.composeAISeq || !a.composeOpen {
+						return
+					}
+					a.composeAILoading = false
+					if !placed {
+						a.composeAIOpen = true
+						a.composeAIMode, a.composeAIResult = effMode, plainPassage(draftBody)
+						a.toast(a.tr("Der Vorschlag passt nicht mehr an seine Stelle. Er steht jetzt in der KI-Hilfe.", "The suggestion no longer fits its place. It is in the AI assistant now."), "info")
+					}
+				})
+			})
+			return
 		}
 		a.emitUpdate(func() {
 			if seq != a.composeAISeq || !a.composeOpen {
@@ -508,7 +565,10 @@ func (a *App) renderComposeAIAssist() {
 			})
 		})
 
+		// Below everything else: it comes and goes when the text field loses the focus, which a click
+		// on a button above does, and must not move that button away.
 		a.renderComposeAIOutput()
+		a.renderComposeSelectionAI()
 	})
 }
 
@@ -560,6 +620,7 @@ func (a *App) renderComposeAIPanel() {
 				a.sidePanelSuggestion("cmp-ai-review", iconShieldChk, a.tr("Prüfen", "Review"), a.tr("Fehlende Punkte, Tonfall, vergessene Anhänge", "Missed questions, tone, forgotten attachments"), busy, func() {
 					a.RunComposeAI(context.Background(), "review_draft", "")
 				})
+				a.renderComposeSelectionAI() // last, see the phone panel above
 			})
 		})
 		goLabel := a.tr("Generieren", "Generate")
@@ -621,10 +682,13 @@ func (a *App) renderComposeAIOutput() {
 				ui.Text(a.composeAIResult).Style(s.FontSize(12), s.TextColor(s.Palette.Text)).Selectable()
 			})
 			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ui.PrimaryButton(a.tr("Übernehmen", "Use Draft")).Key("cmp-ai-apply").Tooltip(a.tr("Ersetzt deinen Entwurfstext (Signatur & Zitat bleiben erhalten)", "Replaces your draft text (keeps signature & reply quote)")).OnClick(func() {
-					defer a.notifyUI()
-					a.applyComposeAIResult(true)
-				})
+				// The rewrite of a passage must not replace the whole mail.
+				if a.composeAIMode != "rewrite_selection" && a.composeAIMode != "write_passage" {
+					ui.PrimaryButton(a.tr("Übernehmen", "Use Draft")).Key("cmp-ai-apply").Tooltip(a.tr("Ersetzt deinen Entwurfstext (Signatur & Zitat bleiben erhalten)", "Replaces your draft text (keeps signature & reply quote)")).OnClick(func() {
+						defer a.notifyUI()
+						a.applyComposeAIResult(true)
+					})
+				}
 				ui.Button(a.tr("Einfügen", "Insert")).Key("cmp-ai-insert").Tooltip(a.tr("Fügt den Text zusätzlich an der Cursorposition ein", "Inserts text without replacing existing draft")).OnClick(func() {
 					defer a.notifyUI()
 					a.applyComposeAIResult(false)

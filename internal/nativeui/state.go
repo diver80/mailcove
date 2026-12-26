@@ -180,6 +180,8 @@ type composeState struct {
 	composeCaretOK           bool
 	composeCaretApply        bool
 	composeBCCLeft           string // "always BCC" addresses an encrypted reply leaves out
+	composeSelA, composeSelB int    // the last selection in the text field (runes) …
+	composeSelBody           string // … while it read this
 	composeReplyTo           string
 	composeReplyType         string
 	composeInReplyTo         string
