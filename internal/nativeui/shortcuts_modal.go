@@ -31,11 +31,13 @@ func (a *App) shortcutList() []keyHint {
 		h(first("mail.toggle-read", "mail.mark-read", "mail.mark-unread"), "Gelesen / Ungelesen", "Read / Unread")
 		h(first("mail.star-next"), "Stern + nächste Mail", "Star + next email")
 		h(first("mail.snooze"), "Zurückstellen", "Snooze")
+		h(first("mail.mute"), "Stummschalten", "Mute conversation")
 	}
 	h(first("mail.check", "mail.check-range"), "Markieren / Bereich", "Check / range")
 	h(first("mail.scroll-down", "mail.scroll-up"), "Mail scrollen", "Scroll email")
 	h(first("mail.summarize"), "Mit KI zusammenfassen", "Summarize with AI")
 	h(first("app.search"), "Suchen", "Search")
+	h(first("app.find"), "In der Mail suchen", "Find in the email")
 	h(first("go.folder"), "Gehe zu Ordner", "Go to folder")
 	h(a.viewKeys(), "Ansichten", "Views")
 	h(first("app.compose"), "Neue E-Mail", "New email")

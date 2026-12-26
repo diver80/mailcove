@@ -129,6 +129,10 @@ func (e *Engine) Call(ctx context.Context, method string, params any) (json.RawM
 		return e.rpcMessagesUndoMove(ctx, params)
 	case "messages.snooze":
 		return e.rpcMessagesSnooze(ctx, params)
+	case "messages.mute":
+		return e.rpcMessagesMute(ctx, params)
+	case "senders.block":
+		return e.rpcSendersBlock(ctx, params)
 	case "messages.wakeSnoozed":
 		return e.rpcMessagesWakeSnoozed(ctx)
 	case "messages.snoozedCount":
@@ -259,6 +263,7 @@ func (e *Engine) rpcMessagesList(ctx context.Context, params any) (json.RawMessa
 		UnreadOrFlagged bool     `json:"unreadOrFlagged"`
 		SnoozedOnly     bool     `json:"snoozedOnly"`
 		ExcludeSnoozed  bool     `json:"excludeSnoozed"`
+		ExcludeMuted    bool     `json:"excludeMuted"`
 		Days            int      `json:"days"`
 		Limit           int      `json:"limit"`
 		Cursor          string   `json:"cursor"`
@@ -291,6 +296,7 @@ func (e *Engine) rpcMessagesList(ctx context.Context, params any) (json.RawMessa
 		UnreadOrFlagged: p.UnreadOrFlagged,
 		SnoozedOnly:     p.SnoozedOnly,
 		ExcludeSnoozed:  p.ExcludeSnoozed,
+		ExcludeMuted:    p.ExcludeMuted,
 		Days:            p.Days,
 		ByIDs:           p.ByIDs,
 		IDs:             p.IDs,
@@ -326,9 +332,11 @@ func (e *Engine) rpcMessagesList(ctx context.Context, params any) (json.RawMessa
 		threadIDs = append(threadIDs, m.ThreadID)
 	}
 	sizes, _ := e.store.ThreadSizes(ctx, threadIDs)
+	muted := e.mutedMessages(ctx, list)
 	msgs := make([]backend.MessageHeader, 0, len(list))
 	for _, m := range list {
 		h := storedToHeader(m, inboxIDs[m.FolderID])
+		h.Muted = muted[m.ID]
 		h.ThreadCount = sizes[m.ThreadID]
 		msgs = append(msgs, h)
 	}
@@ -411,6 +419,8 @@ func (e *Engine) rpcMessagesGet(ctx context.Context, params any) (json.RawMessag
 		Security:      backend.MessageSecurity{Decryption: "none"},
 		HasICS:        m.HasICS && strings.TrimSpace(m.ICSBody) != "",
 	}
+	detail.Muted = e.mutedMessages(ctx, []StoredMessage{m})[m.ID]
+	detail.SenderBlocked = e.store.SenderBlocked(ctx, m.AccountID, triage.SenderAddress(m.From))
 	if p.Format == "html" || p.Format == "both" {
 		detail.BodyHtml = m.BodyHTML
 	}

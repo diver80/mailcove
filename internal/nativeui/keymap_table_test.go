@@ -97,7 +97,7 @@ func TestResolveKeymapCustomKeys(t *testing.T) {
 		for id, want := range map[string]string{
 			"mail.archive": "D CmdOrCtrl+E", "mail.trash": "Backspace Delete", "mail.star": "", "mail.move": "Y",
 			"calendar.today": "D", "calendar.day": "", "app.assistant": "T", "mail.next": "CmdOrCtrl+K", "app.palette": "",
-			"mail.check-all": "CmdOrCtrl+A", "mail.toggle-read": "/", "app.search": "CmdOrCtrl+F", "mail.reply": "R",
+			"mail.check-all": "CmdOrCtrl+A", "mail.toggle-read": "/", "app.search": "", "app.find": "CmdOrCtrl+F", "mail.reply": "R",
 		} {
 			if got := spec(km, id); got != want {
 				t.Errorf("%s: %s = %q, want %q", goos, id, got, want)

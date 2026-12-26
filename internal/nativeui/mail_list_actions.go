@@ -178,6 +178,11 @@ func (a *App) buildMailRowMenu(menu *ui.Menu, m backend.MessageHeader) {
 		menu.Submenu(a.tr("Zurückstellen", "Snooze"), func(sm *ui.Menu) {
 			a.appendSnoozeMenuItems(sm, ids, anySnoozed)
 		})
+		muted := a.mailsMuted(ids)
+		menu.Item(a.muteLabel(muted)).ID("mute").OnClick(func() {
+			a.setMailsMuted(ctx, ids, !muted)
+			a.notifyUI()
+		})
 		if a.isDirectMode() {
 			if !batch && a.isJunkFolderID(m.FolderID) {
 				menu.Item(a.tr("Kein Spam", "Not spam")).ID("not-spam").OnClick(func() {

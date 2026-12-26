@@ -220,9 +220,9 @@ cd mailcove
 |---|---|---|---|---|---|
 | Next / previous | <kbd>J</kbd> <kbd>K</kbd> | Archive &amp; next | <kbd>E</kbd> | Compose | <kbd>C</kbd> · <kbd>⌘N</kbd> |
 | Command Palette | <kbd>⌘K</kbd> | Trash &amp; next | <kbd>D</kbd> · <kbd>⌫</kbd> | Reply / All | <kbd>R</kbd> · <kbd>A</kbd> |
-| Search / scope | <kbd>/</kbd> · <kbd>⌘⇧F</kbd> | Star / Star &amp; next | <kbd>S</kbd> · <kbd>⇧S</kbd> | Forward | <kbd>F</kbd> |
+| Search / in this email | <kbd>/</kbd> · <kbd>⌘F</kbd> | Star / Star &amp; next | <kbd>S</kbd> · <kbd>⇧S</kbd> | Forward | <kbd>F</kbd> |
 | Jump folder / account | <kbd>G</kbd> · <kbd>⇧G</kbd> | Read / unread | <kbd>U</kbd> | AI summary | <kbd>⇧A</kbd> |
-| Focus … Activity | <kbd>⌘1</kbd>–<kbd>⌘7</kbd> | Snooze | <kbd>B</kbd> | AI Assistant | <kbd>⌘J</kbd> |
+| Focus … Activity | <kbd>⌘1</kbd>–<kbd>⌘7</kbd> | Snooze / mute | <kbd>B</kbd> · <kbd>M</kbd> | AI Assistant | <kbd>⌘J</kbd> |
 | Undo send / action | <kbd>⌘Z</kbd> | Apply / skip AI | <kbd>O</kbd> · <kbd>⇧O</kbd> | Shortcuts help | <kbd>H</kbd> |
 
 </details>

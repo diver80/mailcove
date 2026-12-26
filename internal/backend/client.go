@@ -131,7 +131,7 @@ func withDefaultDeadline(ctx context.Context, d time.Duration) (context.Context,
 // mutatingMethods may already have changed the mailbox when they time out.
 var mutatingMethods = map[string]bool{
 	"messages.actions": true, "messages.batchActions": true, "messages.markAllRead": true, "messages.undoMove": true,
-	"messages.snooze": true, "messages.wakeSnoozed": true,
+	"messages.snooze": true, "messages.mute": true, "senders.block": true, "messages.wakeSnoozed": true,
 	"compose.draft": true, "compose.send": true, "compose.discardDraft": true,
 	"calendar.create": true, "calendar.update": true, "calendar.delete": true,
 	"contacts.upsert": true, "filters.upsert": true, "filters.run": true,
@@ -232,6 +232,9 @@ func (c *Client) Messages(ctx context.Context, f MessagesFilter) (MessagesPage, 
 	}
 	if f.SnoozedOnly {
 		params["snoozedOnly"] = true
+	}
+	if f.ExcludeMuted {
+		params["excludeMuted"] = true
 	}
 	if f.ExcludeSnoozed {
 		params["excludeSnoozed"] = true
@@ -827,6 +830,34 @@ func (c *Client) SnoozeMessage(ctx context.Context, msgID string, until time.Tim
 		"id":        strings.TrimSpace(msgID),
 		"untilUnix": untilUnix,
 	}, nil)
+}
+
+// MuteConversations mutes or unmutes the conversations of the mails ids. It returns the mails whose
+// conversation was not so before.
+func (c *Client) MuteConversations(ctx context.Context, ids []string, muted bool) ([]string, error) {
+	if err := c.errReadOnly(); err != nil {
+		return nil, err
+	}
+	var res struct {
+		IDs []string `json:"ids"`
+	}
+	err := c.call(ctx, DefaultRequestTimeout, "messages.mute", map[string]any{"ids": ids, "muted": muted}, &res)
+	return res.IDs, err
+}
+
+// BlockSender moves later mails of sender (a From header) to the account's trash with a filter
+// rule, made as ruleName, or takes the sender out of it. It reports whether that changed anything.
+func (c *Client) BlockSender(ctx context.Context, accountID, sender, ruleName string, blocked bool) (bool, error) {
+	if err := c.errReadOnly(); err != nil {
+		return false, err
+	}
+	var res struct {
+		Changed bool `json:"changed"`
+	}
+	err := c.call(ctx, DefaultRequestTimeout, "senders.block", map[string]any{
+		"accountId": accountID, "sender": sender, "ruleName": ruleName, "blocked": blocked,
+	}, &res)
+	return res.Changed, err
 }
 
 func (c *Client) WakeExpiredSnoozed(ctx context.Context) ([]MessageHeader, error) {

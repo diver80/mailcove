@@ -88,6 +88,7 @@ func (a *App) viewLoad() messageLoad {
 	case req.navID == "focus":
 		req.filter.UnreadOrFlagged = true
 		req.filter.ExcludeSnoozed = true
+		req.filter.ExcludeMuted = true
 		req.filter.Days = 14
 	case req.navID == "snoozed":
 		req.filter.SnoozedOnly = true
@@ -466,6 +467,9 @@ func (a *App) messageIDFor(id string) string {
 // SelectMessage opens a mail because the user asked for it (click, j/k, notification): an
 // unread mail gets marked read as set in the app's settings (UI thread).
 func (a *App) SelectMessage(ctx context.Context, id string) {
+	if a.isPhone() {
+		a.closeFind() // opened from the list, also when it is the mail shown last
+	}
 	a.selectMessage(ctx, id, true)
 }
 

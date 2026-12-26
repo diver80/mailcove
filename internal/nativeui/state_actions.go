@@ -226,6 +226,8 @@ func (a *App) PerformUndo(ctx context.Context) {
 			if uerr == nil && failedCount > 0 && res.FirstError != "" {
 				uerr = fmt.Errorf("%s", res.FirstError)
 			}
+		case "call":
+			restoredCount, uerr = u.revert(c, bc)
 		case "snooze":
 			for _, it := range u.SnoozeItems {
 				until := time.Time{}
