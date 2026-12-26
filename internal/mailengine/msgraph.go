@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -54,7 +55,9 @@ type MicrosoftCalStatus struct {
 	AccountEmail string
 	CalendarNum  int
 	LastSync     string
-	Error        string
+	// SigningIn: the browser is open for the sign-in, or its first sync runs.
+	SigningIn bool
+	Error     string
 }
 
 var tenantRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]*$`)
@@ -90,7 +93,7 @@ func (e *Engine) MicrosoftCalStatus(ctx context.Context) MicrosoftCalStatus {
 		}
 	}
 	e.mu.RLock()
-	st.Error = e.msCalLastErr
+	st.Error, st.SigningIn = e.msCalLastErr, e.msCalSigningIn
 	e.mu.RUnlock()
 	return st
 }
@@ -118,14 +121,6 @@ func (e *Engine) StartMicrosoftCalAuth(ctx context.Context, clientID, tenant str
 		_ = ln.Close()
 		return "", err
 	}
-	if _, err := e.updateConfig(func(cfg *config.Config) error {
-		mc := &cfg.Direct.MicrosoftCalendar
-		mc.ClientID, mc.Tenant = clientID, tenant
-		return nil
-	}); err != nil {
-		_ = ln.Close()
-		return "", fmt.Errorf("Konfiguration speichern: %w", err)
-	}
 	state, verifier := randomHex(16), oauth2.GenerateVerifier()
 	authURL := ocfg.AuthCodeURL(state, oauth2.SetAuthURLParam("prompt", "select_account"), oauth2.S256ChallengeOption(verifier))
 
@@ -136,7 +131,22 @@ func (e *Engine) StartMicrosoftCalAuth(ctx context.Context, clientID, tenant str
 	}
 	e.msCalOAuthCancel = cancel
 	e.msCalLastErr = ""
+	e.msCalSignIn++
+	e.msCalSigningIn = true
+	attempt := e.msCalSignIn
 	e.mu.Unlock()
+	// done ends this sign-in with msg ("" = fine), unless a newer one has begun.
+	done := func(msg string) {
+		e.mu.Lock()
+		if e.msCalSignIn == attempt && e.msCalSigningIn {
+			e.msCalSigningIn = false
+			if msg != "" {
+				e.msCalLastErr = msg
+			}
+		}
+		e.mu.Unlock()
+	}
+	var answered atomic.Bool
 
 	page := func(w http.ResponseWriter, title, text string) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -152,9 +162,10 @@ func (e *Engine) StartMicrosoftCalAuth(ctx context.Context, clientID, tenant str
 			http.NotFound(w, r)
 			return
 		}
+		answered.Store(true)
 		defer time.AfterFunc(time.Second, cancel)
 		fail := func(msg string) {
-			e.setMSCalErr(msg)
+			done(msg)
 			e.emitCalendarChanged()
 			page(w, "Microsoft-Anmeldung fehlgeschlagen / Microsoft sign-in failed", msg)
 		}
@@ -170,14 +181,16 @@ func (e *Engine) StartMicrosoftCalAuth(ctx context.Context, clientID, tenant str
 		}
 		e.msTokenMu.Lock()
 		// Another account may have signed in: its calendars replace the former ones.
+		// The app registration is saved with its token, never before: they only work together.
 		err = e.saveMSCalToken(tok)
-		e.msTokenMu.Unlock()
 		if err == nil {
 			_, err = e.updateConfig(func(cfg *config.Config) error {
-				cfg.Direct.MicrosoftCalendar.Enabled = true
+				mc := &cfg.Direct.MicrosoftCalendar
+				mc.ClientID, mc.Tenant, mc.Enabled = clientID, tenant, true
 				return nil
 			})
 		}
+		e.msTokenMu.Unlock()
 		if err != nil {
 			fail("Anmeldung speichern: " + err.Error())
 			return
@@ -185,15 +198,19 @@ func (e *Engine) StartMicrosoftCalAuth(ctx context.Context, clientID, tenant str
 		e.setMSCalErr("")
 		page(w, "MailCove × Microsoft 365", "Verbunden. Du kannst dieses Fenster schließen. / Connected. You can close this window.")
 		e.spawn(func(rootCtx context.Context) {
-			syncCtx, done := context.WithTimeout(rootCtx, 3*time.Minute)
-			defer done()
+			syncCtx, cancelSync := context.WithTimeout(rootCtx, 3*time.Minute)
+			defer cancelSync()
 			_ = e.SyncMicrosoftCalendar(syncCtx) // the status keeps the error
+			done("")
 		})
 	})
 	go func() { _ = srv.Serve(ln) }()
 	go func() {
 		<-authCtx.Done()
 		_ = srv.Close()
+		if !answered.Load() {
+			done("Microsoft-Anmeldung nicht abgeschlossen")
+		}
 	}()
 	if !e.disableBrowserOpen {
 		_ = openURLInBrowser(authURL)
@@ -212,6 +229,8 @@ func (e *Engine) DisconnectMicrosoftCal(ctx context.Context) error {
 	if e.msCalOAuthCancel != nil {
 		e.msCalOAuthCancel()
 	}
+	e.msCalSignIn++
+	e.msCalSigningIn = false
 	e.mu.Unlock()
 	if _, err := e.updateConfig(func(cfg *config.Config) error {
 		cfg.Direct.MicrosoftCalendar.Enabled = false
@@ -223,8 +242,17 @@ func (e *Engine) DisconnectMicrosoftCal(ctx context.Context) error {
 	e.msTokenMu.Lock()
 	_ = e.secrets.Delete(secretMSCalToken)
 	e.msTokenMu.Unlock()
-	e.msSyncMu.Lock() // a sync under way must not bring them back
+	// A sync under way must not bring them back. Once the sign-in is gone, the calendars go too,
+	// whatever is left of the caller's time.
+	e.mu.Lock()
+	if e.msSyncCancel != nil {
+		e.msSyncCancel()
+	}
+	e.mu.Unlock()
+	e.msSyncMu.Lock()
 	defer e.msSyncMu.Unlock()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
 	if err := e.store.DeleteCalendarsBySource(ctx, sourceMicrosoft); err != nil {
 		return err
 	}
@@ -255,15 +283,16 @@ type graphClient struct {
 	hc    *http.Client
 	base  string
 	token string
+	own   string // address of the signed-in account
 }
 
 func (e *Engine) loadGraphClient(ctx context.Context) (*graphClient, error) {
+	e.msTokenMu.Lock()
+	defer e.msTokenMu.Unlock()
 	mc := e.loadConfig().Direct.MicrosoftCalendar
 	if mc.ClientID == "" || !mc.Enabled {
 		return nil, fmt.Errorf("Microsoft-Kalender nicht verbunden (Einstellungen → Konten → Kalender)")
 	}
-	e.msTokenMu.Lock()
-	defer e.msTokenMu.Unlock()
 	raw, err := e.secrets.Get(secretMSCalToken)
 	if err != nil {
 		return nil, errMSCalReauth
@@ -294,7 +323,7 @@ func (e *Engine) loadGraphClient(ctx context.Context) (*graphClient, error) {
 	if e.graphBase != "" {
 		base = strings.TrimRight(e.graphBase, "/")
 	}
-	return &graphClient{hc: hc, base: base, token: fresh.AccessToken}, nil
+	return &graphClient{hc: hc, base: base, token: fresh.AccessToken, own: mc.AccountEmail}, nil
 }
 
 // graphError is an error answer of Graph.

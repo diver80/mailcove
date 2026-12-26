@@ -251,12 +251,22 @@ func (e *Engine) rpcCalendarUpdate(ctx context.Context, params any) (json.RawMes
 			ev.EndISO = en.Format(time.RFC3339)
 		}
 	}
-	if ruleKept && ev.RRule != "" && ev.StartUnix != old.StartUnix {
-		loc := seriesLocation(old)
-		from, to := parseFlexibleEventTime(old.StartISO, old.StartUnix).In(loc), time.Unix(ev.StartUnix, 0).In(loc)
-		ev.RRule = moveRuleDays(ev.RRule, from, to)
+	var overrides []StoredEvent
+	if ruleKept && ev.RRule != "" && (ev.StartUnix != old.StartUnix || ev.AllDay != old.AllDay) {
+		// Each on the clock its days are counted on: a series made all-day leaves its zone.
+		from := parseFlexibleEventTime(old.StartISO, old.StartUnix).In(seriesLocation(old))
+		to := time.Unix(ev.StartUnix, 0).In(seriesLocation(ev))
+		ev.RRule = moveUntil(moveRuleDays(ev.RRule, from, to), from, to)
 		if !serverInvites(cal.Source) {
-			ev.ExDates = moveExDates(ev, from, to)
+			ev.ExDates = slices.Clone(ev.ExDates)
+			for i, ex := range ev.ExDates {
+				ev.ExDates[i] = moveOccurrenceID(ex, ev.AllDay, from, to)
+			}
+		}
+		if cal.Source != "caldav" && !serverInvites(cal.Source) {
+			if overrides, err = e.movedOverrides(ctx, ev, from, to); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -313,6 +323,11 @@ func (e *Engine) rpcCalendarUpdate(ctx context.Context, params any) (json.RawMes
 		if err := e.store.UpsertEvent(ctx, ev); err != nil {
 			return nil, err
 		}
+		for _, o := range overrides {
+			if err := e.store.UpsertEvent(ctx, o); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if notify && !serverInvites(cal.Source) {
 		// Everybody still invited gets the new version; whoever was taken off a cancellation.
@@ -344,6 +359,9 @@ func moveSeriesTimes(p map[string]any, ev StoredEvent, recurrenceID string) {
 	start, okStart := parseStrictEventTime(startText)
 	if !ok || !okStart {
 		return
+	}
+	if v, ok := p["allDay"].(bool); ok {
+		ev.AllDay = ev.AllDay || v // then the days are those the user sees
 	}
 	loc := seriesLocation(ev)
 	first := parseFlexibleEventTime(ev.StartISO, ev.StartUnix).In(loc)
@@ -388,9 +406,19 @@ func moveRuleDays(rule string, from, to time.Time) string {
 	for _, p := range parts {
 		weekly = weekly || strings.EqualFold(p, "FREQ=WEEKLY")
 	}
+	monthEnd := slices.ContainsFunc(parts, func(p string) bool { return strings.EqualFold(p, "BYSETPOS=-1") })
 	for i, p := range parts {
 		k, v, _ := strings.Cut(strings.ToUpper(p), "=")
 		switch {
+		case k == "BYMONTHDAY" && monthEnd && from.Day() > 28 && v == monthEndDays(from.Day()):
+			// The 31st, or the last day of a shorter month (graphToRRule).
+			if to.Day() > 28 {
+				parts[i] = "BYMONTHDAY=" + monthEndDays(to.Day())
+				break
+			}
+			parts[i] = "BYMONTHDAY=" + strconv.Itoa(to.Day())
+			parts = slices.DeleteFunc(slices.Clone(parts), func(p string) bool { return strings.EqualFold(p, "BYSETPOS=-1") })
+			return moveRuleDays(strings.Join(parts, ";"), from, to) // its month
 		case k == "BYDAY" && weekly:
 			list := strings.Split(v, ",")
 			for j, d := range list {
@@ -414,22 +442,74 @@ func moveRuleDays(rule string, from, to time.Time) string {
 	return strings.Join(parts, ";")
 }
 
-// moveExDates moves the deleted occurrences of ev along with it, so they stay deleted.
-func moveExDates(ev StoredEvent, from, to time.Time) []string {
-	out := make([]string, 0, len(ev.ExDates))
-	days := daysBetween(from, to)
-	for _, ex := range ev.ExDates {
-		if at, ok := parseStrictEventTime(ex); ok {
-			at = at.In(from.Location())
-			if ev.AllDay {
-				ex = at.AddDate(0, 0, days).Format("2006-01-02")
-			} else {
-				ex = time.Date(at.Year(), at.Month(), at.Day()+days, to.Hour(), to.Minute(), to.Second(), 0, to.Location()).UTC().Format(time.RFC3339)
-			}
-		}
-		out = append(out, ex)
+// monthEndDays is "28,29,30,31" for 31.
+func monthEndDays(last int) string {
+	var days []string
+	for d := 28; d <= last; d++ {
+		days = append(days, strconv.Itoa(d))
 	}
-	return out
+	return strings.Join(days, ",")
+}
+
+// moveUntil lets the end of a rule follow the series' start, so that it keeps its last occurrence.
+func moveUntil(rule string, from, to time.Time) string {
+	days := daysBetween(from, to)
+	parts := strings.Split(rule, ";")
+	for i, p := range parts {
+		k, v, _ := strings.Cut(p, "=")
+		if !strings.EqualFold(k, "UNTIL") || len(v) < 8 {
+			continue
+		}
+		until, err := time.Parse("20060102T150405Z", v)
+		if err != nil {
+			if d, derr := time.Parse("20060102", v); derr == nil {
+				parts[i] = "UNTIL=" + d.AddDate(0, 0, days).Format("20060102")
+			}
+			continue
+		}
+		until = until.In(from.Location())
+		clock := func(t time.Time) int { return t.Hour()*3600 + t.Minute()*60 + t.Second() }
+		secs := clock(until)
+		if secs >= clock(from) {
+			secs = max(secs, clock(to))
+		}
+		until = time.Date(until.Year(), until.Month(), until.Day()+days, 0, 0, secs, 0, to.Location())
+		parts[i] = "UNTIL=" + until.UTC().Format("20060102T150405Z")
+	}
+	return strings.Join(parts, ";")
+}
+
+// moveOccurrenceID names an occurrence of a series after the series moved from one start to the
+// other: deleted and changed occurrences stay so.
+func moveOccurrenceID(id string, allDay bool, from, to time.Time) string {
+	at, ok := parseStrictEventTime(id)
+	if !ok {
+		return id
+	}
+	at = at.In(from.Location())
+	days := daysBetween(from, to)
+	if allDay {
+		return at.AddDate(0, 0, days).Format("2006-01-02")
+	}
+	return time.Date(at.Year(), at.Month(), at.Day()+days, to.Hour(), to.Minute(), to.Second(), 0, to.Location()).UTC().Format(time.RFC3339)
+}
+
+// movedOverrides are the changed occurrences of the local series ev, which moved, under their new
+// names.
+func (e *Engine) movedOverrides(ctx context.Context, ev StoredEvent, from, to time.Time) ([]StoredEvent, error) {
+	all, err := e.store.ListRawEvents(ctx, []string{ev.CalendarID})
+	if err != nil {
+		return nil, err
+	}
+	var out []StoredEvent
+	for _, o := range all {
+		mine := o.RecurringEventID != "" && o.RecurringEventID == ev.ExternalID || ev.UID != "" && o.UID == ev.UID
+		if o.RecurrenceID != "" && o.ID != ev.ID && mine {
+			o.RecurrenceID = moveOccurrenceID(o.RecurrenceID, ev.AllDay, from, to)
+			out = append(out, o)
+		}
+	}
+	return out, nil
 }
 
 func (e *Engine) rpcCalendarDelete(ctx context.Context, params any) (json.RawMessage, error) {
@@ -489,7 +569,7 @@ func (e *Engine) rpcCalendarDelete(ctx context.Context, params any) (json.RawMes
 		if p.Scope == backend.ScopeSeries {
 			occurrence = ""
 		}
-		if err := e.deleteMicrosoftEvent(ctx, cal, ev, occurrence, p.Scope == backend.ScopeSeries, p.Notify); err != nil {
+		if err := e.deleteMicrosoftEvent(ctx, cal, ev, occurrence, p.Scope == backend.ScopeSeries, p.Notify, decline); err != nil {
 			return nil, err
 		}
 		e.emitCalendarChanged()

@@ -28,7 +28,7 @@
 ### Calendar & times
 - **Type the time** ([#11](https://github.com/diver80/mailcove/issues/11)): *Snooze* and *Send later* have *Another time…*, which understands "fri 3pm", "morgen 8:30" or "in 2 hours", and the title of a new event offers the day, time and repetition typed into it ("Coffee with Ali tomorrow at 3", "Standup jeden Montag 9:30"). English and German, read on the device without AI.
 - **Microsoft 365 and Outlook.com calendars** ([#11](https://github.com/diver80/mailcove/issues/11)): Settings → *Accounts* → *Calendar* syncs them both ways, with your own app registration: events, series, answers to invitations and Teams links. Microsoft tells the attendees of a meeting about every change itself, so MailCove asks before it makes one.
-- **Editing a series:** saving a later occurrence no longer moves the start of the whole series there, rules like "every second Monday and Wednesday" survive an edit, and deleted occurrences stay deleted when the time changes.
+- **Editing a series:** saving a later occurrence no longer moves the start of the whole series there, rules like "every second Monday and Wednesday" survive an edit, and in local and CalDAV calendars deleted occurrences stay deleted when the time changes.
 
 ### Accounts & devices
 - **Encrypted backup file** ([#14](https://github.com/diver80/mailcove/issues/14)): Settings → *Devices & MCP* writes accounts, settings, filter rules, signatures, templates and, unless you say no, passwords and API keys into one file, encrypted with your passphrase (Argon2id, AES-256-GCM). Importing it on another device adds only what is missing there; importing it twice changes nothing. Emails, S/MIME and PGP keys, the Google Calendar sign-in, triage jobs and scan settings are not in it.

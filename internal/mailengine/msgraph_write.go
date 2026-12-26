@@ -2,7 +2,10 @@ package mailengine
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,6 +37,47 @@ func graphAttendees(atts []backend.EventAttendee) []map[string]any {
 	return out
 }
 
+// graphZone is the Windows name of the zone tz, whose clock loc has. Graph takes all of these, but
+// only some IANA names.
+func graphZone(tz string, loc *time.Location) string {
+	low := strings.ToLower(tz)
+	if _, ok := windowsTimezoneToIANA[low]; ok {
+		return windowsZoneName(low)
+	}
+	for _, iana := range []string{tz, zoneLike(loc, time.Now())} {
+		if iana == "UTC" || iana == "Etc/UTC" {
+			return "UTC"
+		}
+		best := ""
+		for win, i := range windowsTimezoneToIANA {
+			if i == iana && (best == "" || win < best) {
+				best = win
+			}
+		}
+		if best != "" {
+			return windowsZoneName(best)
+		}
+	}
+	return tz
+}
+
+// windowsZoneName writes the lowercased name of a Windows zone as Windows does.
+func windowsZoneName(low string) string {
+	words := strings.Fields(low)
+	for i, w := range words {
+		switch {
+		case w == "and":
+		case w == "aus", w == "sa", w == "se", w == "us", strings.HasPrefix(w, "utc"), strings.HasPrefix(w, "gmt"):
+			words[i] = strings.ToUpper(w)
+		case strings.HasPrefix(w, "("):
+			words[i] = "(" + strings.ToUpper(w[1:2]) + w[2:]
+		default:
+			words[i] = strings.ToUpper(w[:1]) + w[1:]
+		}
+	}
+	return strings.Join(words, " ")
+}
+
 // graphTimes are start, end and, for a series, the recurrence of ev.
 func graphTimes(ev StoredEvent) (map[string]any, error) {
 	tz := strings.TrimSpace(ev.StartTZ)
@@ -47,6 +91,7 @@ func graphTimes(ev StoredEvent) (map[string]any, error) {
 	start := parseFlexibleEventTime(ev.StartISO, ev.StartUnix)
 	end := parseFlexibleEventTime(ev.EndISO, ev.EndUnix)
 	const layout = "2006-01-02T15:04:05"
+	tz = graphZone(tz, loc)
 	if ev.AllDay {
 		start = time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, time.UTC)
 		end = time.Date(end.Year(), end.Month(), end.Day(), 0, 0, 0, 0, time.UTC)
@@ -117,15 +162,46 @@ func (e *Engine) postGraphEvent(ctx context.Context, g *graphClient, cal StoredC
 	if err := g.do(ctx, http.MethodPost, graphCalPath(cal.ExternalID)+"/events", p, &created); err != nil {
 		return StoredEvent{}, err
 	}
-	return e.storeGraphEvent(ctx, cal, &created)
+	return e.storeGraphEvent(ctx, g, cal, &created, nil)
 }
 
-func (e *Engine) storeGraphEvent(ctx context.Context, cal StoredCalendar, it *graphEvent) (StoredEvent, error) {
-	se := graphToStored(cal, it)
-	if it.Type == "seriesMaster" {
-		se.ETag = "" // the next sync compares it with its occurrences
+// storeGraphEvent stores what Graph made of a write: it is the answer, old what was stored before.
+func (e *Engine) storeGraphEvent(ctx context.Context, g *graphClient, cal StoredCalendar, it *graphEvent, old *StoredEvent) (StoredEvent, error) {
+	// Read again: only for reading does Microsoft document that it minds the asked-for zone and
+	// body format.
+	var read graphEvent
+	fresh := g.do(ctx, http.MethodGet, graphEventPath(cal.ExternalID, it.ID)+"?$select="+graphEventFields, nil, &read) == nil && read.ID == it.ID
+	if fresh {
+		it = &read
 	}
-	return se, e.store.UpsertEvent(ctx, se)
+	se := graphToStored(cal, g.own, it)
+	if it.Type == "seriesMaster" || !fresh {
+		se.ETag = "" // the next sync reads it again, a series with its occurrences
+	}
+	if old != nil {
+		if old.Organizer != "" && se.Organizer != "" {
+			se.Organizer = old.Organizer
+		}
+		if old.RRule != "" && se.RRule == old.RRule && se.StartUnix == old.StartUnix {
+			se.ExDates = old.ExDates // the answer does not name the deleted days
+		}
+	}
+	if err := e.store.UpsertEvent(ctx, se); err != nil {
+		return se, err
+	}
+	if se.RRule != "" && old != nil {
+		e.syncMicrosoftSoon() // the days Microsoft makes of the rule
+	}
+	return se, nil
+}
+
+// syncMicrosoftSoon syncs in the background.
+func (e *Engine) syncMicrosoftSoon() {
+	e.spawn(func(ctx context.Context) {
+		c, cancel := context.WithTimeout(ctx, time.Minute)
+		defer cancel()
+		_ = e.SyncMicrosoftCalendar(c)
+	})
 }
 
 // graphMeeting is what decides whether a change goes to other people.
@@ -133,6 +209,17 @@ type graphMeeting struct {
 	IsOrganizer     bool             `json:"isOrganizer"`
 	IsOnlineMeeting bool             `json:"isOnlineMeeting"`
 	Attendees       []map[string]any `json:"attendees"`
+}
+
+// people counts the attendees that are not rooms or equipment.
+func (m graphMeeting) people() int {
+	n := 0
+	for _, a := range m.Attendees {
+		if a["type"] != "resource" {
+			n++
+		}
+	}
+	return n
 }
 
 func (g *graphClient) meeting(ctx context.Context, cal StoredCalendar, id string) (graphMeeting, error) {
@@ -176,7 +263,7 @@ func (e *Engine) updateMicrosoftEvent(ctx context.Context, cal StoredCalendar, o
 		if err != nil {
 			return err
 		}
-		if now.IsOrganizer && !notify && (len(now.Attendees) > 0 || attendees != nil && len(*attendees) > 0) {
+		if now.IsOrganizer && !notify && (now.people() > 0 || attendees != nil && len(*attendees) > 0) {
 			return errMSCalNotifies
 		}
 		if body {
@@ -192,7 +279,7 @@ func (e *Engine) updateMicrosoftEvent(ctx context.Context, cal StoredCalendar, o
 		if err := g.do(ctx, http.MethodPatch, graphEventPath(cal.ExternalID, old.ExternalID), p, &updated); err != nil {
 			return err
 		}
-		out, err = e.storeGraphEvent(ctx, cal, &updated)
+		out, err = e.storeGraphEvent(ctx, g, cal, &updated, &old)
 		return err
 	})
 	return out, err
@@ -239,21 +326,26 @@ func mergeGraphAttendees(now []map[string]any, want []backend.EventAttendee) []m
 }
 
 // deleteMicrosoftEvent deletes ev, or only its occurrence recurrenceID when not empty; the whole
-// series when ev is one event of it and series is set.
-func (e *Engine) deleteMicrosoftEvent(ctx context.Context, cal StoredCalendar, ev StoredEvent, recurrenceID string, series, notify bool) error {
+// series when ev is one event of it and series is set. declined: the user just declined it, which may
+// have taken it out of the calendar.
+func (e *Engine) deleteMicrosoftEvent(ctx context.Context, cal StoredCalendar, ev StoredEvent, recurrenceID string, series, notify, declined bool) error {
 	return e.msWrite(ctx, func(g *graphClient) error {
 		id := ev.ExternalID
 		switch {
 		case ev.RRule != "" && recurrenceID != "":
 			var err error
-			if id, err = graphInstanceID(ctx, g, cal, ev, recurrenceID); err != nil {
+			id, err = graphInstanceID(ctx, g, cal, ev, recurrenceID)
+			if declined && errors.Is(err, errGraphNoInstance) {
+				return e.store.UpsertEvent(ctx, withoutOccurrence(ev, recurrenceID))
+			}
+			if err != nil {
 				return err
 			}
 		case series && ev.RecurringEventID != "":
 			id = ev.RecurringEventID
 		}
 		m, err := g.meeting(ctx, cal, id)
-		if err == nil && m.IsOrganizer && len(m.Attendees) > 0 && !notify {
+		if err == nil && m.IsOrganizer && m.people() > 0 && !notify {
 			return errMSCalNotifies
 		}
 		if err == nil {
@@ -263,18 +355,35 @@ func (e *Engine) deleteMicrosoftEvent(ctx context.Context, cal StoredCalendar, e
 			return err
 		}
 		if ev.RRule != "" && recurrenceID != "" {
-			ev.ExDates, ev.ETag = append(ev.ExDates, recurrenceID), ""
-			return e.store.UpsertEvent(ctx, ev)
+			return e.store.UpsertEvent(ctx, withoutOccurrence(ev, recurrenceID))
+		}
+		if ev.RecurringEventID != "" && ev.RecurrenceID != "" && id == ev.ExternalID {
+			// A changed occurrence: without it, the rule must not give the original day again.
+			master, err := e.store.GetEvent(ctx, cal.ID, cal.ID+"::"+ev.RecurringEventID)
+			if err == nil && master.RRule != "" {
+				if err := e.store.UpsertEvent(ctx, withoutOccurrence(master, ev.RecurrenceID)); err != nil {
+					return err
+				}
+			}
 		}
 		return e.store.DeleteEventAndChildren(ctx, cal.ID, cal.ID+"::"+id, id)
 	})
 }
 
+// withoutOccurrence is the series ev without its occurrence recurrenceID; the next sync looks at it again.
+func withoutOccurrence(ev StoredEvent, recurrenceID string) StoredEvent {
+	if !slices.Contains(ev.ExDates, recurrenceID) {
+		ev.ExDates = append(slices.Clone(ev.ExDates), recurrenceID)
+	}
+	ev.ETag = ""
+	return ev
+}
+
 // answerMicrosoft answers the invitation ev, or its occurrence recurrenceID, and has Microsoft tell
-// the organizer.
-func (e *Engine) answerMicrosoft(ctx context.Context, cal StoredCalendar, ev StoredEvent, recurrenceID, status string) error {
+// the organizer. told is false when the organizer asked for no answers.
+func (e *Engine) answerMicrosoft(ctx context.Context, cal StoredCalendar, ev StoredEvent, recurrenceID, status string) (told bool, err error) {
 	action := map[string]string{"accepted": "accept", "tentative": "tentativelyAccept", "declined": "decline"}[status]
-	return e.msWrite(ctx, func(g *graphClient) error {
+	err = e.msWrite(ctx, func(g *graphClient) error {
 		id := ev.ExternalID
 		if recurrenceID != "" && ev.RecurringEventID == "" { // the ID is the series'
 			var err error
@@ -284,32 +393,57 @@ func (e *Engine) answerMicrosoft(ctx context.Context, cal StoredCalendar, ev Sto
 		}
 		path := graphEventPath(cal.ExternalID, id) + "/" + action
 		err := g.do(ctx, http.MethodPost, path, map[string]any{"sendResponse": true}, nil)
+		told = err == nil
 		if graphStatus(err) == http.StatusBadRequest {
 			// The organizer asked for no answers: then only the own calendar notes it.
 			err = g.do(ctx, http.MethodPost, path, map[string]any{"sendResponse": false}, nil)
 		}
 		return err
 	})
+	return told, err
 }
 
 // importMicrosoftEvents puts the events of an .ics file into cal. Attendees and organizer stay out:
 // Microsoft would invite everybody again.
 func (e *Engine) importMicrosoftEvents(ctx context.Context, cal StoredCalendar, events []StoredEvent) (int, error) {
 	n := 0
+	// What an import that failed halfway has made already is not made again on the next try.
+	key := func(ev StoredEvent) string {
+		return strings.Join([]string{cal.ID, ev.UID, ev.RecurrenceID, ev.StartISO, ev.Title}, "\x00")
+	}
+	have := func(ev StoredEvent) bool {
+		e.msTokenMu.Lock()
+		defer e.msTokenMu.Unlock()
+		return e.msImported[key(ev)]
+	}
+	made := func(ev StoredEvent) {
+		n++
+		e.msTokenMu.Lock()
+		defer e.msTokenMu.Unlock()
+		if e.msImported == nil {
+			e.msImported = map[string]bool{}
+		}
+		e.msImported[key(ev)] = true
+	}
+	total := 0
 	err := e.msWrite(ctx, func(g *graphClient) error {
 		series := map[string]StoredEvent{}
 		for _, ev := range events {
 			if ev.RecurrenceID == "" && !strings.EqualFold(ev.Status, "cancelled") {
-				made, err := e.postGraphEvent(ctx, g, cal, ev, nil)
+				total++
+				if have(ev) {
+					continue
+				}
+				stored, err := e.postGraphEvent(ctx, g, cal, ev, nil)
 				if err != nil {
 					return err
 				}
-				n++
+				made(ev)
 				if ev.RRule != "" {
-					series[ev.UID] = made
+					series[ev.UID] = stored
 				}
 				for _, ex := range ev.ExDates {
-					if id, err := graphInstanceID(ctx, g, cal, made, ex); err == nil {
+					if id, err := graphInstanceID(ctx, g, cal, stored, ex); err == nil {
 						if err := g.do(ctx, http.MethodDelete, graphEventPath(cal.ExternalID, id), nil, nil); err != nil {
 							return err
 						}
@@ -322,27 +456,32 @@ func (e *Engine) importMicrosoftEvents(ctx context.Context, cal StoredCalendar, 
 			if ev.RecurrenceID == "" {
 				continue
 			}
-			made, ok := series[ev.UID]
+			total++
+			if have(ev) {
+				continue
+			}
+			master, ok := series[ev.UID]
 			cancelled := strings.EqualFold(ev.Status, "cancelled")
 			if !ok {
 				if !cancelled {
 					if _, err := e.postGraphEvent(ctx, g, cal, ev, nil); err != nil {
 						return err
 					}
-					n++
+					made(ev)
 				}
 				continue
 			}
-			id, err := graphInstanceID(ctx, g, cal, made, ev.RecurrenceID)
+			id, err := graphInstanceID(ctx, g, cal, master, ev.RecurrenceID)
 			if err != nil {
 				return err
 			}
 			if cancelled {
 				err = g.do(ctx, http.MethodDelete, graphEventPath(cal.ExternalID, id), nil, nil)
 			} else {
-				ev.RRule = ""
+				one := ev
+				one.RRule = ""
 				var p map[string]any
-				if p, err = graphTimes(ev); err == nil {
+				if p, err = graphTimes(one); err == nil {
 					p["subject"], p["body"], p["location"] = ev.Title, graphText(ev.Description), map[string]string{"displayName": ev.Location}
 					err = g.do(ctx, http.MethodPatch, graphEventPath(cal.ExternalID, id), p, nil)
 				}
@@ -350,16 +489,21 @@ func (e *Engine) importMicrosoftEvents(ctx context.Context, cal StoredCalendar, 
 			if err != nil {
 				return err
 			}
-			n++
+			made(ev)
 		}
 		return nil
 	})
-	if err == nil && n > 0 {
-		e.spawn(func(ctx context.Context) { // exceptions as Microsoft sees them
-			c, cancel := context.WithTimeout(ctx, time.Minute)
-			defer cancel()
-			_ = e.SyncMicrosoftCalendar(c)
-		})
+	if n > 0 {
+		e.syncMicrosoftSoon() // exceptions as Microsoft sees them
 	}
+	if err != nil {
+		if n > 0 {
+			err = fmt.Errorf("%d von %d Terminen übernommen, der Rest beim nächsten Versuch: %w", n, total, err)
+		}
+		return n, err
+	}
+	e.msTokenMu.Lock()
+	e.msImported = nil
+	e.msTokenMu.Unlock()
 	return n, err
 }

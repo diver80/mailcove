@@ -2,6 +2,7 @@ package mailengine
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 )
@@ -58,9 +59,90 @@ func TestMoveRuleDays(t *testing.T) {
 		{"FREQ=MONTHLY;BYMONTHDAY=8", 8, 10, "FREQ=MONTHLY;BYMONTHDAY=10"},
 		{"FREQ=MONTHLY;BYMONTHDAY=1,15", 1, 2, "FREQ=MONTHLY;BYMONTHDAY=1,15"},
 		{"FREQ=WEEKLY", 1, 2, "FREQ=WEEKLY"},
+		{"FREQ=MONTHLY;BYMONTHDAY=28,29,30;BYSETPOS=-1", 30, 29, "FREQ=MONTHLY;BYMONTHDAY=28,29;BYSETPOS=-1"},
+		{"FREQ=MONTHLY;BYMONTHDAY=28,29,30;BYSETPOS=-1;COUNT=4", 30, 5, "FREQ=MONTHLY;BYMONTHDAY=5;COUNT=4"},
 	} {
 		if got := moveRuleDays(c.rule, day(c.from), day(c.to)); got != c.want {
 			t.Errorf("%s from %d to %d: %s, want %s", c.rule, c.from, c.to, got, c.want)
 		}
+	}
+}
+
+func inZone(t *testing.T, name string) *time.Location {
+	t.Helper()
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		t.Skip(err)
+	}
+	return loc
+}
+
+// A series in a zone west (or east) of the user's, made all-day: it falls on the days they see.
+func TestSeriesInAnotherZoneMadeAllDay(t *testing.T) {
+	was := time.Local
+	time.Local = inZone(t, "Europe/Berlin")
+	defer func() { time.Local = was }()
+	for _, c := range []struct {
+		zone          string
+		hour          int
+		day, day2, by string // the first day, when moved a day later, and its rule
+	}{
+		{"America/New_York", 9, "2026-03-02", "2026-03-03", "MO"},
+		{"America/New_York", 20, "2026-03-03", "2026-03-04", "TU"}, // already Tuesday in Berlin
+		{"Asia/Tokyo", 4, "2026-03-01", "2026-03-02", "SU"},        // still Sunday in Berlin
+	} {
+		eng := newInviteTestEngine(t, "127.0.0.1:1")
+		ctx := context.Background()
+		first := time.Date(2026, 3, 2, c.hour, 0, 0, 0, inZone(t, c.zone)) // a Monday
+		se := StoredEvent{ID: "s1", CalendarID: LocalCalendarID, ExternalID: "s1", UID: "s1", Title: "Standup", RRule: "FREQ=WEEKLY;BYDAY=MO", IsRecurring: true, StartTZ: c.zone,
+			StartISO: first.Format(time.RFC3339), EndISO: first.Add(time.Hour).Format(time.RFC3339), StartUnix: first.Unix(), EndUnix: first.Add(time.Hour).Unix()}
+		if err := eng.store.UpsertEvent(ctx, se); err != nil {
+			t.Fatal(err)
+		}
+		occ := first.AddDate(0, 0, 7)
+		local := occ.In(time.Local)
+		day := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.Local)
+		if _, err := eng.rpcCalendarUpdate(ctx, map[string]any{"calendarId": LocalCalendarID, "eventId": "s1", "recurrenceId": occ.UTC().Format(time.RFC3339), "allDay": true,
+			"start": day.Format(time.RFC3339), "end": day.AddDate(0, 0, 1).Format(time.RFC3339)}); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := eng.store.GetEvent(ctx, LocalCalendarID, "s1")
+		if got.StartISO != c.day || got.EndISO != c.day2 || got.RRule != "FREQ=WEEKLY;BYDAY="+c.by {
+			t.Errorf("%s %d: %s to %s, %s", c.zone, c.hour, got.StartISO, got.EndISO, got.RRule)
+		}
+	}
+}
+
+// Moving a series takes its changed occurrences and its end along.
+func TestMovedSeriesKeepsItsChangedOccurrences(t *testing.T) {
+	eng := newInviteTestEngine(t, "127.0.0.1:1")
+	ctx := context.Background()
+	first := time.Date(2026, 6, 1, 9, 0, 0, 0, time.Local)
+	last := first.AddDate(0, 0, 21)
+	se := StoredEvent{ID: "s1", CalendarID: LocalCalendarID, ExternalID: "s1", UID: "s1", Title: "Standup", RRule: "FREQ=WEEKLY;BYDAY=MO;UNTIL=" + last.UTC().Format("20060102T150405Z"), IsRecurring: true,
+		StartISO: first.Format(time.RFC3339), EndISO: first.Add(time.Hour).Format(time.RFC3339), StartUnix: first.Unix(), EndUnix: first.Add(time.Hour).Unix()}
+	ov := se
+	at := first.AddDate(0, 0, 7)
+	ov.ID, ov.ExternalID, ov.RRule, ov.IsRecurring, ov.Title, ov.RecurrenceID = "s1-1", "s1-1", "", false, "Verlegt", at.UTC().Format(time.RFC3339)
+	at = at.Add(5 * time.Hour)
+	ov.StartISO, ov.EndISO, ov.StartUnix, ov.EndUnix = at.Format(time.RFC3339), at.Add(time.Hour).Format(time.RFC3339), at.Unix(), at.Add(time.Hour).Unix()
+	for _, ev := range []StoredEvent{se, ov} {
+		if err := eng.store.UpsertEvent(ctx, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	to := first.Add(30 * time.Minute)
+	if _, err := eng.rpcCalendarUpdate(ctx, map[string]any{"calendarId": LocalCalendarID, "eventId": "s1", "recurrenceId": first.UTC().Format(time.RFC3339),
+		"start": to.Format(time.RFC3339), "end": to.Add(time.Hour).Format(time.RFC3339)}); err != nil {
+		t.Fatal(err)
+	}
+	evs, _ := eng.store.ListRawEvents(ctx, []string{LocalCalendarID})
+	var got []string
+	for _, ev := range ExpandEventsInWindow(evs, first.AddDate(0, 0, -1), first.AddDate(0, 2, 0), 0) {
+		st, _ := parseStrictEventTime(ev.Start)
+		got = append(got, st.In(time.Local).Format("0102 1504 ")+ev.Title)
+	}
+	if want := "0601 0930 Standup,0608 1400 Verlegt,0615 0930 Standup,0622 0930 Standup"; strings.Join(got, ",") != want {
+		t.Fatalf("%v", got)
 	}
 }

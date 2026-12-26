@@ -93,12 +93,14 @@ both ways. It needs an app registration (the one for Microsoft mail will do):
    URI `http://localhost`. There is no client secret.
 3. Under **API permissions**, add the delegated Microsoft Graph permission **`Calendars.ReadWrite`**.
    Many companies need an administrator to agree to it.
-4. Enter the **client ID** in MailCove, the **tenant** only if the registration is for one company,
+4. Enter the **client ID** in MailCove, the **tenant** only if the registration is for one company
+   (or `consumers` if it is for personal accounts only),
    and choose **Connect Microsoft 365**: the browser opens and you confirm the access.
 
 MailCove syncs the two months before this one and the twelve that follow. Microsoft itself tells the
 attendees about every new, changed or cancelled meeting you organize; it cannot be told not to, so
-MailCove changes such a meeting only when you agree to that. The notes of a Teams meeting hold its
+MailCove changes such a meeting only when you agree to that. Changing a whole series can send one mail
+per occurrence that differs from it. The notes of a Teams meeting hold its
 join information and can only be changed in Outlook or Teams.
 
 Without an app registration this works **read-only**, through a published calendar:

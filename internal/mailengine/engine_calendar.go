@@ -474,7 +474,7 @@ func (e *Engine) RespondMessageICS(ctx context.Context, msgID, calendarID, statu
 
 	if len(parsedEvs) > 0 {
 		if org, ok := e.answerInvitationInMicrosoft(ctx, matches, parsedEvs[0], status); ok {
-			res.OrganizerEmail, res.ReplySent = org, true
+			res.OrganizerEmail, res.ReplySent = org, org != ""
 			return res, nil
 		}
 	}
@@ -571,7 +571,7 @@ func (e *Engine) syncForInvitation(ctx context.Context, accountID string, target
 
 // answerInvitationInMicrosoft answers invite where Microsoft holds it, so Outlook shows the answer
 // and Microsoft tells the organizer. ok is false when it is not there or that failed: then the
-// answer goes out as a mail.
+// answer goes out as a mail. organizer is "" when they wanted no answer.
 func (e *Engine) answerInvitationInMicrosoft(ctx context.Context, matches []StoredEvent, invite StoredEvent, status string) (organizer string, ok bool) {
 	own := e.ownEmailSet()
 	org := parseAttendeeAddress(invite.Organizer).Email
@@ -581,9 +581,12 @@ func (e *Engine) answerInvitationInMicrosoft(ctx context.Context, matches []Stor
 			!strings.EqualFold(parseAttendeeAddress(ev.Organizer).Email, org) || ev.RecurrenceID != invite.RecurrenceID {
 			continue
 		}
-		if err := e.answerMicrosoft(ctx, cal, ev, "", status); err == nil {
+		if told, err := e.answerMicrosoft(ctx, cal, ev, "", status); err == nil {
 			e.store.SetEventSelfResponse(ctx, ev.ID, status)
 			e.emitCalendarChanged()
+			if !told {
+				org = ""
+			}
 			return org, true
 		}
 	}

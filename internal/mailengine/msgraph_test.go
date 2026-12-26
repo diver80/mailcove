@@ -29,6 +29,8 @@ type fakeGraph struct {
 	calls  []string                  // "PATCH e1 {…}"
 	fail   map[string]int            // "POST …/accept": status
 	during func()                    // runs once, while the events are listed
+	raw    bool                      // answers to writes come in the sender's zone and as HTML
+	gone   bool                      // a declined event leaves the calendar
 }
 
 func newFakeGraph(t *testing.T) (*fakeGraph, *Engine) {
@@ -141,7 +143,7 @@ func (f *fakeGraph) serve(w http.ResponseWriter, r *http.Request) {
 		var ev map[string]any
 		_ = json.Unmarshal(body, &ev)
 		id := fmt.Sprintf("new%d", len(f.events)+1)
-		loc, err := time.LoadLocation(ev["start"].(map[string]any)["timeZone"].(string))
+		loc, err := loadTimezone(ev["start"].(map[string]any)["timeZone"].(string))
 		if err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return
@@ -159,12 +161,39 @@ func (f *fakeGraph) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		f.events[id] = ev
 		w.WriteHeader(http.StatusCreated)
+		if f.raw {
+			sent := map[string]any{}
+			_ = json.Unmarshal(body, &sent)
+			for k, v := range ev {
+				if k != "start" && k != "end" {
+					sent[k] = v
+				}
+			}
+			sent["body"] = map[string]any{"contentType": "html", "content": "<html><body>x</body></html>"}
+			answer(sent)
+			return
+		}
 		answer(ev)
+	case parts[0] == "": // single events and series
+		if r.URL.Query().Has("$filter") || strings.Contains(r.URL.RawQuery, "lastModifiedDateTime") {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		out := []map[string]any{}
+		for _, id := range sortedKeys(f.events) {
+			if k := f.events[id]["type"]; k == "seriesMaster" || k == "singleInstance" {
+				out = append(out, f.events[id])
+			}
+		}
+		list(out)
 	case f.events[parts[0]] == nil:
 		w.WriteHeader(http.StatusNotFound)
 	case len(parts) == 2 && parts[1] == "instances":
 		list(between(parts[0]))
 	case len(parts) == 2:
+		if f.gone && parts[1] == "decline" {
+			delete(f.events, parts[0])
+		}
 		w.WriteHeader(http.StatusAccepted)
 	case r.Method == http.MethodGet:
 		answer(f.events[parts[0]])
@@ -302,7 +331,7 @@ func TestMicrosoftSync(t *testing.T) {
 			t.Fatal(err)
 		}
 		cal, _ := eng.store.GetCalendar(ctx, msCal)
-		return eng.graphChanges(ctx, g, cal)
+		return eng.graphChanges(ctx, g, cal, g.own)
 	}()
 	if err != nil || len(save) != 0 || len(drop) != 0 {
 		t.Fatalf("unchanged, but saves %d and drops %d (%v)", len(save), len(drop), err)
@@ -460,11 +489,20 @@ func TestMicrosoftAnswers(t *testing.T) {
 	if calls := f.takeCalls(); calls != "POST /o01/decline {\"sendResponse\":true}\nDELETE /o01 " {
 		t.Fatalf("%s", calls)
 	}
+	// Also when Exchange takes the declined day out by itself.
+	f.gone = true
+	day = first.AddDate(0, 0, 14).UTC().Format(time.RFC3339)
+	if _, err := eng.Call(ctx, "calendar.delete", map[string]any{"calendarId": msCal, "id": msCal + "::m1", "recurrenceId": day, "scope": backend.ScopeOccurrence, "notify": true}); err != nil {
+		t.Fatal(err)
+	}
+	if calls, shown := f.takeCalls(), msShown(t, eng); calls != "POST /o02/decline {\"sendResponse\":true}" || strings.Count(shown, "Jour fixe") != 3 {
+		t.Fatalf("%s\n%s", calls, shown)
+	}
 	// An invitation in a mail that Exchange has put into the calendar: answered there, once.
 	invite := StoredEvent{UID: "abc@example.org", Organizer: "Olga <olga@example.org>"}
 	matches, _ := eng.store.FindEventsByUIDOrMatch(ctx, invite.UID, "", 0)
 	f.fail["POST /e1/accept"] = http.StatusBadRequest // the organizer wants no answers
-	if org, ok := eng.answerInvitationInMicrosoft(ctx, matches, invite, "accepted"); !ok || org != "olga@example.org" {
+	if org, ok := eng.answerInvitationInMicrosoft(ctx, matches, invite, "accepted"); !ok || org != "" /* nobody was told */ {
 		t.Fatalf("%q %v", org, ok)
 	}
 	if calls := f.takeCalls(); calls != "POST /e1/accept {\"sendResponse\":true}\nPOST /e1/accept {\"sendResponse\":false}" {
@@ -577,8 +615,27 @@ func TestMicrosoftSignIn(t *testing.T) {
 	if get("code=x&state=wrong") != http.StatusNotFound || eng.MicrosoftCalStatus(ctx).Connected {
 		t.Fatal("a foreign answer was taken")
 	}
+	if !eng.MicrosoftCalStatus(ctx).SigningIn {
+		t.Fatal("the sign-in is open")
+	}
 	if get("code=x&state="+q.Get("state")) != http.StatusOK || !eng.MicrosoftCalStatus(ctx).Connected {
 		t.Fatalf("not connected: %+v", eng.MicrosoftCalStatus(ctx))
+	}
+	for i := 0; eng.MicrosoftCalStatus(ctx).SigningIn; i++ {
+		if i > 200 {
+			t.Fatal("still signing in")
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if st := eng.MicrosoftCalStatus(ctx); st.CalendarNum != 1 || st.Error != "" || st.Tenant != "firma.example" {
+		t.Fatalf("%+v", st)
+	}
+	// Another registration that is never signed in to leaves the working one alone.
+	if _, err := eng.StartMicrosoftCalAuth(ctx, "other", ""); err != nil {
+		t.Fatal(err)
+	}
+	if st := eng.MicrosoftCalStatus(ctx); st.ClientID != "cid" || !st.Connected {
+		t.Fatalf("%+v", st)
 	}
 }
 
@@ -634,5 +691,139 @@ func TestZoneLike(t *testing.T) {
 	}
 	if got := zoneLike(time.FixedZone("odd", 1234), now); got != "UTC" {
 		t.Errorf("%s", got)
+	}
+}
+
+// Deleted days stay deleted after a write, before the next sync has looked at the series.
+func TestMicrosoftDeletedDaysStayAway(t *testing.T) {
+	f, eng := newFakeGraph(t)
+	ctx := context.Background()
+	first := berlin(t, time.Now(), 1, 10)
+	weeklySeries(t, f, first, 5)
+	delete(f.events, "o01")
+	f.events["o02"]["type"], f.events["o02"]["subject"], f.events["o02"]["originalStart"] = "exception", "Verlegt", first.AddDate(0, 0, 14).UTC().Format(time.RFC3339)
+	f.events["o02"]["start"], f.events["o02"]["end"] = graphAt(first.AddDate(0, 0, 15)), graphAt(first.AddDate(0, 0, 15).Add(time.Hour))
+	if err := eng.SyncMicrosoftCalendar(ctx); err != nil {
+		t.Fatal(err)
+	}
+	eng.msSyncMu.Lock() // no sync comes to help
+	defer eng.msSyncMu.Unlock()
+	if _, err := eng.Call(ctx, "calendar.update", map[string]any{"calendarId": msCal, "id": msCal + "::m1", "title": "Runde"}); err != nil {
+		t.Fatal(err)
+	}
+	if shown := msShown(t, eng); strings.Count(shown, "Runde") != 3 || strings.Count(shown, "Verlegt") != 1 {
+		t.Fatalf("after the new title:\n%s", shown)
+	}
+	if _, err := eng.Call(ctx, "calendar.delete", map[string]any{"calendarId": msCal, "id": msCal + "::o02"}); err != nil {
+		t.Fatal(err)
+	}
+	if shown := msShown(t, eng); strings.Count(shown, "Runde") != 3 || strings.Contains(shown, "Verlegt") {
+		t.Fatalf("after deleting the moved day:\n%s", shown)
+	}
+}
+
+// A new title of the series changes only the series' own key.
+func TestMicrosoftSeriesTitleArrives(t *testing.T) {
+	f, eng := newFakeGraph(t)
+	ctx := context.Background()
+	weeklySeries(t, f, berlin(t, time.Now(), 1, 10), 3)
+	if err := eng.SyncMicrosoftCalendar(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.events["m1"]["subject"], f.events["m1"]["changeKey"] = "Neuer Name", "k2"
+	f.mu.Unlock()
+	if err := eng.SyncMicrosoftCalendar(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if shown := msShown(t, eng); strings.Count(shown, "Neuer Name") != 3 {
+		t.Fatalf("%s", shown)
+	}
+}
+
+// The answer to a write may ignore the zone and body format asked for.
+func TestMicrosoftWriteAnswerInAnotherZone(t *testing.T) {
+	f, eng := newFakeGraph(t)
+	ctx := context.Background()
+	f.raw = true
+	if err := eng.SyncMicrosoftCalendar(ctx); err != nil {
+		t.Fatal(err)
+	}
+	at := berlin(t, time.Now(), 2, 9)
+	if _, err := eng.Call(ctx, "calendar.create", map[string]any{"calendarId": msCal, "title": "Lauf", "description": "Notiz", "start": at.Format(time.RFC3339), "end": at.Add(time.Hour).Format(time.RFC3339)}); err != nil {
+		t.Fatal(err)
+	}
+	evs, _ := eng.store.ListRawEvents(ctx, []string{msCal})
+	if len(evs) != 1 || evs[0].StartUnix != at.Unix() || evs[0].Description != "Notiz" {
+		t.Fatalf("%+v", evs)
+	}
+	if got, ok := (graphTime{DateTime: "2027-07-01T09:00:00.0000000", TimeZone: "W. Europe Standard Time"}).utc(); !ok || got.Hour() != 7 {
+		t.Fatalf("%v", got)
+	}
+}
+
+// Only a room is invited, or the meeting was sent from an alias: both are the user's own.
+func TestMicrosoftOwnMeetings(t *testing.T) {
+	f, eng := newFakeGraph(t)
+	ctx := context.Background()
+	at := berlin(t, time.Now(), 1, 9)
+	room := map[string]any{"type": "resource", "emailAddress": map[string]any{"address": "raum4@firma.example"}}
+	alias := map[string]any{"emailAddress": map[string]any{"name": "Ich", "address": "alias@firma.example"}}
+	f.put("e1", "singleInstance", "Raum", at, at.Add(time.Hour), map[string]any{"attendees": []any{room}})
+	f.put("e2", "singleInstance", "Alias", at, at.Add(time.Hour), map[string]any{"organizer": alias, "attendees": []any{map[string]any{"type": "required", "emailAddress": map[string]any{"address": "anna@example.org"}}}})
+	f.put("e3", "singleInstance", "Aus", at, at.Add(time.Hour), map[string]any{"isCancelled": true})
+	if err := eng.SyncMicrosoftCalendar(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.Call(ctx, "calendar.delete", map[string]any{"calendarId": msCal, "id": msCal + "::e1"}); err != nil {
+		t.Fatal(err)
+	}
+	ev, err := eng.store.GetEvent(ctx, msCal, msCal+"::e2")
+	if err != nil || !eng.isOwnOrganizer(ev.Organizer, eng.ownEmailSet()) {
+		t.Fatalf("organizer %q (%v)", ev.Organizer, err)
+	}
+	if shown := msShown(t, eng); !strings.Contains(shown, "Abgesagt / Cancelled: Aus") {
+		t.Fatalf("%s", shown)
+	}
+}
+
+func TestMicrosoftImportGoesOnAfterAFailure(t *testing.T) {
+	f, eng := newFakeGraph(t)
+	ctx := context.Background()
+	if err := eng.SyncMicrosoftCalendar(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ics := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:x\r\n"
+	for _, n := range []string{"1", "2", "3"} {
+		ics += "BEGIN:VEVENT\r\nUID:u" + n + "\r\nDTSTAMP:20270101T000000Z\r\nSUMMARY:Lauf " + n + "\r\nDTSTART:2027030" + n + "T090000Z\r\nDTEND:2027030" + n + "T100000Z\r\nEND:VEVENT\r\n"
+	}
+	cal, _ := eng.store.GetCalendar(ctx, msCal)
+	events, err := ParseICS(cal.ID, cal.Name, false, strings.NewReader(ics+"END:VCALENDAR\r\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := append([]StoredEvent(nil), events...)
+	bad[2].RRule = "FREQ=HOURLY" // refused
+	if n, err := eng.importMicrosoftEvents(ctx, cal, bad); n != 2 || err == nil || !strings.Contains(err.Error(), "2 von 3") {
+		t.Fatalf("%d %v", n, err)
+	}
+	if n, err := eng.importMicrosoftEvents(ctx, cal, events); n != 1 || err != nil {
+		t.Fatalf("%d %v", n, err)
+	}
+	if got := strings.Count(f.takeCalls(), "POST"); got != 3 {
+		t.Fatalf("%d events made", got)
+	}
+}
+
+func TestGraphZone(t *testing.T) {
+	for tz, want := range map[string]string{"Europe/Berlin": "W. Europe Standard Time", "Europe/Vienna": "W. Europe Standard Time", "UTC": "UTC", "America/New_York": "Eastern Standard Time",
+		"Australia/Sydney": "AUS Eastern Standard Time", "Pacific Standard Time (Mexico)": "Pacific Standard Time (Mexico)", "turks and caicos standard time": "Turks and Caicos Standard Time"} {
+		loc, err := loadTimezone(tz)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := graphZone(tz, loc); got != want {
+			t.Errorf("%s: %q, want %q", tz, got, want)
+		}
 	}
 }

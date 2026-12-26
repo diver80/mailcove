@@ -23,8 +23,8 @@ import (
 // does not give the listed occurrences is kept as single events instead.
 
 const (
-	graphListFields  = "id,changeKey,type,seriesMasterId,start,end,isAllDay,originalStart,originalStartTimeZone,lastModifiedDateTime"
-	graphEventFields = "id,changeKey,iCalUId,type,seriesMasterId,subject,body,location,start,end,isAllDay,originalStart,originalStartTimeZone,originalEndTimeZone,recurrence,isOrganizer,organizer,attendees,responseStatus,onlineMeeting"
+	graphListFields  = "id,changeKey,type,seriesMasterId,start,end,isAllDay,originalStart,originalStartTimeZone"
+	graphEventFields = "id,changeKey,iCalUId,type,seriesMasterId,subject,body,location,start,end,isAllDay,originalStart,originalStartTimeZone,originalEndTimeZone,recurrence,isOrganizer,organizer,attendees,responseStatus,onlineMeeting,isCancelled"
 	graphMaxSingles  = 30 // more changed events than this are fetched as pages
 )
 
@@ -40,10 +40,16 @@ type graphTime struct {
 	TimeZone string `json:"timeZone,omitempty"`
 }
 
-// utc parses a time as Graph sends it: UTC, without an offset.
+// utc parses a time as Graph sends it: without an offset, in UTC as asked for, or in the zone it names.
 func (t graphTime) utc() (time.Time, bool) {
+	loc := time.UTC
+	if t.TimeZone != "" {
+		if l, err := loadTimezone(t.TimeZone); err == nil {
+			loc = l
+		}
+	}
 	for _, layout := range []string{"2006-01-02T15:04:05.9999999", time.RFC3339Nano} {
-		if v, err := time.Parse(layout, t.DateTime); err == nil {
+		if v, err := time.ParseInLocation(layout, t.DateTime, loc); err == nil {
 			return v.UTC().Truncate(time.Second), true
 		}
 	}
@@ -64,7 +70,6 @@ type graphAddress struct {
 type graphEvent struct {
 	ID                    string    `json:"id"`
 	ChangeKey             string    `json:"changeKey"`
-	LastModified          string    `json:"lastModifiedDateTime"`
 	ICalUID               string    `json:"iCalUId"`
 	Type                  string    `json:"type"` // singleInstance, occurrence, exception, seriesMaster
 	SeriesMasterID        string    `json:"seriesMasterId"`
@@ -83,6 +88,7 @@ type graphEvent struct {
 	} `json:"location"`
 	Recurrence     *graphRecurrence `json:"recurrence"`
 	IsOrganizer    bool             `json:"isOrganizer"`
+	IsCancelled    bool             `json:"isCancelled"`
 	Organizer      *graphAddress    `json:"organizer"`
 	Attendees      []graphAddress   `json:"attendees"`
 	ResponseStatus struct {
@@ -135,7 +141,9 @@ func (it *graphEvent) recurrenceID() string {
 	return t.Format(time.RFC3339)
 }
 
-func graphToStored(cal StoredCalendar, it *graphEvent) StoredEvent {
+// graphToStored is the event it as the app keeps it. own is the address of the calendar's owner
+// when that is the user: meetings they sent from another address of theirs are their own, too.
+func graphToStored(cal StoredCalendar, own string, it *graphEvent) StoredEvent {
 	ev := StoredEvent{
 		ID: cal.ID + "::" + it.ID, CalendarID: cal.ID, CalendarName: cal.Name, ExternalID: it.ID, UID: it.ICalUID,
 		Title: it.Subject, AllDay: it.IsAllDay, Location: it.Location.DisplayName, ReadOnly: cal.ReadOnly,
@@ -145,6 +153,9 @@ func graphToStored(cal StoredCalendar, it *graphEvent) StoredEvent {
 	}
 	if it.OnlineMeeting != nil && it.OnlineMeeting.JoinURL != "" && !strings.Contains(ev.Description+" "+ev.Location, it.OnlineMeeting.JoinURL) {
 		ev.Description = strings.TrimSpace(it.OnlineMeeting.JoinURL + "\n\n" + ev.Description)
+	}
+	if low := strings.ToLower(ev.Title); it.IsCancelled && !strings.Contains(low, "cancel") && !strings.Contains(low, "abgesagt") {
+		ev.Title = "Abgesagt / Cancelled: " + ev.Title // Exchange mostly writes it there itself
 	}
 	loc, err := loadTimezone(ev.StartTZ)
 	if err != nil {
@@ -173,15 +184,30 @@ func graphToStored(cal StoredCalendar, it *graphEvent) StoredEvent {
 		ev.Attendees = append(ev.Attendees, backend.EventAttendee{Email: a.EmailAddress.Address, Name: strings.TrimSpace(a.EmailAddress.Name), Status: graphResponse(a.Status.Response)})
 	}
 	if it.Organizer != nil && it.Organizer.EmailAddress.Address != "" && (len(ev.Attendees) > 0 || !it.IsOrganizer) {
-		ev.Organizer = formatDisplayAttendee(it.Organizer.EmailAddress.Name, it.Organizer.EmailAddress.Address)
+		addr := it.Organizer.EmailAddress.Address
+		if it.IsOrganizer && own != "" {
+			addr = own
+		}
+		ev.Organizer = formatDisplayAttendee(it.Organizer.EmailAddress.Name, addr)
 	}
 	return ev
 }
 
 // SyncMicrosoftCalendar brings the Microsoft calendars up to date.
 func (e *Engine) SyncMicrosoftCalendar(ctx context.Context) error {
-	e.msSyncMu.Lock()
+	for !e.msSyncMu.TryLock() { // the caller's time covers the wait, too
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
 	defer e.msSyncMu.Unlock()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	e.mu.Lock()
+	e.msSyncCancel = cancel
+	e.mu.Unlock()
 	err := e.syncMicrosoftCalendars(ctx)
 	if err != nil && !errors.Is(err, context.Canceled) {
 		e.setMSCalErr(err.Error())
@@ -215,6 +241,11 @@ func (e *Engine) syncMicrosoftCalendars(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	for _, c := range list {
+		if c.IsDefault && c.Owner.Address != "" {
+			g.own = c.Owner.Address
+		}
+	}
 	var firstErr error
 	listed := map[string]bool{}
 	for _, c := range list {
@@ -235,7 +266,7 @@ func (e *Engine) syncMicrosoftCalendars(ctx context.Context) error {
 		if err := e.store.UpsertCalendar(ctx, cal); err != nil {
 			return err
 		}
-		if err := e.syncGraphCalendar(ctx, g, cal); err != nil {
+		if err := e.syncGraphCalendar(ctx, g, cal, ownIn(g.own, c.Owner.Address)); err != nil {
 			if ctx.Err() != nil || errors.Is(err, errMSCalReauth) {
 				return err
 			}
@@ -254,10 +285,18 @@ func (e *Engine) syncMicrosoftCalendars(ctx context.Context) error {
 	return firstErr
 }
 
-func (e *Engine) syncGraphCalendar(ctx context.Context, g *graphClient, cal StoredCalendar) error {
+// ownIn is own when the calendar belongs to it, "" in one that somebody shares with the user.
+func ownIn(own, owner string) string {
+	if strings.EqualFold(own, owner) {
+		return own
+	}
+	return ""
+}
+
+func (e *Engine) syncGraphCalendar(ctx context.Context, g *graphClient, cal StoredCalendar, own string) error {
 	for range 3 {
 		writes := e.msWrites.Load()
-		save, drop, err := e.graphChanges(ctx, g, cal)
+		save, drop, err := e.graphChanges(ctx, g, cal, own)
 		if err != nil {
 			return err
 		}
@@ -280,7 +319,7 @@ func (e *Engine) syncGraphCalendar(ctx context.Context, g *graphClient, cal Stor
 }
 
 // graphChanges compares the calendar with what is stored: the events to save and the IDs to drop.
-func (e *Engine) graphChanges(ctx context.Context, g *graphClient, cal StoredCalendar) (save []StoredEvent, drop []string, err error) {
+func (e *Engine) graphChanges(ctx context.Context, g *graphClient, cal StoredCalendar, own string) (save []StoredEvent, drop []string, err error) {
 	from, to := graphWindow(time.Now())
 	view := graphCalPath(cal.ExternalID) + "/calendarView?startDateTime=" + from.Format("2006-01-02T15:04:05Z") + "&endDateTime=" + to.Format("2006-01-02T15:04:05Z")
 	list, err := graphList[graphEvent](ctx, g, view+"&$top=1000&$select="+graphListFields)
@@ -325,12 +364,16 @@ func (e *Engine) graphChanges(ctx context.Context, g *graphClient, cal StoredCal
 	}
 	for id := range changed {
 		if it := full[id]; it != nil {
-			save = append(save, graphToStored(cal, it))
+			save = append(save, graphToStored(cal, own, it))
 		}
 	}
 
+	masterKeys, err := graphMasterKeys(ctx, g, cal, len(order) > 0)
+	if err != nil {
+		return nil, nil, err
+	}
 	for _, id := range order {
-		mark := seriesMark(series[id])
+		mark := seriesMark(masterKeys[id], series[id])
 		if have[id].ETag == mark {
 			keep[id] = true
 			continue
@@ -352,7 +395,7 @@ func (e *Engine) graphChanges(ctx context.Context, g *graphClient, cal StoredCal
 		if err != nil {
 			return nil, nil, err
 		}
-		for _, ev := range graphSeries(cal, &master, series[id], from, to) {
+		for _, ev := range graphSeries(cal, own, &master, series[id], from, to) {
 			ev.ETag = mark
 			keep[ev.ExternalID] = true
 			save = append(save, ev)
@@ -396,11 +439,31 @@ func graphEvents(ctx context.Context, g *graphClient, cal StoredCalendar, view s
 	return out, nil
 }
 
-// seriesMark changes when a series or any listed occurrence of it does.
-func seriesMark(list []graphEvent) string {
-	h := sha256.New()
+// graphMasterKeys lists the change keys of all series: the calendar view shows only their
+// occurrences, whose keys need not change with a new title of the series.
+func graphMasterKeys(ctx context.Context, g *graphClient, cal StoredCalendar, any bool) (map[string]string, error) {
+	keys := map[string]string{}
+	if !any {
+		return keys, nil
+	}
+	list, err := graphList[graphEvent](ctx, g, graphCalPath(cal.ExternalID)+"/events?$top=1000&$select=id,changeKey,type")
+	if err != nil {
+		return nil, err
+	}
 	for _, it := range list {
-		fmt.Fprintln(h, it.Type, it.recurrenceID(), it.Start.DateTime, it.End.DateTime, it.ChangeKey, it.LastModified)
+		if it.Type == "seriesMaster" {
+			keys[it.ID] = it.ChangeKey
+		}
+	}
+	return keys, nil
+}
+
+// seriesMark changes when a series (with the change key master) or any listed occurrence of it does.
+func seriesMark(master string, list []graphEvent) string {
+	h := sha256.New()
+	fmt.Fprintln(h, master)
+	for _, it := range list {
+		fmt.Fprintln(h, it.Type, it.recurrenceID(), it.Start.DateTime, it.End.DateTime, it.ChangeKey)
 	}
 	return "series-" + hex.EncodeToString(h.Sum(nil)[:16])
 }
@@ -408,8 +471,8 @@ func seriesMark(list []graphEvent) string {
 // graphSeries is what is stored for a series: its master with the rule and the days that fell out,
 // or each listed occurrence when no rule of ours gives them. Changed occurrences are events of
 // their own (graphChanges).
-func graphSeries(cal StoredCalendar, master *graphEvent, list []graphEvent, from, to time.Time) []StoredEvent {
-	ev := graphToStored(cal, master)
+func graphSeries(cal StoredCalendar, own string, master *graphEvent, list []graphEvent, from, to time.Time) []StoredEvent {
+	ev := graphToStored(cal, own, master)
 	inWindow := func(id string) bool {
 		t, ok := parseStrictEventTime(id)
 		return ok && t.After(from.AddDate(0, 0, 1)) && t.Before(to.AddDate(0, 0, -1))
@@ -438,11 +501,14 @@ func graphSeries(cal StoredCalendar, master *graphEvent, list []graphEvent, from
 		if it := list[i]; it.Type == "occurrence" {
 			one := *master
 			one.ID, one.Type, one.SeriesMasterID, one.Start, one.End, one.Recurrence = it.ID, it.Type, master.ID, it.Start, it.End, nil
-			out = append(out, graphToStored(cal, &one))
+			out = append(out, graphToStored(cal, own, &one))
 		}
 	}
 	return out
 }
+
+// errGraphNoInstance: the series has no such occurrence (any more).
+var errGraphNoInstance = errors.New("not_found: occurrence")
 
 // graphInstanceID finds the occurrence recurrenceID of the series ev.
 func graphInstanceID(ctx context.Context, g *graphClient, cal StoredCalendar, ev StoredEvent, recurrenceID string) (string, error) {
@@ -461,5 +527,5 @@ func graphInstanceID(ctx context.Context, g *graphClient, cal StoredCalendar, ev
 	if i := slices.IndexFunc(list, func(it graphEvent) bool { return it.recurrenceID() == recurrenceID }); i >= 0 {
 		return list[i].ID, nil
 	}
-	return "", fmt.Errorf("not_found: Termin am %s", at.Format("02.01.2006"))
+	return "", fmt.Errorf("%w: Termin am %s", errGraphNoInstance, at.Format("02.01.2006"))
 }

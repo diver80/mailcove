@@ -294,7 +294,8 @@ func (e *Engine) declineEvent(ctx context.Context, cal StoredCalendar, ev Stored
 	}
 	// Microsoft holds only invitations that came through it with an organizer.
 	if cal.Source == sourceMicrosoft {
-		return e.answerMicrosoft(ctx, cal, ev, ev.RecurrenceID, "declined")
+		_, err := e.answerMicrosoft(ctx, cal, ev, ev.RecurrenceID, "declined")
+		return err
 	}
 	org := parseAttendeeAddress(ev.Organizer)
 	if org.Email == "" {

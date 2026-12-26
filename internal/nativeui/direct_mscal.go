@@ -82,8 +82,8 @@ func (a *App) startMicrosoftCalendarConnect(ctx context.Context) {
 			c, cancel := context.WithTimeout(ctx, 5*time.Second)
 			st := dc.MicrosoftCalStatus(c)
 			cancel()
-			// Connected counts once the calendars are there: signing in again starts connected.
-			if st.Error == "" && !(st.Connected && st.CalendarNum > 0 && st.LastSync != "") {
+			// Signing in again starts connected, and with the error that made it necessary.
+			if st.SigningIn || st.Error == "" && !(st.Connected && st.CalendarNum > 0) {
 				continue
 			}
 			a.emitUpdate(func() {
