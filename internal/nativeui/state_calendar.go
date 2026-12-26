@@ -344,6 +344,9 @@ func formatDateTimeInput(raw string) string {
 	return raw
 }
 
+// eventZone is where the user is; a variable, as tests cannot change time.Local while timers read it.
+var eventZone = func() *time.Location { return time.Local }
+
 func buildEventRRule(allDay bool, recIdx int, countStr, untilStr string) string {
 	var freq string
 	switch recIdx {
@@ -362,10 +365,10 @@ func buildEventRRule(allDay bool, recIdx int, countStr, untilStr string) string 
 	if n, err := strconv.Atoi(strings.TrimSpace(countStr)); err == nil && n > 0 {
 		parts = append(parts, fmt.Sprintf("COUNT=%d", n))
 	} else if u := strings.TrimSpace(untilStr); u != "" {
-		if day, err := time.ParseInLocation("2006-01-02", u, time.Local); err == nil {
+		if day, err := time.ParseInLocation("2006-01-02", u, eventZone()); err == nil {
 			until := day.Format("20060102")
 			if !allDay { // the end of the day the user sees, not of the one in UTC
-				until = time.Date(day.Year(), day.Month(), day.Day(), 23, 59, 59, 0, time.Local).UTC().Format("20060102T150405Z")
+				until = time.Date(day.Year(), day.Month(), day.Day(), 23, 59, 59, 0, eventZone()).UTC().Format("20060102T150405Z")
 			}
 			parts = append(parts, "UNTIL="+until)
 		}
@@ -378,13 +381,13 @@ func rruleUntilDay(until string) (time.Time, bool) {
 	// Up to 0.11 the event form wrote the end of the day in UTC and meant that date.
 	if !strings.HasSuffix(until, "T235959Z") {
 		if t, err := time.Parse("20060102T150405Z", until); err == nil {
-			return t.In(time.Local), true
+			return t.In(eventZone()), true
 		}
 	}
 	if len(until) < 8 {
 		return time.Time{}, false
 	}
-	t, err := time.ParseInLocation("20060102", until[:8], time.Local)
+	t, err := time.ParseInLocation("20060102", until[:8], eventZone())
 	return t, err == nil
 }
 

@@ -190,6 +190,10 @@ func TestPassageThatWouldLoseSomething(t *testing.T) {
 	if got, _ := p.html("⟦1⟧teure⟦/1⟧"); got != "<b>teure </b>" {
 		t.Errorf("blank in the element: %q", got)
 	}
+	p, _ = markPassage("<b><i>liebe </i></b>Anna")
+	if got, ok := p.html("⟦1⟧⟦2⟧liebe ⟦/2⟧⟦/1⟧Anna"); !ok || got != "<b><i>liebe </i></b>Anna" {
+		t.Errorf("nested, unchanged: %q", got)
+	}
 	p, _ = markPassage(`Mehr <a href="https://x.de">hier</a> und dann`)
 	for answer, want := range map[string]bool{
 		"Mehr ⟦1⟧da⟦/1⟧.": true, "Mehr ⟦1/⟧.": false, "⟦1⟧⟦/1⟧Mehr da.": false, "Mehr ⟦1⟧da und so weiter": false,

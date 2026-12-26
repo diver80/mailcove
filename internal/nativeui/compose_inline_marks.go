@@ -133,6 +133,9 @@ func openTag(b *strings.Builder, n *html.Node) {
 	b.WriteString(">")
 }
 
+// closingTagsRE finds the tags after the last text.
+var closingTagsRE = regexp.MustCompile(`(?:</[a-zA-Z0-9]+>)+$`)
+
 // html puts the AI's answer back into the elements of the passage. ok is false when an element is
 // missing or empty without which content would be lost, or text stands where none can.
 func (p markedPassage) html(answer string) (out string, ok bool) {
@@ -223,7 +226,7 @@ func (p markedPassage) html(answer string) (out string, ok bool) {
 			for i := len(stack) - 1; i >= 0; i-- {
 				if stack[i] == num {
 					closed[num-1] = true
-					if p.blankEnd[num-1] && !strings.HasSuffix(b.String(), " ") && !strings.HasPrefix(answer[m[1]:], " ") {
+					if p.blankEnd[num-1] && !strings.HasSuffix(closingTagsRE.ReplaceAllString(b.String(), ""), " ") && !strings.HasPrefix(answer[m[1]:], " ") {
 						b.WriteString(" ") // or the next word sticks to it
 					}
 					for len(stack) > i {
