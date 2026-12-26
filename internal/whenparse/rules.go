@@ -60,6 +60,7 @@ var (
 	partAfter  = strings.Fields("bis to until till und and oder or & + - – / through thru")
 	// numbered things have numbers that are no dates.
 	numbered   = strings.Fields("raum room zimmer version v release kapitel chapter gleis haus gate platz seite page punkt § nr no")
+	partNext   = regexp.MustCompile(`^(?:morgens|vormittags|mittags|nachmittags|abends|nachts)\b`)
 	yearLike   = regexp.MustCompile(`^(?:19|20)\d\d$`)
 	slashDate  = regexp.MustCompile(`(?:^|[\s(])\d{1,2}/\d{1,2}(?:/\d{2,4})?(?:$|[\s,;)])`)
 	english    = regexp.MustCompile(`\b(?:` + dayEN + `|` + shortEN + `|today|tonight|tomorrow|tmrw|next|this|on|at|every|each|daily|weekly)\b`)
@@ -459,7 +460,7 @@ func (p *phrase) quarter(hour string, minutes int) bool {
 // span is "15-16 Uhr", "3-4pm", "from 9 to 5", "10:00–11:30".
 func (p *phrase) span(g []string) bool {
 	at, suf1, suf2 := g[1], g[4], g[7]
-	if at == "" && suf1 == "" && suf2 == "" && (g[3] == "" || g[6] == "") && !p.alone && !(p.last && p.after == "" && p.hasDay()) {
+	if at == "" && suf1 == "" && suf2 == "" && (g[3] == "" || g[6] == "") && !p.alone && !(p.last && p.after == "" && p.hasDay()) && !partNext.MatchString(p.after) {
 		return false // "2-3 people"
 	}
 	if (suf1 == "am" || suf2 == "am") && notAM.MatchString(p.after) {
@@ -474,7 +475,7 @@ func (p *phrase) span(g []string) bool {
 		return false
 	}
 	if suf1 == "" && suf2 == "" && to.h >= 12 {
-		from.exact = true // "von 6 bis 14" is the 24-hour clock
+		from.guess, from.colon = false, false // "von 6 bis 14" is the 24-hour clock, "abends 8-12" is not
 	}
 	if suf1 == "" && strings.HasPrefix(suf2, "p") && !from.exact {
 		// "3-4pm" is the afternoon, "11-1pm" starts before noon.

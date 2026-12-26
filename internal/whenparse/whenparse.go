@@ -330,6 +330,9 @@ func (p *phrase) end(start time.Time) time.Time {
 		}
 		// "9 to 5" ends in the afternoon, "22 bis 2" the next day.
 		h := p.until.h % 24
+		if h == 12 && !p.until.exact && start.Hour() > 12 {
+			h = 0 // "tonight 8-12"
+		}
 		end := at(0, h)
 		if !end.After(start) && !p.until.exact && h < 12 {
 			end = at(0, h+12)
