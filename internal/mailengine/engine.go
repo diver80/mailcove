@@ -327,7 +327,7 @@ func (e *Engine) Close() error {
 	e.mu.Unlock()
 
 	e.wg.Wait()
-	e.imapPool.drop("")
+	e.imapPool.close()
 	return e.store.Close()
 }
 
@@ -439,6 +439,7 @@ func (e *Engine) SetWorkersPaused(paused bool) {
 	}
 	wasPaused := e.workersPaused
 	e.workersPaused = paused
+	e.imapPool.setPaused(paused)
 	if paused {
 		for id, cancel := range e.workers {
 			cancel()

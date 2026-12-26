@@ -23,6 +23,7 @@ const (
 	proxyRefuse // answers NO when flags are fetched
 	proxyCut    // closes the connection then
 	proxySilent // accepts connections and never answers
+	proxyFull   // refuses to store mails
 )
 
 // faultyIMAPProxy forwards to target and misbehaves as mode says. It counts connections in dials.
@@ -65,6 +66,11 @@ func faultyIMAPProxy(t *testing.T, target string, mode, dials *atomic.Int32) str
 			} else if strings.Contains(line, "UID FETCH") && m == proxyRefuse {
 				out.Lock()
 				_, _ = fmt.Fprintf(c, "%s NO try later\r\n", strings.Fields(line)[0])
+				out.Unlock()
+				continue
+			} else if strings.Contains(line, " APPEND ") && m == proxyFull {
+				out.Lock()
+				_, _ = fmt.Fprintf(c, "%s NO [OVERQUOTA] full\r\n", strings.Fields(line)[0])
 				out.Unlock()
 				continue
 			}

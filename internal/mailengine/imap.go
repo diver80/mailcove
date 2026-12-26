@@ -1539,6 +1539,7 @@ func (e *Engine) appendMessageIMAP(ctx context.Context, acc config.DirectAccount
 		Time:  time.Now(),
 	})
 	if _, err := cmd.Write(raw); err != nil {
+		_ = cmd.Close() // else the client stays locked for good, and this one is used again
 		return 0, fmt.Errorf("IMAP APPEND write: %w", err)
 	}
 	if err := cmd.Close(); err != nil {
@@ -1624,14 +1625,17 @@ func (e *Engine) renameFolderIMAP(ctx context.Context, acc config.DirectAccount,
 	if err != nil {
 		return err
 	}
-	c, err := e.borrowIMAP(ctx, acc, pass)
+	// A connection of its own: no kept one may have the folder selected.
+	e.imapPool.drop(acc.ID)
+	c, err := dialIMAP(ctx, acc, pass, nil)
 	if err != nil {
 		return err
 	}
 	stopWatch := watchIMAPCtx(ctx, c)
 	defer func() {
 		stopWatch()
-		e.returnIMAP(ctx, c)
+		_ = c.Logout().Wait()
+		_ = c.Close()
 	}()
 	if err := c.Rename(oldPath, newPath, nil).Wait(); err != nil {
 		return fmt.Errorf("IMAP RENAME %q -> %q: %w", oldPath, newPath, err)
@@ -1644,14 +1648,17 @@ func (e *Engine) deleteFolderIMAP(ctx context.Context, acc config.DirectAccount,
 	if err != nil {
 		return err
 	}
-	c, err := e.borrowIMAP(ctx, acc, pass)
+	// A connection of its own: no kept one may have the folder selected.
+	e.imapPool.drop(acc.ID)
+	c, err := dialIMAP(ctx, acc, pass, nil)
 	if err != nil {
 		return err
 	}
 	stopWatch := watchIMAPCtx(ctx, c)
 	defer func() {
 		stopWatch()
-		e.returnIMAP(ctx, c)
+		_ = c.Logout().Wait()
+		_ = c.Close()
 	}()
 	if err := c.Delete(folderPath).Wait(); err != nil {
 		return fmt.Errorf("IMAP DELETE %q: %w", folderPath, err)

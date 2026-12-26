@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 
 	"github.com/diver80/mailcove/internal/config"
@@ -31,6 +32,7 @@ type imapPool struct {
 	idle   []idleIMAP // the latest last
 	lent   map[*imapclient.Client]imapPoolKey
 	closed bool
+	paused bool // keep none open: offline, or a phone app in the background
 }
 
 // imapPoolKey is what a connection was opened with: a changed account or password gets a new one.
@@ -63,6 +65,9 @@ func (e *Engine) borrowIMAP(ctx context.Context, acc config.DirectAccount, passw
 		if usableIMAP(ctx, it) {
 			return it.c, nil
 		}
+		if time.Now().Round(0).Sub(it.since) >= imapPoolCheckAfter {
+			e.imapPool.drop(acc.ID) // the others are no better
+		}
 		e.imapPool.forget(it.c)
 		go func() { _ = it.c.Close() }()
 	}
@@ -83,13 +88,20 @@ func (e *Engine) returnIMAP(ctx context.Context, c *imapclient.Client) {
 	}
 }
 
+func aliveIMAP(c *imapclient.Client) bool {
+	select {
+	case <-c.Closed():
+		return false
+	default:
+		return c.State() != imap.ConnStateLogout // set a moment earlier
+	}
+}
+
 // usableIMAP reports whether a kept connection still works. After a while unused it asks the
 // server, as a network that went away does not say so.
 func usableIMAP(ctx context.Context, it idleIMAP) bool {
-	select {
-	case <-it.c.Closed():
+	if !aliveIMAP(it.c) {
 		return false
-	default:
 	}
 	unused := time.Now().Round(0).Sub(it.since)
 	if unused < 0 || unused > imapPoolIdle {
@@ -145,15 +157,13 @@ func (p *imapPool) forget(c *imapclient.Client) {
 
 // keep stores c for the next use. false: it is of no more use, or there are enough.
 func (p *imapPool) keep(c *imapclient.Client) bool {
-	select {
-	case <-c.Closed():
+	if !aliveIMAP(c) {
 		return false
-	default:
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	key, ok := p.lent[c]
-	if !ok || p.closed {
+	if !ok || p.closed || p.paused {
 		return false
 	}
 	n := 0
@@ -193,8 +203,25 @@ func (p *imapPool) expire(c *imapclient.Client, since time.Time) {
 	_ = c.Close()
 }
 
-// drop closes the kept connections of an account ("": of all, for good); lent ones close when they
-// come back.
+// setPaused closes all connections while the network is away or changes.
+func (p *imapPool) setPaused(paused bool) {
+	p.mu.Lock()
+	p.paused = paused
+	p.mu.Unlock()
+	if paused {
+		p.drop("")
+	}
+}
+
+// close closes all connections for good.
+func (p *imapPool) close() {
+	p.mu.Lock()
+	p.closed = true
+	p.mu.Unlock()
+	p.drop("")
+}
+
+// drop closes the kept connections of an account ("": of all); lent ones close when they come back.
 func (p *imapPool) drop(account string) {
 	p.mu.Lock()
 	var out []idleIMAP
@@ -212,9 +239,8 @@ func (p *imapPool) drop(account string) {
 			delete(p.lent, c)
 		}
 	}
-	p.closed = p.closed || account == ""
 	p.mu.Unlock()
 	for _, it := range out {
-		_ = it.c.Close()
+		go func() { _ = it.c.Close() }() // may wait for a network that is gone
 	}
 }

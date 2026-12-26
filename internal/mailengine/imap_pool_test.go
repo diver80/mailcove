@@ -6,6 +6,7 @@ import (
 	"net"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -187,6 +188,42 @@ func TestUnusedConnectionsClose(t *testing.T) {
 	for end := time.Now().Add(5 * time.Second); eng.imapPool.idleCount() > 0; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("still open")
+		}
+	}
+}
+
+// The server refuses a mail before its text was sent (mailbox full). The connection must not come
+// back for others in that state.
+func TestRefusedAppendLeavesNoStuckConnection(t *testing.T) {
+	eng, acc, mode, _, _ := poolEngine(t)
+	mode.Store(proxyFull)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if _, err := eng.appendMessageIMAP(ctx, acc, "INBOX", []byte("Subject: x\r\n\r\n"+strings.Repeat("text\r\n", 1500)), nil, ""); err == nil {
+		t.Fatal("not refused")
+	}
+	done := make(chan error, 1)
+	go func() { _, err := eng.syncAccountIMAP(ctx, acc, false); done <- err }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("the next operation hangs")
+	}
+}
+
+func TestPausedKeepsNoConnection(t *testing.T) {
+	ctx := context.Background()
+	eng, acc, _, _, msgs := poolEngine(t)
+	for _, paused := range []bool{true, false} {
+		eng.SetWorkersPaused(paused)
+		if _, err := eng.fetchMessageBodyIMAP(ctx, acc, msgs[0]); err != nil {
+			t.Fatal(err)
+		}
+		if n := eng.imapPool.idleCount(); (n == 0) != paused {
+			t.Fatalf("paused=%v: %d connections", paused, n)
 		}
 	}
 }
