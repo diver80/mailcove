@@ -375,15 +375,14 @@ func (e *Engine) syncAccountIMAP(ctx context.Context, acc config.DirectAccount, 
 		}
 		return SyncResult{AccountID: acc.ID}, fmt.Errorf("kein Passwort gespeichert für %s", acc.Email)
 	}
-	c, err := dialIMAP(ctx, acc, pass, nil)
+	c, err := e.borrowIMAP(ctx, acc, pass)
 	if err != nil {
 		return SyncResult{AccountID: acc.ID}, err
 	}
 	stopWatch := watchIMAPCtx(ctx, c)
 	defer func() {
 		stopWatch()
-		_ = c.Logout().Wait()
-		_ = c.Close()
+		e.returnIMAP(ctx, c)
 	}()
 
 	res := SyncResult{AccountID: acc.ID}
@@ -868,14 +867,11 @@ func (e *Engine) fetchMessageBodyIMAP(ctx context.Context, acc config.DirectAcco
 	if err != nil {
 		return m, err
 	}
-	c, err := dialIMAP(ctx, acc, pass, nil)
+	c, err := e.borrowIMAP(ctx, acc, pass)
 	if err != nil {
 		return m, err
 	}
-	defer func() {
-		_ = c.Logout().Wait()
-		_ = c.Close()
-	}()
+	defer e.returnIMAP(ctx, c)
 	sel, err := c.Select(m.FolderPath, nil).Wait()
 	if err != nil {
 		return m, fmt.Errorf("IMAP SELECT %q: %w", m.FolderPath, err)
@@ -1108,15 +1104,14 @@ func (e *Engine) applyMessageActionIMAP(ctx context.Context, acc config.DirectAc
 	if err != nil {
 		return err
 	}
-	c, err := dialIMAP(ctx, acc, pass, nil)
+	c, err := e.borrowIMAP(ctx, acc, pass)
 	if err != nil {
 		return err
 	}
 	stopWatch := watchIMAPCtx(ctx, c)
 	defer func() {
 		stopWatch()
-		_ = c.Logout().Wait()
-		_ = c.Close()
+		e.returnIMAP(ctx, c)
 	}()
 	var expectedValidity uint32
 	if f, ok := e.store.FindFolderByIDOrPath(ctx, acc.ID, m.FolderPath); ok {
@@ -1155,7 +1150,7 @@ func (e *Engine) applyBatchActionsIMAP(ctx context.Context, acc config.DirectAcc
 		}
 		return results
 	}
-	c, err := dialIMAP(ctx, acc, pass, nil)
+	c, err := e.borrowIMAP(ctx, acc, pass)
 	if err != nil {
 		for i := range results {
 			results[i].Err = err
@@ -1165,8 +1160,7 @@ func (e *Engine) applyBatchActionsIMAP(ctx context.Context, acc config.DirectAcc
 	stopWatch := watchIMAPCtx(ctx, c)
 	defer func() {
 		stopWatch()
-		_ = c.Logout().Wait()
-		_ = c.Close()
+		e.returnIMAP(ctx, c)
 	}()
 	validityByPath := map[string]uint32{}
 	for i, op := range ops {
@@ -1205,14 +1199,11 @@ func (e *Engine) markFoldersReadIMAP(ctx context.Context, acc config.DirectAccou
 	if err != nil {
 		return nil, 0, err
 	}
-	c, err := dialIMAP(ctx, acc, pass, nil)
+	c, err := e.borrowIMAP(ctx, acc, pass)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer func() {
-		_ = c.Logout().Wait()
-		_ = c.Close()
-	}()
+	defer e.returnIMAP(ctx, c)
 	var succeeded []string
 	var firstErr error
 	total := 0
@@ -1269,17 +1260,14 @@ func (e *Engine) searchServerIMAP(ctx context.Context, acc config.DirectAccount,
 	if err != nil {
 		return nil, err
 	}
-	c, err := dialIMAP(ctx, acc, pass, nil)
+	c, err := e.borrowIMAP(ctx, acc, pass)
 	if err != nil {
 		return nil, err
 	}
 	stopWatch := watchIMAPCtx(ctx, c)
 	defer func() {
 		stopWatch()
-		if ctx.Err() == nil {
-			_ = c.Logout().Wait()
-		}
-		_ = c.Close()
+		e.returnIMAP(ctx, c)
 	}()
 
 	terms := strings.Fields(query)
@@ -1386,15 +1374,14 @@ func (e *Engine) undoMoveIMAP(ctx context.Context, acc config.DirectAccount, ite
 	if err != nil {
 		return nil, err
 	}
-	c, err := dialIMAP(ctx, acc, pass, nil)
+	c, err := e.borrowIMAP(ctx, acc, pass)
 	if err != nil {
 		return nil, err
 	}
 	stopWatch := watchIMAPCtx(ctx, c)
 	defer func() {
 		stopWatch()
-		_ = c.Logout().Wait()
-		_ = c.Close()
+		e.returnIMAP(ctx, c)
 	}()
 
 	type pairKey struct{ to, from string }
@@ -1515,14 +1502,11 @@ func (e *Engine) syncSpecificFoldersIMAP(ctx context.Context, acc config.DirectA
 	if err != nil {
 		return err
 	}
-	c, err := dialIMAP(ctx, acc, pass, nil)
+	c, err := e.borrowIMAP(ctx, acc, pass)
 	if err != nil {
 		return err
 	}
-	defer func() {
-		_ = c.Logout().Wait()
-		_ = c.Close()
-	}()
+	defer e.returnIMAP(ctx, c)
 	seen := map[string]bool{}
 	for _, fp := range folderPaths {
 		key := strings.ToLower(strings.TrimSpace(fp))
@@ -1545,14 +1529,11 @@ func (e *Engine) appendMessageIMAP(ctx context.Context, acc config.DirectAccount
 	if err != nil {
 		return 0, err
 	}
-	c, err := dialIMAP(ctx, acc, pass, nil)
+	c, err := e.borrowIMAP(ctx, acc, pass)
 	if err != nil {
 		return 0, err
 	}
-	defer func() {
-		_ = c.Logout().Wait()
-		_ = c.Close()
-	}()
+	defer e.returnIMAP(ctx, c)
 	cmd := c.Append(folderPath, int64(len(raw)), &imap.AppendOptions{
 		Flags: flags,
 		Time:  time.Now(),
@@ -1617,15 +1598,14 @@ func (e *Engine) createFolderIMAP(ctx context.Context, acc config.DirectAccount,
 	if err != nil {
 		return err
 	}
-	c, err := dialIMAP(ctx, acc, pass, nil)
+	c, err := e.borrowIMAP(ctx, acc, pass)
 	if err != nil {
 		return err
 	}
 	stopWatch := watchIMAPCtx(ctx, c)
 	defer func() {
 		stopWatch()
-		_ = c.Logout().Wait()
-		_ = c.Close()
+		e.returnIMAP(ctx, c)
 	}()
 	// Respect the server's hierarchy delimiter (e.g. '.' on Dovecot) when user enters '/'.
 	if strings.Contains(folderPath, "/") {
@@ -1644,15 +1624,14 @@ func (e *Engine) renameFolderIMAP(ctx context.Context, acc config.DirectAccount,
 	if err != nil {
 		return err
 	}
-	c, err := dialIMAP(ctx, acc, pass, nil)
+	c, err := e.borrowIMAP(ctx, acc, pass)
 	if err != nil {
 		return err
 	}
 	stopWatch := watchIMAPCtx(ctx, c)
 	defer func() {
 		stopWatch()
-		_ = c.Logout().Wait()
-		_ = c.Close()
+		e.returnIMAP(ctx, c)
 	}()
 	if err := c.Rename(oldPath, newPath, nil).Wait(); err != nil {
 		return fmt.Errorf("IMAP RENAME %q -> %q: %w", oldPath, newPath, err)
@@ -1665,15 +1644,14 @@ func (e *Engine) deleteFolderIMAP(ctx context.Context, acc config.DirectAccount,
 	if err != nil {
 		return err
 	}
-	c, err := dialIMAP(ctx, acc, pass, nil)
+	c, err := e.borrowIMAP(ctx, acc, pass)
 	if err != nil {
 		return err
 	}
 	stopWatch := watchIMAPCtx(ctx, c)
 	defer func() {
 		stopWatch()
-		_ = c.Logout().Wait()
-		_ = c.Close()
+		e.returnIMAP(ctx, c)
 	}()
 	if err := c.Delete(folderPath).Wait(); err != nil {
 		return fmt.Errorf("IMAP DELETE %q: %w", folderPath, err)
@@ -1686,15 +1664,14 @@ func (e *Engine) emptyFolderIMAP(ctx context.Context, acc config.DirectAccount, 
 	if err != nil {
 		return 0, err
 	}
-	c, err := dialIMAP(ctx, acc, pass, nil)
+	c, err := e.borrowIMAP(ctx, acc, pass)
 	if err != nil {
 		return 0, err
 	}
 	stopWatch := watchIMAPCtx(ctx, c)
 	defer func() {
 		stopWatch()
-		_ = c.Logout().Wait()
-		_ = c.Close()
+		e.returnIMAP(ctx, c)
 	}()
 	sel, err := c.Select(folderPath, nil).Wait()
 	if err != nil {

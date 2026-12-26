@@ -219,6 +219,7 @@ func TestArchiveCopiedCodesInDoubt(t *testing.T) {
 	// A server that does not answer is left alone for a while, and given up after a day.
 	note(7)
 	mode.Store(proxySilent)
+	eng.imapPool.drop(acc.ID) // the proxy is silent on new connections only
 	silent := func(what string, now time.Time, wantDials int32, waiting int) {
 		t.Helper()
 		short, cancel := context.WithTimeout(ctx, 2*time.Second)

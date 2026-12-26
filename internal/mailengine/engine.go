@@ -87,6 +87,7 @@ type Engine struct {
 	allowLoopbackICal  bool
 
 	cfgMu            sync.Mutex
+	imapPool         imapPool
 	outboxMu         sync.Mutex    // one outbox flush at a time
 	outboxWake       chan struct{} // a countdown started or changed, or the network is back (wakeOutbox)
 	mu               sync.RWMutex
@@ -326,6 +327,7 @@ func (e *Engine) Close() error {
 	e.mu.Unlock()
 
 	e.wg.Wait()
+	e.imapPool.drop("")
 	return e.store.Close()
 }
 

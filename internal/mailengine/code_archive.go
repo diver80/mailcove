@@ -179,15 +179,14 @@ func (e *Engine) serverFlags(ctx context.Context, acc config.DirectAccount, m St
 	if err != nil {
 		return nil, false, err
 	}
-	c, err := dialIMAP(ctx, acc, pass, nil)
+	c, err := e.borrowIMAP(ctx, acc, pass)
 	if err != nil {
 		return nil, false, err
 	}
 	stopWatch := watchIMAPCtx(ctx, c)
 	defer func() {
 		stopWatch()
-		_ = c.Logout().Wait()
-		_ = c.Close()
+		e.returnIMAP(ctx, c)
 	}()
 	sel, err := c.Select(m.FolderPath, &imap.SelectOptions{ReadOnly: true}).Wait()
 	if err != nil {
