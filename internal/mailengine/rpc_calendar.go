@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -88,6 +89,12 @@ func (e *Engine) rpcCalendarCreate(ctx context.Context, params any) (json.RawMes
 	if cal.Source == "google" {
 		req.Attendees = cleanAttendees(req.Attendees, "")
 		se, err = e.createGoogleEvent(ctx, cal, req)
+		if err != nil {
+			return nil, err
+		}
+	} else if cal.Source == sourceMicrosoft {
+		req.Attendees = cleanAttendees(req.Attendees, "")
+		se, err = e.createMicrosoftEvent(ctx, cal, req)
 		if err != nil {
 			return nil, err
 		}
@@ -192,6 +199,7 @@ func (e *Engine) rpcCalendarUpdate(ctx context.Context, params any) (json.RawMes
 	if err != nil {
 		return nil, fmt.Errorf("not_found: event %q", eventID)
 	}
+	old := ev
 	if v, ok := p["title"].(string); ok {
 		ev.Title = strings.TrimSpace(v)
 	}
@@ -221,6 +229,10 @@ func (e *Engine) rpcCalendarUpdate(ctx context.Context, params any) (json.RawMes
 	oldAttendees := ev.Attendees
 	newAttendees, attendeesSet := attendeesFromParam(p["attendees"])
 	canNotify := e.isOwnOrganizer(ev.Organizer, e.ownEmailSet())
+	if v, ok := p["recurrenceId"].(string); ok && v != "" && ev.RRule != "" {
+		moveSeriesTimes(p, old, v)
+	}
+	ruleKept := ev.RRule == old.RRule
 	if v, ok := p["start"].(string); ok && v != "" {
 		st := parseFlexibleEventTime(v, ev.StartUnix)
 		ev.StartUnix = st.Unix()
@@ -239,9 +251,17 @@ func (e *Engine) rpcCalendarUpdate(ctx context.Context, params any) (json.RawMes
 			ev.EndISO = en.Format(time.RFC3339)
 		}
 	}
+	if ruleKept && ev.RRule != "" && ev.StartUnix != old.StartUnix {
+		loc := seriesLocation(old)
+		from, to := parseFlexibleEventTime(old.StartISO, old.StartUnix).In(loc), time.Unix(ev.StartUnix, 0).In(loc)
+		ev.RRule = moveRuleDays(ev.RRule, from, to)
+		if !serverInvites(cal.Source) {
+			ev.ExDates = moveExDates(ev, from, to)
+		}
+	}
 
 	var removed []backend.EventAttendee
-	if cal.Source != "google" {
+	if !serverInvites(cal.Source) {
 		if attendeesSet && canNotify {
 			if ev.Organizer == "" && len(newAttendees) > 0 {
 				org, oerr := e.organizerFor(accountID)
@@ -274,6 +294,16 @@ func (e *Engine) rpcCalendarUpdate(ctx context.Context, params any) (json.RawMes
 		if err != nil {
 			return nil, err
 		}
+	case sourceMicrosoft:
+		var atts *[]backend.EventAttendee
+		if attendeesSet && canNotify {
+			clean := cleanAttendees(newAttendees, "")
+			atts = &clean
+		}
+		ev, err = e.updateMicrosoftEvent(ctx, cal, old, ev, atts, notify)
+		if err != nil {
+			return nil, err
+		}
 	case "caldav":
 		ev, err = e.pushCalDAVEvent(ctx, cal, ev)
 		if err != nil {
@@ -284,7 +314,7 @@ func (e *Engine) rpcCalendarUpdate(ctx context.Context, params any) (json.RawMes
 			return nil, err
 		}
 	}
-	if notify && cal.Source != "google" {
+	if notify && !serverInvites(cal.Source) {
 		// Everybody still invited gets the new version; whoever was taken off a cancellation.
 		var errs []string
 		if len(ev.Attendees) > 0 {
@@ -304,6 +334,102 @@ func (e *Engine) rpcCalendarUpdate(ctx context.Context, params any) (json.RawMes
 	e.markNotifiable(evs)
 	evs[0].InviteError = inviteErr
 	return marshalJSON(map[string]any{"event": evs[0]})
+}
+
+// moveSeriesTimes turns the start and end in p, which are those of the occurrence recurrenceID as
+// the form showed it, into those of the series ev: it still begins on its own first day.
+func moveSeriesTimes(p map[string]any, ev StoredEvent, recurrenceID string) {
+	occ, ok := parseStrictEventTime(recurrenceID)
+	startText, _ := p["start"].(string)
+	start, okStart := parseStrictEventTime(startText)
+	if !ok || !okStart {
+		return
+	}
+	loc := seriesLocation(ev)
+	first := parseFlexibleEventTime(ev.StartISO, ev.StartUnix).In(loc)
+	occ = occ.In(loc)
+	start = start.In(loc)
+	days := daysBetween(occ, start)
+	moved := time.Date(first.Year(), first.Month(), first.Day()+days, start.Hour(), start.Minute(), start.Second(), 0, loc)
+	p["start"] = moved.Format(time.RFC3339)
+	endText, _ := p["end"].(string)
+	if end, ok := parseStrictEventTime(endText); ok {
+		// Over the wall clock, as the length must not change with the clocks.
+		end = end.In(loc)
+		span := daysBetween(start, end)
+		p["end"] = time.Date(moved.Year(), moved.Month(), moved.Day()+span, end.Hour(), end.Minute(), end.Second(), 0, loc).Format(time.RFC3339)
+	}
+}
+
+// seriesLocation is the zone whose wall clock a series keeps.
+func seriesLocation(ev StoredEvent) *time.Location {
+	if tz, err := loadTimezone(ev.StartTZ); err == nil && !ev.AllDay && ev.StartTZ != "" {
+		return tz
+	}
+	return time.Local
+}
+
+// daysBetween counts the calendar days from a to b, both in one zone.
+func daysBetween(a, b time.Time) int {
+	day := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC) }
+	return int(day(b).Sub(day(a)).Hours() / 24)
+}
+
+// moveRuleDays lets the days a rule names follow a series whose first day moves: a Tuesday series
+// moved to Wednesday repeats on Wednesdays. What it cannot tell stays.
+func moveRuleDays(rule string, from, to time.Time) string {
+	days := daysBetween(from, to)
+	if days == 0 {
+		return rule
+	}
+	names := []string{"SU", "MO", "TU", "WE", "TH", "FR", "SA"}
+	parts := strings.Split(rule, ";")
+	weekly := false
+	for _, p := range parts {
+		weekly = weekly || strings.EqualFold(p, "FREQ=WEEKLY")
+	}
+	for i, p := range parts {
+		k, v, _ := strings.Cut(strings.ToUpper(p), "=")
+		switch {
+		case k == "BYDAY" && weekly:
+			list := strings.Split(v, ",")
+			for j, d := range list {
+				if at := slices.Index(names, strings.TrimSpace(d)); at >= 0 {
+					list[j] = names[((at+days)%7+7)%7]
+				}
+			}
+			parts[i] = "BYDAY=" + strings.Join(list, ",")
+		case k == "BYDAY" && len(v) >= 3 && strings.HasSuffix(v, names[from.Weekday()]) && !strings.Contains(v, ","):
+			nth := strconv.Itoa((to.Day() + 6) / 7) // "the second Tuesday"
+			if strings.HasPrefix(v, "-1") && to.AddDate(0, 0, 7).Month() != to.Month() || nth == "5" {
+				nth = "-1"
+			}
+			parts[i] = "BYDAY=" + nth + names[to.Weekday()]
+		case k == "BYMONTHDAY" && v == strconv.Itoa(from.Day()):
+			parts[i] = "BYMONTHDAY=" + strconv.Itoa(to.Day())
+		case k == "BYMONTH" && v == strconv.Itoa(int(from.Month())):
+			parts[i] = "BYMONTH=" + strconv.Itoa(int(to.Month()))
+		}
+	}
+	return strings.Join(parts, ";")
+}
+
+// moveExDates moves the deleted occurrences of ev along with it, so they stay deleted.
+func moveExDates(ev StoredEvent, from, to time.Time) []string {
+	out := make([]string, 0, len(ev.ExDates))
+	days := daysBetween(from, to)
+	for _, ex := range ev.ExDates {
+		if at, ok := parseStrictEventTime(ex); ok {
+			at = at.In(from.Location())
+			if ev.AllDay {
+				ex = at.AddDate(0, 0, days).Format("2006-01-02")
+			} else {
+				ex = time.Date(at.Year(), at.Month(), at.Day()+days, to.Hour(), to.Minute(), to.Second(), 0, to.Location()).UTC().Format(time.RFC3339)
+			}
+		}
+		out = append(out, ex)
+	}
+	return out
 }
 
 func (e *Engine) rpcCalendarDelete(ctx context.Context, params any) (json.RawMessage, error) {
@@ -348,7 +474,7 @@ func (e *Engine) rpcCalendarDelete(ctx context.Context, params any) (json.RawMes
 	// cancel mails the attendees of a local or CalDAV event that it is off (Google does it).
 	cancel := func(what StoredEvent) map[string]any {
 		res := map[string]any{"ok": true}
-		if !notify || cal.Source == "google" {
+		if !notify || serverInvites(cal.Source) {
 			return res
 		}
 		what.Sequence++
@@ -358,6 +484,17 @@ func (e *Engine) rpcCalendarDelete(ctx context.Context, params any) (json.RawMes
 		return res
 	}
 
+	if cal.Source == sourceMicrosoft {
+		occurrence := p.RecurrenceID
+		if p.Scope == backend.ScopeSeries {
+			occurrence = ""
+		}
+		if err := e.deleteMicrosoftEvent(ctx, cal, ev, occurrence, p.Scope == backend.ScopeSeries, p.Notify); err != nil {
+			return nil, err
+		}
+		e.emitCalendarChanged()
+		return marshalJSON(map[string]any{"ok": true})
+	}
 	// Deleting a single occurrence of a recurring event never deletes the whole series.
 	if ev.RRule != "" && p.RecurrenceID != "" && p.Scope != backend.ScopeSeries {
 		if cal.Source == "google" {

@@ -198,6 +198,21 @@ func localizeError(err error, lang string) string {
 	case "outcome_unknown":
 		base = trLang(lang, "Zeitüberschreitung — Ergebnis unbekannt, bitte im Postfach prüfen", "Timed out — outcome unknown, please check your mailbox")
 		detail = ""
+	case "mscal_reauth":
+		base = trLang(lang,
+			"Microsoft-Anmeldung abgelaufen oder widerrufen — bitte unter Einstellungen → Konten → Kalender „Mit Microsoft verbinden“ erneut ausführen",
+			"Microsoft sign-in expired or was revoked — reconnect under Settings → Accounts → Calendar (“Connect Microsoft 365”)")
+		detail = ""
+	case "mscal_notifies":
+		base = trLang(lang,
+			"Nicht geändert: Microsoft 365 informiert die Teilnehmer bei jeder Änderung selbst. Bitte zustimmen, sie zu informieren, oder den Termin in Outlook ändern.",
+			"Not changed: Microsoft 365 tells the attendees about every change itself. Agree to telling them, or change the event in Outlook.")
+		detail = ""
+	case "mscal_teams_notes":
+		base = trLang(lang,
+			"Nicht geändert: In den Notizen eines Teams-Termins stehen seine Einwahldaten. Bitte die Notizen in Outlook oder Teams ändern.",
+			"Not changed: the notes of a Teams meeting hold its join information. Please change the notes in Outlook or Teams.")
+		detail = ""
 	case "gcal_reauth":
 		base = trLang(lang,
 			"Google-Anmeldung abgelaufen oder widerrufen — bitte unter Einstellungen → Konten → Kalender „Mit Google verbinden“ erneut ausführen",

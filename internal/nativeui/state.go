@@ -309,7 +309,7 @@ type eventState struct {
 	eventAttSuggest    []mailengine.RecipientSuggestion
 	eventAttLastQuery  string
 	eventSendInvites   bool   // mail the invitation / the change
-	eventAddMeet       bool   // Google calendars: ask for a Meet link
+	eventAddMeet       bool   // Google and Microsoft calendars: ask for a Meet or Teams link
 	eventInviteAccount string // account ID the invitation goes out from (local, CalDAV)
 	eventTeamsSelf     bool   // "Plan in Teams" also invites the own address
 	// attExpanded: attendee lists shown in full, keyed by where they are shown.

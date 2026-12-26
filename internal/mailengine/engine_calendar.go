@@ -127,7 +127,7 @@ func validHexColor(s string) bool {
 	return true
 }
 
-// SyncCalendarsNow refreshes Google Calendar (if connected) and all enabled iCal feeds.
+// SyncCalendarsNow refreshes the Google and Microsoft calendars (if connected) and all enabled iCal feeds.
 func (e *Engine) SyncCalendarsNow(ctx context.Context) error {
 	cfg := e.loadConfig()
 	var firstErr error
@@ -136,6 +136,11 @@ func (e *Engine) SyncCalendarsNow(ctx context.Context) error {
 			if err := e.SyncGoogleCalendar(ctx); err != nil && firstErr == nil {
 				firstErr = err
 			}
+		}
+	}
+	if e.msCalConnected() {
+		if err := e.SyncMicrosoftCalendar(ctx); err != nil && firstErr == nil {
+			firstErr = err
 		}
 	}
 	for _, f := range cfg.Direct.ICalFeeds {
@@ -259,6 +264,7 @@ func (e *Engine) ownEmails() []string {
 		}
 	}
 	add(cfg.Direct.GoogleCalendar.AccountEmail)
+	add(cfg.Direct.MicrosoftCalendar.AccountEmail)
 	return out
 }
 
@@ -382,6 +388,8 @@ func (e *Engine) RespondMessageICS(ctx context.Context, msgID, calendarID, statu
 		inviteTitle = parsedEvs[0].Title
 		inviteStart = parsedEvs[0].StartUnix
 	}
+	targetCal, _ := e.store.GetCalendar(ctx, calendarID)
+	e.syncForInvitation(ctx, m.AccountID, targetCal)
 	matches, _ := e.store.FindEventsByUIDOrMatch(ctx, inviteUID, inviteTitle, inviteStart)
 	var externalCalName string
 	var targetMatchName string
@@ -398,7 +406,6 @@ func (e *Engine) RespondMessageICS(ctx context.Context, msgID, calendarID, statu
 		}
 	}
 
-	targetCal, _ := e.store.GetCalendar(ctx, calendarID)
 	e.store.SetICSRSVP(ctx, inviteUID, msgID, status)
 
 	res := ICSRespondResult{Status: status}
@@ -462,6 +469,13 @@ func (e *Engine) RespondMessageICS(ctx context.Context, msgID, calendarID, statu
 		}
 		if deletedLocal {
 			e.emitCalendarChanged()
+		}
+	}
+
+	if len(parsedEvs) > 0 {
+		if org, ok := e.answerInvitationInMicrosoft(ctx, matches, parsedEvs[0], status); ok {
+			res.OrganizerEmail, res.ReplySent = org, true
+			return res, nil
 		}
 	}
 
@@ -540,4 +554,38 @@ func (e *Engine) RespondMessageICS(ctx context.Context, msgID, calendarID, statu
 	}
 	res.ReplySent = true
 	return res, nil
+}
+
+// syncForInvitation fetches the Microsoft calendars before an invitation is answered that Exchange
+// puts there itself, so it is found and not added a second time.
+func (e *Engine) syncForInvitation(ctx context.Context, accountID string, target StoredCalendar) {
+	mc := e.loadConfig().Direct.MicrosoftCalendar
+	acc, _ := e.findAccount(accountID)
+	if target.Source != sourceMicrosoft && (mc.AccountEmail == "" || !strings.EqualFold(acc.Email, mc.AccountEmail)) || !e.msCalConnected() {
+		return
+	}
+	c, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	_ = e.SyncMicrosoftCalendar(c)
+}
+
+// answerInvitationInMicrosoft answers invite where Microsoft holds it, so Outlook shows the answer
+// and Microsoft tells the organizer. ok is false when it is not there or that failed: then the
+// answer goes out as a mail.
+func (e *Engine) answerInvitationInMicrosoft(ctx context.Context, matches []StoredEvent, invite StoredEvent, status string) (organizer string, ok bool) {
+	own := e.ownEmailSet()
+	org := parseAttendeeAddress(invite.Organizer).Email
+	for _, ev := range matches {
+		cal, err := e.store.GetCalendar(ctx, ev.CalendarID)
+		if err != nil || cal.Source != sourceMicrosoft || cal.ReadOnly || org == "" || e.isOwnOrganizer(ev.Organizer, own) ||
+			!strings.EqualFold(parseAttendeeAddress(ev.Organizer).Email, org) || ev.RecurrenceID != invite.RecurrenceID {
+			continue
+		}
+		if err := e.answerMicrosoft(ctx, cal, ev, "", status); err == nil {
+			e.store.SetEventSelfResponse(ctx, ev.ID, status)
+			e.emitCalendarChanged()
+			return org, true
+		}
+	}
+	return "", false
 }

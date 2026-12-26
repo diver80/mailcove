@@ -431,7 +431,13 @@ func (a *App) SaveCalendarEvent(ctx context.Context) {
 		reminder = a.eventReminder
 	}
 
+	calType := a.eventCalendarType()
 	if a.eventEditingID != "" {
+		// The form knows only the simple rules: one that was not touched there stays as it is.
+		ev := a.eventEditingEv
+		if rrule == buildEventRRule(parseEventRRule(ev.RecurrenceRule)) {
+			rrule = strings.TrimPrefix(strings.TrimSpace(ev.RecurrenceRule), "RRULE:")
+		}
 		calID := a.eventEditCalID
 		if calID == "" {
 			calID = a.eventCalByLabel[a.eventCalendar]
@@ -445,6 +451,9 @@ func (a *App) SaveCalendarEvent(ctx context.Context) {
 			"description":    strings.TrimSpace(a.eventDesc),
 			"rrule":          rrule,
 			"recurrenceRule": rrule,
+		}
+		if ev.RecurrenceID != "" { // the times are those of this occurrence, not of the series
+			patch["recurrenceId"] = ev.RecurrenceID
 		}
 		if reminder != 0 {
 			patch["reminderMinutes"] = reminder
@@ -473,7 +482,7 @@ func (a *App) SaveCalendarEvent(ctx context.Context) {
 		Attendees:       attendees,
 		SendInvites:     a.eventSendInvites && len(attendees) > 0,
 		AccountID:       a.eventInviteAccount,
-		AddMeet:         a.eventAddMeet && a.eventCalendarType() == "google",
+		AddMeet:         a.eventAddMeet && (calType == "google" || calType == "microsoft"),
 	})
 }
 

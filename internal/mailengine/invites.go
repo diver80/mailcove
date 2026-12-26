@@ -292,6 +292,10 @@ func (e *Engine) declineEvent(ctx context.Context, cal StoredCalendar, ev Stored
 		// Only the answer changes: a guest may not touch the rest of someone else's event.
 		return e.declineGoogle(ctx, cal, ev, atts)
 	}
+	// Microsoft holds only invitations that came through it with an organizer.
+	if cal.Source == sourceMicrosoft {
+		return e.answerMicrosoft(ctx, cal, ev, ev.RecurrenceID, "declined")
+	}
 	org := parseAttendeeAddress(ev.Organizer)
 	if org.Email == "" {
 		return fmt.Errorf("der Termin nennt keinen Organisator")
@@ -485,7 +489,7 @@ func (e *Engine) applyICSReply(ctx context.Context, detail backend.MessageDetail
 			continue
 		}
 		switch cal.Source {
-		case "google":
+		case "google", sourceMicrosoft:
 			continue
 		case "caldav":
 			if _, err := e.pushCalDAVEvent(ctx, cal, ev); err != nil {

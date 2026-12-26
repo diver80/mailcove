@@ -946,6 +946,36 @@ func localIANATimezone() string {
 			}
 		}
 	}
+	return zoneLike(time.Local, time.Now())
+}
+
+// zoneLike names an IANA zone whose clock runs like loc's this year and next, "UTC" when there is
+// none: Windows and Android do not tell the name of theirs.
+func zoneLike(loc *time.Location, now time.Time) string {
+	var names []string
+	for _, n := range windowsTimezoneToIANA {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	// The zones asked for most first, among those that run alike.
+	names = append([]string{"UTC", "Europe/Berlin", "Europe/London", "America/New_York", "America/Chicago", "America/Los_Angeles"}, names...)
+	from := time.Date(now.Year(), 1, 1, 0, 0, 0, 0, time.UTC)
+next:
+	for _, n := range names {
+		cand, err := time.LoadLocation(n)
+		if err != nil {
+			continue
+		}
+		for d := range 104 { // every week: rules differ by weeks at least
+			t := from.AddDate(0, 0, 7*d)
+			_, a := t.In(loc).Zone()
+			_, b := t.In(cand).Zone()
+			if a != b {
+				continue next
+			}
+		}
+		return n
+	}
 	return "UTC"
 }
 
