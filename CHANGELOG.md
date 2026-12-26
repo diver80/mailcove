@@ -25,6 +25,9 @@
 - **Letters like ø, ł, đ, ß and æ** ([#17](https://github.com/diver80/mailcove/issues/17)): "Lodz" finds "Łódź", "Strasse" finds "Straße", and Vietnamese works without its marks. The search index is rebuilt once at the first start; 50,000 mails take a phone about 20 seconds.
 - **Faster lists and searches:** folders and searches load a page without counting all matches first.
 
+### Accounts & devices
+- **Encrypted backup file** ([#14](https://github.com/diver80/mailcove/issues/14)): Settings → *Devices & MCP* writes accounts, settings, filter rules, signatures, templates and, unless you say no, passwords and API keys into one file, encrypted with your passphrase (Argon2id, AES-256-GCM). Importing it on another device adds only what is missing there; importing it twice changes nothing. Emails, S/MIME and PGP keys, the Google Calendar sign-in, triage jobs and scan settings are not in it.
+
 ### Sending
 - **Undo send survives everything** ([#15](https://github.com/diver80/mailcove/issues/15)): a mail sent with the undo countdown waits in the Outbox from the first second, so a crash or Android closing the app cannot lose it. Quitting while a countdown runs asks whether to send now, later or not to quit, and stops the countdown meanwhile. A mail the server rejects comes back into the editor.
 

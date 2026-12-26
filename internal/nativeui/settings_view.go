@@ -162,6 +162,7 @@ type settingsUI struct {
 
 	// Encrypted LAN QR-code device transfer (Phase 3)
 	lanSession      *lansync.Session
+	backup          backupUI
 	lanRemain       int // seconds left on lanSession (drives the countdown label)
 	lanQRImg        ui.ImageSource
 	lanImportURI    string
@@ -1521,6 +1522,7 @@ func (a *App) renderSettingsBody() {
 
 	case settingsTabIntegrations:
 		a.renderSettingsLANQRSection()
+		a.renderSettingsBackupSection()
 		if !isMobileOS() {
 			a.renderSettingsMCPSection()
 		}
