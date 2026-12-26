@@ -1627,6 +1627,7 @@ func (e *Engine) renameFolderIMAP(ctx context.Context, acc config.DirectAccount,
 	}
 	// A connection of its own: no kept one may have the folder selected.
 	e.imapPool.drop(acc.ID)
+	defer e.imapPool.drop(acc.ID)
 	c, err := dialIMAP(ctx, acc, pass, nil)
 	if err != nil {
 		return err
@@ -1650,6 +1651,7 @@ func (e *Engine) deleteFolderIMAP(ctx context.Context, acc config.DirectAccount,
 	}
 	// A connection of its own: no kept one may have the folder selected.
 	e.imapPool.drop(acc.ID)
+	defer e.imapPool.drop(acc.ID)
 	c, err := dialIMAP(ctx, acc, pass, nil)
 	if err != nil {
 		return err
