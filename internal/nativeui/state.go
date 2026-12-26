@@ -259,6 +259,7 @@ type composeState struct {
 	focusReadIDs map[string]bool
 	// conversation is the open mail's conversation in the reading pane.
 	conversation conversationUI
+	find         mailFind
 	// composeEncrypt: S/MIME or OpenPGP encrypt outgoing mail.
 	composeEncrypt bool
 	// composeCryptoTech: 0 = Auto, 1 = S/MIME, 2 = OpenPGP

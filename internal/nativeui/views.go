@@ -45,6 +45,7 @@ func (a *App) RenderMain() {
 
 // renderFrameChrome applies the per-revision window state: signals, theme and queued toasts.
 func (a *App) renderFrameChrome(c *ui.Context) {
+	a.dropFind()
 	a.syncSignals()
 	a.applyTextScale(c)
 	if a.uiTheme != nil && a.uiTheme.theme != nil {

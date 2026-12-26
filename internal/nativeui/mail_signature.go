@@ -143,6 +143,7 @@ func (a *App) renderBodyMarkdown(key, md string, split sigSplit) ui.Element {
 	if !split.parts() {
 		v := markdown.View(md, a.bodyMarkdownOpts())
 		v.Key(key).Style(style.Width(style.Fill), style.MaxWidth(900))
+		a.markFound(v.Element, key, md)
 		return v.Element
 	}
 
@@ -150,17 +151,20 @@ func (a *App) renderBodyMarkdown(key, md string, split sigSplit) ui.Element {
 		if split.Before != "" {
 			v := markdown.View(split.Before, a.bodyMarkdownOpts())
 			v.Key(key).Style(style.Width(style.Fill))
+			a.markFound(v.Element, key, split.Before)
 		}
 		if split.ok() {
 			ui.Row().Key(key+"-sig").Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Stretch)).Children(func() {
 				ui.Box().Style(style.Width(2), style.Height(style.Fill), style.Background(style.Palette.Accent), style.NoShrink(true))
 				v := markdown.View(split.Sig, a.sigMarkdownOpts())
 				v.Key(key + "-sig-md").Style(style.Grow(1))
+				a.markFound(v.Element, key+"-sig", split.Sig)
 			})
 		}
 		if split.After != "" {
 			v := markdown.View(split.After, a.bodyMarkdownOpts())
 			v.Key(key + "-after").Style(style.Width(style.Fill))
+			a.markFound(v.Element, key+"-after", split.After)
 		}
 		if strings.TrimSpace(split.History) != "" {
 			a.renderReplyHistory(key, split.History)

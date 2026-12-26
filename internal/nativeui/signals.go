@@ -95,7 +95,7 @@ func (a *App) notifyUI() {
 		if len(a.sigs.escapeBlurred) > 0 {
 			clear(a.sigs.escapeBlurred)
 		}
-		if a.focusSearch || a.focusChat || a.moveFocus || a.focusComposeAI {
+		if a.focusSearch || a.find.focus || a.focusChat || a.moveFocus || a.focusComposeAI {
 			a.sigs.focusedPtr = nil
 			a.sigs.focusedCtx = nil
 			a.sigs.focusedSelOK = false

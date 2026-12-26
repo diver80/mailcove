@@ -1358,7 +1358,7 @@ func (a *App) renderMailBody(msg *backend.MessageDetail) {
 				}
 				ui.Text(lbl).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 				if senderAllowed {
-					softBtn("img-revoke-sender", nil, a.tr("Absender blockieren", "Block sender"), "").OnClick(func() {
+					softBtn("img-revoke-sender", nil, a.tr("Bilder nicht mehr laden", "Stop loading images"), "").OnClick(func() {
 						a.SetSenderRemoteImagesAllowed(msg.From, false)
 						a.setReaderRemoteImagesAllowed(msg.ID, false)
 						a.showReaderImages(msg, false)

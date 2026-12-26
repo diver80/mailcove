@@ -246,6 +246,29 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 			Disabled: a.readOnly,
 		})
 		add(command.Item{
+			ID:       "mail:mute",
+			Title:    a.muteLabel(msg.Muted),
+			Detail:   roDetail,
+			Keywords: "mute ignore silence stumm ignorieren",
+			Shortcut: a.paletteKey("mail.mute"),
+			Disabled: a.readOnly,
+		})
+		if a.canBlockSender(msg) {
+			add(command.Item{
+				ID:       "mail:block",
+				Title:    a.blockLabel(msg),
+				Keywords: "block sender ban absender sperren blockieren",
+			})
+		}
+		if isMailNav(a.navID) {
+			add(command.Item{
+				ID:       "mail:find",
+				Title:    a.tr("In dieser Mail suchen", "Find in this email"),
+				Keywords: "find search text suchen finden",
+				Shortcut: a.paletteKey("app.find"),
+			})
+		}
+		add(command.Item{
 			ID:       "mail:copy-rich",
 			Title:    a.tr("Mail inkl. Bildern kopieren", "Copy email with images"),
 			Keywords: "copy paste html wiki confluence image kopieren bilder",
@@ -486,6 +509,14 @@ func (a *App) dispatchCommandPalette(ctx context.Context, id string) {
 		a.readKey(ctx, nil)
 	case id == "mail:toggle-star":
 		a.starKey(ctx)
+	case id == "mail:mute":
+		a.muteKey(ctx)
+	case id == "mail:block":
+		if m := a.selectedMsg; m != nil {
+			a.setSenderBlocked(ctx, m, !m.SenderBlocked)
+		}
+	case id == "mail:find":
+		a.findInMail()
 	case id == "mail:move":
 		a.OpenMovePicker()
 	case id == "snooze:__clear__":

@@ -66,6 +66,7 @@ func (e *Engine) publishNewMailEvent(accountID string, msgs []StoredMessage) {
 	if e.events == nil || len(msgs) == 0 {
 		return
 	}
+	muted := e.mutedMessages(e.rootContext(), msgs)
 	payloadMsgs := make([]map[string]any, 0, len(msgs))
 	for _, m := range msgs {
 		payloadMsgs = append(payloadMsgs, map[string]any{
@@ -75,6 +76,7 @@ func (e *Engine) publishNewMailEvent(accountID string, msgs []StoredMessage) {
 			"subject":   m.Subject,
 			"from":      m.From,
 			"date":      m.DateISO,
+			"muted":     muted[m.ID],
 		})
 	}
 	e.events.Publish("mail.new", map[string]any{

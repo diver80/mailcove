@@ -27,12 +27,14 @@ type MessageQuery struct {
 	UnreadOrFlagged bool
 	SnoozedOnly     bool
 	ExcludeSnoozed  bool
-	NowUnix         int64
-	Days            int
-	BeforeUnix      int64 // when > 0, matches date_unix > 0 AND date_unix <= BeforeUnix
-	OnlyRead        bool
-	ExcludeFlagged  bool
-	OldestFirst     bool
+	// ExcludeMuted leaves out muted conversations, except for their starred mails.
+	ExcludeMuted   bool
+	NowUnix        int64
+	Days           int
+	BeforeUnix     int64 // when > 0, matches date_unix > 0 AND date_unix <= BeforeUnix
+	OnlyRead       bool
+	ExcludeFlagged bool
+	OldestFirst    bool
 	// ByIDs limits the list to IDs (an empty IDs then matches nothing); with OrFlagged, starred
 	// mails match too. Views made of a set of mails (Action, the AI triage suggestions) filter
 	// here, so paging and totals count only their mails.
@@ -110,6 +112,9 @@ func (s *Store) ListMessages(ctx context.Context, q MessageQuery) ([]StoredMessa
 		if q.ExcludeSnoozed {
 			where = append(where, "(m.snoozed_until = 0 OR m.snoozed_until <= ?)")
 			args = append(args, nowUnix)
+		}
+		if q.ExcludeMuted {
+			where = append(where, "(m.flagged = 1 OR NOT "+inMutedThread+")")
 		}
 		if q.UnreadOrFlagged {
 			if q.Days > 0 {
