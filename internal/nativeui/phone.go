@@ -1209,6 +1209,10 @@ func (a *App) renderPhoneBulkBar(checked []backend.MessageHeader) {
 			},
 		})
 	}
+	more = append(more, mobile.Action{
+		Label: a.tr("Zurückstellen: anderer Zeitpunkt…", "Snooze: another time…"),
+		OnTap: func() { a.openSnoozeDialog(ids, a.ClearMailSelection) },
+	})
 	if a.isDirectMode() {
 		more = append(more, mobile.Action{Label: a.tr("Als Spam markieren", "Mark as spam"), OnTap: func() {
 			a.MarkMailsSpam(context.Background(), ids)
@@ -1728,6 +1732,10 @@ func (a *App) renderPhoneMoreSheet(msg *backend.MessageDetail) {
 				OnTap: func() { a.snoozeMail(context.Background(), id, pr.Until) },
 			})
 		}
+		actions = append(actions, mobile.Action{
+			Label: a.tr("Zurückstellen: anderer Zeitpunkt…", "Snooze: another time…"),
+			OnTap: func() { a.openSnoozeDialog([]string{id}, nil) },
+		})
 		if msg.SnoozedUntil > clockNow().Unix() {
 			actions = append(actions, mobile.Action{
 				Label: a.tr("Zurückstellung aufheben", "Unsnooze"),

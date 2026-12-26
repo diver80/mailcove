@@ -357,14 +357,14 @@ func TestSendLaterFitsPhone(t *testing.T) {
 	}
 	assertNoClipping(t, tt, 380, "phone compose")
 
-	app.sendLater = sendLaterUI{open: true, at: time.Now().Add(-time.Hour)}
+	app.when = whenUI{open: true, at: time.Now().Add(-time.Hour)}
 	app.NotifyUI()
 	tt.Frame()
 	if !tt.HasText("Der Zeitpunkt muss in der Zukunft liegen.") {
 		t.Fatalf("a past time must be refused: %v", tt.Texts())
 	}
 	assertNoClipping(t, tt, 380, "send later picker")
-	app.sendLater.open = false
+	app.when.open = false
 	app.closeCompose()
 
 	app.outboxItems = []backend.OutboxEntry{

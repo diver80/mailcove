@@ -229,7 +229,7 @@ type composeState struct {
 	composeMissingAttWarn    string
 	composeMissingAttAck     bool
 	composeWarnSendAt        int64 // "send later" time of the send the attachment warning holds
-	sendLater                sendLaterUI
+	when                     whenUI
 	composeTplOpen           bool
 	composeTplName           string
 	composeSourceMsg         *backend.MessageDetail
