@@ -30,6 +30,7 @@ type attachmentPreviewState struct {
 	errMsg      string
 	msgID       string
 	partName    string
+	mailPart    bool // partName is a part of the mail as sent (message inspector), which is never opened
 	filename    string
 	contentType string
 	sizeBytes   int
@@ -159,6 +160,13 @@ func (a *App) OpenAttachmentPreview(ctx context.Context, msgID, partName, filena
 	if dc == nil || msgID == "" {
 		return
 	}
+	a.openPreview(ctx, msgID, partName, filename, false, func(c context.Context) (mailengine.AttachmentPreviewData, error) {
+		return dc.ReadAttachmentPreview(c, msgID, partName, filename)
+	})
+}
+
+// openPreview opens the preview with what load returns (UI thread).
+func (a *App) openPreview(ctx context.Context, msgID, partName, filename string, mailPart bool, load func(context.Context) (mailengine.AttachmentPreviewData, error)) {
 	nextSeq := a.attPreview.seq + 1
 	a.attPreview = attachmentPreviewState{
 		open:     true,
@@ -166,12 +174,13 @@ func (a *App) OpenAttachmentPreview(ctx context.Context, msgID, partName, filena
 		seq:      nextSeq,
 		msgID:    msgID,
 		partName: partName,
+		mailPart: mailPart,
 		filename: filename,
 	}
 	go func(reqSeq uint64) {
 		c, cancel := context.WithTimeout(ctx, 25*time.Second)
 		defer cancel()
-		data, err := dc.ReadAttachmentPreview(c, msgID, partName, filename)
+		data, err := load(c)
 		var imgSrc ui.ImageSource
 		var imgRaw []byte
 		var imgW, imgH int
@@ -186,7 +195,7 @@ func (a *App) OpenAttachmentPreview(ctx context.Context, msgID, partName, filena
 			ext := strings.ToLower(filepath.Ext(data.Name))
 			ct := strings.ToLower(data.ContentType)
 			switch {
-			case strings.HasPrefix(ct, "image/") || ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".gif" || ext == ".webp":
+			case strings.HasPrefix(ct, "image/") || !mailPart && (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".gif" || ext == ".webp"):
 				if src, derr := ui.DecodeImage(data.Data); derr == nil {
 					imgSrc = src
 					imgRaw = data.Data
@@ -198,7 +207,7 @@ func (a *App) OpenAttachmentPreview(ctx context.Context, msgID, partName, filena
 				}
 			case data.ParsedEML != nil:
 				// Rendered via parsedEML fields in the modal.
-			case ext == ".pdf" || strings.Contains(ct, "pdf"):
+			case !mailPart && (ext == ".pdf" || strings.Contains(ct, "pdf")):
 				isPDF = true
 			default:
 				raw, wasCut := truncateUTF8Bytes(data.Data, maxTextPreviewBytes)
@@ -207,6 +216,9 @@ func (a *App) OpenAttachmentPreview(ctx context.Context, msgID, partName, filena
 					txt = string(raw)
 				} else {
 					txt = strings.ToValidUTF8(string(raw), "")
+				}
+				if mailPart {
+					break // as sent: also a table is its text
 				}
 				if ext == ".csv" || ext == ".tsv" || strings.Contains(ct, "csv") || strings.Contains(ct, "tab-separated-values") {
 					if md, rowsCut, ok := formatDelimitedTableMarkdown(txt, ext, maxCSVPreviewRows); ok {
@@ -229,6 +241,10 @@ func (a *App) OpenAttachmentPreview(ctx context.Context, msgID, partName, filena
 			a.attPreview.filename = data.Name
 			a.attPreview.contentType = data.ContentType
 			a.attPreview.sizeBytes = len(data.Data)
+			if decodeErr != nil && mailPart {
+				a.attPreview.errMsg = a.trf("Bildformat konnte nicht dekodiert werden (%v).", "Could not decode image format (%v).", decodeErr)
+				return
+			}
 			if decodeErr != nil {
 				a.attPreview.errMsg = a.trf(
 					"Bildformat konnte nicht dekodiert werden (%v) — bitte über „Speichern & Öffnen“ anzeigen.",
@@ -283,7 +299,11 @@ func (a *App) renderAttachmentPreviewModal() {
 						})
 					}
 				}
-				if p.msgID != "" {
+				if p.mailPart {
+					iconLabelBtn("attpv-save-part", iconDownload, a.tr("Speichern", "Save"), true, "").OnClick(func() {
+						a.saveMailPart(context.Background(), p.msgID, p.partName)
+					})
+				} else if p.msgID != "" {
 					dlLabel := a.tr("Speichern & Öffnen", "Save & Open")
 					if a.isPhone() {
 						dlLabel = a.tr("Öffnen", "Open")
@@ -386,7 +406,9 @@ func (a *App) renderAttachmentPreviewModal() {
 				ui.ScrollView().Key("attpv-txt-sc").TrackScroll(a.scrollState("attpv-txt-sc")).Style(style.Width(style.Fill), style.MaxHeight(500)).Children(func() {
 					ui.Column().Style(style.Width(style.Fill), style.Padding(10), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(6)).Children(func() {
 						ui.Text(p.textContent).Style(style.Font("monospace"), style.FontSize(12)).Selectable()
-						if p.truncated {
+						if p.truncated && p.mailPart {
+							ui.Text(a.tr("… Vorschau nach 128 KB abgeschnitten, „Speichern“ sichert alles.", "… preview truncated at 128 KB, “Save” keeps all of it.")).Style(style.FontSize(11), style.TextColor(style.Palette.Warning))
+						} else if p.truncated {
 							ui.Text(a.tr("… Vorschau nach 128 KB abgeschnitten — für vollständige Datei „Speichern & Öffnen“ nutzen.",
 								"… preview truncated at 128 KB — use “Save & Open” for full file.")).Style(style.FontSize(11), style.TextColor(style.Palette.Warning))
 						}

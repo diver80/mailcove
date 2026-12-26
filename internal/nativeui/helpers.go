@@ -149,6 +149,7 @@ func (a *App) pillTabs(key string, selected *int, labels []string, fillWidth, wr
 			active := *selected == idx
 			fg := style.Palette.TextMuted
 			btnAttrs := []style.Attr{style.Padding(4, 10), style.Radius(6), style.Align(style.Center), style.NoShrink(true)}
+			btnAttrs = append(btnAttrs, phoneTapHeight()...)
 			if active {
 				btnAttrs = append(btnAttrs, style.Background(withAlpha(style.Palette.Accent, 0.18)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Accent, 0.45)))
 				fg = style.Palette.Accent

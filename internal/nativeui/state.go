@@ -470,11 +470,12 @@ type App struct {
 	readerPlain         bool            // show the text version of HTML mails
 	readerHistOpen      map[string]bool // body view key -> quoted reply history unfolded
 	readerSource        bool            // show raw RFC 5322 plaintext + all headers ("Quelltext")
-	readerSourceOnlyHdr bool            // true = show decoded headers only; false = full raw plaintext + headers
-	readerSourceFilter  string          // live case-insensitive filter for headers/source lines
-	readerSourceMsgID   string          // message ID currently loaded into readerSourceData
-	readerSourceBusy    bool            // async fetch of raw source in progress
-	readerSourceErr     string          // error loading raw source (if any)
+	inspector           messageInspector
+	readerSourceOnlyHdr bool   // true = show decoded headers only; false = full raw plaintext + headers
+	readerSourceFilter  string // live case-insensitive filter for headers/source lines
+	readerSourceMsgID   string // message ID currently loaded into readerSourceData
+	readerSourceBusy    bool   // async fetch of raw source in progress
+	readerSourceErr     string // error loading raw source (if any)
 	readerSourceData    mailengine.MessageSource
 	readerHTML          bool           // opt-in original HTML view in sandboxed WebView
 	readerHTMLHost      ReaderHTMLHost // embedded sandboxed WebView host (nil if unavailable)
