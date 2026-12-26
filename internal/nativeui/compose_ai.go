@@ -620,7 +620,7 @@ func (a *App) renderComposeAIPanel() {
 				a.sidePanelSuggestion("cmp-ai-review", iconShieldChk, a.tr("Prüfen", "Review"), a.tr("Fehlende Punkte, Tonfall, vergessene Anhänge", "Missed questions, tone, forgotten attachments"), busy, func() {
 					a.RunComposeAI(context.Background(), "review_draft", "")
 				})
-				a.renderComposeSelectionAI() // last, see renderComposeAIBar
+				a.renderComposeSelectionAI() // last, see the phone panel above
 			})
 		})
 		goLabel := a.tr("Generieren", "Generate")

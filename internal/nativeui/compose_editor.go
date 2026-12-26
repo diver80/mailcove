@@ -943,6 +943,9 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
     tmp.appendChild(r.cloneContents());
     aiPassages.set(++aiSeq, { id: aiSeq, range: r, text: r.toString(), html: tmp.innerHTML });
     if (aiPassages.size > 20) aiPassages.delete(aiPassages.keys().next().value);
+    // Nothing inserted meanwhile may replace the passage by accident.
+    const sel = window.getSelection();
+    if (sel.rangeCount) sel.collapseToEnd();
     notify('mdv:ai:' + op);
   }
   document.querySelectorAll('#float-ai [data-ai]').forEach((btn) => {

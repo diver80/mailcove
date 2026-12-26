@@ -41,7 +41,7 @@
 
 ### AI
 - **Rewrite right in the text** ([#12](https://github.com/diver80/mailcove/issues/12)): select a passage of the mail you are writing and choose *Shorter*, *Friendlier*, *More formal* or *Fix grammar*. Only that passage goes to the AI; links, pictures and formatting stay. In the HTML editor the buttons sit in the bar over the selection, elsewhere in the AI panel.
-- **Write from a line** ([#12](https://github.com/diver80/mailcove/issues/12)): start a new line with `/` and what the mail should say, such as `/accept, Tuesday suits me`, and press `Tab`: the text takes the place of the line. Like all AI help it is off for encrypted mail.
+- **Write from a line** ([#12](https://github.com/diver80/mailcove/issues/12)): start a new paragraph with `/` and what the mail should say, such as `/accept, Tuesday suits me`, and press `Tab`: the text takes its place. Like all AI help it is off for encrypted mail.
 - **Instructions per account** ([#12](https://github.com/diver80/mailcove/issues/12)): an account can have its own style and sign-off for AI drafts, in place of the general instructions.
 - **Assistant answers name their mails** ([#12](https://github.com/diver80/mailcove/issues/12)): numbers in an answer open the mail a statement comes from, and the mails are listed below it. The AI only gets numbers for mails it was given, so none of them can lead elsewhere.
 

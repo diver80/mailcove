@@ -186,6 +186,10 @@ func TestPassageThatWouldLoseSomething(t *testing.T) {
 			t.Errorf("cells would merge: %s", frag)
 		}
 	}
+	p, _ = markPassage("<b>liebe </b>")
+	if got, _ := p.html("⟦1⟧teure⟦/1⟧"); got != "<b>teure </b>" {
+		t.Errorf("blank in the element: %q", got)
+	}
 	p, _ = markPassage(`Mehr <a href="https://x.de">hier</a> und dann`)
 	for answer, want := range map[string]bool{
 		"Mehr ⟦1⟧da⟦/1⟧.": true, "Mehr ⟦1/⟧.": false, "⟦1⟧⟦/1⟧Mehr da.": false, "Mehr ⟦1⟧da und so weiter": false,

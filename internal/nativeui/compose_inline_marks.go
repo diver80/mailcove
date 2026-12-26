@@ -20,6 +20,7 @@ type markedPassage struct {
 	Text        string
 	els         []*html.Node // els[n-1] is the element of mark n
 	hasText     []bool       // the element holds text
+	blankEnd    []bool       // … which ends with a blank
 	lead, trail string       // blanks around the passage, which the AI does not see
 }
 
@@ -87,7 +88,7 @@ func markPassage(frag string) (markedPassage, bool) {
 			p.els = append(p.els, n)
 			num := len(p.els)
 			from := b.Len()
-			p.hasText = append(p.hasText, false)
+			p.hasText, p.blankEnd = append(p.hasText, false), append(p.blankEnd, false)
 			if passageVoid(n) {
 				fmt.Fprintf(&b, "⟦%d/⟧", num)
 				return
@@ -96,7 +97,9 @@ func markPassage(frag string) (markedPassage, bool) {
 			for c := n.FirstChild; c != nil; c = c.NextSibling {
 				walk(c, pre || n.DataAtom == atom.Pre)
 			}
-			p.hasText[num-1] = plainPassage(b.String()[from:]) != ""
+			own := passageMarkRE.ReplaceAllString(b.String()[from:], "")
+			p.hasText[num-1] = strings.TrimSpace(own) != ""
+			p.blankEnd[num-1] = !passageBlock(n) && strings.TrimRight(own, " \u00a0") != own
 			fmt.Fprintf(&b, "⟦/%d⟧", num)
 			if passageBlock(n) {
 				b.WriteString("\n")
@@ -220,6 +223,9 @@ func (p markedPassage) html(answer string) (out string, ok bool) {
 			for i := len(stack) - 1; i >= 0; i-- {
 				if stack[i] == num {
 					closed[num-1] = true
+					if p.blankEnd[num-1] && !strings.HasSuffix(b.String(), " ") && !strings.HasPrefix(answer[m[1]:], " ") {
+						b.WriteString(" ") // or the next word sticks to it
+					}
 					for len(stack) > i {
 						pop()
 					}
