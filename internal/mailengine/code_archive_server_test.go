@@ -26,6 +26,7 @@ const (
 	proxyFull   // refuses to store mails
 	proxyGone   // hangs up at once
 	proxyNoDel  // closes the connection when a mail is marked deleted
+	proxyMoved  // lets the server move mails, and closes the connection instead of passing on its answer
 )
 
 // faultyIMAPProxy forwards to target and misbehaves as mode says. It counts connections in dials.
@@ -43,12 +44,19 @@ func faultyIMAPProxy(t *testing.T, target string, mode, dials *atomic.Int32) str
 			return
 		}
 		defer func() { _ = s.Close() }()
-		var out sync.Mutex // the proxy's own answers go between the server's
+		var out sync.Mutex    // the proxy's own answers go between the server's
+		var lost atomic.Value // the tag of the command whose answer is lost
 		go func() {
 			defer func() { _ = c.Close() }()
 			b := make([]byte, 4096)
 			for {
 				n, err := s.Read(b)
+				if tag, _ := lost.Load().(string); tag != "" && err == nil {
+					if strings.Contains(string(b[:n]), tag+" OK") {
+						return
+					}
+					continue
+				}
 				out.Lock()
 				_, _ = c.Write(b[:n])
 				out.Unlock()
@@ -65,6 +73,8 @@ func faultyIMAPProxy(t *testing.T, target string, mode, dials *atomic.Int32) str
 			}
 			if m := mode.Load(); strings.Contains(line, "UID FETCH") && m == proxyCut || strings.Contains(line, `\Deleted`) && m == proxyNoDel {
 				return
+			} else if strings.Contains(line, "UID MOVE") && m == proxyMoved {
+				lost.Store(strings.Fields(line)[0])
 			} else if strings.Contains(line, "UID FETCH") && m == proxyRefuse {
 				out.Lock()
 				_, _ = fmt.Fprintf(c, "%s NO try later\r\n", strings.Fields(line)[0])

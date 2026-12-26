@@ -309,6 +309,9 @@ type MessageActionsRequest struct {
 	// Archive files the mail in the account's archive folder (the identity's archive folder and
 	// yearly/monthly layout). Use at most one of Trash, Archive and MoveTo*.
 	Archive bool `json:"archive,omitempty"`
+	// Permanent lets Trash delete a mail for good that is in the trash already; without it, such a
+	// mail stays. The user has to have confirmed it.
+	Permanent bool `json:"permanent,omitempty"`
 	// Queue applies the action locally at once and sends it to the mail server in the background, so
 	// it works offline. The app's own Client sets it; agents get the server's answer.
 	Queue bool `json:"queue,omitempty"`

@@ -285,7 +285,7 @@ func TestMailActionsReachServer(t *testing.T) {
 		}
 		h.sync(acc.ID)
 		trashF := h.folderByType(acc.ID, "trash")
-		act(h.messageBySubject(acc.ID, trashF.ID, m3.Subject).ID, backend.MessageActionsRequest{Trash: true})
+		act(h.messageBySubject(acc.ID, trashF.ID, m3.Subject).ID, backend.MessageActionsRequest{Trash: true, Permanent: true})
 		if _, n := findBySubject(mailboxState(t, srv, user, "Trash"), m3.Subject); n != 0 {
 			t.Errorf("deleting from Trash left %d copies on the server", n)
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -93,37 +94,91 @@ func (q queueEngine) rows(query string, args ...any) string {
 	return out
 }
 
-// server is the same on the server, asked with a fresh local store.
+// server is the same on the server.
 func (q queueEngine) server(m StoredMessage) string {
 	q.t.Helper()
-	ctx := context.Background()
+	out := ""
+	q.raw(func(c *imapclient.Client) {
+		for _, folder := range []string{"Archive", "INBOX", "Trash"} {
+			sel, err := c.Select(folder, nil).Wait()
+			if err != nil {
+				q.t.Fatal(err)
+			}
+			if sel.NumMessages == 0 {
+				continue
+			}
+			var all imap.SeqSet
+			all.AddRange(1, 0)
+			got, err := c.Fetch(all, &imap.FetchOptions{Envelope: true, Flags: true}).Collect()
+			if err != nil {
+				q.t.Fatal(err)
+			}
+			for _, s := range got {
+				if cleanMsgID(s.Envelope.MessageID) == cleanMsgID(m.MessageID) && s.Envelope.Subject == m.Subject {
+					r, f := parseIMAPFlags(s.Flags)
+					out += fmt.Sprintf("%s %d %d;", folder, boolInt(r), boolInt(f))
+				}
+			}
+		}
+	})
+	return out
+}
+
+// raw talks to the server without the engine.
+func (q queueEngine) raw(do func(*imapclient.Client)) {
+	q.t.Helper()
+	mode := q.mode.Swap(proxyPass)
+	defer q.mode.Store(mode)
 	acc, _ := q.findAccount(q.accID)
-	c, err := dialIMAP(ctx, acc, "pw", nil)
+	c, err := dialIMAP(context.Background(), acc, "pw", nil)
 	if err != nil {
 		q.t.Fatal(err)
 	}
 	defer func() { _ = c.Close() }()
-	out := ""
-	for _, folder := range []string{"Archive", "INBOX", "Trash"} {
-		if uid, _ := findMovedMail(c, folder, cleanMsgID(m.MessageID)); uid > 0 {
-			got, err := flagsOf(c, uid)
-			if err != nil {
-				q.t.Fatal(err)
-			}
-			r, f := parseIMAPFlags(got)
-			out += fmt.Sprintf("%s %d %d;", folder, boolInt(r), boolInt(f))
-		}
-	}
-	return out
+	do(c)
 }
 
-// flagsOf reads the flags in the folder that is selected.
-func flagsOf(c *imapclient.Client, uid uint32) ([]imap.Flag, error) {
-	got, err := c.Fetch(imap.UIDSetNum(imap.UID(uid)), &imap.FetchOptions{UID: true, Flags: true}).Collect()
-	if err != nil || len(got) == 0 {
-		return nil, err
+func (q queueEngine) append(folder, messageID, subject string) {
+	q.t.Helper()
+	q.raw(func(c *imapclient.Client) {
+		mail := fmt.Sprintf("From: a@b.de\r\nTo: me@example.org\r\nSubject: %s\r\nMessage-ID: <%s>\r\n\r\nText\r\n", subject, messageID)
+		cmd := c.Append(folder, int64(len(mail)), nil)
+		_, _ = cmd.Write([]byte(mail))
+		_ = cmd.Close()
+		if _, err := cmd.Wait(); err != nil {
+			q.t.Fatal(err)
+		}
+	})
+}
+
+// bySubject is the local mail with that subject.
+func (q queueEngine) bySubject(subject string) StoredMessage {
+	q.t.Helper()
+	var id string
+	if err := q.store.db.QueryRow(`SELECT id FROM messages WHERE subject=?`, subject).Scan(&id); err != nil {
+		q.t.Fatalf("%s: %v", subject, err)
 	}
-	return got[0].Flags, nil
+	return mustMessage(q.t, q.Engine, id)
+}
+
+func (q queueEngine) undo(ms ...StoredMessage) {
+	q.t.Helper()
+	req := backend.UndoMoveRequest{Queue: true}
+	for _, m := range ms {
+		req.Items = append(req.Items, backend.UndoMoveItem{AccountID: q.accID, MessageID: m.MessageID, FromFolderPath: "INBOX", ToFolderPath: "Archive"})
+	}
+	raw, err := q.rpcMessagesUndoMove(context.Background(), req)
+	var res backend.UndoMoveResponse
+	if _ = json.Unmarshal(raw, &res); err != nil || res.Restored != len(ms) {
+		q.t.Fatalf("%s %v", raw, err)
+	}
+}
+
+// tryFlush sends the queue once, which may fail.
+func (q queueEngine) tryFlush() {
+	q.wg.Wait()
+	_ = q.FlushActions(context.Background(), "", true)
+	q.wg.Wait()
 }
 
 func (q queueEngine) check(what string, m StoredMessage, wantLocal, wantServer string) {
@@ -135,6 +190,15 @@ func (q queueEngine) check(what string, m StoredMessage, wantLocal, wantServer s
 		if got := q.server(m); got != wantServer {
 			q.t.Errorf("%s: the server has %q, want %q", what, got, wantServer)
 		}
+	}
+}
+
+// shows wants the mail among the local ones. Until the queue has found out what became of a move
+// without an answer, a sync may show the server's copy as well.
+func (q queueEngine) shows(what string, m StoredMessage, want string) {
+	q.t.Helper()
+	if got := q.local(m); !strings.Contains(got, want) {
+		q.t.Errorf("%s: shows %q, want %q in it", what, got, want)
 	}
 }
 
@@ -294,25 +358,40 @@ func testChangedWhileOnItsWay(t *testing.T, q queueEngine) {
 	for i, known := range []bool{true, false} { // the server tells the new UID, or not
 		m := q.msgs[i]
 		q.act(m, map[string]any{"archive": true})
-		sent, _ := q.store.pendingActionOf(ctx, m.ID)
-		q.act(m, map[string]any{"moveToPath": "INBOX", "flagged": true})
 		acc, _ := q.findAccount(q.accID)
 		c, err := q.borrowIMAP(ctx, acc, "pw")
 		if err != nil {
 			t.Fatal(err)
 		}
-		uid, validity, err := sendActionGroup(c, []pendingAction{sent})
+		st, err := c.Status("Archive", &imap.StatusOptions{UIDNext: true, UIDValidity: true}).Wait()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !known {
-			uid = 0
+		waiting, _ := q.store.pendingActionOf(ctx, m.ID)
+		sent, err := q.store.claimActions(ctx, []pendingAction{waiting}, "Archive", uint32(st.UIDNext), st.UIDValidity)
+		if err != nil || len(sent) != 1 {
+			t.Fatal(sent, err)
 		}
-		if _, err := q.actionsDone(ctx, c, []pendingAction{sent}, uid, validity); err != nil {
+		if _, err := c.Select("INBOX", nil).Wait(); err != nil {
 			t.Fatal(err)
 		}
+		uids, validity, err := moveMessagesUID(c, imap.UIDSetNum(actionUIDs(sent)...), "Archive")
+		if err != nil {
+			t.Fatal(err)
+		}
+		q.act(m, map[string]any{"moveToPath": "INBOX", "flagged": true})
+		if !known {
+			uids = nil
+		}
+		s := actionSender{e: q.Engine, ctx: ctx, accountID: q.accID, c: c}
+		if err := s.book(sent, uids, validity); err != nil {
+			t.Fatal(err)
+		}
+		q.store.releaseActions(ctx)
 		q.returnIMAP(ctx, c)
 		q.check("in between", m, "INBOX 0 1;", "Archive 0 0;")
+		q.sync() // the old place is empty, which must not take the mail away
+		q.shows("after a sync", m, "INBOX 0 1;")
 		q.flush()
 		q.sync()
 		q.check("in the end", m, "INBOX 0 1;", "INBOX 0 1;")
@@ -406,4 +485,200 @@ func TestMovedMailKeepsAnswering(t *testing.T) {
 	}
 	q.flush()
 	q.check("trashed", q.msgs[0], "Trash 1 0;", "Trash 1 0;")
+}
+
+// "Delete" twice is not "delete for good": that needs the user's word.
+func TestTrashingTwiceKeepsTheMail(t *testing.T) {
+	for name, caps := range serverKinds {
+		t.Run(name, func(t *testing.T) {
+			q := newQueueEngine(t, caps...)
+			ctx := context.Background()
+			m := q.msgs[0]
+			for range 2 {
+				q.act(m, map[string]any{"trash": true, "expectedMessageId": m.MessageID})
+			}
+			q.flush()
+			q.act(m, map[string]any{"trash": true})
+			req := backend.BatchActionsRequest{Items: []backend.BatchActionItem{{ID: m.ID}}, Action: backend.MessageActionsRequest{Trash: true, Queue: true}}
+			if _, err := q.rpcMessagesBatchActions(ctx, req); err != nil {
+				t.Fatal(err)
+			}
+			q.flush()
+			q.check("trashed again and again", m, "Trash 1 0;", "Trash 1 0;")
+
+			// For good, several at once that were only just trashed; the answer has the caller's IDs.
+			req.Items = nil
+			q.SetWorkersPaused(true)
+			for _, m := range q.msgs[1:4] {
+				q.act(m, map[string]any{"trash": true})
+				req.Items = append(req.Items, backend.BatchActionItem{ID: m.ID})
+			}
+			req.Action.Permanent = true
+			raw, err := q.rpcMessagesBatchActions(ctx, req)
+			var res backend.BatchActionsResponse
+			if _ = json.Unmarshal(raw, &res); err != nil || len(res.OKIDs) != 3 || res.OKIDs[0] != q.msgs[1].ID {
+				t.Fatalf("%s %v", raw, err)
+			}
+			for _, m := range q.msgs[1:4] {
+				if got := q.local(m) + q.server(m); got != "" {
+					t.Errorf("deleted for good, but still there: %s", got)
+				}
+			}
+			q.check("the other one", m, "Trash 1 0;", "Trash 1 0;")
+		})
+	}
+}
+
+// The folder was made anew on the server: its UID 1 is another mail now, which nothing may touch.
+func TestFolderMadeAnewWhileWaiting(t *testing.T) {
+	for _, syncFirst := range []bool{false, true} {
+		q := newQueueEngine(t, imap.CapMove, imap.CapUIDPlus)
+		q.raw(func(c *imapclient.Client) {
+			if err := c.Create("F", nil).Wait(); err != nil {
+				t.Fatal(err)
+			}
+		})
+		q.append("F", "old@x", "Old mail")
+		q.sync()
+		old := q.bySubject("Old mail")
+		q.SetWorkersPaused(true)
+		q.act(old, map[string]any{"archive": true})
+		q.raw(func(c *imapclient.Client) {
+			if err := c.Delete("F").Wait(); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.Create("F", nil).Wait(); err != nil {
+				t.Fatal(err)
+			}
+		})
+		q.append("F", "important@x", "Important")
+		if !syncFirst {
+			q.tryFlush()
+		}
+		q.sync()
+		q.tryFlush()
+		q.sync()
+		if n := q.waiting(); n != 0 {
+			t.Errorf("%d still wait", n)
+		}
+		important := q.bySubject("Important")
+		q.check("the new mail", important, "F 0 0;", "")
+		q.check("the old mail", old, "", "")
+		q.raw(func(c *imapclient.Client) {
+			if sel, err := c.Select("F", nil).Wait(); err != nil || sel.NumMessages != 1 {
+				t.Errorf("%+v %v", sel, err)
+			}
+		})
+	}
+}
+
+// Another mail with the same Message-ID in the target is not our copy, whatever failed before.
+func TestSameMessageIDInTheTarget(t *testing.T) {
+	for name, caps := range serverKinds {
+		for _, mode := range []int32{proxyGone, proxyNoDel, proxyMoved} {
+			t.Run(fmt.Sprint(name, mode), func(t *testing.T) {
+				q := newQueueEngine(t, caps...)
+				q.append("Archive", "same@x", "January")
+				q.append("INBOX", "same@x", "February")
+				q.sync()
+				feb := q.bySubject("February")
+				q.imapPool.drop("")
+				q.mode.Store(mode)
+				q.act(feb, map[string]any{"archive": true})
+				q.tryFlush()
+				q.offline(false)
+				q.flush()
+				q.sync()
+				q.check("February", feb, "Archive 0 0;Archive 0 0;", "Archive 0 0;") // locally by Message-ID, so both
+				q.check("January", q.bySubject("January"), "Archive 0 0;Archive 0 0;", "Archive 0 0;")
+			})
+		}
+	}
+}
+
+// The answer to a move is lost, and the user acts before the next try.
+func TestActingAfterALostAnswer(t *testing.T) {
+	for name, caps := range serverKinds {
+		mode := int32(proxyNoDel)
+		if caps != nil {
+			mode = proxyMoved
+		}
+		for _, undo := range []bool{false, true} {
+			for _, syncFirst := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s undo=%v sync=%v", name, undo, syncFirst), func(t *testing.T) {
+					q := newQueueEngine(t, caps...)
+					ms := q.msgs[:3]
+					q.SetWorkersPaused(true)
+					for _, m := range ms {
+						q.act(m, map[string]any{"archive": true})
+					}
+					q.mode.Store(mode)
+					q.tryFlush()
+					if n := q.waiting(); n != 3 {
+						t.Fatalf("%d wait", n)
+					}
+					q.offline(true)
+					want := "Archive 0 1;"
+					if undo {
+						want = "INBOX 0 0;"
+						q.undo(ms...)
+					} else {
+						for _, m := range ms {
+							q.act(m, map[string]any{"flagged": true})
+						}
+					}
+					q.offline(false)
+					if syncFirst {
+						q.sync()
+						for _, m := range ms {
+							q.shows("after a sync", m, want)
+						}
+					}
+					q.flush()
+					for range 2 {
+						for _, m := range ms {
+							q.check("in the end", m, want, want)
+						}
+						q.sync()
+					}
+				})
+			}
+		}
+	}
+}
+
+// Whatever acts on the server directly must not take a mail for done that the server has elsewhere.
+func TestBatchReportsMailsWithoutAPlace(t *testing.T) {
+	q := newQueueEngine(t)
+	acc, _ := q.findAccount(q.accID)
+	m := q.msgs[0]
+	m.UID = localUIDs
+	res := q.applyBatchActionsIMAP(context.Background(), acc, []folderBatchOp{{FolderPath: "INBOX", Messages: []StoredMessage{m}, PermanentDelete: true}})
+	if len(res) != 1 || res[0].Err == nil || len(res[0].SucceededUIDs) != 0 {
+		t.Fatalf("%+v", res)
+	}
+}
+
+// The app and its MCP server share the database: what one is sending, the other leaves alone.
+func TestTwoProcessesShareTheQueue(t *testing.T) {
+	q := newQueueEngine(t)
+	ctx := context.Background()
+	q.SetWorkersPaused(true)
+	q.act(q.msgs[0], map[string]any{"archive": true})
+	as, err := q.store.pendingActions(ctx, "", true)
+	if err != nil || len(as) != 1 {
+		t.Fatal(as, err)
+	}
+	other := &Store{db: q.store.db, leaseID: "other"}
+	if got, err := other.claimActions(ctx, as, "", 0, 0); err != nil || len(got) != 1 {
+		t.Fatal(got, err)
+	}
+	q.tryFlush()
+	q.check("being sent by the other", q.msgs[0], "Archive 0 0;", "INBOX 0 0;")
+	if q.waiting() != 1 {
+		t.Fatal("the entry is gone")
+	}
+	other.releaseActions(ctx)
+	q.flush()
+	q.check("released", q.msgs[0], "Archive 0 0;", "Archive 0 0;")
 }

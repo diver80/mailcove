@@ -116,6 +116,9 @@ func (e *Engine) rpcFiltersRun(ctx context.Context, params any) (json.RawMessage
 	if !ok {
 		return nil, fmt.Errorf("not_found: account %q", p.AccountID)
 	}
+	if err := e.settleActions(ctx, acc.ID); err != nil {
+		return nil, err
+	}
 	allFolders, err := e.store.listFoldersMeta(ctx, acc.ID)
 	if err != nil {
 		return nil, err

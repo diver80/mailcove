@@ -39,6 +39,7 @@ type Store struct {
 	blockMu sync.Mutex
 	// renamed maps the ID of a moved mail to its new one (action_queue.go).
 	renamed sync.Map
+	leaseID string // this process, for claimActions
 }
 
 // readDB returns the read-only WAL connection pool (or db for in-memory/URI stores).

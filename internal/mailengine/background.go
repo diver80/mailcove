@@ -89,6 +89,9 @@ func (e *Engine) StillUnread(ctx context.Context, ids []string) (map[string]bool
 		if err != nil {
 			return nil, err
 		}
+		if f, ok := e.store.FindFolderByIDOrPath(ctx, m.AccountID, m.FolderPath); ok && f.Type != "inbox" && m.ID != id {
+			continue // archived meanwhile
+		}
 		if !m.Read {
 			out[id] = true
 		}

@@ -349,6 +349,7 @@ func (c *Client) MessageActions(ctx context.Context, id string, req MessageActio
 		return nil, err
 	}
 	req.Queue = !c.forAgents
+	req.Permanent = req.Permanent && !c.forAgents
 	params, err := withField(req, "id", id)
 	if err != nil {
 		return nil, err
@@ -364,6 +365,7 @@ func (c *Client) BatchMessageActions(ctx context.Context, req BatchActionsReques
 		return BatchActionsResponse{}, err
 	}
 	req.Action.Queue = !c.forAgents
+	req.Action.Permanent = req.Action.Permanent && !c.forAgents
 	var res BatchActionsResponse
 	err := c.call(ctx, 90*time.Second, "messages.batchActions", req, &res)
 	return res, err

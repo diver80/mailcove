@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -22,13 +23,23 @@ import (
 //
 // A mail has at most one entry. It names where the mail is on the server (src_folder, src_uid) and
 // what it should become; another action on the mail changes that wish, and moving it back takes the
-// move out again. A moved mail is shown in its new folder right away, under a UID of our own
-// (from localUIDs on) until the server gave it one. A sync leaves mails with an entry alone.
+// move out again. Before a move goes out, the entry notes where to and the target's UIDNEXT
+// (sent_*): when the answer is lost, the mail is looked for there instead of moving it twice.
+//
+// A moved mail is shown in its new folder right away, under a UID of our own (from localUIDs on)
+// until the server gave it one. A sync leaves mails with an entry alone.
 
 // localUIDs is the first UID of moved mails whose real one is not known yet.
 const localUIDs = 4_000_000_000
 
-const actionMaxTries = 8 // for refusals that may pass; without a network it tries forever
+// How often the server may refuse an action; without a network it tries forever.
+const (
+	actionMaxRefusals        = 8 // for what the server says may pass
+	actionMaxUnclearRefusals = 3
+)
+
+// actionLease is how long a process may work on an entry: the app and its MCP server share the database.
+const actionLease = 5 * time.Minute
 
 type pendingAction struct {
 	ID          string // of the local mail
@@ -41,13 +52,22 @@ type pendingAction struct {
 	Read        *bool
 	Flagged     *bool
 	Version     int64 // changes with every action on the mail
-	Attempts    int
+	Attempts    int   // failed tries, for the time to wait
+	Refusals    int   // … of these, how often the server said no
+
+	// A move whose outcome is not known yet, "" if there is none.
+	SentTo       string
+	SentNext     uint32 // UIDNEXT of SentTo before the move: our mail has at least this UID there
+	SentValidity uint32
 }
 
 func (a pendingAction) moves() bool { return a.Target != a.SrcFolder }
-func (a pendingAction) empty() bool { return !a.moves() && a.Read == nil && a.Flagged == nil }
+func (a pendingAction) empty() bool {
+	return !a.moves() && a.Read == nil && a.Flagged == nil && a.SentTo == ""
+}
 
 func (s *Store) ensureActionQueue() error {
+	s.leaseID = randomHex(8)
 	for _, ddl := range []string{
 		`CREATE TABLE IF NOT EXISTS pending_actions (
 			id TEXT PRIMARY KEY,
@@ -61,6 +81,12 @@ func (s *Store) ensureActionQueue() error {
 			flagged INTEGER,
 			version INTEGER NOT NULL DEFAULT 1,
 			attempts INTEGER NOT NULL DEFAULT 0,
+			refusals INTEGER NOT NULL DEFAULT 0,
+			sent_to TEXT NOT NULL DEFAULT '',
+			sent_next INTEGER NOT NULL DEFAULT 0,
+			sent_validity INTEGER NOT NULL DEFAULT 0,
+			lease_by TEXT NOT NULL DEFAULT '',
+			lease_until INTEGER NOT NULL DEFAULT 0,
 			next_try INTEGER NOT NULL DEFAULT 0,
 			last_error TEXT NOT NULL DEFAULT '',
 			created_at INTEGER NOT NULL
@@ -74,12 +100,13 @@ func (s *Store) ensureActionQueue() error {
 	return nil
 }
 
-const pendingColumns = `id, account_id, message_id, src_folder, src_uid, src_validity, target, read, flagged, version, attempts`
+const pendingColumns = `id, account_id, message_id, src_folder, src_uid, src_validity, target, read, flagged, version, attempts, refusals, sent_to, sent_next, sent_validity`
 
 func scanPending(row interface{ Scan(...any) error }) (pendingAction, error) {
 	var a pendingAction
 	var read, flagged sql.NullBool
-	err := row.Scan(&a.ID, &a.AccountID, &a.MessageID, &a.SrcFolder, &a.SrcUID, &a.SrcValidity, &a.Target, &read, &flagged, &a.Version, &a.Attempts)
+	err := row.Scan(&a.ID, &a.AccountID, &a.MessageID, &a.SrcFolder, &a.SrcUID, &a.SrcValidity, &a.Target, &read, &flagged, &a.Version, &a.Attempts,
+		&a.Refusals, &a.SentTo, &a.SentNext, &a.SentValidity)
 	if read.Valid {
 		a.Read = &read.Bool
 	}
@@ -87,6 +114,56 @@ func scanPending(row interface{ Scan(...any) error }) (pendingAction, error) {
 		a.Flagged = &flagged.Bool
 	}
 	return a, err
+}
+
+// actionTx starts a transaction that holds the write lock from the start: another process may write
+// between a read and a write otherwise, which SQLite answers with an error.
+func (s *Store) actionTx(ctx context.Context) (*sql.Tx, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE pending_actions SET version=version WHERE 0`); err != nil {
+		_ = tx.Rollback()
+		return nil, err
+	}
+	return tx, nil
+}
+
+// claimActions reserves entries for this process and returns them as they are now, without those
+// another process works on or the user changed meanwhile. sentTo notes a move about to go out.
+func (s *Store) claimActions(ctx context.Context, as []pendingAction, sentTo string, next, validity uint32) ([]pendingAction, error) {
+	tx, err := s.actionTx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	now := time.Now()
+	var out []pendingAction
+	for _, a := range as {
+		res, err := tx.ExecContext(ctx, `UPDATE pending_actions SET lease_by=?1, lease_until=?2 WHERE id=?3 AND version=?4 AND (lease_until<=?5 OR lease_by=?1)`,
+			s.leaseID, now.Add(actionLease).Unix(), a.ID, a.Version, now.Unix())
+		if err != nil {
+			return nil, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			continue
+		}
+		if sentTo != "" {
+			if _, err := tx.ExecContext(ctx, `UPDATE pending_actions SET sent_to=?, sent_next=?, sent_validity=? WHERE id=?`, sentTo, next, validity, a.ID); err != nil {
+				return nil, err
+			}
+		}
+		if a, err = scanPending(tx.QueryRowContext(ctx, `SELECT `+pendingColumns+` FROM pending_actions WHERE id=?`, a.ID)); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, tx.Commit()
+}
+
+func (s *Store) releaseActions(ctx context.Context) {
+	_, _ = s.db.ExecContext(ctx, `UPDATE pending_actions SET lease_until=0 WHERE lease_by=? AND lease_until>0`, s.leaseID)
 }
 
 func (s *Store) pendingActionOf(ctx context.Context, id string) (pendingAction, bool) {
@@ -115,8 +192,8 @@ func (s *Store) pendingActions(ctx context.Context, accountID string, all bool) 
 
 // heldUIDs returns the UIDs of a folder on the server that have an entry: a sync must not touch
 // them, as the server does not know yet what the user did.
-func (s *Store) heldUIDs(ctx context.Context, accountID, folderPath string) (map[uint32]bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT src_uid FROM pending_actions WHERE account_id=? AND src_folder=?`, accountID, folderPath)
+func (s *Store) heldUIDs(ctx context.Context, accountID, folderPath string, validity uint32) (map[uint32]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT src_uid FROM pending_actions WHERE account_id=? AND src_folder=? AND src_validity IN (0, ?)`, accountID, folderPath, validity)
 	if err != nil {
 		return nil, err
 	}
@@ -150,6 +227,27 @@ func (s *Store) arrivedLocally(ctx context.Context, folderID string) []string {
 	return ids
 }
 
+// dropRenumbered forgets the entries of a folder whose UIDs the server gave out anew, and their
+// mails: the sync brings them back wherever they are now.
+func (s *Store) dropRenumbered(ctx context.Context, accountID, folderPath string, validity uint32) (dropped []pendingAction, err error) {
+	all, err := s.pendingActions(ctx, accountID, true)
+	if err != nil || validity == 0 {
+		return nil, err
+	}
+	for _, a := range all {
+		if strings.EqualFold(a.SrcFolder, folderPath) && a.SrcValidity != 0 && a.SrcValidity != validity {
+			ok, err := s.dropAction(ctx, a, false, true)
+			if err != nil {
+				return dropped, err
+			}
+			if ok {
+				dropped = append(dropped, a)
+			}
+		}
+	}
+	return dropped, nil
+}
+
 type localAction struct {
 	m             StoredMessage
 	asked         string // the ID the caller used, if it wants to know
@@ -157,28 +255,42 @@ type localAction struct {
 	target        string // "" keeps the folder
 }
 
-// queueActions applies actions to the local mails and notes them for the server, all or none.
-func (s *Store) queueActions(ctx context.Context, actions []localAction) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+// queueAction is queueActions for one.
+func (s *Store) queueAction(ctx context.Context, l localAction) error {
+	errs, err := s.queueActions(ctx, []localAction{l})
+	return cmpErr(err, errs[0])
+}
+
+// queueActions applies actions to the local mails and notes them for the server. errs has what is
+// wrong with an action, the others are done; err means none is.
+func (s *Store) queueActions(ctx context.Context, actions []localAction) (errs []error, err error) {
+	errs = make([]error, len(actions))
+	tx, err := s.actionTx(ctx)
 	if err != nil {
-		return err
+		return errs, err
 	}
 	defer tx.Rollback()
-	for _, l := range actions {
+	for i, l := range actions {
 		a, err := scanPending(tx.QueryRowContext(ctx, `SELECT `+pendingColumns+` FROM pending_actions WHERE id=?`, l.m.ID))
 		if errors.Is(err, sql.ErrNoRows) {
 			// Read the place here: the mail may have moved since the caller looked at it.
 			a = pendingAction{ID: l.m.ID, MessageID: cleanMsgID(l.m.MessageID)}
-			if err := tx.QueryRowContext(ctx, `SELECT m.account_id, m.folder_path, m.uid, COALESCE(f.uid_validity, 0) FROM messages m
-				LEFT JOIN folders f ON f.id=m.folder_id WHERE m.id=?`, a.ID).Scan(&a.AccountID, &a.SrcFolder, &a.SrcUID, &a.SrcValidity); err != nil {
-				return fmt.Errorf("not_found: message %q", a.ID)
+			err := tx.QueryRowContext(ctx, `SELECT m.account_id, m.folder_path, m.uid, COALESCE(f.uid_validity, 0) FROM messages m
+				LEFT JOIN folders f ON f.id=m.folder_id WHERE m.id=?`, a.ID).Scan(&a.AccountID, &a.SrcFolder, &a.SrcUID, &a.SrcValidity)
+			if errors.Is(err, sql.ErrNoRows) {
+				errs[i] = fmt.Errorf("not_found: message %q", a.ID)
+				continue
+			}
+			if err != nil {
+				return errs, err
 			}
 			if a.SrcUID == 0 || a.SrcUID >= localUIDs {
-				return errActionPending
+				errs[i] = errActionPending
+				continue
 			}
 			a.Target = a.SrcFolder
 		} else if err != nil {
-			return err
+			return errs, err
 		}
 		if l.read != nil {
 			a.Read = l.read
@@ -195,54 +307,58 @@ func (s *Store) queueActions(ctx context.Context, actions []localAction) error {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO pending_actions(id, account_id, message_id, src_folder, src_uid, src_validity, target, read, flagged, created_at)
 			VALUES(?,?,?,?,?,?,?,?,?,?)
 			ON CONFLICT(id) DO UPDATE SET target=excluded.target, read=excluded.read, flagged=excluded.flagged,
-				version=version+1, attempts=0, next_try=0, last_error=''`,
+				version=version+1, attempts=0, refusals=0, next_try=0, last_error=''`,
 			a.ID, a.AccountID, a.MessageID, a.SrcFolder, a.SrcUID, a.SrcValidity, a.Target, nullBoolInt(a.Read), nullBoolInt(a.Flagged), time.Now().Unix()); err != nil {
-			return err
+			return errs, err
 		}
 		if _, err := tx.ExecContext(ctx, updateMessageFlagsSQL, nullBoolInt(l.read), nullBoolInt(l.flagged), a.ID); err != nil {
-			return err
+			return errs, err
 		}
 		if l.target != "" {
-			if err := placeLocally(ctx, tx, a); err != nil {
-				return err
+			if _, err := placeLocally(ctx, tx, a); err != nil {
+				return errs, err
 			}
 		}
 	}
-	return tx.Commit()
+	return errs, tx.Commit()
 }
 
-// placeLocally puts the local mail of a into its target folder.
-func placeLocally(ctx context.Context, tx *sql.Tx, a pendingAction) error {
+// placeLocally puts the local mail of a into its target folder. false: there is no such mail.
+func placeLocally(ctx context.Context, tx *sql.Tx, a pendingAction) (bool, error) {
 	uid := int64(a.SrcUID)
 	folderID := FolderID(a.AccountID, a.Target)
-	if a.moves() {
+	if a.moves() || a.SentTo != "" { // with a move on its way, the old UID may be gone any moment
 		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(uid)+1, ?1) FROM messages WHERE account_id=?2 AND folder_id=?3 AND uid>=?1`,
 			int64(localUIDs), a.AccountID, folderID).Scan(&uid); err != nil {
-			return err
+			return false, err
 		}
 	}
 	return moveRow(ctx, tx, a.ID, a.ID, a.AccountID, a.Target, uid)
 }
 
 // moveRow gives a local mail a new place, and maybe ID. If the mail is there already (a sync was
-// faster), only that one stays.
-func moveRow(ctx context.Context, tx *sql.Tx, id, newID, accountID, folder string, uid int64) error {
+// faster), only that one stays. false: neither is there.
+func moveRow(ctx context.Context, tx *sql.Tx, id, newID, accountID, folder string, uid int64) (bool, error) {
 	folderID := FolderID(accountID, folder)
 	var other int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages WHERE id<>? AND (id=? OR account_id=? AND folder_id=? AND uid=?)`,
 		id, newID, accountID, folderID, uid).Scan(&other); err != nil {
-		return err
+		return false, err
 	}
 	if other > 0 {
-		return deleteRow(ctx, tx, id)
+		return true, deleteRow(ctx, tx, id)
 	}
 	if newID != id {
 		if _, err := tx.ExecContext(ctx, `UPDATE messages_fts SET id=? WHERE rowid=(SELECT rowid FROM messages WHERE id=?)`, newID, id); err != nil {
-			return err
+			return false, err
 		}
 	}
-	_, err := tx.ExecContext(ctx, `UPDATE messages SET id=?, folder_id=?, folder_path=?, uid=? WHERE id=?`, newID, folderID, folder, uid, id)
-	return err
+	res, err := tx.ExecContext(ctx, `UPDATE messages SET id=?, folder_id=?, folder_path=?, uid=? WHERE id=?`, newID, folderID, folder, uid, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 func deleteRow(ctx context.Context, tx *sql.Tx, id string) error {
@@ -253,11 +369,11 @@ func deleteRow(ctx context.Context, tx *sql.Tx, id string) error {
 	return err
 }
 
-// actionDone notes that the server did a. newUID is the mail's UID in the target folder, 0 when
-// unknown. When the user did something else with the mail meanwhile, the entry stays for that,
-// from the new place; false means it needs newUID for it.
-func (s *Store) actionDone(ctx context.Context, a pendingAction, newUID, validity uint32) (bool, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+// actionDone notes that the server did a: what a wants (moved false), or its move to a.SentTo,
+// where the mail now has newUID (0: unknown). If the user wants something else by now, or keep is
+// set, the entry stays, from the mail's new place. present is false when the local mail is missing.
+func (s *Store) actionDone(ctx context.Context, a pendingAction, moved, keep bool, newUID, validity uint32) (present bool, err error) {
+	tx, err := s.actionTx(ctx)
 	if err != nil {
 		return false, err
 	}
@@ -269,67 +385,92 @@ func (s *Store) actionDone(ctx context.Context, a pendingAction, newUID, validit
 	if err != nil {
 		return false, err
 	}
-	changed := now.Version != a.Version
-	newID := a.ID
-	switch {
-	case a.moves() && newUID == 0:
-		if changed {
-			return false, nil
+	keep = keep || now.Version != a.Version
+	if moved && newUID == 0 {
+		if keep {
+			return true, nil // sent_* stays: the next round looks for the mail
 		}
-	case a.moves():
-		now.SrcFolder, now.SrcUID, now.SrcValidity = a.Target, newUID, validity
-		newID = MessageStoreID(a.AccountID, a.Target, newUID)
-	default:
-		newID = MessageStoreID(a.AccountID, a.SrcFolder, a.SrcUID) // it went there and back
+		// The sync of the target replaces the local mail by the real one.
+		_, err := tx.ExecContext(ctx, `DELETE FROM pending_actions WHERE id=?`, a.ID)
+		return true, cmpErr(err, tx.Commit())
 	}
-	if changed {
-		if _, err := tx.ExecContext(ctx, `UPDATE pending_actions SET src_folder=?, src_uid=?, src_validity=? WHERE id=?`,
-			now.SrcFolder, now.SrcUID, now.SrcValidity, a.ID); err != nil {
+	if moved {
+		now.SrcFolder, now.SrcUID, now.SrcValidity = now.SentTo, newUID, validity
+		if strings.EqualFold(now.Target, now.SrcFolder) {
+			now.Target = now.SrcFolder
+		}
+	}
+	now.SentTo, now.SentNext, now.SentValidity = "", 0, 0
+	if keep {
+		if _, err := tx.ExecContext(ctx, `UPDATE pending_actions SET src_folder=?, src_uid=?, src_validity=?, target=?, sent_to='', sent_next=0, sent_validity=0, next_try=0 WHERE id=?`,
+			now.SrcFolder, now.SrcUID, now.SrcValidity, now.Target, a.ID); err != nil {
 			return false, err
 		}
-		if a.moves() && !now.moves() { // back where the server now has it
-			if err := moveRow(ctx, tx, a.ID, a.ID, a.AccountID, now.SrcFolder, int64(now.SrcUID)); err != nil {
-				return false, err
-			}
+		// A sync may have found the mail at its new place already: ours is the one the user changed.
+		var twin string
+		err := tx.QueryRowContext(ctx, `SELECT id FROM messages WHERE id<>? AND account_id=? AND folder_id=? AND uid=?`,
+			a.ID, a.AccountID, FolderID(a.AccountID, now.SrcFolder), now.SrcUID).Scan(&twin)
+		if err == nil {
+			err = deleteRow(ctx, tx, twin)
+		} else if errors.Is(err, sql.ErrNoRows) {
+			err = nil
 		}
-		return true, tx.Commit()
+		if err != nil {
+			return false, err
+		}
+		if present, err = placeLocally(ctx, tx, now); err != nil {
+			return false, err
+		}
+		return present, tx.Commit()
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM pending_actions WHERE id=?`, a.ID); err != nil {
 		return false, err
 	}
-	if newID != a.ID {
-		if err := moveRow(ctx, tx, a.ID, newID, a.AccountID, now.SrcFolder, int64(now.SrcUID)); err != nil {
-			return false, err
-		}
+	newID := MessageStoreID(a.AccountID, now.SrcFolder, now.SrcUID)
+	if present, err = moveRow(ctx, tx, a.ID, newID, a.AccountID, now.SrcFolder, int64(now.SrcUID)); err != nil {
+		return false, err
 	}
 	if err := tx.Commit(); err != nil {
 		return false, err
 	}
 	if newID != a.ID {
+		s.renamed.Delete(newID) // from an earlier life of that ID; this keeps the chain free of loops
 		s.renamed.Store(a.ID, newID)
 	}
-	return true, nil
+	return present, nil
 }
 
-// dropAction forgets a, which cannot be done, and puts the mail back where the server has it.
-func (s *Store) dropAction(ctx context.Context, a pendingAction, restore bool) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+// dropAction forgets a, which cannot be done. restore puts the mail back where the server has it,
+// if that still means the same place; otherwise the local mail goes, for a sync to bring it. Unless
+// always is set, an entry the user changed meanwhile stays (false).
+func (s *Store) dropAction(ctx context.Context, a pendingAction, restore, always bool) (bool, error) {
+	tx, err := s.actionTx(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM pending_actions WHERE id=?`, a.ID); err != nil {
-		return err
+	res, err := tx.ExecContext(ctx, `DELETE FROM pending_actions WHERE id=? AND (version=? OR ?)`, a.ID, a.Version, always)
+	if err != nil {
+		return false, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return false, nil
+	}
+	if restore && a.SrcValidity != 0 {
+		var now uint32
+		if err := tx.QueryRowContext(ctx, `SELECT uid_validity FROM folders WHERE id=?`, FolderID(a.AccountID, a.SrcFolder)).Scan(&now); err != nil || now != a.SrcValidity {
+			restore = false
+		}
 	}
 	if restore {
-		err = moveRow(ctx, tx, a.ID, a.ID, a.AccountID, a.SrcFolder, int64(a.SrcUID))
+		_, err = moveRow(ctx, tx, a.ID, a.ID, a.AccountID, a.SrcFolder, int64(a.SrcUID))
 	} else {
 		err = deleteRow(ctx, tx, a.ID)
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
-	return tx.Commit()
+	return true, tx.Commit()
 }
 
 // renamedID returns the ID a mail got when the server gave it a UID in its new folder: whoever has
@@ -406,9 +547,13 @@ func (e *Engine) flushActionsLocked(ctx context.Context, accountID string, force
 	if e.loadConfig().Mailbox.ReadOnly {
 		return nil, errMailboxReadOnly
 	}
+	defer e.store.releaseActions(context.WithoutCancel(ctx))
 	// Again while the user changes what is on its way, but not forever.
 	for round := 0; round < 5; round++ {
 		due, err := e.store.pendingActions(ctx, accountID, force && round == 0)
+		if err == nil {
+			due, err = e.store.claimActions(ctx, due, "", 0, 0)
+		}
 		if err != nil {
 			return resync, cmpErr(firstErr, err)
 		}
@@ -416,8 +561,12 @@ func (e *Engine) flushActionsLocked(ctx context.Context, accountID string, force
 		var order []string
 		for _, a := range due {
 			if a.empty() { // taken back before it was sent
-				if _, err := e.store.actionDone(ctx, a, 0, 0); err != nil {
+				present, err := e.store.actionDone(ctx, a, false, false, 0, 0)
+				if err != nil {
 					return resync, cmpErr(firstErr, err)
+				}
+				if !present && !slices.Contains(resync[a.AccountID], a.SrcFolder) {
+					resync[a.AccountID] = append(resync[a.AccountID], a.SrcFolder)
 				}
 				continue
 			}
@@ -430,8 +579,10 @@ func (e *Engine) flushActionsLocked(ctx context.Context, accountID string, force
 			return resync, firstErr
 		}
 		for _, id := range order {
-			folders, err := e.sendActions(ctx, id, byAccount[id])
-			for _, f := range folders {
+			s := actionSender{e: e, ctx: ctx, accountID: id}
+			err := s.send(byAccount[id])
+			e.actionsFailed(id, s.failed, s.failure)
+			for _, f := range s.resync {
 				if !slices.Contains(resync[id], f) {
 					resync[id] = append(resync[id], f)
 				}
@@ -445,36 +596,46 @@ func (e *Engine) flushActionsLocked(ctx context.Context, accountID string, force
 	return resync, firstErr
 }
 
-// sendActions does an account's actions on the server. It returns the folders to sync afterwards
-// and what keeps an action waiting.
-func (e *Engine) sendActions(ctx context.Context, accountID string, actions []pendingAction) (resync []string, err error) {
-	acc, ok := e.findAccount(accountID)
-	if !ok {
-		return nil, fmt.Errorf("not_found: account %q", accountID)
+// actionSender does an account's queued actions over one connection.
+type actionSender struct {
+	e         *Engine
+	ctx       context.Context
+	accountID string
+	c         *imapclient.Client
+
+	resync  []string // folders to sync afterwards
+	failed  int      // actions given up
+	failure error
+}
+
+func (s *actionSender) syncLater(folder string) {
+	if !slices.Contains(s.resync, folder) {
+		s.resync = append(s.resync, folder)
 	}
-	later := func(as []pendingAction, why error) {
-		if ctx.Err() != nil { // the app closes or the caller gave up: no fault of the server
-			return
-		}
-		_ = e.store.postponeActions(ctx, as, why)
+}
+
+// send returns the first error that keeps an action waiting.
+func (s *actionSender) send(actions []pendingAction) error {
+	e, ctx := s.e, s.ctx
+	acc, ok := e.findAccount(s.accountID)
+	if !ok {
+		return fmt.Errorf("not_found: account %q", s.accountID)
 	}
 	pass, err := e.accountPasswordCtx(ctx, acc.ID)
 	if err != nil {
-		later(actions, err)
-		return nil, err
+		return s.later(actions, err)
 	}
-	c, err := e.borrowIMAP(ctx, acc, pass)
-	if err != nil {
-		later(actions, err)
-		return nil, err
+	if s.c, err = e.borrowIMAP(ctx, acc, pass); err != nil {
+		return s.later(actions, err)
 	}
-	stopWatch := watchIMAPCtx(ctx, c)
+	stopWatch := watchIMAPCtx(ctx, s.c)
 	defer func() {
 		stopWatch()
-		e.returnIMAP(ctx, c)
+		e.returnIMAP(ctx, s.c)
 	}()
 
-	// The same thing for several mails of a folder is one command.
+	// The same thing for several mails of a folder is one command. Mails that look alike never
+	// share one, so that each can be told by the UIDNEXT before its move.
 	key := func(a pendingAction) string {
 		flag := func(b *bool) string {
 			if b == nil {
@@ -482,160 +643,270 @@ func (e *Engine) sendActions(ctx context.Context, accountID string, actions []pe
 			}
 			return fmt.Sprint(*b)
 		}
-		return fmt.Sprintf("%q %d %q %s %s %t", a.SrcFolder, a.SrcValidity, a.Target, flag(a.Read), flag(a.Flagged), a.Attempts > 0)
+		return fmt.Sprintf("%q %d %q %s %s", a.SrcFolder, a.SrcValidity, a.Target, flag(a.Read), flag(a.Flagged))
 	}
 	groups := map[string][]pendingAction{}
+	alike := map[string]int{}
 	var order []string
 	for _, a := range actions {
-		k := key(a)
+		k := fmt.Sprintf("%q", a.ID)
+		if a.SentTo == "" {
+			k = key(a) + " " + a.MessageID
+			alike[k]++
+			k = fmt.Sprintf("%s %d", key(a), alike[k])
+		}
 		if _, ok := groups[k]; !ok {
 			order = append(order, k)
 		}
 		groups[k] = append(groups[k], a)
 	}
-	var failed []pendingAction
-	var failure, waits error
+	// What may have been moved already comes first.
+	slices.SortStableFunc(order, func(a, b string) int {
+		return boolInt(groups[a][0].SentTo == "") - boolInt(groups[b][0].SentTo == "")
+	})
+	var waits error
 	for i, k := range order {
 		for chunk := range slices.Chunk(groups[k], imapUIDChunkSize) {
-			newUID, validity, err := sendActionGroup(c, chunk)
+			if e.loadConfig().Mailbox.ReadOnly {
+				return errMailboxReadOnly
+			}
+			if chunk, err = e.store.claimActions(ctx, chunk, "", 0, 0); err != nil {
+				return err
+			}
+			if len(chunk) == 0 {
+				continue // changed meanwhile: the next round
+			}
+			if chunk[0].SentTo != "" {
+				err = s.lookAfter(chunk[0])
+			} else {
+				err = s.sendGroup(chunk)
+			}
 			if err == nil {
-				folders, err := e.actionsDone(ctx, c, chunk, newUID, validity)
-				resync = append(resync, folders...)
-				if err != nil {
-					return resync, err
-				}
 				continue
 			}
-			if ctx.Err() == nil && refusedForGood(err, chunk[0].Attempts) {
-				log.Printf("mailengine: %d queued mail actions refused: %v", len(chunk), err)
-				for _, a := range chunk {
-					if derr := e.store.dropAction(ctx, a, true); derr != nil {
-						return resync, derr
-					}
-				}
-				resync = append(resync, chunk[0].SrcFolder)
-				failed, failure = append(failed, chunk...), err
-				continue
-			}
-			later(chunk, err)
-			waits = cmpErr(waits, err)
+			waits = cmpErr(waits, s.settleFailure(chunk, err))
 			select {
-			case <-c.Closed(): // nothing more goes over this connection
+			case <-s.c.Closed(): // nothing more goes over this connection
 				for _, rest := range order[i+1:] {
-					later(groups[rest], err)
+					_ = s.later(groups[rest], err)
 				}
-				e.actionsFailed(acc.ID, failed, failure)
-				return resync, waits
+				return waits
 			default:
 			}
 		}
 	}
-	e.actionsFailed(acc.ID, failed, failure)
-	return resync, waits
+	return waits
 }
 
-// actionsDone books what the server did and returns the folders to sync for it.
-func (e *Engine) actionsDone(ctx context.Context, c *imapclient.Client, done []pendingAction, newUID, validity uint32) (resync []string, err error) {
-	target := done[0].Target
-	if newUID > 0 && validity > 0 {
-		if f, ok := e.store.FindFolderByIDOrPath(ctx, done[0].AccountID, target); ok && f.UIDValidity > 0 && f.UIDValidity != validity {
-			newUID = 0 // the folder was made anew; its sync sorts that out
-		}
+// later has actions wait for the next try.
+func (s *actionSender) later(as []pendingAction, why error) error {
+	if s.ctx.Err() == nil { // else the app closes or the caller gave up: no fault of the server
+		_ = s.e.store.postponeActions(s.ctx, as, why)
 	}
-	for _, a := range done {
-		booked, err := e.store.actionDone(ctx, a, newUID, validity)
+	return why
+}
+
+// settleFailure gives up what the server refused for good and has the rest wait. It returns the
+// error if something waits.
+func (s *actionSender) settleFailure(as []pendingAction, err error) error {
+	// The MCP server has nobody to tell; the app finds out for itself.
+	if s.ctx.Err() != nil || !refusedForGood(err, as[0].Refusals) || s.e.activitySource == ActivityByMCP {
+		return s.later(as, err)
+	}
+	log.Printf("mailengine: %d queued mail actions refused: %v", len(as), err)
+	return s.giveUp(as, err, !errors.Is(err, errUIDValidity))
+}
+
+func (s *actionSender) giveUp(as []pendingAction, why error, restore bool) error {
+	for _, a := range as {
+		dropped, err := s.e.store.dropAction(s.ctx, a, restore, false)
 		if err != nil {
-			return resync, err
+			return err
 		}
-		if !booked { // the user wants something else by now: find the mail
-			uid, v := findMovedMail(c, target, a.MessageID)
-			if uid > 0 {
-				_, err = e.store.actionDone(ctx, a, uid, v)
-			} else {
-				err = e.store.dropAction(ctx, a, false)
-				resync = append(resync, a.SrcFolder)
-			}
-			if err != nil {
-				return resync, err
-			}
+		if !dropped {
+			continue // the user wants something else by now
 		}
-		if a.moves() && newUID == 0 && !slices.Contains(resync, target) {
-			resync = append(resync, target)
+		s.failed++
+		s.failure = why
+		s.syncLater(a.SrcFolder)
+		if a.moves() {
+			s.syncLater(a.Target) // a refused move may have moved some
+		}
+		if a.SentTo != "" {
+			s.syncLater(a.SentTo)
 		}
 	}
-	return resync, nil
+	return nil
 }
 
-// sendActionGroup does the same action for mails of one folder. For a single moved mail it returns
-// the new UID if the server tells.
-func sendActionGroup(c *imapclient.Client, as []pendingAction) (newUID, validity uint32, err error) {
+// sendGroup does the same action for mails of one folder.
+func (s *actionSender) sendGroup(as []pendingAction) error {
 	first := as[0]
+	if _, err := applyFlagsAndMoveOnClient(s.c, first.SrcFolder, first.SrcValidity, actionUIDs(as), first.Read, first.Flagged, "", false); err != nil {
+		return err
+	}
+	if !first.moves() {
+		return s.book(as, nil, 0)
+	}
+	st, err := s.c.Status(first.Target, &imap.StatusOptions{UIDNext: true, UIDValidity: true}).Wait()
+	if err != nil {
+		return fmt.Errorf("IMAP STATUS %q: %w", first.Target, err)
+	}
+	next := uint32(st.UIDNext)
+	if next == 0 {
+		next = math.MaxUint32 // a server that does not tell: then nothing is ever taken for our copy
+	}
+	if as, err = s.e.store.claimActions(s.ctx, as, first.Target, next, st.UIDValidity); err != nil || len(as) == 0 {
+		return err
+	}
+	newUIDs, validity, err := moveMessagesUID(s.c, imap.UIDSetNum(actionUIDs(as)...), first.Target)
+	if err != nil {
+		return err
+	}
+	return s.book(as, newUIDs, validity)
+}
+
+func actionUIDs(as []pendingAction) []imap.UID {
 	uids := make([]imap.UID, 0, len(as))
 	for _, a := range as {
 		uids = append(uids, imap.UID(a.SrcUID))
 	}
-	if _, err := applyFlagsAndMoveOnClient(c, first.SrcFolder, first.SrcValidity, uids, first.Read, first.Flagged, "", false); err != nil {
-		return 0, 0, err
-	}
-	if !first.moves() {
-		return 0, 0, nil
-	}
-	caps := c.Caps()
-	if first.Attempts > 0 && !caps.Has(imap.CapMove) && !caps.Has(imap.CapIMAP4rev2) {
-		// This server copies and deletes. The copy may be there from the try before.
-		var copied, missing []imap.UID
-		for _, a := range as {
-			if uid, _ := findMovedMail(c, first.Target, a.MessageID); uid > 0 {
-				copied = append(copied, imap.UID(a.SrcUID))
-			} else {
-				missing = append(missing, imap.UID(a.SrcUID))
-			}
-		}
-		if _, err := c.Select(first.SrcFolder, nil).Wait(); err != nil {
-			return 0, 0, err
-		}
-		if len(copied) > 0 {
-			set := imap.UIDSetNum(copied...)
-			if err := c.Store(set, &imap.StoreFlags{Op: imap.StoreFlagsAdd, Silent: true, Flags: []imap.Flag{imap.FlagDeleted}}, nil).Close(); err != nil {
-				return 0, 0, err
-			}
-			if err := uidExpungeIMAP(c, set); err != nil {
-				return 0, 0, err
-			}
-		}
-		if len(missing) == 0 {
-			return 0, 0, nil
-		}
-		uids = missing
-	}
-	newUID, validity, err = moveMessagesUID(c, imap.UIDSetNum(uids...), first.Target)
-	if len(as) != 1 {
-		newUID = 0
-	}
-	return newUID, validity, err
+	return uids
 }
 
-// findMovedMail returns the newest mail with the Message-ID in a folder, 0 if there is none.
-func findMovedMail(c *imapclient.Client, folder, messageID string) (uid, validity uint32) {
-	if messageID == "" {
-		return 0, 0
+// book notes what the server did. newUIDs has the new UIDs by the old ones, as far as it told.
+func (s *actionSender) book(as []pendingAction, newUIDs map[uint32]uint32, validity uint32) error {
+	target := as[0].Target
+	if f, ok := s.e.store.FindFolderByIDOrPath(s.ctx, s.accountID, target); ok && f.UIDValidity > 0 && f.UIDValidity != validity {
+		newUIDs = nil // the folder was made anew; its sync sorts that out
 	}
-	sel, err := c.Select(folder, &imap.SelectOptions{ReadOnly: true}).Wait()
+	for _, a := range as {
+		uid := newUIDs[a.SrcUID]
+		present, err := s.e.store.actionDone(s.ctx, a, a.moves(), false, uid, validity)
+		if err != nil {
+			return err
+		}
+		if !present || a.moves() && uid == 0 {
+			s.syncLater(target)
+		}
+	}
+	return nil
+}
+
+var errMailGone = errors.New("message_changed: die Mail ist auf dem Mailserver nicht mehr da")
+
+// lookAfter finds out what became of a move whose answer never came, and finishes it where the
+// server copies and deletes. The entry then goes on from where the mail is.
+func (s *actionSender) lookAfter(a pendingAction) error {
+	here, err := s.source(a)
 	if err != nil {
-		return 0, 0
+		return err
 	}
-	data, err := c.UIDSearch(&imap.SearchCriteria{Header: []imap.SearchCriteriaHeaderField{{Key: "Message-ID", Value: "<" + messageID + ">"}}}, nil).Wait()
+	size := int64(0)
+	if here != nil {
+		size = here.RFC822Size
+	} else if m, err := s.e.store.GetMessageHeader(s.ctx, a.ID); err == nil {
+		size = m.Size
+	}
+	there, err := s.arrived(a, here, size)
 	if err != nil {
-		return 0, 0
+		return err
 	}
-	for _, u := range data.AllUIDs() {
-		uid = max(uid, uint32(u))
+	switch {
+	case there > 0:
+		if here != nil { // copied, not deleted
+			if _, err := applyFlagsAndMoveOnClient(s.c, a.SrcFolder, a.SrcValidity, []imap.UID{imap.UID(a.SrcUID)}, nil, nil, "", true); err != nil {
+				return err
+			}
+		}
+		present, err := s.e.store.actionDone(s.ctx, a, true, true, there, a.SentValidity)
+		if !present {
+			s.syncLater(a.Target)
+		}
+		return err
+	case here != nil: // it never happened
+		_, err := s.e.store.actionDone(s.ctx, a, false, true, 0, 0)
+		return err
+	case strings.EqualFold(a.Target, a.SentTo): // moved, and not recognized; the sync shows it
+		s.syncLater(a.SentTo)
+		_, err := s.e.store.actionDone(s.ctx, a, true, false, 0, 0)
+		return err
+	default:
+		return s.giveUp([]pendingAction{a}, errMailGone, false)
 	}
-	return uid, sel.UIDValidity
+}
+
+// source returns the mail of a at its old place, nil if it is gone.
+func (s *actionSender) source(a pendingAction) (*imapclient.FetchMessageBuffer, error) {
+	sel, err := s.c.Select(a.SrcFolder, nil).Wait()
+	if err != nil {
+		return nil, fmt.Errorf("IMAP SELECT %q: %w", a.SrcFolder, err)
+	}
+	if a.SrcValidity > 0 && sel.UIDValidity > 0 && sel.UIDValidity != a.SrcValidity {
+		return nil, nil
+	}
+	got, err := s.c.Fetch(imap.UIDSetNum(imap.UID(a.SrcUID)), &imap.FetchOptions{UID: true, Envelope: true, RFC822Size: true}).Collect()
+	if err != nil {
+		return nil, fmt.Errorf("IMAP FETCH %q: %w", a.SrcFolder, err)
+	}
+	for _, m := range got {
+		if uint32(m.UID) == a.SrcUID {
+			return m, nil
+		}
+	}
+	return nil, nil
+}
+
+// arrived returns the UID of a's mail in the folder it was sent to, 0 if it is not there. Only what
+// came after the move went out counts: the folder may hold another mail with the same Message-ID.
+func (s *actionSender) arrived(a pendingAction, here *imapclient.FetchMessageBuffer, size int64) (uint32, error) {
+	sel, err := s.c.Select(a.SentTo, &imap.SelectOptions{ReadOnly: true}).Wait()
+	var no *imap.Error
+	if errors.As(err, &no) {
+		return 0, nil // the folder is gone
+	}
+	if err != nil {
+		return 0, fmt.Errorf("IMAP SELECT %q: %w", a.SentTo, err)
+	}
+	if a.SentNext == math.MaxUint32 || sel.UIDValidity != a.SentValidity {
+		return 0, nil
+	}
+	var since imap.UIDSet
+	since.AddRange(imap.UID(a.SentNext), 0)
+	by := &imap.SearchCriteria{UID: []imap.UIDSet{since}}
+	if a.MessageID != "" {
+		by.Header = []imap.SearchCriteriaHeaderField{{Key: "Message-ID", Value: a.MessageID}}
+	}
+	data, err := s.c.UIDSearch(by, nil).Wait()
+	if err != nil {
+		return 0, fmt.Errorf("IMAP UID SEARCH %q: %w", a.SentTo, err)
+	}
+	uids := data.AllUIDs()
+	if len(uids) == 0 {
+		return 0, nil
+	}
+	got, err := s.c.Fetch(imap.UIDSetNum(uids...), &imap.FetchOptions{UID: true, Envelope: true, RFC822Size: true}).Collect()
+	if err != nil {
+		return 0, fmt.Errorf("IMAP FETCH %q: %w", a.SentTo, err)
+	}
+	found := uint32(0)
+	for _, m := range got {
+		uid := uint32(m.UID)
+		if uid < a.SentNext || m.Envelope == nil || cleanMsgID(m.Envelope.MessageID) != a.MessageID || size > 0 && m.RFC822Size != size {
+			continue
+		}
+		if here != nil && here.Envelope != nil && here.Envelope.Subject != m.Envelope.Subject {
+			continue
+		}
+		if found == 0 || uid < found {
+			found = uid
+		}
+	}
+	return found, nil
 }
 
 // refusedForGood reports whether trying again is pointless: the server answered and said no.
-func refusedForGood(err error, attempts int) bool {
+func refusedForGood(err error, refusals int) bool {
 	if errors.Is(err, errUIDValidity) {
 		return true
 	}
@@ -643,23 +914,30 @@ func refusedForGood(err error, attempts int) bool {
 	if !errors.As(err, &no) {
 		return false
 	}
-	switch no.Code {
-	case imap.ResponseCodeUnavailable, imap.ResponseCodeInUse, imap.ResponseCodeLimit, imap.ResponseCodeServerBug:
-		return attempts >= actionMaxTries
+	if errors.Is(err, errCopyNotDeleted) {
+		return refusals+1 >= actionMaxRefusals
 	}
-	return true
+	switch no.Code {
+	case imap.ResponseCodeNonExistent, imap.ResponseCodeTryCreate, imap.ResponseCodeNoPerm, imap.ResponseCodeCannot, imap.ResponseCodeOverQuota:
+		return true
+	case imap.ResponseCodeUnavailable, imap.ResponseCodeInUse, imap.ResponseCodeLimit, imap.ResponseCodeServerBug:
+		return refusals+1 >= actionMaxRefusals
+	}
+	return refusals+1 >= actionMaxUnclearRefusals
 }
 
 func (s *Store) postponeActions(ctx context.Context, as []pendingAction, why error) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.actionTx(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	var no *imap.Error
+	refused := errors.As(why, &no)
 	for _, a := range as {
 		wait := min(10*time.Second<<min(a.Attempts, 6), 10*time.Minute)
-		if _, err := tx.ExecContext(ctx, `UPDATE pending_actions SET attempts=attempts+1, next_try=?, last_error=? WHERE id=? AND version=?`,
-			time.Now().Add(wait).Unix(), SanitizeDiagErr(why), a.ID, a.Version); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE pending_actions SET attempts=attempts+1, refusals=refusals+?, next_try=?, last_error=? WHERE id=? AND version=?`,
+			boolInt(refused), time.Now().Add(wait).Unix(), SanitizeDiagErr(why), a.ID, a.Version); err != nil {
 			return err
 		}
 	}
@@ -667,9 +945,9 @@ func (s *Store) postponeActions(ctx context.Context, as []pendingAction, why err
 }
 
 // actionsFailed tells the app that the server refused actions, whose mails are back as they were.
-func (e *Engine) actionsFailed(accountID string, as []pendingAction, why error) {
-	if e.events != nil && len(as) > 0 {
-		e.events.Publish("mail.actions.failed", backend.ActionsFailed{AccountID: accountID, Count: len(as), Error: why.Error()})
+func (e *Engine) actionsFailed(accountID string, count int, why error) {
+	if e.events != nil && count > 0 {
+		e.events.Publish("mail.actions.failed", backend.ActionsFailed{AccountID: accountID, Count: count, Error: why.Error()})
 	}
 }
 
@@ -704,5 +982,5 @@ func (e *Engine) undoQueuedMove(ctx context.Context, acc config.DirectAccount, i
 		unread := false
 		l.read = &unread
 	}
-	return m, e.store.queueActions(ctx, []localAction{l}) == nil
+	return m, e.store.queueAction(ctx, l) == nil
 }

@@ -226,7 +226,7 @@ func (e *Engine) MarkSpam(ctx context.Context, msgID string) error {
 	}
 	readTrue := true
 	if e.canQueue() && m.UID > 0 {
-		if err := e.store.queueActions(ctx, []localAction{{m: m, read: &readTrue, target: target}}); err != nil {
+		if err := e.store.queueAction(ctx, localAction{m: m, read: &readTrue, target: target}); err != nil {
 			return err
 		}
 		defer e.kickActions()

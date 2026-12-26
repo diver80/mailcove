@@ -25,6 +25,7 @@ func (e *Engine) rpcMessagesActions(ctx context.Context, params any) (json.RawMe
 		Trash             bool   `json:"trash"`
 		Archive           bool   `json:"archive"`
 		Queue             bool   `json:"queue"`
+		Permanent         bool   `json:"permanent"`
 	}
 	_ = decodeParams(params, &p)
 	m, err := e.store.GetMessageHeader(ctx, p.ID)
@@ -36,7 +37,7 @@ func (e *Engine) rpcMessagesActions(ctx context.Context, params any) (json.RawMe
 	}
 	queue := p.Queue && e.canQueue() && m.UID > 0
 	if !queue {
-		if m, err = e.settled(ctx, m); err != nil {
+		if m, err = e.settled(ctx, m, nil); err != nil {
 			return nil, err
 		}
 	}
@@ -47,7 +48,8 @@ func (e *Engine) rpcMessagesActions(ctx context.Context, params any) (json.RawMe
 	case p.Trash:
 		if f, ok := e.store.FindFolderByType(ctx, m.AccountID, "trash"); ok {
 			if strings.EqualFold(f.Path, m.FolderPath) {
-				permanentDelete = true
+				// Only for who says so: a second press of the key must not delete for good.
+				permanentDelete = p.Permanent
 			} else {
 				moveTarget = f.Path
 				// Mark trashed emails as read so Trash doesn't accumulate unread badges.
@@ -97,14 +99,14 @@ func (e *Engine) rpcMessagesActions(ctx context.Context, params any) (json.RawMe
 
 	if queue && permanentDelete { // never without the server's word
 		queue = false
-		if m, err = e.settled(ctx, m); err != nil {
+		if m, err = e.settled(ctx, m, nil); err != nil {
 			return nil, err
 		}
 	}
 	moved := moveTarget != "" && !strings.EqualFold(moveTarget, m.FolderPath)
 	if queue {
 		if p.Read != nil || p.Flagged != nil || moved {
-			if err := e.store.queueActions(ctx, []localAction{{m: m, read: p.Read, flagged: p.Flagged, target: moveTarget}}); err != nil {
+			if err := e.store.queueAction(ctx, localAction{m: m, read: p.Read, flagged: p.Flagged, target: moveTarget}); err != nil {
 				return nil, err
 			}
 			e.kickActions()
@@ -138,12 +140,20 @@ func (e *Engine) rpcMessagesActions(ctx context.Context, params any) (json.RawMe
 	return e.actionResult(ctx, m, p.Read, p.Flagged, p.Trash, p.Archive, moved, permanentDelete, moveTarget)
 }
 
-// settled returns m once the server knows where it is, for actions that need the server.
-func (e *Engine) settled(ctx context.Context, m StoredMessage) (StoredMessage, error) {
+// settled returns m once the server knows where it is, for actions that need the server. done
+// remembers for several mails which accounts were settled.
+func (e *Engine) settled(ctx context.Context, m StoredMessage, done map[string]error) (StoredMessage, error) {
 	if _, ok := e.store.pendingActionOf(ctx, m.ID); !ok && m.UID < localUIDs {
 		return m, nil
 	}
-	if err := e.settleActions(ctx, m.AccountID); err != nil {
+	err, ok := done[m.AccountID]
+	if !ok {
+		err = e.settleActions(ctx, m.AccountID)
+		if done != nil {
+			done[m.AccountID] = err
+		}
+	}
+	if err != nil {
 		return m, err
 	}
 	now, err := e.store.GetMessageHeader(ctx, m.ID)
@@ -214,9 +224,16 @@ func (e *Engine) rpcMessagesBatchActions(ctx context.Context, params any) (json.
 	}
 	defer func() { e.logActivity(ctx, acts...) }()
 
+	// All mails first: settling the queue for one gives others a new ID.
+	mails, mailErrs := make([]StoredMessage, len(req.Items)), make([]error, len(req.Items))
+	for i, item := range req.Items {
+		mails[i], mailErrs[i] = e.store.GetMessageHeader(ctx, item.ID)
+	}
+	settled := map[string]error{}
+	asked := map[string]string{} // the caller's ID by ours
 	var queued []localAction
-	for _, item := range req.Items {
-		m, err := e.store.GetMessageHeader(ctx, item.ID)
+	for i, item := range req.Items {
+		m, err := mails[i], mailErrs[i]
 		if err != nil {
 			recordErr(fmt.Errorf("not_found: message %q", item.ID))
 			continue
@@ -227,7 +244,7 @@ func (e *Engine) rpcMessagesBatchActions(ctx context.Context, params any) (json.
 		}
 		queue := p.Queue && e.canQueue() && m.UID > 0
 		if !queue {
-			if m, err = e.settled(ctx, m); err != nil {
+			if m, err = e.settled(ctx, m, settled); err != nil {
 				recordErr(err)
 				continue
 			}
@@ -240,7 +257,7 @@ func (e *Engine) rpcMessagesBatchActions(ctx context.Context, params any) (json.
 		case p.Trash:
 			if f, ok := e.store.FindFolderByType(ctx, m.AccountID, "trash"); ok {
 				if strings.EqualFold(f.Path, m.FolderPath) {
-					permanentDelete = true
+					permanentDelete = p.Permanent
 				} else {
 					moveTarget = f.Path
 					// Mark trashed emails as read so Trash doesn't accumulate unread badges.
@@ -294,10 +311,15 @@ func (e *Engine) rpcMessagesBatchActions(ctx context.Context, params any) (json.
 
 		if queue && permanentDelete {
 			queue = false
-			if m, err = e.settled(ctx, m); err != nil {
+			if m, err = e.settled(ctx, m, settled); err != nil {
 				recordErr(err)
 				continue
 			}
+		}
+		asked[m.ID] = item.ID
+		if queue && opRead == nil && p.Flagged == nil && (moveTarget == "" || strings.EqualFold(moveTarget, m.FolderPath)) {
+			resp.OKIDs = append(resp.OKIDs, item.ID) // it is there already
+			continue
 		}
 		if queue {
 			queued = append(queued, localAction{m: m, asked: item.ID, read: opRead, flagged: p.Flagged, target: moveTarget})
@@ -334,14 +356,13 @@ func (e *Engine) rpcMessagesBatchActions(ctx context.Context, params any) (json.
 	}
 
 	if len(queued) > 0 {
-		if err := e.store.queueActions(ctx, queued); err != nil {
-			for range queued {
-				recordErr(err)
-			}
-			queued = nil
-		}
+		errs, err := e.store.queueActions(ctx, queued)
 		synced := map[string]bool{}
-		for _, l := range queued {
+		for i, l := range queued {
+			if err := cmpErr(err, errs[i]); err != nil {
+				recordErr(err)
+				continue
+			}
 			moved := l.target != "" && !strings.EqualFold(l.target, l.m.FolderPath)
 			if moved {
 				resp.MovedTargetPath[l.asked] = l.target
@@ -391,12 +412,12 @@ func (e *Engine) rpcMessagesBatchActions(ctx context.Context, params any) (json.
 				if moved || op.PermanentDelete {
 					_ = e.store.DeleteMessage(ctx, m.ID)
 					if moved {
-						resp.MovedTargetPath[m.ID] = op.MoveTargetPath
+						resp.MovedTargetPath[asked[m.ID]] = op.MoveTargetPath
 					}
 				} else if !inPlaceFlags {
 					_ = e.store.UpdateMessageLocal(ctx, m.ID, p.Read, p.Flagged)
 				}
-				resp.OKIDs = append(resp.OKIDs, m.ID)
+				resp.OKIDs = append(resp.OKIDs, asked[m.ID])
 				acts = append(acts, actionActivities(m, p.Read, p.Flagged, p.Trash, p.Archive, moved, op.PermanentDelete, op.MoveTargetPath, batch)...)
 				anyOK = true
 			}
