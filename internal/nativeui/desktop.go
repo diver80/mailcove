@@ -1367,6 +1367,9 @@ func (h *mygoComposeHost) newEditorWebView(win *mygo.Window) (*mygo.WebView, err
 			case strings.HasPrefix(title, "mdv:snippet:"):
 				id := strings.TrimPrefix(title, "mdv:snippet:")
 				h.app.NotifyComposeSnippet(id[:max(strings.LastIndex(id, ":"), 0)])
+			case strings.HasPrefix(title, "mdv:ai:"):
+				op, _, _ := strings.Cut(strings.TrimPrefix(title, "mdv:ai:"), ":")
+				h.app.NotifyComposeInlineAI(op)
 			case strings.HasPrefix(title, "mdv:archive-send"):
 				h.app.composeSendArchive(true)
 			case strings.HasPrefix(title, "mdv:send"):
@@ -1434,6 +1437,7 @@ func (h *mygoComposeHost) UpdateTheme(pal ComposeThemePalette) {
 		"edFg":     editorFg,
 		"toolbar":  pal.ToolbarOpen,
 		"snippets": append([]composeSnippetKey{}, pal.Snippets...),
+		"ai":       pal.AI,
 	})
 	h.evalAsync("window.__mdvSetTheme && window.__mdvSetTheme(" + string(payload) + ")")
 }
@@ -1491,6 +1495,38 @@ func (h *mygoComposeHost) ReadContent(ctx context.Context) (string, string, bool
 	htmlStr, _ := m["html"].(string)
 	textStr, _ := m["text"].(string)
 	return htmlStr, textStr, true
+}
+
+func (h *mygoComposeHost) AIPassage(ctx context.Context) (editorPassage, bool) {
+	raw, ok := h.eval(ctx, "window.__mdvAIPassage ? window.__mdvAIPassage() : null")
+	m, isMap := raw.(map[string]any)
+	if !ok || !isMap {
+		return editorPassage{}, false
+	}
+	id, _ := m["id"].(float64)
+	var p editorPassage
+	p.ID = int(id)
+	p.HTML, _ = m["html"].(string)
+	p.Text, _ = m["text"].(string)
+	return p, p.ID > 0
+}
+
+func (h *mygoComposeHost) PlaceAI(ctx context.Context, id int, fragHTML string) bool {
+	b, _ := json.Marshal(fragHTML)
+	raw, ok := h.eval(ctx, fmt.Sprintf("window.__mdvPlaceAI ? window.__mdvPlaceAI(%d, %s) : false", id, b))
+	placed, _ := raw.(bool)
+	return ok && placed
+}
+
+func (h *mygoComposeHost) eval(ctx context.Context, code string) (any, bool) {
+	h.mu.Lock()
+	wv := h.wv
+	h.mu.Unlock()
+	if wv == nil || wv.IsDestroyed() {
+		return nil, false
+	}
+	raw, err := wv.Page().EvalContext(ctx, code)
+	return raw, err == nil
 }
 
 func (h *mygoComposeHost) Focus() {

@@ -14,14 +14,6 @@ GitHub Issues are the single source of truth for scope, progress, and discussion
 
 ---
 
-## P2 – Power-User Workflows & Polish
-
-| Issue | Area | Summary |
-|---|---|---|
-| [#12](https://github.com/diver80/mailcove/issues/12) | Compose / AI | **Compose & AI writing polish** — inline selection rewrite & `/describe` in the editor (the rest of the issue is done) |
-
----
-
 ## Exploring / Later
 
 Ideas under consideration (not yet scheduled as issues):

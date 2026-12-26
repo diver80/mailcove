@@ -524,6 +524,7 @@ func (a *App) shortcutHelp() []keyHelpSection {
 		h("⌘S", "Entwurf speichern (Schreiben)", "Save draft (Compose)"),
 		h("⌘↩", "E-Mail senden (zweimal innerhalb von 4 s) / Schnellantwort / Chat · KI-Text generieren", "Send email (twice within 4 s) / quick reply / chat · generate AI draft"),
 		h("⌘⇧↩", "Antwort senden und die beantwortete Mail archivieren (zweimal)", "Send the reply and archive the email it answers (twice)"),
+		h(";… ⇥  ·  /… ⇥", "Textbaustein einfügen · KI schreibt, was in der Zeile steht (Schreiben)", "Insert a snippet · AI writes what the line asks for (Compose)"),
 		h(a.tr("⌘/shift-Klick", "⌘/shift-click"), "Mehrfachauswahl in der Liste", "Multi-select in the list"),
 	}})
 }

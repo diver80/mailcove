@@ -21,7 +21,7 @@ type AnalyzeRequest struct {
 	AccountID        string                         `json:"accountId,omitempty"`
 	Backend          string                         `json:"backend,omitempty"`
 	Model            string                         `json:"model,omitempty"`
-	Mode             string                         `json:"mode,omitempty"`     // "summarize", "summarize_selection", "extract_events", "suggest_filter", "draft_reply", "review_draft", "improve_draft", "compose_new", "translate_draft"
+	Mode             string                         `json:"mode,omitempty"`     // "summarize", "summarize_selection", "extract_events", "suggest_filter", "draft_reply", "review_draft", "improve_draft", "compose_new", "translate_draft", "rewrite_selection", "write_passage"
 	Language         string                         `json:"language,omitempty"` // "de" or "en"
 	TargetLanguage   string                         `json:"targetLanguage,omitempty"`
 	Question         string                         `json:"question"`
@@ -220,12 +220,14 @@ When mode is "suggest_filter": analyze common patterns across the emails in "thr
 When mode is "draft_reply": formulate a ready-to-send reply draft matching the requested tone and hints, emitted as a "draft_reply" proposal If the context has a "calendarHint" (the owner's busy times) and the reply proposes or accepts a date, pick a time that does not clash with it; never quote the busy entries themselves.
 When mode is "improve_draft": rewrite the owner's draft inside <owner_draft> so it is clearer and fits the requested tone; keep every fact, commitment and the draft's language unless a target language was requested; emit the rewritten text (and an improved/matching "subject" if the existing subject is empty or in the wrong language) as a "draft_reply" proposal.
 When mode is "translate_draft": translate the owner's draft inside <owner_draft> (and translate/adapt the "subject" if present) into the requested target language (or flip German <-> English when auto) in the requested tone, keeping every fact, name, date, and number; emit the translated email as a "draft_reply" proposal with both "subject" and "body".
+When mode is "rewrite_selection": <owner_draft> holds only a passage the owner selected in the middle of a mail. Rewrite that passage as the owner request says, in its own language, keeping every fact, name, date, number and commitment. Add no greeting, closing, signature, subject or comment that is not in the passage. Marks such as ⟦3⟧…⟦/3⟧ and ⟦4/⟧ stand for formatting, links and pictures: keep them exactly, around the words they belong to, in the same nesting, and make up no new ones. Emit the passage as a "draft_reply" proposal.
+When mode is "write_passage": the owner is writing the mail in <owner_draft> and typed the owner request on a line that starts with "/". Write only the text that takes the place of this line, in the language of the draft (else of the thread), fitting what stands before and after it. Do not repeat text of the draft; write a greeting and closing only when the draft is empty apart from that line, and never a signature. Emit it as a "draft_reply" proposal.
 When mode is "compose_new": write a new email from the owner's notes (there may be no thread); emit it as a "draft_reply" proposal including a concise, fitting "subject" and full "body".
 When mode is "review_draft": compare the owner's draft inside <owner_draft> against all questions, commitments, tone, and "draftAttachments" in the context; list any missed points or tone/clarity improvements in "reviewIssues" and emit an improved "draft_reply" proposal.
 When mode is "translate": translate the primary email in "thread" cleanly and accurately into the requested response language (or the target language named in Owner request), preserving facts, names, dates, numbers, and paragraph breaks; put the complete translated subject + body in "answer" and leave "proposals" empty.
 When mode is "quick_replies": propose 3 distinct, ultra-short 1–2 sentence quick replies in the primary email's language (e.g. accept/confirm, decline/reschedule, clarifying question) in "quickReplies" (max 3 entries, ready to send, no placeholder brackets unless essential), and summarize briefly in "answer".
 
-For draft_reply, improve_draft, translate_draft, compose_new and review_draft, the complete email text goes ONLY into
+For draft_reply, improve_draft, translate_draft, rewrite_selection, write_passage, compose_new and review_draft, the complete email text goes ONLY into
 proposals[0].body (kind "draft_reply"), with greeting, paragraphs and closing separated by "\n" line
 breaks and a blank line ("\n\n") between paragraphs. Do not repeat the email text in "answer";
 "answer" is one short sentence about what you did.
@@ -976,7 +978,7 @@ func FormatCustomInstructions(raw string) string {
 // "answer" instead of a draft_reply proposal, that text becomes the proposal and the answer is cleared.
 func ensureDraftProposal(resp AnalyzeResponse, req AnalyzeRequest, now time.Time) AnalyzeResponse {
 	switch resp.Mode {
-	case "draft_reply", "improve_draft", "translate_draft", "compose_new":
+	case "draft_reply", "improve_draft", "translate_draft", "compose_new", "rewrite_selection", "write_passage":
 	default:
 		return resp
 	}

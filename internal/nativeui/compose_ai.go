@@ -119,21 +119,44 @@ func (a *App) resetComposeAIState() {
 	a.composeAIUndoReady = false
 }
 
+// composeAIRun is one request to the AI from the compose window.
+type composeAIRun struct {
+	mode, tone, prompt string
+	passage            string // only this text is sent as the draft, not the whole one
+	// place puts the answer where it was asked for in the text instead of showing it in the AI
+	// panel. It runs off the UI thread and calls done on it; done(false) shows the answer after all.
+	place func(ctx context.Context, answer string, done func(placed bool))
+}
+
 // RunComposeAI invokes MailCove's configured AI provider (local or cloud) directly from the
 // open Compose/Reply window to draft, improve, shorten, formalize, translate, or review the mail.
 func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
+	a.runComposeAI(ctx, composeAIRun{mode: mode, tone: tone, prompt: strings.TrimSpace(a.composeAIPrompt)})
+}
+
+func (a *App) runComposeAI(ctx context.Context, r composeAIRun) {
 	if a.composeAILoading {
 		return
 	}
-	a.composeAIOpen = true
+	// fail shows an error in the panel, and where nobody sees that as a toast (UI thread).
+	fail := func(msg string) {
+		a.composeAIError = msg
+		if !a.composeAIOpen {
+			a.toast(msg, "error")
+		}
+	}
+	if r.place == nil {
+		a.composeAIOpen = true
+	}
+	mode, tone, prompt := r.mode, r.tone, r.prompt
 	if a.composeHasDecrypted || a.composeEncrypt || (a.composeSourceMsg != nil && detailIsEncrypted(*a.composeSourceMsg)) {
-		a.composeAIError = a.tr(
+		fail(a.tr(
 			"Verschlüsselte Mail-Inhalte werden aus Datenschutzgründen nicht an die KI gesendet.",
 			"Encrypted email content is not sent to AI for privacy.",
-		)
+		))
 		return
 	}
-	if !a.aiGate(a.agentBackend, func() { a.RunComposeAI(ctx, mode, tone) }) {
+	if !a.aiGate(a.agentBackend, func() { a.runComposeAI(ctx, r) }) {
 		return
 	}
 	a.composeAISeq++
@@ -146,7 +169,6 @@ func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 
 	aiBackend, model := a.agentBackend, a.agentModel
 	lang := a.uiLang()
-	prompt := strings.TrimSpace(a.composeAIPrompt)
 	subject := strings.TrimSpace(a.composeSubject)
 	accountID := a.composeAccountID
 	plainFallback := a.composeBody
@@ -184,7 +206,7 @@ func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 		wantMode := strings.TrimSpace(mode)
 
 		var preWG sync.WaitGroup
-		if useWYSIWYG && ed != nil {
+		if useWYSIWYG && ed != nil && r.passage == "" {
 			preWG.Add(1)
 			go func() {
 				defer preWG.Done()
@@ -196,7 +218,7 @@ func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 				}
 			}()
 		}
-		if srcCopy != nil && (wantMode == "" || wantMode == "draft_reply" || wantMode == "review_draft") {
+		if srcCopy != nil && (wantMode == "" || wantMode == "draft_reply" || wantMode == "review_draft" || wantMode == "write_passage") {
 			preWG.Add(1)
 			go func() {
 				defer preWG.Done()
@@ -213,6 +235,9 @@ func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 		preWG.Wait()
 
 		userDraft := extractComposeUserTextOnly(rawDraft)
+		if r.passage != "" {
+			userDraft = r.passage
+		}
 
 		effMode := wantMode
 		if effMode == "" {
@@ -268,7 +293,7 @@ func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 			DraftAttachments: attNames,
 			Tone:             tone,
 		}
-		if srcCopy != nil {
+		if srcCopy != nil && effMode != "rewrite_selection" {
 			bodyText := strings.TrimSpace(srcCopy.BodyText)
 			if bodyText == "" && strings.TrimSpace(srcCopy.BodyHtml) != "" {
 				if md, _ := htmlMailMarkdown(srcCopy.BodyHtml); strings.TrimSpace(md) != "" {
@@ -283,13 +308,13 @@ func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 				Date:     srcCopy.Date,
 				BodyText: bodyText,
 			}
-			if effMode == "draft_reply" || effMode == "review_draft" {
+			if effMode == "draft_reply" || effMode == "review_draft" || effMode == "write_passage" {
 				req.ThreadMessages = threadMsgs
 			}
 			if effMode == "draft_reply" {
 				req.CalendarHint = calHint
 			}
-		} else if subject != "" {
+		} else if subject != "" && effMode != "rewrite_selection" {
 			req.PrimaryMessage = triage.MessageInput{Subject: subject}
 		}
 
@@ -318,7 +343,7 @@ func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 					return
 				}
 				a.composeAILoading = false
-				a.composeAIError = a.errText(err)
+				fail(a.errText(err))
 			})
 			return
 		}
@@ -334,6 +359,30 @@ func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 		if p, ok := res.DraftProposal(); ok {
 			draftBody = strings.TrimSpace(p.Body)
 			draftSubj = strings.TrimSpace(p.Subject)
+		}
+		if r.place != nil {
+			a.emitUpdate(func() {
+				if seq != a.composeAISeq || !a.composeOpen {
+					return
+				}
+				if draftBody == "" {
+					a.composeAILoading = false
+					fail(a.tr("Die KI hat keinen Text geliefert.", "The AI returned no text."))
+					return
+				}
+				go r.place(ctx, draftBody, func(placed bool) {
+					if seq != a.composeAISeq || !a.composeOpen {
+						return
+					}
+					a.composeAILoading = false
+					if !placed {
+						a.composeAIOpen = true
+						a.composeAIMode, a.composeAIResult = effMode, plainPassage(draftBody)
+						a.toast(a.tr("Der Vorschlag passt nicht mehr an seine Stelle. Er steht jetzt in der KI-Hilfe.", "The suggestion no longer fits its place. It is in the AI assistant now."), "info")
+					}
+				})
+			})
+			return
 		}
 		a.emitUpdate(func() {
 			if seq != a.composeAISeq || !a.composeOpen {
@@ -466,6 +515,8 @@ func (a *App) renderComposeAIAssist() {
 			})
 		})
 
+		a.renderComposeSelectionAI()
+
 		// 1-click quick actions
 		ui.Row().Style(s.Width(s.Fill), s.Gap(5), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			if hasReplySource {
@@ -539,6 +590,7 @@ func (a *App) renderComposeAIPanel() {
 		ui.ScrollView().Key("cmp-ai-scroll").TrackScroll(a.scrollState("cmp-ai-scroll")).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(8)).Children(func() {
 				a.renderComposeAIOutput()
+				a.renderComposeSelectionAI()
 				sidePanelSectionLabel(a.tr("Schnellaktionen", "Quick actions"))
 				if hasReplySource {
 					a.sidePanelSuggestion("cmp-ai-reply", iconReply, a.tr("Antwort entwerfen", "Draft Reply"), a.tr("Antwort auf die Original-Mail", "Reply to the original email"), busy, func() {
