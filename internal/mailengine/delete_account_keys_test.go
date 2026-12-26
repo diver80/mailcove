@@ -37,4 +37,11 @@ func TestDeleteAccountRemovesItsCredentials(t *testing.T) {
 			}
 		}
 	}
+	// A sign-in or token refresh that ends only now leaves nothing behind.
+	if eng.storeOAuthToken(ids[0], "late") || !eng.storeOAuthToken(ids[1], "new") {
+		t.Error("stored for the removed account, or not for the other")
+	}
+	if v, _ := eng.secrets.Get(mailOAuthTokenKey(ids[0])); v != "" {
+		t.Error("the token came back")
+	}
 }
