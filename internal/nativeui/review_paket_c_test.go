@@ -117,11 +117,13 @@ func TestDirectAccountStaleTestCallbackIgnoredAndHostChangeClearsCert(t *testing
 	app.direct.smtpHost = "127.0.0.1"
 	app.direct.smtpPort = "1025"
 	app.testDirectAccountForm(context.Background())
-	select {
-	case fn := <-updates:
-		fn()
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for fresh test callback")
+	for late := time.After(5 * time.Second); len(app.direct.pendingUntrustedCerts) == 0; { // other updates may come first
+		select {
+		case fn := <-updates:
+			fn()
+		case <-late:
+			t.Fatal("timed out waiting for fresh test callback")
+		}
 	}
 	if len(app.direct.pendingUntrustedCerts) != 1 {
 		t.Fatalf("expected 1 pending untrusted cert, got %d", len(app.direct.pendingUntrustedCerts))
