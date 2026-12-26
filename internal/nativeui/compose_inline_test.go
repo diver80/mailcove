@@ -194,6 +194,17 @@ func TestPassageThatWouldLoseSomething(t *testing.T) {
 	if got, ok := p.html("⟦1⟧⟦2⟧liebe ⟦/2⟧⟦/1⟧Anna"); !ok || got != "<b><i>liebe </i></b>Anna" {
 		t.Errorf("nested, unchanged: %q", got)
 	}
+	if got, _ := p.html("⟦1⟧⟦2⟧liebe⟦/2⟧⟦/1⟧ Anna"); got != "<b><i>liebe</i></b> Anna" {
+		t.Errorf("blank behind the marks: %q", got)
+	}
+	p, _ = markPassage("<b>liebe\u00a0</b>Anna")
+	if got, _ := p.html("⟦1⟧liebe\u00a0⟦/1⟧Anna"); got != "<b>liebe\u00a0</b>Anna" {
+		t.Errorf("non-breaking blank: %q", got)
+	}
+	p, _ = markPassage(`<b>a <img src="x.png"></b>`)
+	if got, _ := p.html("⟦1⟧a ⟦2/⟧⟦/1⟧"); strings.HasSuffix(got, " </b>") {
+		t.Errorf("blank after a picture: %q", got)
+	}
 	p, _ = markPassage(`Mehr <a href="https://x.de">hier</a> und dann`)
 	for answer, want := range map[string]bool{
 		"Mehr ⟦1⟧da⟦/1⟧.": true, "Mehr ⟦1/⟧.": false, "⟦1⟧⟦/1⟧Mehr da.": false, "Mehr ⟦1⟧da und so weiter": false,
