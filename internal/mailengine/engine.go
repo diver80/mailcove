@@ -84,7 +84,8 @@ type Engine struct {
 	allowLoopbackICal  bool
 
 	cfgMu           sync.Mutex
-	outboxMu        sync.Mutex // one outbox flush at a time
+	outboxMu        sync.Mutex    // one outbox flush at a time
+	outboxWake      chan struct{} // a countdown started or changed, or the network is back (wakeOutbox)
 	mu              sync.RWMutex
 	wg              sync.WaitGroup
 	rootCtx         context.Context
@@ -147,6 +148,7 @@ func New(opts Options) (*Engine, error) {
 	smimeDir := filepath.Join(filepath.Dir(dbPath), "smime")
 	pgpDir := filepath.Join(filepath.Dir(dbPath), "pgp")
 	return &Engine{
+		outboxWake:    make(chan struct{}, 1),
 		store:         st,
 		secrets:       secrets,
 		smime:         smime.NewManager(smimeDir, secrets),
@@ -256,11 +258,30 @@ func (e *Engine) runOutboxLoop(ctx context.Context) {
 	// Also what sends "send later" mails while the app is open, so they go out within this tick.
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
+	undo := time.NewTimer(0) // the end of the next undo countdown; first now, for what the last run left
+	defer undo.Stop()
 	lastPrune := time.Now()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-e.outboxWake:
+			undo.Reset(0)
+		case <-undo.C:
+			if !e.IsWorkersPaused() {
+				_ = safe.Run("engine.outbox.undo", func() { _, _ = e.FlushOutbox(ctx) })
+			}
+			if at := e.store.nextUndoAt(ctx); at > 0 {
+				wait := time.Until(time.Unix(at, 0))
+				if wait <= 0 {
+					// Its countdown ended during the flush. Paused or read-only, it waits for the ticker.
+					if e.IsWorkersPaused() || e.loadConfig().Mailbox.ReadOnly {
+						continue
+					}
+					wait = 200 * time.Millisecond
+				}
+				undo.Reset(wait)
+			}
 		case <-ticker.C:
 			if e.IsWorkersPaused() {
 				continue
@@ -427,6 +448,7 @@ func (e *Engine) SetWorkersPaused(paused bool) {
 	e.mu.Unlock()
 
 	if started && wasPaused {
+		e.wakeOutbox() // countdowns that ended meanwhile
 		e.reconcileAccountWorkers()
 	}
 }
@@ -448,6 +470,14 @@ func (e *Engine) emitCalendarChanged() {
 	e.events.Publish("calendar.changed", map[string]any{
 		"timestamp": time.Now().UTC().Format(time.RFC3339),
 	})
+}
+
+// wakeOutbox makes the outbox loop send what is due and look at the countdowns anew.
+func (e *Engine) wakeOutbox() {
+	select {
+	case e.outboxWake <- struct{}{}:
+	default:
+	}
 }
 
 func (e *Engine) emitOutboxChanged() {

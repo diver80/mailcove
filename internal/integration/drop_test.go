@@ -135,6 +135,33 @@ func TestConnectionDropDuringSend(t *testing.T) {
 		return n
 	}
 
+	t.Run("undo countdown", func(t *testing.T) {
+		send := func(subject string, seconds int) backend.ComposeResult {
+			t.Helper()
+			raw, err := h.bc.ComposeSend(ctx, backend.ComposeRequest{AccountID: acc.ID, To: []string{bob}, Subject: subject, Body: "undo", UndoSeconds: seconds})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return backend.ParseComposeResult(raw)
+		}
+		back, stays := "Undone "+randHex(3), "Not undone "+randHex(3)
+		if ok, err := h.bc.OutboxReclaim(ctx, send(back, 30).OutboxID); err != nil || !ok {
+			t.Fatalf("take back: %v, %v", ok, err)
+		}
+		res := send(stays, 1)
+		waitFor(t, 30*time.Second, "delivery after the countdown", func() (bool, string) {
+			h.eng.FlushOutbox(ctx)
+			n := countAtBob(stays)
+			return n == 1, fmt.Sprintf("%d copies", n)
+		})
+		if ok, _ := h.bc.OutboxReclaim(ctx, res.OutboxID); ok {
+			t.Error("a delivered mail was taken back")
+		}
+		if n := countAtBob(back); n != 0 {
+			t.Errorf("%d copies of the mail taken back", n)
+		}
+	})
+
 	t.Run("server unreachable, then outbox", func(t *testing.T) {
 		subject := "Send offline " + randHex(3)
 		proxy.setDown(true)

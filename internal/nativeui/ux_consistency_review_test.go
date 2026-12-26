@@ -107,6 +107,7 @@ func TestModalOpenCoversAllDialogs(t *testing.T) {
 	drawOnce(app, 360, 740) // the phone home screen has the rename dialog
 	for name, set := range map[string]func(bool){
 		"composeQuitAsk":     func(v bool) { app.composeQuitAsk = v },
+		"sendQuitAsk":        func(v bool) { app.sendQuitAsk = v },
 		"selSum.open":        func(v bool) { app.selSum.open = v },
 		"phone.folderRename": func(v bool) { app.phone.folderRename = v },
 	} {

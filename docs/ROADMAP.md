@@ -24,16 +24,6 @@ GitHub Issues are the single source of truth for scope, progress, and discussion
 
 ---
 
-## Architecture & Code Health
-
-| Issue | Area | Summary |
-|---|---|---|
-| [#15](https://github.com/diver80/mailcove/issues/15) | Engine / UI | **Unify Undo-Send with SQLite Outbox** — move the in-memory Undo-Send countdown into engine-owned `outbox` rows so Undo-Send, Send Later, Offline Outbox, and quit guards share one state machine |
-| [#16](https://github.com/diver80/mailcove/issues/16) | UI / Keymap | **Central modal stack** — replace the manual 25+ boolean list in `modalOpen()` so new dialogs automatically isolate single-key shortcuts and Escape handling |
-| [#17](https://github.com/diver80/mailcove/issues/17) | Engine / Search | **Search latency & diacritics** — avoid unconditional `SELECT COUNT(*)` on every `ListMessages` call and evaluate FTS5 `unicode61 remove_diacritics 2` |
-
----
-
 ## Exploring / Later
 
 Ideas under consideration (not yet scheduled as issues):

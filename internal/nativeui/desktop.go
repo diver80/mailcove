@@ -159,15 +159,12 @@ func Run(ctx context.Context, opts Options) error {
 		mygo.App.SetMenu(s.appMenu())
 	}
 	mygo.App.OnBeforeQuit(func(ev *mygo.QuitEvent) {
-		if ev != nil && !ev.SessionEnding && !app.composeQuitConfirmed && app.HasDirtyEncryptedCompose() {
+		if ev != nil && !ev.SessionEnding && s.askBeforeQuit() {
 			ev.PreventDefault()
-			app.composeQuitAsk = true
-			s.showMain()
-			app.notifyUI()
 			return
 		}
 		s.quitting = true
-		app.FlushPendingSendsOnQuit()
+		app.WaitPendingHandover()
 		app.FlushComposeDraftOnQuit()
 	})
 	// With a tray the app keeps running in the menu bar; without one (--no-tray or tray
@@ -205,7 +202,7 @@ func Run(ctx context.Context, opts Options) error {
 		<-ctx.Done()
 		mygo.RunOnMain(func() {
 			s.quitting = true
-			app.FlushPendingSendsOnQuit()
+			app.WaitPendingHandover()
 			app.FlushComposeDraftOnQuit()
 			if s.tray != nil {
 				s.tray.Destroy()
@@ -215,6 +212,18 @@ func Run(ctx context.Context, opts Options) error {
 	}()
 
 	return mygo.App.Run()
+}
+
+// askBeforeQuit asks what quitting now would lose or delay, and reports whether it does (main
+// thread). Never without a window to ask in, nor when a signal ends the app: the engine has
+// stopped by then, and the mails go out at the next start.
+func (s *desktopShell) askBeforeQuit() bool {
+	if s.ctx.Err() != nil || s.mainWin == nil || s.mainWin.IsDestroyed() || !s.app.AskBeforeQuit() {
+		return false
+	}
+	s.showMain()
+	s.app.notifyUI()
+	return true
 }
 
 func (s *desktopShell) ready(opts Options) {
@@ -245,7 +254,15 @@ func (s *desktopShell) ready(opts Options) {
 	s.mainWin.OnClose(func(e *mygo.CloseEvent) {
 		if !s.quitting && !opts.DisableTray && s.tray != nil {
 			e.PreventDefault()
+			if s.app.sendQuitAsk || s.app.composeQuitAsk {
+				s.app.StayOpen() // no question nobody sees, with the countdowns stopped
+			}
 			s.hideMain()
+			return
+		}
+		// Without a tray this ends the app, and afterwards there is no window to ask in.
+		if !s.quitting && s.askBeforeQuit() {
+			e.PreventDefault()
 			return
 		}
 		s.destroyComposeSpare()

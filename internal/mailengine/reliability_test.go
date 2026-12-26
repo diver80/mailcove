@@ -364,9 +364,8 @@ func TestSMTPDataTimeoutScalingAndPostDataOutcomeUnknown(t *testing.T) {
 	}
 }
 
-// Finding 5: QueueComposeOutbox persists plain and encrypted messages into the local outbox
-// even when the caller context is already cancelled (app quit / suspend).
-func TestQueueComposeOutboxWithCancelledContextAndPGPEncryption(t *testing.T) {
+// Finding 5: a mail waiting for its undo countdown lies encrypted in the local outbox.
+func TestUndoSendKeepsEncryptedMailEncrypted(t *testing.T) {
 	cfg := config.Default()
 	cfg.Mailbox.ReadOnly = false
 	eng, err := New(Options{
@@ -403,11 +402,7 @@ func TestQueueComposeOutboxWithCancelledContextAndPGPEncryption(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Already-cancelled context simulating quit/SIGTERM.
-	cancelledCtx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	obID, err := eng.QueueComposeOutbox(cancelledCtx, backend.ComposeRequest{
+	raw, err := eng.rpcComposeSend(context.Background(), backend.ComposeRequest{
 		AccountID:      acc.ID,
 		To:             []string{"bob@example.org"},
 		Subject:        "Top Secret",
@@ -415,9 +410,11 @@ func TestQueueComposeOutboxWithCancelledContextAndPGPEncryption(t *testing.T) {
 		Encrypt:        true,
 		CryptoTech:     "pgp",
 		IdempotencyKey: "quit-enc-1",
+		UndoSeconds:    30,
 	})
+	obID := backend.ParseComposeResult(raw).OutboxID
 	if err != nil || obID == "" {
-		t.Fatalf("QueueComposeOutbox failed: id=%q err=%v", obID, err)
+		t.Fatalf("compose.send failed: id=%q err=%v", obID, err)
 	}
 	it, err := eng.store.GetOutbox(context.Background(), obID)
 	if err != nil {

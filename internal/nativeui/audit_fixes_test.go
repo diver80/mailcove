@@ -220,14 +220,13 @@ func TestReplyToOwnSentMailGoesToRecipients(t *testing.T) {
 	}
 }
 
-// A5: the undo bars show on every phone screen, and going to the background sends at once.
-func TestPhoneUndoBarsOnEveryScreenAndSuspendFlush(t *testing.T) {
+// A5: the undo bars show on every phone screen.
+func TestPhoneUndoBarsOnEveryScreen(t *testing.T) {
 	app := newAuditApp(t, nil)
 	app.winW, app.winH = 360, 740
 	now := time.Now()
 	app.pendingSends = []*pendingComposeSend{{
-		Req:   backend.ComposeRequest{AccountID: "acc1", To: []string{"max.muster@example.org"}, Subject: "Projekt", Body: "Hallo"},
-		Nonce: "n1", CreatedAt: now, Deadline: now.Add(20 * time.Second),
+		Subject: "Projekt", Nonce: "n1", OutboxID: "ob-1", Deadline: now.Add(20 * time.Second),
 	}}
 	app.undo = &undoAction{Kind: "move", Label: "Archiviert", CreatedAt: now}
 	app.selectedMsg = &backend.MessageDetail{MessageHeader: backend.MessageHeader{ID: "m1", AccountID: "acc1", Subject: "Hallo", From: "Erika <erika@example.org>"}}
@@ -243,12 +242,6 @@ func TestPhoneUndoBarsOnEveryScreenAndSuspendFlush(t *testing.T) {
 			t.Fatalf("%s: undo bars missing in %v", route, tt.Texts())
 		}
 	}
-
-	app.FlushPendingSendsOnSuspend()
-	if len(app.pendingSends) != 0 {
-		t.Fatal("the queue must be handed off at once")
-	}
-	app.waitFor(t, "compose.send", func() bool { return len(app.rpc.find("compose.send")) == 1 })
 }
 
 // A6: inserted text lands at the caret, else above the quoted original – not below it.
