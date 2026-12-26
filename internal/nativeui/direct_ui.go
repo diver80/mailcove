@@ -37,6 +37,8 @@ type DirectController interface {
 	DeleteFilter(ctx context.Context, accountID, name string) error
 	ToggleFilter(ctx context.Context, accountID, name string, enabled bool) error
 	MoveFilter(ctx context.Context, accountID, name string, delta int) error
+	ExportFilters(ctx context.Context) ([]backend.BackupFilter, error)
+	ImportFilters(ctx context.Context, filters []backend.BackupFilter) (int, error)
 	SaveAttachmentToDownloads(ctx context.Context, msgID, partName, filename string) (string, error)
 	SaveMessageEMLToDownloads(ctx context.Context, msgID string) (string, error)
 	ReadMessageSource(ctx context.Context, msgID string) (mailengine.MessageSource, error)

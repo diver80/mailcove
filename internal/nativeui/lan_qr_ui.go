@@ -29,6 +29,9 @@ type LiveQRScannerHost interface {
 
 func (a *App) stopLANQRSession() {
 	a.StopLiveQRScan()
+	if !a.settings.backup.busy {
+		a.settings.backup = backupUI{} // no passphrase stays behind in closed settings
+	}
 	if a.settings.lanSession != nil {
 		a.settings.lanSession.Close()
 		a.settings.lanSession = nil

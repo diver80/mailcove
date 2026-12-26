@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"net/url"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -374,8 +375,20 @@ func ImportFromPairingURI(ctx context.Context, pairURI string, curCfg config.Con
 	if err != nil {
 		return curCfg, 0, err
 	}
+	return MergeBundle(bundle, curCfg, secrets, false)
+}
 
+// MergeBundle adds the bundle's accounts, credentials, calendars and preferences to curCfg and
+// secrets, and returns how many accounts are new. What is there already stays as it is. A bundle that
+// brings no new account changes no preferences either, unless settingsToo is set.
+func MergeBundle(bundle Bundle, curCfg config.Config, secrets secretstore.Store, settingsToo bool) (config.Config, int, error) {
 	merged := curCfg
+	// Appending must not write into the caller's lists.
+	merged.Direct.Accounts = slices.Clip(merged.Direct.Accounts)
+	merged.Direct.CalDAVAccounts = slices.Clip(merged.Direct.CalDAVAccounts)
+	merged.Direct.CardDAVAccounts = slices.Clip(merged.Direct.CardDAVAccounts)
+	merged.Direct.ICalFeeds = slices.Clip(merged.Direct.ICalFeeds)
+	merged.Mailbox.TriageAccountIDs = slices.Clip(merged.Mailbox.TriageAccountIDs)
 	hadLocalAccounts := len(merged.Direct.Accounts) > 0 || len(merged.Direct.CalDAVAccounts) > 0 || len(merged.Direct.CardDAVAccounts) > 0
 
 	existingAccEmails := make(map[string]bool, len(merged.Direct.Accounts))
@@ -485,7 +498,7 @@ func ImportFromPairingURI(ctx context.Context, pairURI string, curCfg config.Con
 
 	// If this device already has accounts and the bundle added nothing new, refuse to alter
 	// local preferences, API keys, or AI configuration.
-	if hadLocalAccounts && added == 0 && len(addedDAVIDs) == 0 {
+	if !settingsToo && hadLocalAccounts && added == 0 && len(addedDAVIDs) == 0 {
 		merged = config.Normalize(merged)
 		return merged, 0, nil
 	}
