@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,12 +16,15 @@ import (
 
 type fakeInspectDirect struct {
 	DirectController
+	mu    sync.Mutex // the app calls from goroutines
 	in    mailengine.MessageInspection
 	fail  bool // once
 	saved []string
 }
 
 func (f *fakeInspectDirect) InspectMessage(_ context.Context, id string) (mailengine.MessageInspection, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.fail {
 		f.fail = false
 		return mailengine.MessageInspection{}, errors.New("offline")
@@ -38,8 +42,16 @@ func (f *fakeInspectDirect) ReadMessagePart(_ context.Context, _, path string) (
 }
 
 func (f *fakeInspectDirect) SaveMessagePart(_ context.Context, _, path string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.saved = append(f.saved, path)
 	return "/x/part-" + path + ".html", nil
+}
+
+func (f *fakeInspectDirect) savedCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.saved)
 }
 
 func TestMessageInspectorTabs(t *testing.T) {
@@ -100,7 +112,7 @@ func TestMessageInspectorTabs(t *testing.T) {
 	}
 	app.attPreview.open = false
 	app.saveMailPart(context.Background(), "m1", "1")
-	app.waitFor(t, "the toast", func() bool { return len(dc.saved) == 1 && len(app.toasts) > 0 })
+	app.waitFor(t, "the toast", func() bool { return dc.savedCount() == 1 && len(app.toasts) > 0 })
 }
 
 func TestMessageInspectorWithoutProof(t *testing.T) {
