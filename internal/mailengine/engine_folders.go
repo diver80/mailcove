@@ -111,6 +111,9 @@ func (e *Engine) RenameFolder(ctx context.Context, accountID, folderID, newName 
 	} else if delim != "/" {
 		targetPath = strings.ReplaceAll(newName, "/", delim)
 	}
+	if err := e.settleActions(ctx, acc.ID); err != nil {
+		return err
+	}
 	if err := e.renameFolderIMAP(ctx, acc, f.Path, targetPath); err != nil {
 		return err
 	}
@@ -130,6 +133,9 @@ func (e *Engine) DeleteFolder(ctx context.Context, accountID, folderID string) e
 	}
 	if isProtectedSpecialFolder(f) {
 		return fmt.Errorf("Systemordner %q kann nicht gelöscht werden", f.Name)
+	}
+	if err := e.settleActions(ctx, acc.ID); err != nil {
+		return err
 	}
 	if err := e.deleteFolderIMAP(ctx, acc, f.Path); err != nil {
 		return err
@@ -155,6 +161,9 @@ func (e *Engine) EmptyTrash(ctx context.Context, accountID string) (int, error) 
 	if err != nil {
 		return 0, err
 	}
+	if err := e.settleActions(ctx, acc.ID); err != nil {
+		return 0, err
+	}
 	lk := e.accountSyncLock(acc.ID)
 	lk.Lock()
 	defer lk.Unlock()
@@ -176,6 +185,9 @@ func (e *Engine) EmptyTrash(ctx context.Context, accountID string) (int, error) 
 func (e *Engine) EmptySpam(ctx context.Context, accountID string) (int, error) {
 	acc, err := e.folderOpAccount(accountID)
 	if err != nil {
+		return 0, err
+	}
+	if err := e.settleActions(ctx, acc.ID); err != nil {
 		return 0, err
 	}
 	lk := e.accountSyncLock(acc.ID)
@@ -213,10 +225,17 @@ func (e *Engine) MarkSpam(ctx context.Context, msgID string) error {
 		return nil
 	}
 	readTrue := true
-	if err := e.applyMessageActionIMAP(ctx, acc, m, &readTrue, nil, target, false); err != nil {
-		return err
+	if e.canQueue() && m.UID > 0 {
+		if err := e.store.queueAction(ctx, localAction{m: m, read: &readTrue, target: target}); err != nil {
+			return err
+		}
+		defer e.kickActions()
+	} else {
+		if err := e.applyMessageActionIMAP(ctx, acc, m, &readTrue, nil, target, false); err != nil {
+			return err
+		}
+		_ = e.store.DeleteMessage(ctx, m.ID)
 	}
-	_ = e.store.DeleteMessage(ctx, m.ID)
 	a := activityFor(ActivitySpam, m)
 	a.Target = target
 	e.logActivity(ctx, a)

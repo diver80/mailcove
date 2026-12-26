@@ -59,6 +59,7 @@ func (e *Engine) SyncAccount(ctx context.Context, accountID string, inboxOnly bo
 	// New INBOX messages are already filtered and published via "mail.new" per saved chunk in
 	// syncSingleFolderIMAP so a mid-sync failure never skips notifications for saved chunks.
 	e.emitMailSync(accountID)
+	e.actionsAfterSync(ctx, accountID)
 	return res, nil
 }
 

@@ -583,6 +583,7 @@ var backfillBatch = 1000 // a variable for tests
 
 func (e *Engine) syncSingleFolderIMAP(ctx context.Context, c *imapclient.Client, acc config.DirectAccount, f StoredFolder, full bool) (SyncResult, error) {
 	res := SyncResult{AccountID: acc.ID}
+	arrived := e.store.arrivedLocally(ctx, f.ID) // before the SELECT, which may not know later ones
 	sel, err := c.Select(f.Path, nil).Wait()
 	if err != nil {
 		return res, fmt.Errorf("IMAP SELECT %q: %w", f.Path, err)
@@ -595,16 +596,46 @@ func (e *Engine) syncSingleFolderIMAP(ctx context.Context, c *imapclient.Client,
 		hadPriorSync = false
 	}
 
+	if dropped, err := e.store.dropRenumbered(ctx, acc.ID, f.Path, sel.UIDValidity); err != nil {
+		return res, err
+	} else if len(dropped) > 0 {
+		e.actionsFailed(acc.ID, len(dropped), fmt.Errorf("%w: %s", errUIDValidity, f.Path))
+	}
+
+	// Before looking at the server: mails with a queued action are left alone, and what a finished
+	// move left here without a UID is replaced by the mail itself.
+	held, err := e.store.heldUIDs(ctx, acc.ID, f.Path, sel.UIDValidity)
+	if err != nil {
+		return res, err
+	}
+	forgetArrived := func() {
+		for _, id := range arrived {
+			_ = e.store.DeleteMessage(ctx, id)
+		}
+	}
 	cached, err := e.store.FolderUIDFlags(ctx, f.ID)
 	if err != nil {
 		return res, err
 	}
+	for uid := range held {
+		if _, ok := cached[uid]; !ok {
+			cached[uid] = [3]bool{} // moved away here: not a new mail
+		}
+	}
+
+	// A mail the action queue moved here after the SELECT is not in what the server lists for it.
+	cameLater := func(uid uint32) bool { return sel.UIDNext > 0 && uid >= uint32(sel.UIDNext) }
 
 	if sel.NumMessages == 0 {
-		if len(cached) > 0 {
-			_ = e.store.ClearFolderMessages(ctx, f.ID)
-			res.RemovedUIDs = len(cached)
+		var gone []uint32
+		for uid := range cached {
+			if !cameLater(uid) {
+				gone = append(gone, uid)
+			}
 		}
+		_ = e.store.DeleteFolderUIDs(ctx, f.ID, gone)
+		res.RemovedUIDs = len(gone)
+		forgetArrived()
 		_ = e.store.UpdateFolderSyncState(ctx, f.ID, sel.UIDValidity, uint32(sel.UIDNext))
 		return res, nil
 	}
@@ -647,7 +678,7 @@ func (e *Engine) syncSingleFolderIMAP(ctx context.Context, c *imapclient.Client,
 		}
 		read, flagged := parseIMAPFlags(sm.Flags)
 		if prev, ok := cached[uid]; ok {
-			if prev[0] != read || prev[1] != flagged {
+			if (prev[0] != read || prev[1] != flagged) && !held[uid] {
 				_ = e.store.UpdateMessageFlagsByUID(ctx, f.ID, uid, read, flagged)
 				res.UpdatedFlags++
 			}
@@ -659,7 +690,7 @@ func (e *Engine) syncSingleFolderIMAP(ctx context.Context, c *imapclient.Client,
 	// Remove expunged UIDs that should have been in the fetched window.
 	var toDelete []uint32
 	for cachedUID := range cached {
-		if !serverUIDs[cachedUID] && (startSeq == 1 || cachedUID >= minWindowUID) {
+		if !serverUIDs[cachedUID] && !cameLater(cachedUID) && (startSeq == 1 || cachedUID >= minWindowUID) {
 			toDelete = append(toDelete, cachedUID)
 		}
 	}
@@ -700,6 +731,8 @@ func (e *Engine) syncSingleFolderIMAP(ctx context.Context, c *imapclient.Client,
 			return res, err
 		}
 	}
+
+	forgetArrived()
 
 	// Step 3 (full syncs): older mails below the window.
 	if full && startSeq > 1 && minWindowUID > 1 && f.Type != "trash" && f.Type != "junk" {
@@ -860,6 +893,16 @@ func (e *Engine) prefetchFolderBodies(ctx context.Context, c *imapclient.Client,
 const maxFetchRawEMLBytes = 50 << 20
 
 func (e *Engine) fetchMessageBodyIMAP(ctx context.Context, acc config.DirectAccount, m StoredMessage) (StoredMessage, error) {
+	folder, uid, validity := m.FolderPath, m.UID, uint32(0)
+	if f, ok := e.store.FindFolderByIDOrPath(ctx, acc.ID, folder); ok {
+		validity = f.UIDValidity
+	}
+	if a, ok := e.store.pendingActionOf(ctx, m.ID); ok {
+		folder, uid, validity = a.SrcFolder, a.SrcUID, a.SrcValidity // where the server still has it
+	}
+	if uid >= localUIDs {
+		return m, errActionPending
+	}
 	if m.Size > maxFetchRawEMLBytes {
 		return m, fmt.Errorf("Nachricht überschreitet das Größenlimit von %d MB", maxFetchRawEMLBytes>>20)
 	}
@@ -872,16 +915,16 @@ func (e *Engine) fetchMessageBodyIMAP(ctx context.Context, acc config.DirectAcco
 		return m, err
 	}
 	defer e.returnIMAP(ctx, c)
-	sel, err := c.Select(m.FolderPath, nil).Wait()
+	sel, err := c.Select(folder, nil).Wait()
 	if err != nil {
-		return m, fmt.Errorf("IMAP SELECT %q: %w", m.FolderPath, err)
+		return m, fmt.Errorf("IMAP SELECT %q: %w", folder, err)
 	}
-	if f, ok := e.store.FindFolderByIDOrPath(ctx, acc.ID, m.FolderPath); ok && f.UIDValidity > 0 && sel.UIDValidity > 0 && sel.UIDValidity != f.UIDValidity {
-		return m, fmt.Errorf("UIDVALIDITY für %q hat sich geändert (lokal %d, Server %d) – bitte zuerst synchronisieren", m.FolderPath, f.UIDValidity, sel.UIDValidity)
+	if validity > 0 && sel.UIDValidity > 0 && sel.UIDValidity != validity {
+		return m, fmt.Errorf("%w für %q hat sich geändert (lokal %d, Server %d) – bitte zuerst synchronisieren", errUIDValidity, folder, validity, sel.UIDValidity)
 	}
 	bodySec := &imap.FetchItemBodySection{Peek: true}
 	var uidSet imap.UIDSet
-	uidSet.AddNum(imap.UID(m.UID))
+	uidSet.AddNum(imap.UID(uid))
 	fetched, err := c.Fetch(uidSet, &imap.FetchOptions{
 		UID:         true,
 		Flags:       true,
@@ -890,7 +933,7 @@ func (e *Engine) fetchMessageBodyIMAP(ctx context.Context, acc config.DirectAcco
 	}).Collect()
 	if err != nil || len(fetched) == 0 {
 		if err == nil {
-			err = fmt.Errorf("not_found: UID %d not found in %q", m.UID, m.FolderPath)
+			err = fmt.Errorf("not_found: UID %d not found in %q", uid, folder)
 		}
 		return m, err
 	}
@@ -899,7 +942,11 @@ func (e *Engine) fetchMessageBodyIMAP(ctx context.Context, acc config.DirectAcco
 		return m, fmt.Errorf("Nachricht überschreitet das Größenlimit von %d MB", maxFetchRawEMLBytes>>20)
 	}
 	mergeParsedIntoStored(&m, raw)
-	_ = e.store.UpsertMessage(ctx, m)
+	// The mail may have moved or gone while it was fetched: save it where it is now.
+	if now, err := e.store.GetMessageHeader(ctx, m.ID); err == nil {
+		m.ID, m.FolderID, m.FolderPath, m.UID, m.Read, m.Flagged = now.ID, now.FolderID, now.FolderPath, now.UID, now.Read, now.Flagged
+		_ = e.store.UpsertMessage(ctx, m)
+	}
 	return m, nil
 }
 
@@ -945,6 +992,9 @@ func mergeParsedIntoStored(m *StoredMessage, raw []byte) {
 }
 
 const imapUIDChunkSize = 500
+
+// errUIDValidity: the server numbered the mails of a folder anew, so ours mean nothing there.
+var errUIDValidity = errors.New("UIDVALIDITY")
 
 func chunkUIDs(uids []imap.UID, size int) []imap.UIDSet {
 	if size <= 0 {
@@ -997,20 +1047,54 @@ func uidExpungeIMAP(c *imapclient.Client, uidSet imap.UIDSet) error {
 }
 
 func moveMessagesIMAP(c *imapclient.Client, uidSet imap.UIDSet, targetPath string) error {
+	_, _, err := moveMessagesUID(c, uidSet, targetPath)
+	return err
+}
+
+// errCopyNotDeleted: a server without MOVE copied the mails, but did not delete the originals.
+var errCopyNotDeleted = errors.New("kopiert, aber das Original nicht gelöscht")
+
+// moveMessagesUID also returns the UIDs the mails got in the target folder by their old ones, as
+// far as the server tells.
+func moveMessagesUID(c *imapclient.Client, uidSet imap.UIDSet, targetPath string) (newUIDs map[uint32]uint32, validity uint32, err error) {
 	caps := c.Caps()
 	if caps != nil && (caps.Has(imap.CapMove) || caps.Has(imap.CapIMAP4rev2)) {
-		if _, err := c.Move(uidSet, targetPath).Wait(); err != nil {
-			return fmt.Errorf("IMAP MOVE nach %q: %w", targetPath, err)
+		data, err := c.Move(uidSet, targetPath).Wait()
+		if err != nil {
+			return nil, 0, fmt.Errorf("IMAP MOVE nach %q: %w", targetPath, err)
 		}
-		return nil
+		return pairUIDs(data.SourceUIDs, data.DestUIDs), data.UIDValidity, nil
 	}
-	if _, err := c.Copy(uidSet, targetPath).Wait(); err != nil {
-		return fmt.Errorf("IMAP COPY nach %q: %w", targetPath, err)
+	data, err := c.Copy(uidSet, targetPath).Wait()
+	if err != nil {
+		return nil, 0, fmt.Errorf("IMAP COPY nach %q: %w", targetPath, err)
 	}
 	if err := c.Store(uidSet, &imap.StoreFlags{Op: imap.StoreFlagsAdd, Silent: true, Flags: []imap.Flag{imap.FlagDeleted}}, nil).Close(); err != nil {
-		return fmt.Errorf("IMAP STORE \\Deleted: %w", err)
+		return nil, 0, fmt.Errorf("%w: IMAP STORE \\Deleted: %w", errCopyNotDeleted, err)
 	}
-	return uidExpungeIMAP(c, uidSet)
+	if err := uidExpungeIMAP(c, uidSet); err != nil {
+		return nil, 0, fmt.Errorf("%w: %w", errCopyNotDeleted, err)
+	}
+	return pairUIDs(data.SourceUIDs, data.DestUIDs), data.UIDValidity, nil
+}
+
+// pairUIDs reads the two sets of a COPYUID answer, which list the mails in the same order.
+func pairUIDs(source, dest imap.NumSet) map[uint32]uint32 {
+	from, ok1 := source.(imap.UIDSet)
+	to, ok2 := dest.(imap.UIDSet)
+	if !ok1 || !ok2 {
+		return nil
+	}
+	old, ok1 := from.Nums()
+	now, ok2 := to.Nums()
+	if !ok1 || !ok2 || len(old) != len(now) {
+		return nil
+	}
+	pairs := make(map[uint32]uint32, len(old))
+	for i := range old {
+		pairs[uint32(old[i])] = uint32(now[i])
+	}
+	return pairs
 }
 
 func chunkUIDSlices(uids []imap.UID, size int) [][]imap.UID {
@@ -1044,7 +1128,7 @@ func applyFlagsAndMoveOnClient(c *imapclient.Client, folderPath string, expected
 		return nil, fmt.Errorf("IMAP SELECT %q: %w", folderPath, err)
 	}
 	if expectedUIDValidity > 0 && sel.UIDValidity > 0 && sel.UIDValidity != expectedUIDValidity {
-		return nil, fmt.Errorf("UIDVALIDITY für %q hat sich geändert (lokal %d, Server %d) – bitte zuerst synchronisieren", folderPath, expectedUIDValidity, sel.UIDValidity)
+		return nil, fmt.Errorf("%w für %q hat sich geändert (lokal %d, Server %d) – bitte zuerst synchronisieren", errUIDValidity, folderPath, expectedUIDValidity, sel.UIDValidity)
 	}
 	succeeded := make(map[uint32]bool, len(uids))
 	for _, chunk := range chunks {
@@ -1099,6 +1183,9 @@ func applyFlagsAndMoveOnClient(c *imapclient.Client, folderPath string, expected
 func (e *Engine) applyMessageActionIMAP(ctx context.Context, acc config.DirectAccount, m StoredMessage, read, flagged *bool, moveTargetPath string, permanentDelete bool) error {
 	if m.UID == 0 {
 		return nil
+	}
+	if m.UID >= localUIDs {
+		return errActionPending
 	}
 	pass, err := e.accountPassword(acc.ID)
 	if err != nil {
@@ -1168,12 +1255,16 @@ func (e *Engine) applyBatchActionsIMAP(ctx context.Context, acc config.DirectAcc
 			continue
 		}
 		uids := make([]imap.UID, 0, len(op.Messages))
+		var pending error
 		for _, m := range op.Messages {
-			if m.UID > 0 {
+			if m.UID >= localUIDs {
+				pending = errActionPending
+			} else if m.UID > 0 {
 				uids = append(uids, imap.UID(m.UID))
 			}
 		}
 		if len(uids) == 0 {
+			results[i].Err = pending
 			continue
 		}
 		expVal, ok := validityByPath[op.FolderPath]
@@ -1184,7 +1275,7 @@ func (e *Engine) applyBatchActionsIMAP(ctx context.Context, acc config.DirectAcc
 			validityByPath[op.FolderPath] = expVal
 		}
 		succ, aerr := applyFlagsAndMoveOnClient(c, op.FolderPath, expVal, uids, op.Read, op.Flagged, op.MoveTargetPath, op.PermanentDelete, op.CopyTargetPaths...)
-		results[i] = batchOpResult{SucceededUIDs: succ, Err: aerr}
+		results[i] = batchOpResult{SucceededUIDs: succ, Err: cmpErr(aerr, pending)}
 	}
 	return results
 }

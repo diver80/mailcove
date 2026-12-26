@@ -372,7 +372,7 @@ func (a *App) trashMails(ctx context.Context, ids []string, single string) {
 	if permanent {
 		done = a.tr("Endgültig gelöscht", "Deleted for good")
 	}
-	trash := backend.MessageActionsRequest{Trash: true}
+	trash := backend.MessageActionsRequest{Trash: true, Permanent: permanent}
 	if single == "" {
 		a.PerformBatchAction(ctx, ids, trash, done)
 		return

@@ -4,11 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 )
 
 func (s *Store) UpdateMessageFlagsByUID(ctx context.Context, folderID string, uid uint32, read, flagged bool) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE messages SET read=?, flagged=? WHERE folder_id=? AND uid=?`, boolInt(read), boolInt(flagged), folderID, uid)
+	_, err := s.db.ExecContext(ctx, `UPDATE messages SET read=?, flagged=? WHERE folder_id=? AND uid=? AND id NOT IN (SELECT id FROM pending_actions)`, boolInt(read), boolInt(flagged), folderID, uid)
 	return err
 }
 
@@ -46,8 +47,8 @@ func (s *Store) UpsertMessage(ctx context.Context, m StoredMessage) error {
 			body_text, body_html, body_fetched, attachments_json, headers_json, raw_eml, has_ics, ics_body, snippet, snoozed_until
 		) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
-			read=excluded.read,
-			flagged=excluded.flagged,
+			read=CASE WHEN messages.id IN (SELECT id FROM pending_actions) THEN messages.read ELSE excluded.read END,
+			flagged=CASE WHEN messages.id IN (SELECT id FROM pending_actions) THEN messages.flagged ELSE excluded.flagged END,
 			subject=CASE WHEN excluded.subject != '' THEN excluded.subject ELSE messages.subject END,
 			from_addr=CASE WHEN excluded.from_addr != '' THEN excluded.from_addr ELSE messages.from_addr END,
 			to_json=CASE WHEN excluded.to_json != '[]' THEN excluded.to_json ELSE messages.to_json END,
@@ -231,7 +232,11 @@ func (s *Store) GetMessage(ctx context.Context, id string) (StoredMessage, error
 		       subject, from_addr, to_json, cc_json, date_iso, date_unix, read, flagged, size,
 		       body_text, body_html, body_fetched, attachments_json, headers_json, raw_eml, has_ics, ics_body, snippet, snoozed_until
 		FROM messages WHERE id=?`, id)
-	return scanStoredMessage(row)
+	m, err := scanStoredMessage(row)
+	if newID, ok := s.renamedID(id); ok && errors.Is(err, sql.ErrNoRows) {
+		return s.GetMessage(ctx, newID)
+	}
+	return m, err
 }
 
 // GetMessageHeader loads metadata and headers for a single message without reading raw_eml,
@@ -243,7 +248,11 @@ func (s *Store) GetMessageHeader(ctx context.Context, id string) (StoredMessage,
 		       subject, from_addr, to_json, cc_json, date_iso, date_unix, read, flagged, size,
 		       '', '', body_fetched, '[]', '{}', NULL, has_ics, '', snippet, snoozed_until
 		FROM messages WHERE id=?`, id)
-	return scanStoredMessage(row)
+	m, err := scanStoredMessage(row)
+	if newID, ok := s.renamedID(id); ok && errors.Is(err, sql.ErrNoRows) {
+		return s.GetMessageHeader(ctx, newID)
+	}
+	return m, err
 }
 
 func scanStoredMessage(row interface{ Scan(dest ...any) error }) (StoredMessage, error) {

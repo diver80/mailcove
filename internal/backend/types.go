@@ -309,6 +309,20 @@ type MessageActionsRequest struct {
 	// Archive files the mail in the account's archive folder (the identity's archive folder and
 	// yearly/monthly layout). Use at most one of Trash, Archive and MoveTo*.
 	Archive bool `json:"archive,omitempty"`
+	// Permanent lets Trash delete a mail for good that is in the trash already; without it, such a
+	// mail stays. The user has to have confirmed it.
+	Permanent bool `json:"permanent,omitempty"`
+	// Queue applies the action locally at once and sends it to the mail server in the background, so
+	// it works offline. The app's own Client sets it; agents get the server's answer.
+	Queue bool `json:"queue,omitempty"`
+}
+
+// ActionsFailed is the event "mail.actions.failed": the server refused queued actions, whose mails
+// are back as they were.
+type ActionsFailed struct {
+	AccountID string `json:"accountId"`
+	Count     int    `json:"count"`
+	Error     string `json:"error"`
 }
 
 // RemovesFromFolder reports whether the action takes the mail out of its current folder.
@@ -359,6 +373,7 @@ type UndoMoveItem struct {
 // UndoMoveRequest moves messages back from ToFolderPath to FromFolderPath on IMAP.
 type UndoMoveRequest struct {
 	Items []UndoMoveItem `json:"items"`
+	Queue bool           `json:"queue,omitempty"` // as in MessageActionsRequest
 }
 
 // UndoMoveResponse reports how many messages were restored.
