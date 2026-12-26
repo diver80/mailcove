@@ -347,6 +347,7 @@ func (e *Engine) SaveAccount(ctx context.Context, acc config.DirectAccount, pass
 	}
 
 	// Restart worker for this account so updated settings take effect immediately.
+	e.imapPool.drop(acc.ID)
 	e.mu.Lock()
 	if cancel, ok := e.workers[acc.ID]; ok {
 		cancel()
@@ -420,6 +421,7 @@ func (e *Engine) DeleteAccount(ctx context.Context, accountID string) error {
 	if saveErr != nil {
 		return saveErr
 	}
+	e.imapPool.drop(accountID)
 
 	// Serialize with any in-flight SyncAccount so it cannot resurrect rows after deletion.
 	lk := e.accountSyncLock(accountID)
