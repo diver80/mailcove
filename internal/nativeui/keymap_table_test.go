@@ -15,7 +15,14 @@ import (
 	"github.com/diver80/mailcove/internal/config"
 )
 
-var keymapSystems = []string{"darwin", "linux", "windows"}
+// keymapSystems are the systems a test can stand in for: on a Mac ui.Cmd is the ⌘ key, so the rules
+// of the others do not apply there.
+var keymapSystems = func() []string {
+	if runtime.GOOS == "darwin" {
+		return []string{"darwin"}
+	}
+	return []string{"darwin", "linux", "windows"}
+}()
 
 // Every preset must give each key to one action per scope, on every system.
 func TestKeyPresetsHaveNoConflicts(t *testing.T) {
