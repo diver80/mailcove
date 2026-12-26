@@ -134,8 +134,8 @@ func (a *App) renderDirectMailTab() {
 					ui.Column().Key("dir-del-box-"+accCopy.AccountID).Style(style.Width(style.Fill), style.Padding(8, 10), style.Radius(6), style.Gap(6),
 						style.Background(withAlpha(style.Palette.Danger, 0.12)), style.BorderWidth(1), style.BorderColor(withAlpha(style.Palette.Danger, 0.45))).Children(func() {
 						ui.Text(a.trf(
-							"Konto „%s“ aus MailCove entfernen? Deine E-Mails auf dem Server bleiben unberührt. Von diesem Gerät gelöscht werden: die Kontoeinstellungen, das gespeicherte Passwort, die heruntergeladenen Kopien der Mails und eigene S/MIME-/PGP-Schlüssel dieser Adresse (vorher exportieren, falls du sie noch brauchst).",
-							"Remove account “%s” from MailCove? Your emails on the server stay untouched. Removed from this device: the account settings, its saved password, the downloaded copies of its emails and your own S/MIME/PGP keys for this address (export them first if you still need them).",
+							"Konto „%s“ aus MailCove entfernen? Deine E-Mails auf dem Server bleiben unberührt. Von diesem Gerät gelöscht werden: die Kontoeinstellungen, das gespeicherte Passwort bzw. die Gmail-/Microsoft-Anmeldung, die heruntergeladenen Kopien der Mails und eigene S/MIME-/PGP-Schlüssel dieser Adresse (vorher exportieren, falls du sie noch brauchst).",
+							"Remove account “%s” from MailCove? Your emails on the server stay untouched. Removed from this device: the account settings, its saved password or Gmail/Microsoft sign-in, the downloaded copies of its emails and your own S/MIME/PGP keys for this address (export them first if you still need them).",
 							accCopy.Name,
 						)).Style(style.FontSize(11.5), style.TextColor(style.Palette.Text))
 						ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Justify(style.End)).Children(func() {
