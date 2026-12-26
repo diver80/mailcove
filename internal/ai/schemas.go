@@ -129,6 +129,10 @@ func analyzeMessageJSONSchema(mode string) *anyllm.JSONSchema {
 		}
 		req = append(req, "filterSuggestions")
 	default:
+		need := []string{"kind", "title"}
+		if mode == "rewrite_selection" || mode == "write_passage" { // worthless without the text
+			req, need = append(req, "proposals"), append(need, "body")
+		}
 		props["proposals"] = map[string]any{
 			"type": "array",
 			"items": map[string]any{
@@ -143,7 +147,7 @@ func analyzeMessageJSONSchema(mode string) *anyllm.JSONSchema {
 					"tags":       map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 					"folderPath": map[string]any{"type": "string"},
 				},
-				"required": []string{"kind", "title"},
+				"required": need,
 			},
 		}
 	}

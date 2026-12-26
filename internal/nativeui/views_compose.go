@@ -408,7 +408,11 @@ func (a *App) renderComposeContent(inWindow bool) {
 						a.composeCaretApply = false
 					}
 					bodyArea.OnKey(func(k ui.KeyEvent) bool {
-						return k.Key == ui.KeyTab && k.Mods == 0 && a.expandComposeSnippet(bodyArea.TextSelection())
+						if k.Key != ui.KeyTab || k.Mods != 0 {
+							return false
+						}
+						start, end := bodyArea.TextSelection()
+						return a.expandComposeSnippet(start, end) || a.runComposeSlash(start, end)
 					})
 					bodyArea.OnChange(func() {
 						_, a.composeCaret = bodyArea.TextSelection()
@@ -416,7 +420,9 @@ func (a *App) renderComposeContent(inWindow bool) {
 					})
 					a.bindTextFocus(bodyArea.Element, &a.composeBody, bodyArea.TextSelection, func(start, end int) { bodyArea.SetTextSelection(start, end) }, func(focused bool) {
 						if !focused {
-							_, a.composeCaret = bodyArea.TextSelection()
+							start, end := bodyArea.TextSelection()
+							a.composeCaret = end
+							a.rememberComposeSelection(start, end)
 							a.composeCaretBody, a.composeCaretOK = a.composeBody, true
 						}
 					})

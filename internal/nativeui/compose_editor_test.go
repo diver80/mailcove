@@ -23,6 +23,9 @@ import (
 type fakeComposeEditorHost struct {
 	mu       sync.Mutex
 	ensured  bool
+	passage  editorPassage
+	refuse   bool   // PlaceAI: the text has changed
+	placed   string // the HTML it put in
 	loaded   []string
 	sigs     []string
 	inserted []string
@@ -80,6 +83,20 @@ func (f *fakeComposeEditorHost) ReadContent(context.Context) (string, string, bo
 	return f.outHTML, f.outText, true
 }
 
+func (f *fakeComposeEditorHost) AIPassage(context.Context) (editorPassage, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.passage, f.passage.ID > 0
+}
+func (f *fakeComposeEditorHost) PlaceAI(_ context.Context, id int, frag string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if id != f.passage.ID || f.refuse {
+		return false
+	}
+	f.placed = frag
+	return true
+}
 func (f *fakeComposeEditorHost) Focus()   {}
 func (f *fakeComposeEditorHost) Destroy() {}
 

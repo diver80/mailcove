@@ -58,14 +58,14 @@ func TestInviteConflictsUseNextOccurrenceAndSkipOwnSeries(t *testing.T) {
 }
 
 func TestSeriesEndIsTheDayTheUserSees(t *testing.T) {
-	was := time.Local
-	defer func() { time.Local = was }()
+	was := eventZone
+	defer func() { eventZone = was }()
 	for zone, want := range map[string]string{"Europe/Berlin": "20260630T215959Z", "America/Los_Angeles": "20260701T065959Z", "Asia/Tokyo": "20260630T145959Z", "UTC": "20260630T235959Z"} {
 		loc, err := time.LoadLocation(zone)
 		if err != nil {
 			t.Skip(err)
 		}
-		time.Local = loc
+		eventZone = func() *time.Location { return loc }
 		if got := buildEventRRule(false, 1, "", "2026-06-30"); got != "FREQ=DAILY;UNTIL="+want {
 			t.Errorf("%s: %s", zone, got)
 		}
