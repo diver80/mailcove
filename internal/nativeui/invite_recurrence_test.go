@@ -56,3 +56,26 @@ func TestInviteConflictsUseNextOccurrenceAndSkipOwnSeries(t *testing.T) {
 		t.Fatalf("conflicts = %v, want [real]", ids)
 	}
 }
+
+func TestSeriesEndIsTheDayTheUserSees(t *testing.T) {
+	was := time.Local
+	defer func() { time.Local = was }()
+	for zone, want := range map[string]string{"Europe/Berlin": "20260630T215959Z", "America/Los_Angeles": "20260701T065959Z", "Asia/Tokyo": "20260630T145959Z", "UTC": "20260630T235959Z"} {
+		loc, err := time.LoadLocation(zone)
+		if err != nil {
+			t.Skip(err)
+		}
+		time.Local = loc
+		if got := buildEventRRule(false, 1, "", "2026-06-30"); got != "FREQ=DAILY;UNTIL="+want {
+			t.Errorf("%s: %s", zone, got)
+		}
+		for _, until := range []string{want, "20260630T235959Z", "20260630"} {
+			if _, _, day := parseEventRRule("FREQ=DAILY;UNTIL=" + until); day != "2026-06-30" {
+				t.Errorf("%s: %s shows as %s", zone, until, day)
+			}
+		}
+	}
+	if got := buildEventRRule(true, 1, "", "2026-06-30"); got != "FREQ=DAILY;UNTIL=20260630" {
+		t.Error(got)
+	}
+}

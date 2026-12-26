@@ -104,13 +104,11 @@ func recurrenceSummary(rrule string, start time.Time, lang string) string {
 		} else {
 			s += ", " + strconv.Itoa(n) + " times"
 		}
-	} else if u := parts["UNTIL"]; len(u) >= 8 {
-		if t, err := time.ParseInLocation("20060102", u[:8], time.Local); err == nil {
-			if de {
-				s += " bis " + t.Format("02.01.2006")
-			} else {
-				s += " until " + t.Format("2006-01-02")
-			}
+	} else if t, ok := rruleUntilDay(parts["UNTIL"]); ok {
+		if de {
+			s += " bis " + t.Format("02.01.2006")
+		} else {
+			s += " until " + t.Format("2006-01-02")
 		}
 	}
 	return s

@@ -344,7 +344,7 @@ func formatDateTimeInput(raw string) string {
 	return raw
 }
 
-func buildEventRRule(recIdx int, countStr, untilStr string) string {
+func buildEventRRule(allDay bool, recIdx int, countStr, untilStr string) string {
 	var freq string
 	switch recIdx {
 	case 1:
@@ -362,11 +362,30 @@ func buildEventRRule(recIdx int, countStr, untilStr string) string {
 	if n, err := strconv.Atoi(strings.TrimSpace(countStr)); err == nil && n > 0 {
 		parts = append(parts, fmt.Sprintf("COUNT=%d", n))
 	} else if u := strings.TrimSpace(untilStr); u != "" {
-		if parsed, err := time.Parse("2006-01-02", u); err == nil {
-			parts = append(parts, "UNTIL="+parsed.Format("20060102")+"T235959Z")
+		if day, err := time.ParseInLocation("2006-01-02", u, time.Local); err == nil {
+			until := day.Format("20060102")
+			if !allDay { // the end of the day the user sees, not of the one in UTC
+				until = time.Date(day.Year(), day.Month(), day.Day(), 23, 59, 59, 0, time.Local).UTC().Format("20060102T150405Z")
+			}
+			parts = append(parts, "UNTIL="+until)
 		}
 	}
 	return strings.Join(parts, ";")
+}
+
+// rruleUntilDay is the last day of a rule with this UNTIL, as the user sees it.
+func rruleUntilDay(until string) (time.Time, bool) {
+	// Up to 0.11 the event form wrote the end of the day in UTC and meant that date.
+	if !strings.HasSuffix(until, "T235959Z") {
+		if t, err := time.Parse("20060102T150405Z", until); err == nil {
+			return t.In(time.Local), true
+		}
+	}
+	if len(until) < 8 {
+		return time.Time{}, false
+	}
+	t, err := time.ParseInLocation("20060102", until[:8], time.Local)
+	return t, err == nil
 }
 
 func parseEventRRule(rrule string) (recIdx int, countStr, untilStr string) {
@@ -394,9 +413,8 @@ func parseEventRRule(rrule string) (recIdx int, countStr, untilStr string) {
 		case "COUNT":
 			countStr = strings.TrimSpace(v)
 		case "UNTIL":
-			v = strings.TrimSpace(v)
-			if len(v) >= 8 {
-				untilStr = v[:4] + "-" + v[4:6] + "-" + v[6:8]
+			if day, ok := rruleUntilDay(strings.TrimSpace(v)); ok {
+				untilStr = day.Format("2006-01-02")
 			}
 		}
 	}
@@ -425,7 +443,7 @@ func (a *App) SaveCalendarEvent(ctx context.Context) {
 	}
 	start := normalizeDateTimeInput(a.eventStart)
 	end := normalizeDateTimeInput(a.eventEnd)
-	rrule := buildEventRRule(a.eventRecurrence, a.eventRecCount, a.eventRecUntil)
+	rrule := buildEventRRule(a.eventAllDay, a.eventRecurrence, a.eventRecCount, a.eventRecUntil)
 	reminder := 0 // the default: calendars that cannot keep a reminder of their own
 	if a.eventReminderSupported() {
 		reminder = a.eventReminder
@@ -435,7 +453,7 @@ func (a *App) SaveCalendarEvent(ctx context.Context) {
 	if a.eventEditingID != "" {
 		// The form knows only the simple rules: one that was not touched there stays as it is.
 		ev := a.eventEditingEv
-		if rrule == buildEventRRule(parseEventRRule(ev.RecurrenceRule)) {
+		if i, count, until := parseEventRRule(ev.RecurrenceRule); rrule == buildEventRRule(a.eventAllDay, i, count, until) {
 			rrule = strings.TrimPrefix(strings.TrimSpace(ev.RecurrenceRule), "RRULE:")
 		}
 		calID := a.eventEditCalID
