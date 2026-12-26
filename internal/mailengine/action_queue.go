@@ -654,10 +654,10 @@ func (s *actionSender) send(actions []pendingAction) error {
 	}
 	pass, err := e.accountPasswordCtx(ctx, acc.ID)
 	if err != nil {
-		return s.later(actions, err)
+		return s.later(actions, err, false)
 	}
 	if s.c, err = e.borrowIMAP(ctx, acc, pass); err != nil {
-		return s.later(actions, err)
+		return s.later(actions, err, false) // a refused sign-in says nothing about the actions
 	}
 	stopWatch := watchIMAPCtx(ctx, s.c)
 	defer func() {
@@ -699,10 +699,31 @@ func (s *actionSender) send(actions []pendingAction) error {
 	})
 	var waits error
 	reconnects := 0
+	reconnect := func() bool { // else s.c is nil
+		stopWatch()
+		e.returnIMAP(ctx, s.c)
+		s.c, stopWatch = nil, func() {}
+		if reconnects == actionMaxReconnects || ctx.Err() != nil {
+			return false
+		}
+		reconnects++
+		c, err := e.borrowIMAP(ctx, acc, pass)
+		if err != nil {
+			return false
+		}
+		s.c, stopWatch = c, watchIMAPCtx(ctx, c)
+		return true
+	}
 	for i, k := range order {
 		for chunk := range slices.Chunk(groups[k], imapUIDChunkSize) {
 			if e.loadConfig().Mailbox.ReadOnly {
 				return errMailboxReadOnly
+			}
+			if !aliveIMAP(s.c) && !reconnect() { // ended after its last answer: nobody's fault
+				for _, rest := range order[i:] {
+					_ = s.later(groups[rest], errHungUp, false)
+				}
+				return cmpErr(waits, errHungUp)
 			}
 			if chunk, err = e.store.claimActions(ctx, chunk, "", 0, 0); err != nil {
 				return err
@@ -716,7 +737,7 @@ func (s *actionSender) send(actions []pendingAction) error {
 					return err
 				}
 				if len(alike) > 0 {
-					waits = cmpErr(waits, s.later(alike, errActionPending))
+					waits = cmpErr(waits, s.later(alike, errActionPending, false))
 				}
 				if chunk = free; len(chunk) == 0 {
 					continue
@@ -734,22 +755,15 @@ func (s *actionSender) send(actions []pendingAction) error {
 				waits = cmpErr(waits, s.settleFailure(chunk, err))
 				continue
 			}
-			// Nothing more goes over this connection. If the server takes a new one, the network is
-			// fine and these mails may be at fault: they must not keep the others waiting.
-			stopWatch()
-			e.returnIMAP(ctx, s.c)
-			s.c, stopWatch = nil, func() {}
-			if reconnects < actionMaxReconnects && ctx.Err() == nil {
-				if c, cerr := e.borrowIMAP(ctx, acc, pass); cerr == nil {
-					s.c, stopWatch = c, watchIMAPCtx(ctx, c)
-					reconnects++
-					err = fmt.Errorf("%w: %w", errHungUp, err)
-				}
+			// If the server takes a new connection, the network is fine and these mails may be at
+			// fault: they must not keep the others waiting.
+			if reconnect() {
+				err = fmt.Errorf("%w: %w", errHungUp, err)
 			}
 			waits = cmpErr(waits, s.settleFailure(chunk, err))
 			if s.c == nil {
 				for _, rest := range order[i+1:] {
-					_ = s.later(groups[rest], err)
+					_ = s.later(groups[rest], err, false)
 				}
 				return waits
 			}
@@ -775,10 +789,11 @@ func (s *actionSender) hungUp(err error) bool {
 	}
 }
 
-// later has actions wait for the next try.
-func (s *actionSender) later(as []pendingAction, why error) error {
+// later has actions wait for the next try. tried: why is what came of the actions themselves, so it
+// counts towards giving them up if the server refused them.
+func (s *actionSender) later(as []pendingAction, why error, tried bool) error {
 	if s.ctx.Err() == nil { // else the app closes or the caller gave up: no fault of the server
-		_ = s.e.store.postponeActions(s.ctx, as, why)
+		_ = s.e.store.postponeActions(s.ctx, as, why, tried)
 	}
 	return why
 }
@@ -788,12 +803,14 @@ func (s *actionSender) later(as []pendingAction, why error) error {
 func (s *actionSender) settleFailure(as []pendingAction, err error) error {
 	// The MCP server has nobody to tell; the app finds out for itself.
 	if s.ctx.Err() != nil || !refusedForGood(err, as[0].Refusals, as[0].SentTo != "") || s.e.activitySource == ActivityByMCP {
-		return s.later(as, err)
+		return s.later(as, err, true)
 	}
 	log.Printf("mailengine: %d queued mail actions refused: %v", len(as), err)
 	return s.giveUp(as, err, !errors.Is(err, errUIDValidity))
 }
 
+// giveUp takes actions back. A move that was copied but never deleted leaves both mails, which is
+// better than deleting the wrong one; the sync shows them.
 func (s *actionSender) giveUp(as []pendingAction, why error, restore bool) error {
 	for _, a := range as {
 		dropped, err := s.e.store.dropAction(s.ctx, a, restore, false)
@@ -1023,14 +1040,14 @@ func refusedForGood(err error, refusals int, halfDone bool) bool {
 	return refusals+1 >= actionMaxUnclearRefusals
 }
 
-func (s *Store) postponeActions(ctx context.Context, as []pendingAction, why error) error {
+func (s *Store) postponeActions(ctx context.Context, as []pendingAction, why error, tried bool) error {
 	tx, err := s.actionTx(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	var no *imap.Error
-	refused := errors.As(why, &no) || errors.Is(why, errHungUp)
+	refused := tried && (errors.As(why, &no) || errors.Is(why, errHungUp))
 	for _, a := range as {
 		wait := min(10*time.Second<<min(a.Attempts, 6), 10*time.Minute)
 		if _, err := tx.ExecContext(ctx, `UPDATE pending_actions SET attempts=attempts+1, refusals=refusals+?, next_try=?, last_error=? WHERE id=? AND version=?`,

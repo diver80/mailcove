@@ -734,6 +734,7 @@ func TestOneMailCannotBlockTheQueue(t *testing.T) {
 	if q.waiting() != 0 {
 		t.Fatal("it is tried forever")
 	}
+	q.check("given up", q.msgs[0], "Archive 0 0;INBOX 0 0;", "Archive 0 0;INBOX 0 0;") // rather two than none
 	// Without a network nothing is ever given up.
 	q.offline(true)
 	q.act(q.msgs[2], map[string]any{"archive": true})
@@ -841,4 +842,28 @@ func TestWaitingActionsElsewhere(t *testing.T) {
 	if due, err := q.store.pendingActions(ctx, "", false); err != nil || len(due) != 0 {
 		t.Fatal("the sync made a refused action due", err)
 	}
+}
+
+// Refused sign-ins say nothing about the actions: one broken connection later must not end them.
+func TestRefusedSignInsGiveNothingUp(t *testing.T) {
+	q := newQueueEngine(t)
+	q.SetWorkersPaused(true)
+	q.act(q.msgs[0], map[string]any{"archive": true})
+	q.imapPool.drop("")
+	q.mode.Store(proxyNoAuth)
+	for range actionMaxRefusals + 1 {
+		q.tryFlush()
+	}
+	if a, ok := q.store.pendingActionOf(context.Background(), q.msgs[0].ID); !ok || a.Refusals != 0 || a.Attempts == 0 {
+		t.Fatalf("%v %+v", ok, a)
+	}
+	q.mode.Store(proxyNoDel)
+	q.tryFlush()
+	if q.waiting() != 1 {
+		t.Fatal("given up after one broken connection")
+	}
+	q.offline(false)
+	q.flush()
+	q.sync()
+	q.check("in the end", q.msgs[0], "Archive 0 0;", "Archive 0 0;")
 }

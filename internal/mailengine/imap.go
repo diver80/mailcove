@@ -583,6 +583,7 @@ var backfillBatch = 1000 // a variable for tests
 
 func (e *Engine) syncSingleFolderIMAP(ctx context.Context, c *imapclient.Client, acc config.DirectAccount, f StoredFolder, full bool) (SyncResult, error) {
 	res := SyncResult{AccountID: acc.ID}
+	arrived := e.store.arrivedLocally(ctx, f.ID) // before the SELECT, which may not know later ones
 	sel, err := c.Select(f.Path, nil).Wait()
 	if err != nil {
 		return res, fmt.Errorf("IMAP SELECT %q: %w", f.Path, err)
@@ -607,7 +608,6 @@ func (e *Engine) syncSingleFolderIMAP(ctx context.Context, c *imapclient.Client,
 	if err != nil {
 		return res, err
 	}
-	arrived := e.store.arrivedLocally(ctx, f.ID)
 	forgetArrived := func() {
 		for _, id := range arrived {
 			_ = e.store.DeleteMessage(ctx, id)

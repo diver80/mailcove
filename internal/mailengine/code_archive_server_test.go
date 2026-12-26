@@ -28,6 +28,7 @@ const (
 	proxyNoDel  // closes the connection when a mail is marked deleted
 	proxyMoved  // lets the server move mails, and closes the connection instead of passing on its answer
 	proxyBusy   // answers NO [UNAVAILABLE] when a folder is opened to look at
+	proxyNoAuth // refuses to sign in
 )
 
 // faultyIMAPProxy forwards to target and misbehaves as mode says. It counts connections in dials.
@@ -79,6 +80,11 @@ func faultyIMAPProxy(t *testing.T, target string, mode, dials *atomic.Int32) str
 			} else if strings.Contains(line, "UID FETCH") && m == proxyRefuse {
 				out.Lock()
 				_, _ = fmt.Fprintf(c, "%s NO try later\r\n", strings.Fields(line)[0])
+				out.Unlock()
+				continue
+			} else if (strings.Contains(line, " LOGIN ") || strings.Contains(line, " AUTHENTICATE ")) && m == proxyNoAuth {
+				out.Lock()
+				_, _ = fmt.Fprintf(c, "%s NO [UNAVAILABLE] later\r\n", strings.Fields(line)[0])
 				out.Unlock()
 				continue
 			} else if strings.Contains(line, " EXAMINE ") && m == proxyBusy {
