@@ -35,6 +35,13 @@
 
 ### Sending
 - **Undo send survives everything** ([#15](https://github.com/diver80/mailcove/issues/15)): a mail sent with the undo countdown waits in the Outbox from the first second, so a crash or Android closing the app cannot lose it. Quitting while a countdown runs asks whether to send now, later or not to quit, and stops the countdown meanwhile. A mail the server rejects comes back into the editor.
+- **Send & archive** ([#12](https://github.com/diver80/mailcove/issues/12), `⌘⇧↩`): archives the mail you answer once the answer is really sent, not when you take it back or it waits in the Outbox.
+- **Always BCC** ([#12](https://github.com/diver80/mailcove/issues/12)): an account can put addresses, such as a CRM's, into the BCC field of every new mail. You see them there and can remove them.
+- **Snippets while typing** ([#12](https://github.com/diver80/mailcove/issues/12)): `;` and the start of a template's name, then `Tab`, inserts the template.
+
+### AI
+- **Instructions per account** ([#12](https://github.com/diver80/mailcove/issues/12)): an account can have its own style and sign-off for AI drafts, in place of the general instructions.
+- **Assistant answers name their mails** ([#12](https://github.com/diver80/mailcove/issues/12)): numbers in an answer open the mail a statement comes from, and the mails are listed below it. The AI only gets numbers for mails it was given, so none of them can lead elsewhere.
 
 ## 0.11.0 (2026-12-25)
 

@@ -403,6 +403,12 @@ type ComposeRequest struct {
 	// UndoSeconds keeps a mail sent now in the outbox that long, so it can be taken back
 	// (OutboxReclaim). The result then has Scheduled and Undo.
 	UndoSeconds int `json:"undoSeconds,omitempty"`
+	// ArchiveMessageID is a mail in the inbox (the one being answered) that moves to the archive
+	// once this one was really sent. compose.send only.
+	ArchiveMessageID string `json:"archiveMessageId,omitempty"`
+	// AlwaysBCC adds the account's "always BCC" addresses: for drafts nobody saw in the compose
+	// window, which shows them in its BCC field instead.
+	AlwaysBCC bool `json:"alwaysBcc,omitempty"`
 }
 
 // ComposeResult is the part of a compose.draft / compose.send result the app shows.

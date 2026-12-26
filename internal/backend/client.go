@@ -841,7 +841,7 @@ func (c *Client) AIAnalyze(ctx context.Context, req ai.AnalyzeRequest) (ai.Analy
 	}
 	ctx, cancel := withDefaultDeadline(ctx, analyzeTimeout)
 	defer cancel()
-	return ai.Analyze(ctx, cfg.AI, req)
+	return ai.Analyze(ctx, cfg.AIForAccount(req.AccountID), req)
 }
 
 func (c *Client) SnoozeMessage(ctx context.Context, msgID string, until time.Time) error {

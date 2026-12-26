@@ -148,6 +148,7 @@ func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 	lang := a.uiLang()
 	prompt := strings.TrimSpace(a.composeAIPrompt)
 	subject := strings.TrimSpace(a.composeSubject)
+	accountID := a.composeAccountID
 	plainFallback := a.composeBody
 	ed := a.composeEditor
 	useWYSIWYG := a.composeUsingWYSIWYG() && ed != nil && ed.Widget() != nil
@@ -257,6 +258,7 @@ func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 		}
 
 		req := ai.AnalyzeRequest{
+			AccountID:        accountID,
 			Backend:          aiBackend,
 			Model:            model,
 			Mode:             effMode,
@@ -302,6 +304,7 @@ func (a *App) RunComposeAI(ctx context.Context, mode, tone string) {
 			if cerr != nil {
 				cfg = config.Default()
 			}
+			cfg.AI = cfg.AIForAccount(req.AccountID)
 			prov := ai.ProviderForBackend(cfg.AI, aiBackend)
 			if model != "" {
 				prov.Model = model

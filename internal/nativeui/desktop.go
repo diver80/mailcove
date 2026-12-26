@@ -1364,6 +1364,11 @@ func (h *mygoComposeHost) newEditorWebView(win *mygo.Window) (*mygo.WebView, err
 			switch {
 			case strings.HasPrefix(title, "mdv:paste-plain"):
 				h.app.NotifyComposePastePlain()
+			case strings.HasPrefix(title, "mdv:snippet:"):
+				id := strings.TrimPrefix(title, "mdv:snippet:")
+				h.app.NotifyComposeSnippet(id[:max(strings.LastIndex(id, ":"), 0)])
+			case strings.HasPrefix(title, "mdv:archive-send"):
+				h.app.composeSendArchive(true)
 			case strings.HasPrefix(title, "mdv:send"):
 				h.app.NotifyComposeSend()
 			case strings.HasPrefix(title, "mdv:paste-files"):
@@ -1419,15 +1424,16 @@ func (h *mygoComposeHost) UpdateTheme(pal ComposeThemePalette) {
 		editorBg = "#ffffff"
 	}
 	payload, _ := json.Marshal(map[string]any{
-		"bg":      pal.Bg,
-		"surface": pal.Surface,
-		"text":    pal.Text,
-		"muted":   pal.Muted,
-		"border":  pal.Border,
-		"accent":  pal.Accent,
-		"edBg":    editorBg,
-		"edFg":    editorFg,
-		"toolbar": pal.ToolbarOpen,
+		"bg":       pal.Bg,
+		"surface":  pal.Surface,
+		"text":     pal.Text,
+		"muted":    pal.Muted,
+		"border":   pal.Border,
+		"accent":   pal.Accent,
+		"edBg":     editorBg,
+		"edFg":     editorFg,
+		"toolbar":  pal.ToolbarOpen,
+		"snippets": append([]composeSnippetKey{}, pal.Snippets...),
 	})
 	h.evalAsync("window.__mdvSetTheme && window.__mdvSetTheme(" + string(payload) + ")")
 }

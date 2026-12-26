@@ -18,7 +18,7 @@ GitHub Issues are the single source of truth for scope, progress, and discussion
 
 | Issue | Area | Summary |
 |---|---|---|
-| [#12](https://github.com/diver80/mailcove/issues/12) | Compose / AI | **Compose & AI writing polish** — inline selection rewrite & `/describe`, per-account AI instructions, clickable Copilot citations (`[1]`), Send & Archive, Always-BCC, and `;`+Tab snippets |
+| [#12](https://github.com/diver80/mailcove/issues/12) | Compose / AI | **Compose & AI writing polish** — inline selection rewrite & `/describe` in the editor (the rest of the issue is done) |
 
 ---
 

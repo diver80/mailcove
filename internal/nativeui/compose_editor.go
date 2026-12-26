@@ -30,6 +30,7 @@ type ComposeThemePalette struct {
 	Accent      string
 	Dark        bool
 	ToolbarOpen bool
+	Snippets    []composeSnippetKey // aliases for ;alias + Tab
 }
 
 // ComposeEditorHost abstracts the embedded HTML WYSIWYG editor (mygo.WebView on desktop).
@@ -63,13 +64,14 @@ func hexOfColor(c s.Color) string {
 func (a *App) composeThemePalette() ComposeThemePalette {
 	// Light/dark heuristic uses current theme colors when initialized.
 	pal := ComposeThemePalette{
-		Bg:      "#151821",
-		Surface: "#1e222d",
-		Text:    "#e6edf3",
-		Muted:   "#9ca3af",
-		Border:  "#2f3545",
-		Accent:  "#f59e0b",
-		Dark:    true,
+		Snippets: a.composeSnippetKeys(),
+		Bg:       "#151821",
+		Surface:  "#1e222d",
+		Text:     "#e6edf3",
+		Muted:    "#9ca3af",
+		Border:   "#2f3545",
+		Accent:   "#f59e0b",
+		Dark:     true,
 	}
 	if a.uiTheme != nil && a.uiTheme.theme != nil {
 		th := a.uiTheme.theme
@@ -334,6 +336,7 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
 		return formatShortcuts(e)
 	}
 	initJSON, _ := json.Marshal(initialBodyHTML)
+	snippetJSON, _ := json.Marshal(append([]composeSnippetKey{}, pal.Snippets...))
 	cspNonce := newComposeCSPNonce()
 
 	editorFg := "#1f2328"
@@ -588,6 +591,7 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
   let selImg = null;
   let seq = 0;
 
+  let snippets = %s;
   ed.innerHTML = %s;
   try { document.execCommand('defaultParagraphSeparator', false, 'p'); } catch (_) {}
 
@@ -1215,6 +1219,32 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
     notify('mdv:dirty');
   });
 
+  // ;alias and Tab: the same rules as matchComposeSnippet and snippetBeforeCaret.
+  function snippetFor(typed) {
+    typed = typed.toLowerCase();
+    const exact = snippets.find((x) => x.alias === typed);
+    if (exact) return exact;
+    const some = snippets.filter((x) => x.alias.startsWith(typed));
+    return some.length === 1 ? some[0] : null;
+  }
+  function expandSnippet() {
+    const sel = window.getSelection();
+    if (!sel || !sel.isCollapsed || !sel.anchorNode || sel.anchorNode.nodeType !== 3 || isInsideSig(sel.anchorNode)) return false;
+    const node = sel.anchorNode, end = sel.anchorOffset;
+    const m = /(^|\s);([\p{L}\p{Nd}-]+)$/u.exec(node.data.slice(0, end));
+    const hit = m && snippetFor(m[2]);
+    if (!hit) return false;
+    const r = document.createRange();
+    r.setStart(node, end - m[2].length - 1);
+    r.setEnd(node, end);
+    sel.removeAllRanges();
+    sel.addRange(r);
+    document.execCommand('delete', false, null);
+    saveSel();
+    notify('mdv:snippet:' + hit.id);
+    return true;
+  }
+
   function pastePlain() {
     ed.focus();
     clampSelectionBeforeSig();
@@ -1232,7 +1262,7 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
     }
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault();
-      notify('mdv:send');
+      notify(e.shiftKey ? 'mdv:archive-send' : 'mdv:send');
       return;
     }
     if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -1288,6 +1318,10 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
     }
     if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
       clampSelectionBeforeSig();
+    }
+    if (e.key === 'Tab' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && expandSnippet()) {
+      e.preventDefault();
+      return;
     }
     if (e.key === 'Tab') {
       const cell = activeCell();
@@ -1427,6 +1461,7 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
   window.__mdvSetTheme = function(pal) {
     if (!pal) return;
     const rs = document.documentElement.style;
+    if (pal.snippets) snippets = pal.snippets;
     if (pal.bg) rs.setProperty('--bg', pal.bg);
     if (pal.surface) rs.setProperty('--surface', pal.surface);
     if (pal.text) rs.setProperty('--text', pal.text);
@@ -1665,6 +1700,7 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
 		lbl("Code", "Code"),
 		lbl("Link einfügen", "Insert link"),
 		cspNonce,
+		string(snippetJSON),
 		string(initJSON),
 		lbl("Spalte", "Column"),
 		lbl("Spalte", "Column"),
