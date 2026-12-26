@@ -32,6 +32,7 @@
 
 ### Accounts & devices
 - **Encrypted backup file** ([#14](https://github.com/diver80/mailcove/issues/14)): Settings → *Devices & MCP* writes accounts, settings, filter rules, signatures, templates and, unless you say no, passwords and API keys into one file, encrypted with your passphrase (Argon2id, AES-256-GCM). Importing it on another device adds only what is missing there; importing it twice changes nothing. Emails, S/MIME and PGP keys, the Google Calendar sign-in, triage jobs and scan settings are not in it.
+- **Removing an account** also deletes its OAuth sign-in (Gmail, Microsoft 365) from the system keychain.
 
 ### Sending
 - **Undo send survives everything** ([#15](https://github.com/diver80/mailcove/issues/15)): a mail sent with the undo countdown waits in the Outbox from the first second, so a crash or Android closing the app cannot lose it. Quitting while a countdown runs asks whether to send now, later or not to quit, and stops the countdown meanwhile. A mail the server rejects comes back into the editor.

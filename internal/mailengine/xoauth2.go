@@ -152,7 +152,10 @@ func (e *Engine) StartMailOAuth2(ctx context.Context, acc config.DirectAccount, 
 			return
 		}
 		if raw, merr := json.Marshal(tok); merr == nil {
-			_ = e.secrets.Set(mailOAuthTokenKey(acc.ID), string(raw))
+			if !e.storeOAuthToken(acc.ID, string(raw)) {
+				http.Error(w, "Das Konto wurde inzwischen entfernt. / The account was removed meanwhile.", http.StatusGone)
+				return
+			}
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte("<!doctype html><html><body style='font-family:system-ui;padding:32px;background:#121212;color:#eee'><h2>MailCove OAuth2 verbunden ✓</h2><p>Du kannst dieses Browserfenster jetzt schließen.</p></body></html>"))
@@ -177,6 +180,17 @@ func (e *Engine) StartMailOAuth2(ctx context.Context, acc config.DirectAccount, 
 		_ = openURLInBrowser(authURL)
 	}
 	return authURL, nil
+}
+
+// storeOAuthToken keeps the token of an account, unless the account was removed meanwhile (false).
+func (e *Engine) storeOAuthToken(accountID, token string) bool {
+	e.oauthTokenMu.Lock()
+	defer e.oauthTokenMu.Unlock()
+	if _, ok := e.findAccount(accountID); !ok {
+		return false
+	}
+	_ = e.secrets.Set(mailOAuthTokenKey(accountID), token)
+	return true
 }
 
 // resolveAccountSecret returns the password or fresh XOAUTH2 access token for acc.
@@ -207,7 +221,7 @@ func (e *Engine) resolveAccountSecret(ctx context.Context, acc config.DirectAcco
 	}
 	if fresh.AccessToken != tok.AccessToken || fresh.RefreshToken != tok.RefreshToken {
 		if b, merr := json.Marshal(fresh); merr == nil {
-			_ = e.secrets.Set(mailOAuthTokenKey(acc.ID), string(b))
+			e.storeOAuthToken(acc.ID, string(b))
 		}
 	}
 	return fresh.AccessToken, nil
