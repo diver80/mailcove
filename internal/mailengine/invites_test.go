@@ -211,8 +211,8 @@ func newInviteTestEngine(t *testing.T, smtpAddr string) *Engine {
 	}
 	secrets := secretstore.NewMemoryStore()
 	eng, err := New(Options{
-		DBPath:       filepath.Join(t.TempDir(), "mailcove.db"),
-		Secrets:      secrets,
+		DBPath:  filepath.Join(t.TempDir(), "mailcove.db"),
+		Secrets: secrets,
 		ConfigLoader: func() (config.Config, error) {
 			mu.Lock()
 			defer mu.Unlock()

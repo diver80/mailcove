@@ -425,6 +425,8 @@ func (e *Engine) DeleteAccount(ctx context.Context, accountID string) error {
 	lk := e.accountSyncLock(accountID)
 	lk.Lock()
 	_ = e.secrets.Delete(e.accountSecretKey(accountID))
+	_ = e.secrets.Delete(mailOAuthTokenKey(accountID))
+	_ = e.secrets.Delete(mailOAuthSecretKey(accountID))
 	_ = e.store.DeleteAccountData(ctx, accountID)
 	if e.smime != nil {
 		for _, em := range removedEmails {
