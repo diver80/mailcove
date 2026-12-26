@@ -3,7 +3,6 @@
 package integration
 
 import (
-	"io"
 	"net"
 	"strconv"
 	"sync"
@@ -55,8 +54,8 @@ func (p *faultProxy) port() int {
 	return n
 }
 
-// arm makes new connections break as plan says, until the first cut happens: the engine may
-// open small connections (a SELECT, a lookup) before the one that carries the data.
+// arm makes connections break as plan says, counted from now, until the first cut happens: open ones
+// too, as the engine keeps and reuses them, and may use several before the one that carries the data.
 func (p *faultProxy) arm(plan connPlan) {
 	p.mu.Lock()
 	p.armed = &plan
@@ -108,21 +107,17 @@ func (p *faultProxy) serve() {
 		p.accepted.Add(1)
 		p.mu.Lock()
 		down := p.down
-		var plan connPlan
-		if !down && p.armed != nil {
-			plan = *p.armed
-		}
 		p.mu.Unlock()
 		if down {
 			p.cut.Add(1)
 			_ = client.Close()
 			continue
 		}
-		go p.handle(client, plan)
+		go p.handle(client)
 	}
 }
 
-func (p *faultProxy) handle(client net.Conn, plan connPlan) {
+func (p *faultProxy) handle(client net.Conn) {
 	server, err := net.Dial("tcp", p.upstream)
 	if err != nil {
 		_ = client.Close()
@@ -143,18 +138,30 @@ func (p *faultProxy) handle(client net.Conn, plan connPlan) {
 			p.track(server, false)
 		})
 	}
-	pipe := func(dst, src net.Conn, limit int64) {
-		if limit > 0 {
-			if _, err := io.CopyN(dst, src, limit); err == nil {
+	pipe := func(dst, src net.Conn, limitOf func(connPlan) int64) {
+		var counted *connPlan // the plan passed is counted for
+		var passed int64
+		b := make([]byte, 32<<10)
+		for {
+			n, err := src.Read(b)
+			p.mu.Lock()
+			plan := p.armed
+			p.mu.Unlock()
+			if plan != counted {
+				counted, passed = plan, 0
+			}
+			if plan != nil && limitOf(*plan) > 0 && passed+int64(n) >= limitOf(*plan) {
+				_, _ = dst.Write(b[:limitOf(*plan)-passed])
 				closeBoth(true)
 				return
 			}
-			closeBoth(false)
-			return
+			passed += int64(n)
+			if _, werr := dst.Write(b[:n]); err != nil || werr != nil {
+				closeBoth(false)
+				return
+			}
 		}
-		_, _ = io.Copy(dst, src)
-		closeBoth(false)
 	}
-	go pipe(server, client, plan.upBytes)
-	pipe(client, server, plan.downBytes)
+	go pipe(server, client, func(c connPlan) int64 { return c.upBytes })
+	pipe(client, server, func(c connPlan) int64 { return c.downBytes })
 }
