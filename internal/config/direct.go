@@ -62,6 +62,12 @@ type DirectAccount struct {
 	// Quiet suppresses new-mail notifications and excludes this account's unread mails from the
 	// global tray/dock unread badge count while continuing normal sync.
 	Quiet bool `json:"quiet,omitempty"`
+	// AIInstructions replaces ai.customInstructions for AI work on this account (its style, language
+	// and signature habits). Empty = the global instructions.
+	AIInstructions string `json:"aiInstructions,omitempty"`
+	// AlwaysBCC holds comma-separated addresses that get a blind copy of every mail written from
+	// this account.
+	AlwaysBCC string `json:"alwaysBcc,omitempty"`
 }
 
 // AccountColorPalette is the curated Diver-harmonious palette for per-account colors.
@@ -589,4 +595,22 @@ func FormatCertFingerprint(fp string) string {
 		b.WriteString(upper[i : i+2])
 	}
 	return b.String()
+}
+
+// AIForAccount returns the AI settings for work on accountID: the global ones, with the account's
+// own instructions in place of the global ones when it has any.
+func (c Config) AIForAccount(accountID string) AIConfig {
+	out := c.AI
+	if accountID == "" {
+		return out
+	}
+	for _, acc := range c.Direct.Accounts {
+		if acc.ID == accountID {
+			if own := strings.TrimSpace(acc.AIInstructions); own != "" {
+				out.CustomInstructions = own
+			}
+			break
+		}
+	}
+	return out
 }

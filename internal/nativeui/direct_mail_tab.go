@@ -600,6 +600,23 @@ func (a *App) renderDirectMailTab() {
 			})
 		}
 
+		formFieldRow(a.tr("Immer BCC an", "Always BCC to"), func() {
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+				a.textInput(&d.accAlwaysBCC).Placeholder(a.tr("optional, z. B. archiv@firma.de", "optional, e.g. archive@company.com")).Key("dir-always-bcc").Style(style.Width(style.Fill))
+				ui.Text(a.tr("Steht bei jeder neuen Mail dieses Kontos im BCC-Feld und lässt sich dort entfernen.", "Fills the BCC field of every new email from this account; you can remove it there.")).
+					Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
+			})
+		})
+		if a.cfg.Features.Assistant {
+			formFieldRow(a.tr("KI-Anweisungen", "AI instructions"), func() {
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+					a.textArea(&d.accAIInstructions).Placeholder(a.tr("z. B. Sieze immer, kurze Sätze, Gruß „Viele Grüße, Kim“", "e.g. Keep it formal, short sentences, sign off with “Best, Kim”")).Key("dir-ai-instr").Style(style.Width(style.Fill), style.Height(64))
+					ui.Text(a.tr("Gelten für dieses Konto statt der allgemeinen KI-Anweisungen (leer = allgemeine).", "Used for this account instead of the general AI instructions (empty = general ones).")).
+						Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
+				})
+			})
+		}
+
 		formFieldRow(a.tr("Mails pro Ordner synchronisieren", "Emails synced per folder"), func() {
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 				a.textInput(&d.accSyncLimit).Placeholder(strconv.Itoa(config.DefaultSyncLimit)).Key("dir-sync-limit").Style(style.Width(90))

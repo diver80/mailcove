@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"context"
 	"fmt"
 	"net/mail"
 	"net/url"
@@ -105,6 +106,10 @@ func (a *App) aiAnswerMarkdownOpts(o *markdown.Options) *markdown.Options {
 // aiAnswerLink handles a click on a link in AI output (see aiAnswerMarkdownOpts).
 func (a *App) aiAnswerLink(u string) bool {
 	u = strings.TrimSpace(u)
+	if n, ok := strings.CutPrefix(u, citationScheme); ok {
+		a.emitUpdate(func() { a.openCitation(context.Background(), n) })
+		return true
+	}
 	if isSafeWebURL(u) && a.openMailMisleads(u) == "" { // else a question comes first
 		if pu, err := url.Parse(u); err == nil && pu.Hostname() != "" {
 			host := pu.Hostname()

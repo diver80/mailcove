@@ -275,9 +275,10 @@ func (a *App) renderCopilotChat(phone bool) {
 					if e.Content != "" {
 						opts := a.chatMarkdownOpts(e.ID, e.Streaming)
 						if e.Streaming {
-							markdown.Stream(e.Content, false, opts)
+							markdown.Stream(a.linkCitations(e.Content), false, opts)
 						} else {
-							markdown.View(e.Content, opts)
+							markdown.View(a.linkCitations(e.Content), opts)
+							a.renderCitedMails(e)
 						}
 					}
 					for _, id := range e.ActionIDs {

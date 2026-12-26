@@ -487,6 +487,7 @@ func (a *App) renderInspectorAIResult(msg *backend.MessageDetail) {
 								AccountID:        msg.AccountID,
 								ReplyToMessageID: msg.ID,
 								ReplyType:        "reply",
+								AlwaysBCC:        true,
 								Body:             a.inspectorDraft,
 							}, a.tr("Entwurf im Entwürfe-Ordner gespeichert", "Draft saved to Drafts folder"))
 						})

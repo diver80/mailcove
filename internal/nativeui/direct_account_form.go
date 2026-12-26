@@ -86,6 +86,7 @@ func (a *App) resetDirectAccountForm() {
 	d.accSignature = ""
 	d.accSignatureHTML = ""
 	d.accSigPos = 0
+	d.accAIInstructions, d.accAlwaysBCC = "", ""
 	d.authType = "password"
 	d.oauthProvider = ""
 	d.oauthClientID = ""
@@ -245,6 +246,7 @@ func (a *App) editDirectAccount(accountID string) {
 			d.accShowAdvanced = strings.EqualFold(acc.AuthType, "xoauth2")
 			d.accSignature = acc.Signature
 			d.accSignatureHTML = acc.SignatureHTML
+			d.accAIInstructions, d.accAlwaysBCC = acc.AIInstructions, acc.AlwaysBCC
 			d.accSigPos = 0
 			if strings.EqualFold(acc.SignaturePosition, "below") {
 				d.accSigPos = 1
@@ -372,7 +374,12 @@ func (a *App) buildDirectAccountFromForm() (config.DirectAccount, string, error)
 		}
 		syncLimit = n
 	}
+	if bad := mailengine.InvalidAddresses(splitEmailList(d.accAlwaysBCC)); len(bad) > 0 {
+		return config.DirectAccount{}, "", fmt.Errorf("%s", a.trf("Immer BCC: keine gültige E-Mail-Adresse: %s", "Always BCC: not a valid email address: %s", strings.Join(bad, ", ")))
+	}
 	acc := config.DirectAccount{
+		AIInstructions:          strings.TrimSpace(d.accAIInstructions),
+		AlwaysBCC:               strings.Join(splitEmailList(d.accAlwaysBCC), ", "),
 		ID:                      d.editingID,
 		Name:                    name,
 		DisplayName:             strings.TrimSpace(d.accSender),

@@ -56,6 +56,7 @@ func (a *App) ScheduleComposeSend(ctx context.Context, at time.Time) {
 		a.toast(a.tr("Der Zeitpunkt muss in der Zukunft liegen.", "The time must be in the future."), "warning")
 		return
 	}
+	a.composeArchive = false
 	req := a.buildComposeReq(false)
 	req.SendAt = at.Unix()
 	a.composeConfirm = false

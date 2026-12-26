@@ -53,10 +53,11 @@ func (a *App) RunInspectorAI(ctx context.Context, mode string) {
 	a.inspectorContacts = nil
 	a.inspectorError = ""
 	req := ai.AnalyzeRequest{
-		Backend:  aiBackend,
-		Model:    model,
-		Mode:     mode,
-		Language: lang,
+		AccountID: msg.AccountID,
+		Backend:   aiBackend,
+		Model:     model,
+		Mode:      mode,
+		Language:  lang,
 		PrimaryMessage: triage.MessageInput{
 			ID:       msg.ID,
 			Subject:  msg.Subject,
@@ -108,6 +109,7 @@ func (a *App) RunInspectorAI(ctx context.Context, mode string) {
 			if cerr != nil {
 				cfg = config.Default()
 			}
+			cfg.AI = cfg.AIForAccount(req.AccountID)
 			prov := ai.ProviderForBackend(cfg.AI, aiBackend)
 			if model != "" {
 				prov.Model = model

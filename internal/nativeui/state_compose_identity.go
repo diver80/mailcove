@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"net/mail"
+	"slices"
 	"strings"
 	"time"
 
@@ -271,6 +272,7 @@ func (a *App) initComposeCommon(accountID string) {
 	a.composeMissingAttAck = false
 	a.composeHasDecrypted, a.composePlainWarn, a.composePlainAck = false, false, false
 	a.composeWarnSendAt = 0
+	a.composeArchive = false
 	a.composeTplOpen = false
 	a.composeTplName = ""
 	a.composeSourceMsg = nil
@@ -282,4 +284,41 @@ func (a *App) initComposeCommon(accountID string) {
 	a.composeWindowSeq++
 	a.startComposeAutoSaveTicker(a.composeSessionSeq)
 	a.syncAuxWindows()
+}
+
+// accountAlwaysBCC returns the account's "always BCC" addresses for a BCC field ("" = none).
+func (a *App) accountAlwaysBCC(accountID string) string {
+	for _, acc := range a.cfg.Direct.Accounts {
+		if acc.ID == accountID {
+			return strings.Join(splitEmailList(acc.AlwaysBCC), ", ")
+		}
+	}
+	return ""
+}
+
+// joinAddressLists adds the addresses of more that list lacks to its end.
+func joinAddressLists(list, more string) string {
+	seen := map[string]bool{}
+	var out []string
+	for _, raw := range append(splitEmailList(list), splitEmailList(more)...) {
+		if k := emailAddrKey(raw); k == "" || !seen[k] {
+			seen[k] = true
+			out = append(out, raw)
+		}
+	}
+	return strings.Join(out, ", ")
+}
+
+// moveAlwaysBCC swaps the "always BCC" addresses of the account the mail was written from for
+// those of the account it is written from now (UI thread).
+func (a *App) moveAlwaysBCC(fromAccount, toAccount string) {
+	if fromAccount == toAccount {
+		return
+	}
+	drop := map[string]bool{}
+	for _, raw := range splitEmailList(a.accountAlwaysBCC(fromAccount)) {
+		drop[emailAddrKey(raw)] = true
+	}
+	kept := slices.DeleteFunc(splitEmailList(a.composeBCC), func(raw string) bool { return drop[emailAddrKey(raw)] })
+	a.composeBCC = joinAddressLists(strings.Join(kept, ", "), a.accountAlwaysBCC(toAccount))
 }

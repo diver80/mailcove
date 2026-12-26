@@ -55,7 +55,7 @@ func TestCopilotDecryptsOnlyTheOpenMail(t *testing.T) {
 		t.Fatalf("get_message must not decrypt: %s", out.content)
 	}
 
-	snap := r.collectContextSnapshot(ctx, bc, "de", "", "7")
+	snap := r.collectContextSnapshot(ctx, bc, nil, "de", "", "7")
 	if strings.Contains(snap, "GEHEIMER INHALT") || !strings.Contains(snap, "encrypted email: content not available") {
 		t.Fatalf("context snapshot must not leak decrypted content: %s", snap)
 	}

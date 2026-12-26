@@ -413,10 +413,11 @@ func (a *App) RunQuickReplySuggestions(ctx context.Context, msg *backend.Message
 	aiBackend, model := a.agentBackend, a.agentModel
 	lang := a.uiLang()
 	req := ai.AnalyzeRequest{
-		Backend:  aiBackend,
-		Model:    model,
-		Mode:     "quick_replies",
-		Language: lang,
+		Backend:   aiBackend,
+		Model:     model,
+		Mode:      "quick_replies",
+		AccountID: msg.AccountID,
+		Language:  lang,
 		PrimaryMessage: triage.MessageInput{
 			ID:       msg.ID,
 			Subject:  msg.Subject,
@@ -444,6 +445,7 @@ func (a *App) RunQuickReplySuggestions(ctx context.Context, msg *backend.Message
 					cfg = loaded
 				}
 			}
+			cfg.AI = cfg.AIForAccount(req.AccountID)
 			prov := ai.ProviderForBackend(cfg.AI, aiBackend)
 			if model != "" {
 				prov.Model = model
@@ -509,6 +511,7 @@ func (a *App) quickReplyComposeRequest(msg *backend.MessageDetail, bodyText stri
 		ReplyToMessageID: msg.ID,
 		ReplyType:        "reply",
 		To:               splitEmailList(replyRecipient(msg, own)),
+		BCC:              splitEmailList(a.accountAlwaysBCC(accID)),
 		Subject:          subj,
 		Body:             fullBody,
 		BodyHTML:         fullHTML,
@@ -543,6 +546,7 @@ func (a *App) SendQuickReply(ctx context.Context, msg *backend.MessageDetail) {
 	backup := composeDraftBackup{
 		AccountID: req.AccountID,
 		To:        strings.Join(req.To, ", "),
+		BCC:       strings.Join(req.BCC, ", "),
 		Subject:   req.Subject,
 		Body:      req.Body,
 		BodyHTML:  req.BodyHTML,
