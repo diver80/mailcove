@@ -13,34 +13,37 @@ func (a *App) toggleShortcuts() {
 // shortcutList is what the compact shortcuts dialog lists, most used first. Write actions are
 // left out in read-only mode, where their keys only report that the change is blocked.
 func (a *App) shortcutList() []keyHint {
-	h := func(keys, de, en string) keyHint { return keyHint{Keys: formatShortcuts(keys), Label: a.tr(de, en)} }
-	out := []keyHint{
-		h("j / k", "Nächste / vorige Mail", "Next / previous email"),
-		h("r / a / f", "Antworten / Allen / Weiterleiten", "Reply / All / Forward"),
+	var out []keyHint
+	h := func(keys, de, en string) {
+		if keys != "" {
+			out = append(out, keyHint{Keys: keys, Label: a.tr(de, en)})
+		}
 	}
+	first := func(ids ...string) string { return a.firstKeys(" / ", ids...) }
+	h(first("mail.next", "mail.previous"), "Nächste / vorige Mail", "Next / previous email")
+	h(first("mail.reply", "mail.reply-all", "mail.forward"), "Antworten / Allen / Weiterleiten", "Reply / All / Forward")
 	if !a.readOnly {
-		out = append(out,
-			h("e", "Archivieren", "Archive"),
-			h("d / ⌫", "Papierkorb", "Trash"),
-			h("v", "Verschieben", "Move to folder"),
-			h("s / u", "Stern / Gelesen", "Star / Unread"),
-			h("shift+s", "Stern + nächste Mail", "Star + next email"),
-			h("b", "Zurückstellen", "Snooze"),
-		)
+		trash := a.keymap().keys["mail.trash"]
+		h(first("mail.archive"), "Archivieren", "Archive")
+		h(a.keyTexts(trash[:min(2, len(trash))], " / "), "Papierkorb", "Trash")
+		h(first("mail.move"), "Verschieben", "Move to folder")
+		h(first("mail.star"), "Stern", "Star")
+		h(first("mail.toggle-read", "mail.mark-read", "mail.mark-unread"), "Gelesen / Ungelesen", "Read / Unread")
+		h(first("mail.star-next"), "Stern + nächste Mail", "Star + next email")
+		h(first("mail.snooze"), "Zurückstellen", "Snooze")
 	}
-	return append(out,
-		h("x / shift+x", "Markieren / Bereich", "Check / range"),
-		h("shift+j / k", "Mail scrollen", "Scroll email"),
-		h("shift+a", "Mit KI zusammenfassen", "Summarize with AI"),
-		h("/", "Suchen", "Search"),
-		h("g", "Gehe zu Ordner", "Go to folder"),
-		h("⌘1 … ⌘7", "Ansichten", "Views"),
-		h("c", "Neue E-Mail", "New email"),
-		h("⌘K", "Befehlspalette", "Command Palette"),
-		h("⌘J", "KI-Assistent ein/aus", "Toggle AI Assistant"),
-		h("⌘R", "Aktualisieren", "Refresh"),
-		h("esc", "Zurück / Schließen", "Back / Close"),
-	)
+	h(first("mail.check", "mail.check-range"), "Markieren / Bereich", "Check / range")
+	h(first("mail.scroll-down", "mail.scroll-up"), "Mail scrollen", "Scroll email")
+	h(first("mail.summarize"), "Mit KI zusammenfassen", "Summarize with AI")
+	h(first("app.search"), "Suchen", "Search")
+	h(first("go.folder"), "Gehe zu Ordner", "Go to folder")
+	h(a.viewKeys(), "Ansichten", "Views")
+	h(first("app.compose"), "Neue E-Mail", "New email")
+	h(first("app.palette"), "Befehlspalette", "Command Palette")
+	h(first("app.assistant"), "KI-Assistent ein/aus", "Toggle AI Assistant")
+	h(first("app.refresh"), "Aktualisieren", "Refresh")
+	h("esc", "Zurück / Schließen", "Back / Close")
+	return out
 }
 
 // renderShortcutsModal is the small centered keyboard shortcuts overlay; the full list and

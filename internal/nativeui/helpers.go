@@ -251,6 +251,9 @@ func togglePillBtn(key string, svg *ui.SVG, label string, active bool, tooltip s
 
 // keycapHint renders a subtle [key] label hint matching the footer's keyboard legend.
 func keycapHint(keys, label string) {
+	if keys == "" {
+		return // the action has no key
+	}
 	ui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
 		ui.Text(formatShortcuts(keys)).Style(style.Font("monospace"), style.FontSize(10.5), style.FontWeight(style.Bold), style.SingleLine(true), style.Padding(1, 5), style.Radius(4), style.Background(style.Palette.
 			Surface), style.BorderWidth(1), style.BorderColor(style.Palette.

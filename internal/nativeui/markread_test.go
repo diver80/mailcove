@@ -57,7 +57,7 @@ func TestOpeningMarksRead(t *testing.T) {
 	st.rpc.mu.Lock()
 	st.rpc.getJSON = unreadGet
 	st.rpc.mu.Unlock()
-	app.readKey(context.Background())
+	app.readKey(context.Background(), nil)
 	if !loop.waitUntil(t, 3*time.Second, func() bool { return len(readWrites(st)) == 2 }) {
 		t.Fatal("u did not reach the add-on")
 	}

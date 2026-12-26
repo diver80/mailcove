@@ -105,15 +105,15 @@ func (a *App) renderInspectorActionBar(msg *backend.MessageDetail) {
 				})
 				toolbarDivider()
 			}
-			ghostIconBtn("insp-reply", iconReply, a.tr("Antworten (r)", "Reply (r)"), ghostNeutral, false, false).OnClick(func() {
+			ghostIconBtn("insp-reply", iconReply, a.withKey(a.tr("Antworten", "Reply"), "mail.reply"), ghostNeutral, false, false).OnClick(func() {
 				a.OpenComposeReply(msg, a.inspectorDraft)
 				a.notifyUI()
 			})
-			ghostIconBtn("insp-reply-all", iconReplyAll, a.tr("Allen antworten (a)", "Reply All (a)"), ghostNeutral, false, false).OnClick(func() {
+			ghostIconBtn("insp-reply-all", iconReplyAll, a.withKey(a.tr("Allen antworten", "Reply All"), "mail.reply-all"), ghostNeutral, false, false).OnClick(func() {
 				a.OpenComposeReplyAll(msg, a.inspectorDraft)
 				a.notifyUI()
 			})
-			ghostIconBtn("insp-forward", iconForward, a.tr("Weiterleiten (f)", "Forward (f)"), ghostNeutral, false, false).OnClick(func() {
+			ghostIconBtn("insp-forward", iconForward, a.withKey(a.tr("Weiterleiten", "Forward"), "mail.forward"), ghostNeutral, false, false).OnClick(func() {
 				a.OpenComposeForward(msg)
 				a.notifyUI()
 			})
@@ -127,7 +127,7 @@ func (a *App) renderInspectorActionBar(msg *backend.MessageDetail) {
 				}
 				return tip
 			}
-			ghostIconBtn("insp-arch", iconArchive, tipOr(a.tr("Archivieren (e)", "Archive (e)")), ghostNeutral, false, ro).OnClick(func() {
+			ghostIconBtn("insp-arch", iconArchive, tipOr(a.withKey(a.tr("Archivieren", "Archive"), "mail.archive")), ghostNeutral, false, ro).OnClick(func() {
 				if ro {
 					return
 				}
@@ -150,16 +150,16 @@ func (a *App) renderInspectorActionBar(msg *backend.MessageDetail) {
 					})
 				})
 			}
-			ghostIconBtn("insp-move", iconFolderInput, tipOr(a.tr("Verschieben nach… (v)", "Move to… (v)")), ghostNeutral, false, ro).OnClick(func() {
+			ghostIconBtn("insp-move", iconFolderInput, tipOr(a.withKey(a.tr("Verschieben nach…", "Move to…"), "mail.move")), ghostNeutral, false, ro).OnClick(func() {
 				if ro {
 					return
 				}
 				a.OpenMovePicker()
 				a.notifyUI()
 			})
-			trashTip := a.tr("In Papierkorb verschieben (d)", "Move to Trash (d)")
+			trashTip := a.withKey(a.tr("In Papierkorb verschieben", "Move to Trash"), "mail.trash")
 			if a.isTrashFolder(msg.FolderID) {
-				trashTip = a.tr("Endgültig löschen (d)", "Delete permanently (d)")
+				trashTip = a.withKey(a.tr("Endgültig löschen", "Delete permanently"), "mail.trash")
 			}
 			ghostIconBtn("insp-trash", iconTrash, tipOr(trashTip), ghostDanger, false, ro).OnClick(func() {
 				if ro {
@@ -171,10 +171,10 @@ func (a *App) renderInspectorActionBar(msg *backend.MessageDetail) {
 			toolbarDivider()
 
 			starIcon, targetFlag := iconStar, true
-			starTip := a.tr("Mit Stern markieren", "Add star") + " (s)"
+			starTip := a.withKey(a.tr("Mit Stern markieren", "Add star"), "mail.star")
 			if msg.Flagged {
 				starIcon, targetFlag = iconStarFilled, false
-				starTip = a.tr("Markierung entfernen", "Remove star") + " (s)"
+				starTip = a.withKey(a.tr("Markierung entfernen", "Remove star"), "mail.star")
 			}
 			ghostIconBtn("insp-star", starIcon, tipOr(starTip), ghostWarning, msg.Flagged, ro).OnClick(func() {
 				if ro {

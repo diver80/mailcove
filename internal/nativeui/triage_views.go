@@ -219,7 +219,7 @@ func (a *App) renderTriageViewBar(phone bool, action string) {
 		if len(ids) > 0 {
 			if !a.readOnly {
 				ok := iconLabelBtn("tv-apply", suggestionIcon(action), a.trf("Übernehmen (%s)", "Apply (%s)", scope), true,
-					a.tr("Vorschlag für diese Mails ausführen (o)", "Carry out the suggestion for these emails (o)"))
+					a.withKey(a.tr("Vorschlag für diese Mails ausführen", "Carry out the suggestion for these emails"), "mail.suggestion-apply"))
 				if phone {
 					ok.Style(style.MinHeight(44), style.Padding(8, 12))
 				}
@@ -236,7 +236,7 @@ func (a *App) renderTriageViewBar(phone bool, action string) {
 				})
 			}
 			no := iconLabelBtn("tv-dismiss", iconX, a.trf("Verwerfen (%s)", "Dismiss (%s)", scope), false,
-				a.tr("Vorschlag verwerfen, die Mails bleiben, wie sie sind (⇧O)", "Dismiss the suggestion, the emails stay as they are (⇧O)"))
+				a.withKey(a.tr("Vorschlag verwerfen, die Mails bleiben, wie sie sind", "Dismiss the suggestion, the emails stay as they are"), "mail.suggestion-dismiss"))
 			if phone {
 				no.Style(style.MinHeight(44), style.Padding(8, 12))
 			}
@@ -292,7 +292,7 @@ func (a *App) renderSuggestionCard(msg *backend.MessageDetail) {
 		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
 			id := msg.ID
 			if !a.readOnly {
-				ok := iconLabelBtn("sugg-apply", suggestionIcon(sg.Action), a.tr("Übernehmen", "Apply"), true, a.tr("Vorschlag ausführen (o)", "Carry out the suggestion (o)"))
+				ok := iconLabelBtn("sugg-apply", suggestionIcon(sg.Action), a.tr("Übernehmen", "Apply"), true, a.withKey(a.tr("Vorschlag ausführen", "Carry out the suggestion"), "mail.suggestion-apply"))
 				if phone {
 					ok.Style(style.MinHeight(44), style.Padding(8, 12))
 				}
@@ -304,7 +304,7 @@ func (a *App) renderSuggestionCard(msg *backend.MessageDetail) {
 					a.notifyUI()
 				})
 			}
-			no := iconLabelBtn("sugg-dismiss", iconX, a.tr("Verwerfen", "Dismiss"), false, a.tr("Vorschlag verwerfen (⇧O)", "Dismiss the suggestion (⇧O)"))
+			no := iconLabelBtn("sugg-dismiss", iconX, a.tr("Verwerfen", "Dismiss"), false, a.withKey(a.tr("Vorschlag verwerfen", "Dismiss the suggestion"), "mail.suggestion-dismiss"))
 			if phone {
 				no.Style(style.MinHeight(44), style.Padding(8, 12))
 			}

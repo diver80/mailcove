@@ -18,7 +18,6 @@ GitHub Issues are the single source of truth for scope, progress, and discussion
 
 | Issue | Area | Summary |
 |---|---|---|
-| [#9](https://github.com/diver80/mailcove/issues/9) | Keyboard / UI | **Central keymap table, presets & custom bindings** — single source of truth for shortcuts & help with MailCove, Gmail, Superhuman, and Thunderbird presets + custom overrides |
 | [#11](https://github.com/diver80/mailcove/issues/11) | Calendar / UX | **Microsoft 365 Graph calendar sync & natural-language quick-add** — bidirectional M365 calendar sync + local 0-token DE/EN parser for Calendar, Snooze, and Send Later |
 | [#12](https://github.com/diver80/mailcove/issues/12) | Compose / AI | **Compose & AI writing polish** — inline selection rewrite & `/describe`, per-account AI instructions, clickable Copilot citations (`[1]`), Send & Archive, Always-BCC, and `;`+Tab snippets |
 | [#13](https://github.com/diver80/mailcove/issues/13) | Reader / Triage | **Reading & triage QoL** — Find in conversation (`⌘F`), 1-click Mute conversation, and 1-click Block sender |

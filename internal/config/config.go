@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -56,8 +57,57 @@ type ComposeTemplate struct {
 	Body    string `json:"body"`
 }
 
+// Keyboard chooses the keyboard shortcuts.
+type Keyboard struct {
+	// Preset is "" (MailCove), "gmail", "superhuman" or "thunderbird".
+	Preset string `json:"preset,omitempty"`
+	// Custom gives actions other keys than the preset ("CmdOrCtrl+Shift+F", "J"); an empty list
+	// leaves an action without a key.
+	Custom map[string][]string `json:"custom,omitempty"`
+}
+
+// UnmarshalJSON also takes a single key instead of a list, and skips what is neither: a slip in the
+// key list must not make the whole config.json unreadable.
+func (k *Keyboard) UnmarshalJSON(b []byte) error {
+	var raw struct {
+		Preset json.RawMessage `json:"preset"`
+		Custom json.RawMessage `json:"custom"`
+	}
+	*k = Keyboard{}
+	if json.Unmarshal(b, &raw) != nil {
+		return nil
+	}
+	_ = json.Unmarshal(raw.Preset, &k.Preset)
+	var custom map[string]json.RawMessage
+	_ = json.Unmarshal(raw.Custom, &custom)
+	for id, v := range custom {
+		var keys []string
+		if json.Unmarshal(v, &keys) != nil {
+			var one string
+			if json.Unmarshal(v, &one) != nil {
+				continue
+			}
+			keys = []string{one}
+		}
+		if keys == nil {
+			continue // null
+		}
+		if k.Custom == nil {
+			k.Custom = map[string][]string{}
+		}
+		k.Custom[id] = keys
+	}
+	return nil
+}
+
+// Equal reports whether both choose the same keys.
+func (k Keyboard) Equal(o Keyboard) bool {
+	return k.Preset == o.Preset && maps.EqualFunc(k.Custom, o.Custom, slices.Equal)
+}
+
 // AppConfig holds preferences of the MailCove app.
 type AppConfig struct {
+
 	// MarkRead: when the app marks an opened unread mail as read – "" (at once),
 	// "delay" (after a few seconds) or "never".
 	MarkRead    string            `json:"markRead,omitempty"`
@@ -96,6 +146,8 @@ type AppConfig struct {
 	ComposeMarkdown *bool `json:"composeMarkdown,omitempty"`
 	// ComposeFormatBar shows the compose format bar without clicking Aa (nil: hidden).
 	ComposeFormatBar *bool `json:"composeFormatBar,omitempty"`
+	// Keyboard is the chosen shortcut preset and the user's own keys.
+	Keyboard Keyboard `json:"keyboard,omitzero"`
 	// Persisted desktop panel/window layout preferences.
 	HideSidebar   *bool `json:"hideSidebar,omitempty"`
 	ShowCopilot   *bool `json:"showCopilot,omitempty"`

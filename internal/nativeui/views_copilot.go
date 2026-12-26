@@ -18,7 +18,7 @@ func (a *App) renderCopilotPane() {
 		a.sidePanelHeader("cp-hd", iconSparkles, a.tr("KI-Assistent", "AI Assistant"),
 			func() { a.renderCopilotModelPill("cp-model-pill") },
 			func() { a.renderCopilotHeaderActions(false) },
-			a.tr("KI-Assistent schließen (⌘J)", "Close AI Assistant (⌘J)"),
+			a.withKey(a.tr("KI-Assistent schließen", "Close AI Assistant"), "app.assistant"),
 			func() { a.showCopilot = false })
 		if a.copilotModelOpen {
 			ui.Column().Key("cp-settings").Style(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8), s.Background(s.Palette.Background), s.BorderColor(s.Palette.

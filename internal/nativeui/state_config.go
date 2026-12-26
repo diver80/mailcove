@@ -14,7 +14,12 @@ import (
 
 // applyConfig installs a freshly loaded config (UI thread).
 func (a *App) applyConfig(cfg config.Config) {
+	keysChanged := !cfg.App.Keyboard.Equal(a.cfg.App.Keyboard)
 	a.cfg = cfg
+	a.keys = nil
+	if keysChanged && a.onKeymapChanged != nil {
+		a.onKeymapChanged()
+	}
 	a.readOnly = cfg.Mailbox.ReadOnly
 	tc := cfg.Theme
 	a.themeCfg.Store(&tc)

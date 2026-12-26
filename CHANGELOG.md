@@ -11,6 +11,9 @@
 - **Archive used codes** ([#27](https://github.com/diver80/mailcove/issues/27)): Settings → *General* → *Reading* can archive a sign-in code mail 10 minutes after you copied its code. Off by default; starred and snoozed mails and those you replied to stay, and Activity offers Undo.
 - **Message inspector** ([#10](https://github.com/diver80/mailcove/issues/10)): the source view has four tabs. *Source* as before, now with *Save as .eml*; *Parts* lists the MIME parts with type, size and encoding, to view (HTML as text) or save, never to open; *Authentication* explains what your own mail server found out with SPF, DKIM and DMARC; *Delivery path* shows every server with its delay, what it found out about the one before and what that one called itself, and marks entries that anyone could have made up. Nothing is fetched from the network but the mail itself.
 
+### Keyboard
+- **Choose your shortcuts** ([#9](https://github.com/diver80/mailcove/issues/9)): Settings → *Keyboard* offers presets for people coming from Gmail, Superhuman or Thunderbird, and every action can get a key of its own. A key that is taken or reserved is refused with the reason; one click takes it over. Help, tooltips and the Command Palette always show the keys that are in use. New actions without a key in the MailCove preset: mark as read, mark as unread, and back to the list.
+
 ### Notifications
 - **Quiet hours** ([#26](https://github.com/diver80/mailcove/issues/26)): Settings → *General* → *Notifications* sets a daily time and weekdays without new-mail notifications, optionally not for every account. Afterwards one notification sums up what is still unread (on the desktop only while MailCove keeps running). Sync, the unread badge and event reminders carry on. Off by default.
 

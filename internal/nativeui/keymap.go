@@ -2,13 +2,13 @@ package nativeui
 
 // Keyboard model
 // --------------
-// Single-key shortcuts follow the usual mail-client conventions (Gmail, Omamail): j/k move, x
-// checks, s stars, u toggles read, d trashes, r replies, esc goes back. They are window
+// The keys come from the table in keymap_table.go and Settings → Keyboard. By default they follow
+// the usual mail-client conventions (Gmail, Omamail): j/k move, x
+// checks, s stars, u toggles read, d trashes, r replies, esc goes back. Single keys are window
 // shortcuts, so mygo only delivers them when nothing else takes the key: a focused text field
 // types letters instead (search, compose, Copilot), and window shortcuts are off while a modal
 // is open. Letters are matched by the character the keyboard layout produces, so they work on
-// QWERTZ as well. '#' and '?' have no key code in mygo, which is why trash is "d" and help "h";
-// "/" is Shift+7 on German layouts and registered with and without Shift.
+// QWERTZ as well. '#' and '?' have no key code in mygo, which is why trash is "d" and help "h".
 
 import (
 	"context"
@@ -68,69 +68,28 @@ func (a *App) currentKeyContext() keyContext {
 	return keyCtxList
 }
 
-// handleShortcuts registers the window's keyboard shortcuts for the active key context.
+// handleShortcuts registers the window's keyboard shortcuts of the keymap for the active context.
 func (a *App) handleShortcuts() {
 	c := ui.Current()
 	ctx := context.Background()
+	run := func(act *keyAction) {
+		act.run(a, ctx, c)
+		if !act.quiet {
+			a.notifyUI()
+		}
+	}
 
-	ui.Shortcut(ui.Cmd, ui.KeyK, func() {
-		if !a.modalOpen() || a.cmdPaletteOpen() {
-			a.ToggleCommandPalette()
+	// Keys with ⌘/Ctrl and function keys of the actions for every view also work while a text
+	// field has the focus.
+	a.keymap().bindings(func(act *keyAction, k ui.KeyShortcut) {
+		if act.scope != keyScopeAll || typesText(k) {
+			return
 		}
-	})
-	ui.Shortcut(ui.Cmd, ui.KeyF, func() {
-		if !a.modalOpen() {
-			a.focusSearch = true
-			a.notifyUI()
-		}
-	})
-	ui.Shortcut(ui.Cmd, ui.KeyJ, func() {
-		if !a.modalOpen() {
-			a.showCopilot = !a.showCopilot
-			if a.showCopilot {
-				a.focusChat = true
+		ui.Shortcut(k.Mods, k.Key, func() {
+			if act.inDialogs || !a.modalOpen() {
+				run(act)
 			}
-			a.notifyUI()
-		}
-	})
-	ui.Shortcut(ui.Cmd, ui.KeyR, func() {
-		if !a.modalOpen() {
-			a.RefreshAll(ctx)
-			a.notifyUI()
-		}
-	})
-	ui.Shortcut(ui.Cmd, ui.KeyN, func() {
-		if !a.modalOpen() {
-			a.composeNewKey()
-			a.notifyUI()
-		}
-	})
-	a.handleViewShortcuts(ctx)
-	ui.Shortcut(ui.Cmd, ui.KeyComma, func() {
-		if !a.modalOpen() {
-			a.OpenSettings()
-			a.notifyUI()
-		}
-	})
-	ui.Shortcut(ui.Cmd, ui.KeyZ, func() {
-		if !a.modalOpen() {
-			a.undoKey(ctx)
-			a.notifyUI()
-		}
-	})
-	ui.Shortcut(ui.Cmd, ui.KeyP, func() {
-		if !a.modalOpen() && a.selectedMsg != nil {
-			a.PrintSelectedMessage(ctx)
-		}
-	})
-	// "/" needs Shift on German layouts.
-	ui.Shortcut(ui.Cmd, ui.KeySlash, func() {
-		a.toggleHelp("all")
-		a.notifyUI()
-	})
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeySlash, func() {
-		a.toggleHelp("all")
-		a.notifyUI()
+		})
 	})
 
 	// Single-key shortcuts MUST be unmounted while any text input has focus (or a modal is open).
@@ -139,161 +98,31 @@ func (a *App) handleShortcuts() {
 	// (a, c, d, e, f, h, j, k, n, q, r, s, u, v, x, /).
 	textFocused := a.textFocusedSig(c)
 	ui.Show(func() bool { return !textFocused.Get() && !a.modalOpen() }, func() {
-		singleKey := func(mods ui.Modifiers, key ui.Key, fn func()) {
-			ui.Shortcut(mods, key, func() {
-				if c.FocusTakesText() || a.modalOpen() {
-					return
-				}
-				fn()
-			})
-		}
-
-		a.handleTypedCharKeys(singleKey)
-		singleKey(0, ui.KeyC, func() {
-			a.composeNewKey()
-			a.notifyUI()
-		})
-		singleKey(0, ui.KeyH, func() {
-			a.toggleShortcuts()
-			a.notifyUI()
-		})
-
+		scope := keyScopeAll
 		switch a.currentKeyContext() {
-		case keyCtxCalendar:
-			singleKey(0, ui.KeyN, func() {
-				if !a.readOnly {
-					a.OpenNewEventModal(nil)
-					a.notifyUI()
-				}
-			})
-			a.handleCalendarKeys(ctx, singleKey)
-			return
-		case keyCtxContacts:
-			singleKey(0, ui.KeyN, func() {
-				if a.isDirectMode() {
-					a.guardContactLeave(a.startNewContact)
-					a.notifyUI()
-				}
-			})
-			return
 		case keyCtxList, keyCtxMessage, keyCtxSelection:
-		default:
-			return
+			scope = keyScopeMail
+		case keyCtxCalendar:
+			scope = keyScopeCalendar
+		case keyCtxContacts:
+			scope = keyScopeContacts
 		}
-
-		singleKey(0, ui.KeyJ, func() {
-			a.moveSelection(ctx, 1)
-			a.notifyUI()
-		})
-		singleKey(0, ui.KeyK, func() {
-			a.moveSelection(ctx, -1)
-			a.notifyUI()
-		})
-		singleKey(ui.Shift, ui.KeyJ, func() {
-			a.scrollReader(1)
-		})
-		singleKey(ui.Shift, ui.KeyK, func() {
-			a.scrollReader(-1)
-		})
-		singleKey(0, ui.KeyX, func() {
-			a.toggleCheckCurrent(false)
-			a.notifyUI()
-		})
-		singleKey(ui.Shift, ui.KeyX, func() {
-			a.toggleCheckCurrent(true)
-			a.notifyUI()
-		})
-		ui.Shortcut(ui.Cmd, ui.KeyA, func() {
-			if !c.FocusTakesText() && !a.modalOpen() && len(a.messages) > 0 {
-				a.ToggleSelectAllVisibleMails()
-				a.notifyUI()
+		a.keymap().bindings(func(act *keyAction, k ui.KeyShortcut) {
+			if act.scope == keyScopeAll && !typesText(k) {
+				return // registered above
 			}
-		})
-		singleKey(0, ui.KeyS, func() {
-			a.starKey(ctx)
-			a.notifyUI()
-		})
-		// ⇧S stars the open mail and opens the next one: with j (read) and d (trash) one key per
-		// decision while going through Focus.
-		singleKey(ui.Shift, ui.KeyS, func() {
-			a.starNextKey(ctx)
-			a.notifyUI()
-		})
-		// ⇧A summarizes the open mail with AI (the card above the mail); the AI actions live in
-		// the reading toolbar's ⋯ menu.
-		singleKey(ui.Shift, ui.KeyA, func() {
-			if a.selectedMsg != nil && isMailNav(a.navID) {
-				a.RunInspectorAI(ctx, "summarize")
-				a.notifyUI()
+			if act.scope != keyScopeAll && act.scope != scope {
+				return
 			}
-		})
-		singleKey(0, ui.KeyU, func() {
-			a.readKey(ctx)
-			a.notifyUI()
-		})
-		// Delete and Backspace (the Mac's "delete" key) trash like "d". Ignore auto-repeat so a
-		// held key cannot confirm "press again" by itself.
-		trashOnKey := func() {
-			if !c.ShortcutRepeated() {
-				a.trashKey(ctx)
-				a.notifyUI()
-			}
-		}
-		singleKey(0, ui.KeyD, trashOnKey)
-		singleKey(0, ui.KeyDelete, trashOnKey)
-		singleKey(0, ui.KeyBackspace, trashOnKey)
-		singleKey(0, ui.KeyE, func() {
-			a.archiveKey(ctx)
-			a.notifyUI()
-		})
-		singleKey(0, ui.KeyV, func() {
-			a.OpenMovePicker()
-			a.notifyUI()
-		})
-		singleKey(0, ui.KeyR, func() {
-			a.replyKey("reply")
-			a.notifyUI()
-		})
-		replyAllOnKey := func() {
-			a.replyKey("replyAll")
-			a.notifyUI()
-		}
-		singleKey(0, ui.KeyA, replyAllOnKey)
-		singleKey(ui.Shift, ui.KeyR, replyAllOnKey)
-		singleKey(0, ui.KeyF, func() {
-			a.replyKey("forward")
-			a.notifyUI()
-		})
-		singleKey(0, ui.KeyB, func() {
-			a.snoozeKey()
-			a.notifyUI()
-		})
-		singleKey(0, ui.KeyG, func() {
-			a.openCommandPaletteWith(a.tr("Ordner: ", "Folder: "))
-			a.notifyUI()
-		})
-		singleKey(ui.Shift, ui.KeyG, func() {
-			a.openCommandPaletteWith(a.tr("Konto: ", "Account: "))
-			a.notifyUI()
-		})
-		// o / ⇧O accept / dismiss the AI triage suggestion of the checked or open mails.
-		singleKey(0, ui.KeyO, func() {
-			a.suggestionKey(ctx, true)
-			a.notifyUI()
-		})
-		singleKey(ui.Shift, ui.KeyO, func() {
-			a.suggestionKey(ctx, false)
-			a.notifyUI()
-		})
-		singleKey(0, ui.KeyQ, func() {
-			if len(a.CheckedMessageIDs()) > 0 || a.selectedID != "" {
-				a.OpenQuickRuleWizard()
-				a.notifyUI()
-			}
+			ui.Shortcut(k.Mods, k.Key, func() {
+				if !c.FocusTakesText() && !a.modalOpen() {
+					run(act)
+				}
+			})
 		})
 		// Escape is only claimed while there is something to go back from, so it still reaches the
 		// window (e.g. leaving full screen) otherwise.
-		if len(a.CheckedMessageIDs()) > 0 || a.selectedID != "" {
+		if scope == keyScopeMail && (len(a.CheckedMessageIDs()) > 0 || a.selectedID != "") {
 			ui.Shortcut(0, ui.KeyEscape, func() {
 				// The Escape that just let go of a text field remounted this shortcut while MyGo
 				// was still dispatching the key: one Escape only blurs.
@@ -463,8 +292,9 @@ func (a *App) starNextKey(ctx context.Context) {
 	a.moveSelection(ctx, 1)
 }
 
-// readKey marks all checked mails read, or toggles read/unread on the open mail.
-func (a *App) readKey(ctx context.Context) {
+// readKey marks all checked mails read, or toggles read/unread on the open mail. With read set it marks
+// them that way instead.
+func (a *App) readKey(ctx context.Context, read *bool) {
 	if a.blockedReadOnly() {
 		return
 	}
@@ -477,6 +307,9 @@ func (a *App) readKey(ctx context.Context) {
 			}
 		}
 		target := anyUnread
+		if read != nil {
+			target = *read
+		}
 		msg := a.tr("Als gelesen markiert", "Marked as read")
 		if !target {
 			msg = a.tr("Als ungelesen markiert", "Marked as unread")
@@ -490,6 +323,12 @@ func (a *App) readKey(ctx context.Context) {
 		return
 	}
 	target := h.Unread
+	if read != nil {
+		if *read != h.Unread {
+			return // is so already
+		}
+		target = *read
+	}
 	a.PerformMessageAction(ctx, h.ID, backend.MessageActionsRequest{Read: &target}, a.tr("Lesestatus aktualisiert", "Read status updated"))
 }
 
@@ -650,47 +489,51 @@ func (a *App) escapeKey() {
 	}
 }
 
-// shortcutHelpRows is the full keyboard reference shown in the help modal.
-func (a *App) shortcutHelpRows() []keyHint {
+// keyHelpSection is one group of the keyboard reference.
+type keyHelpSection struct {
+	title string
+	rows  []keyHint
+}
+
+// shortcutHelp is the full keyboard reference shown in the help modal: every action that has keys,
+// then the keys that never change.
+func (a *App) shortcutHelp() []keyHelpSection {
+	var out []keyHelpSection
+	for _, sec := range a.keyScopes() {
+		var rows []keyHint
+		for i := range keyActions {
+			act := &keyActions[i]
+			if keys := a.keymap().keys[act.id]; act.scope == sec.scope && len(keys) > 0 {
+				rows = append(rows, keyHint{Keys: a.keyTexts(keys, "  ·  "), Label: a.tr(act.de, act.en)})
+			}
+		}
+		if len(rows) > 0 {
+			out = append(out, keyHelpSection{sec.title, rows})
+		}
+	}
 	h := func(keys, de, en string) keyHint { return keyHint{Keys: formatShortcuts(keys), Label: a.tr(de, en)} }
-	return []keyHint{
-		h("j / k", "Nächste / vorige Mail öffnen (mit markierten Mails: ohne sie als gelesen zu markieren)", "Open next / previous email (with checked emails: without marking it read)"),
-		h("shift+j / k", "Lesebereich scrollen", "Scroll the reading pane"),
-		h("x / shift+x", "Mail markieren / Bereich markieren", "Check email / check range"),
-		h("⌘A", "Alle sichtbaren Mails auswählen / abwählen", "Select / deselect all visible emails"),
-		h("s", "Stern setzen/entfernen (markierte: alle mit Stern, oder alle ohne, wenn schon alle einen haben)", "Toggle star (checked: star all, or unstar all when all are starred)"),
-		h("shift+s", "Stern setzen, öffnet die nächste Mail", "Star and open the next email"),
-		h("u", "Gelesen/ungelesen (markierte: alle gelesen, oder alle ungelesen, wenn schon alle gelesen sind)", "Read/unread (checked: mark all read, or all unread when all are read)"),
-		h("d  ·  ⌫  ·  entf", "In den Papierkorb, öffnet die nächste Mail · mehrere markierte: zweimal drücken", "Move to Trash and open the next email · several checked: press twice"),
-		h("e", "Archivieren, öffnet die nächste Mail", "Archive and open the next email"),
-		h("v", "Verschieben nach… (Ordner desselben Kontos)", "Move to… (folders of the same account)"),
-		h("b", "Zurückstellen (Zeit in der Befehlspalette wählen)", "Snooze (pick the time in the Command Palette)"),
-		h("r", "Antworten", "Reply"),
-		h("a  ·  shift+r", "Allen antworten", "Reply All"),
-		h("f", "Weiterleiten", "Forward"),
-		h("q", "Quick-Regel aus Auswahl", "Quick rule from selection"),
-		h("o / shift+o", "KI-Triage-Vorschlag übernehmen / verwerfen (markierte oder geöffnete Mail)", "Apply / dismiss the AI triage suggestion (checked or open email)"),
-		h("shift+a", "Geöffnete Mail mit KI zusammenfassen", "Summarize the open email with AI"),
+	return append(out, keyHelpSection{a.tr("Feste Tasten", "Fixed keys"), []keyHint{
 		h("esc", "Auswahl aufheben / Mail schließen (aus einem Eingabefeld: erst nur das Feld verlassen)", "Clear selection / close email (in a text field: only leaves the field first)"),
-		h("⌘K", "Befehlspalette", "Command Palette"),
-		h("g  ·  shift+g", "Gehe zu Ordner / Konto (Befehlspalette)", "Go to folder / account (Command Palette)"),
-		h("⌘1 … ⌘7", "Fokus, Aktuell, Action, Zurückgestellt, Kalender, Kontakte, Aktivität", "Focus, Recent, Action, Snoozed, Calendar, Contacts, Activity"),
-		h("/  ·  ⌘F", "Suche (↩ sucht und verlässt das Feld)", "Search (↩ searches and leaves the field)"),
-		h("⌘⇧F", "Suchbereich wechseln: überall / Konto / Ordner", "Cycle search scope: everywhere / account / folder"),
-		h("c  ·  ⌘N", "Neue E-Mail", "New email"),
-		h("n", "Neuer Termin (Kalender) / Kontakt (Kontakte)", "New event (Calendar) / contact (Contacts)"),
-		h("j / k  ·  t", "Kalender: weiter / zurück · heute", "Calendar: next / previous · today"),
-		h("d / w / m", "Kalender: Tag / Woche / Monat", "Calendar: day / week / month"),
 		h("↑ / ↓  ·  ↩", "Empfänger-Vorschläge wählen / übernehmen", "Choose / accept recipient suggestions"),
-		h("⌘R", "Aktualisieren", "Refresh"),
-		h("⌘Z", "Rückgängig: erst ein noch wartendes Senden, sonst die letzte Mail-Aktion", "Undo: a send still waiting first, else the last mail action"),
+		h("⌘J", "KI-Hilfe ein/aus (Schreiben)", "Toggle AI Assist (Compose)"),
 		h("⌘S", "Entwurf speichern (Schreiben)", "Save draft (Compose)"),
-		h("⌘P", "Geöffnete Mail drucken", "Print open email"),
-		h("⌘,", "Einstellungen", "Settings"),
-		h("⌘J", "KI-Assistent ein/aus", "Toggle AI Assistant"),
 		h("⌘↩", "E-Mail senden (zweimal innerhalb von 4 s) / Schnellantwort / Chat · KI-Text generieren", "Send email (twice within 4 s) / quick reply / chat · generate AI draft"),
-		h(helpKeysLabel()+"  ·  ⌘/", "Kürzel-Übersicht / Hilfe", "Shortcuts overview / help"),
-		h("⌘/shift-Klick", "Mehrfachauswahl in der Liste", "Multi-select in the list"),
+		h(a.tr("⌘/shift-Klick", "⌘/shift-click"), "Mehrfachauswahl in der Liste", "Multi-select in the list"),
+	}})
+}
+
+type keyScopeTitle struct {
+	scope keyScope
+	title string
+}
+
+// keyScopes are the scopes in the order help and settings list them.
+func (a *App) keyScopes() []keyScopeTitle {
+	return []keyScopeTitle{
+		{keyScopeMail, a.tr("Mails", "Emails")},
+		{keyScopeAll, a.tr("Überall", "Everywhere")},
+		{keyScopeCalendar, a.tr("Kalender", "Calendar")},
+		{keyScopeContacts, a.tr("Kontakte", "Contacts")},
 	}
 }
 
@@ -698,18 +541,20 @@ func (a *App) renderShortcutHelp() {
 	ui.Column().Style(s.Width(s.Fill), s.Padding(10, 12), s.Radius(8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(6)).Children(func() {
 		ui.Text(a.tr("6. Tastenkürzel", "6. Keyboard Shortcuts")).Style(s.FontSize(12.5), s.FontWeight(s.Bold))
 		ui.Text(a.tr(
-			"Einzeltasten wirken nur, wenn kein Eingabefeld aktiv ist. Die wichtigsten zeigt „? Kürzel“ in der Fußleiste (h).",
-			"Single keys only act while no text field has focus. The footer's “? Shortcuts” button (h) lists the most used ones.",
+			"Einzeltasten wirken nur, wenn kein Eingabefeld aktiv ist. Die wichtigsten zeigt „? Kürzel“ in der Fußleiste. Ändern lassen sie sich unter Einstellungen → Tastatur.",
+			"Single keys only act while no text field has focus. The footer's “? Shortcuts” button lists the most used ones. Change them in Settings → Keyboard.",
 		)).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
-		for _, row := range a.shortcutHelpRows() {
-			ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
-				ui.Row().Style(s.Width(110), s.NoShrink(true)).Children(func() {
-					ui.Text(row.Keys).Style(s.Font("monospace"), s.FontSize(11), s.FontWeight(s.Bold), s.SingleLine(true), s.Padding(1, 6), s.Radius(4), s.Background(s.Palette.
-						Surface), s.BorderWidth(1), s.BorderColor(s.Palette.
-						Border))
+		for _, sec := range a.shortcutHelp() {
+			ui.Text(sec.title).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.Margin(6, 0, 0, 0))
+			for _, row := range sec.rows {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
+					ui.Row().Style(s.Width(120), s.NoShrink(true)).Children(func() {
+						ui.Text(row.Keys).Style(s.Font("monospace"), s.FontSize(11), s.FontWeight(s.Bold), s.SingleLine(true), s.Padding(1, 6), s.Radius(4),
+							s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+					})
+					ui.Text(row.Label).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0))
 				})
-				ui.Text(row.Label).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1))
-			})
+			}
 		}
 	})
 }
