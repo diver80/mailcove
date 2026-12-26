@@ -80,7 +80,8 @@ type composeDraftBackup struct {
 	CryptoTech        int
 	ReplyEncrypted    bool
 	HasDecrypted      bool
-	Markdown          bool // Body is the Markdown of the user's text, BodyHTML the editor's
+	SourceMsg         *backend.MessageDetail // the mail being answered
+	Markdown          bool                   // Body is the Markdown of the user's text, BodyHTML the editor's
 }
 
 // composeSignatureParts returns the effective plain signature, optional custom HTML signature,
@@ -203,6 +204,7 @@ func (a *App) captureComposeBackup() composeDraftBackup {
 		CryptoTech:        a.composeCryptoTech,
 		ReplyEncrypted:    a.composeReplyEncrypted,
 		HasDecrypted:      a.composeHasDecrypted,
+		SourceMsg:         a.composeSourceMsg,
 		Markdown:          a.composeMD,
 	}
 }
@@ -259,6 +261,7 @@ func (a *App) restoreComposeFromBackup(b composeDraftBackup) {
 	a.composeCryptoTech = b.CryptoTech
 	a.composeReplyEncrypted = b.ReplyEncrypted
 	a.composeHasDecrypted = b.HasDecrypted
+	a.composeSourceMsg = b.SourceMsg
 	a.composeMD = b.Markdown // also without the editor: an HTML draft edited as Markdown (OpenComposeFromDraft)
 	a.composeEditorDirty = true
 	a.composeDirtyAt = clockNow()

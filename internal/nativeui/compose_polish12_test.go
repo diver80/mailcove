@@ -11,6 +11,7 @@ import (
 	"github.com/diver80/mailcove/internal/backend"
 	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/copilot"
+	"github.com/diver80/mailcove/internal/smime"
 )
 
 func TestComposeSnippets(t *testing.T) {
@@ -77,6 +78,10 @@ func TestSendAndArchiveButton(t *testing.T) {
 	if !app.composeSendArmed() || app.composeArchive || app.buildComposeReq(false).ArchiveMessageID != "" || app.composeBusy {
 		t.Fatal("Send after Send & archive only arms")
 	}
+	app.restoreComposeFromBackup(app.captureComposeBackup())
+	if !app.composeCanArchive() {
+		t.Fatal("gone after taking the mail back")
+	}
 	msg2 := *msg
 	msg2.InInbox = false
 	app.composeSourceMsg = &msg2
@@ -92,9 +97,9 @@ func TestCitationsBecomeLinks(t *testing.T) {
 	for in, want := range map[string]string{
 		"Ja [1], nein [1, 2].":      "Ja " + link("1") + ", nein " + link("1") + ", " + link("2") + ".",
 		"Unbekannt [7] und [1, 7]":  "Unbekannt [7] und [1, 7]",
-		"`a[1]` [1](http://x) ![1]": "`a[1]` [1](http://x) ![1]",
-		"```\n[1]\n```\n[2]":        "```\n[1]\n```\n" + link("2"),
-		"[1]: http://x":             "[1]: http://x",
+		"`a[1]` [1](http://x) ![9]": "`a[1]` [1](http://x) ![9]", "Danke![1]": "Danke! " + link("1"),
+		"```\n[1]\n```\n[2]": "```\n[1]\n```\n" + link("2"),
+		"[1]: http://x":      "[1]: http://x",
 	} {
 		if got := app.linkCitations(in); got != want {
 			t.Errorf("%q\n got %q\nwant %q", in, got, want)
@@ -113,5 +118,26 @@ func TestCitationsBecomeLinks(t *testing.T) {
 	app.openCitation(context.Background(), "9") // unknown: nothing
 	if app.selectedID != "m2" {
 		t.Fatal("an unknown number opened something")
+	}
+}
+
+type keysDirect struct {
+	msCalDirect
+	certs []smime.CertInfo
+}
+
+func (f *keysDirect) ListSMIMEContacts() []smime.CertInfo   { return f.certs }
+func (f *keysDirect) ListSMIMEIdentities() []smime.CertInfo { return nil }
+
+func TestEncryptedReplyLeavesOutAlwaysBCCWithoutKey(t *testing.T) {
+	app, _, _ := keymapApp(t)
+	app.accounts = []backend.Account{{ID: "acc1", Name: "A"}}
+	app.cfg.Direct.Accounts = []config.DirectAccount{{ID: "acc1", Email: "a@x.de", AlwaysBCC: "crm@x.de, log@x.de"}}
+	app.opts.Direct = &keysDirect{certs: []smime.CertInfo{{Email: "ann@x.de"}, {Email: "log@x.de"}}}
+	msg := &backend.MessageDetail{MessageHeader: backend.MessageHeader{ID: "m1", AccountID: "acc1", From: "Ann <ann@x.de>", Subject: "Q"}}
+	msg.Security.Encrypted = true
+	app.OpenComposeReply(msg, "")
+	if !app.composeEncrypt || app.composeBCC != "log@x.de" {
+		t.Fatalf("encrypt=%v bcc=%q", app.composeEncrypt, app.composeBCC)
 	}
 }

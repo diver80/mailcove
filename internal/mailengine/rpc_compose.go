@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/mail"
 	"path/filepath"
 	"slices"
@@ -700,7 +701,6 @@ func (e *Engine) rpcComposeSend(ctx context.Context, params any) (json.RawMessag
 		e.deleteDraftIfExists(postCtx, acc.ID, req.DraftMessageID)
 	}
 	e.logActivity(postCtx, sendAct)
-	e.archiveAnswered(ctx, acc.ID, req.ArchiveMessageID, raw)
 	e.emitMailSync(acc.ID)
 
 	resPayload := map[string]any{"ok": true, "messageId": msgID, "sent": true, "sentCopyFailed": sentErr != nil}
@@ -711,6 +711,7 @@ func (e *Engine) rpcComposeSend(ctx context.Context, params any) (json.RawMessag
 	if idemKey != "" {
 		e.store.PutIdempotency(postCtx, idemKey, res)
 	}
+	e.archiveAnswered(req.ArchiveMessageID, raw)
 	return res, nil
 }
 
@@ -769,22 +770,27 @@ func missingAddresses(list string, have ...[]string) []string {
 }
 
 // archiveAnswered archives the mail that the mail raw, sent just now, answers ("Send & archive").
-// It must still be that mail and in the inbox. Failing leaves it there; the send is not affected.
-func (e *Engine) archiveAnswered(ctx context.Context, accountID, id string, raw []byte) {
+// It must still be that mail and in the inbox. This runs in the background, so a slow server holds
+// up neither the send nor the outbox; failing leaves the mail in the inbox.
+func (e *Engine) archiveAnswered(id string, raw []byte) {
 	if id == "" {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
-	defer cancel()
-	m, err := e.store.GetMessageHeader(ctx, id)
-	if err != nil || !e.inInbox(ctx, m) || m.MessageID == "" || !answersMessage(raw, m.MessageID) {
-		return
-	}
-	if _, err := e.rpcMessagesActions(ctx, map[string]any{
-		"id": m.ID, "expectedMessageId": m.MessageID, "archive": true,
-	}); err == nil && m.AccountID != accountID {
+	e.spawn(func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		m, err := e.store.GetMessageHeader(ctx, id)
+		if err != nil || !e.inInbox(ctx, m) || m.MessageID == "" || !answersMessage(raw, m.MessageID) {
+			return
+		}
+		if _, err := e.rpcMessagesActions(ctx, map[string]any{
+			"id": m.ID, "expectedMessageId": m.MessageID, "archive": true,
+		}); err != nil {
+			log.Printf("mailengine: send & archive: %v", err)
+			return
+		}
 		e.emitMailSync(m.AccountID)
-	}
+	})
 }
 
 // answersMessage reports whether raw's In-Reply-To names messageID.

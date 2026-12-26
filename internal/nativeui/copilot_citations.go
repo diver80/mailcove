@@ -57,7 +57,7 @@ func (a *App) eachCitation(md string, f func(start, end int, nums []int)) {
 		for _, m := range citationRE.FindAllStringIndex(line, -1) {
 			from, to := m[0], m[1]
 			if strings.Count(line[:from], "`")%2 == 1 || // in `code`
-				from > 0 && (line[from-1] == '!' || line[from-1] == '\\') ||
+				from > 0 && line[from-1] == '\\' ||
 				to < len(line) && (line[to] == '(' || line[to] == ':' && strings.TrimSpace(line[:from]) == "") {
 				continue
 			}
@@ -83,6 +83,9 @@ func (a *App) linkCitations(md string) string {
 	last := 0
 	a.eachCitation(md, func(start, end int, nums []int) {
 		b.WriteString(md[last:start])
+		if start > 0 && md[start-1] == '!' {
+			b.WriteString(" ") // "!" and a link make a picture
+		}
 		for i, n := range nums {
 			if i > 0 {
 				b.WriteString(", ") // the numbers show without brackets

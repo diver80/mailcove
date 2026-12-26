@@ -90,7 +90,7 @@ func (a *App) composeSendArchive(hint bool) {
 // composeCanArchive reports whether the open compose window answers a mail in the inbox.
 func (a *App) composeCanArchive() bool {
 	m := a.composeSourceMsg
-	return a.isDirectMode() && !a.readOnly && m != nil && m.InInbox && m.ID == a.composeReplyTo &&
+	return a.isDirectMode() && !a.readOnly && m != nil && m.InInbox && m.MessageID != "" && m.ID == a.composeReplyTo &&
 		(a.composeReplyType == "reply" || a.composeReplyType == "replyAll")
 }
 

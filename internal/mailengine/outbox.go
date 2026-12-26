@@ -620,7 +620,7 @@ func (e *Engine) flushOutbox(ctx context.Context, force bool, only *OutboxItem) 
 		}
 		postCancel()
 		e.emitOutboxResult(it, outboxResultSent, "", copyErr != nil)
-		e.archiveAnswered(ctx, acc.ID, it.ArchiveID, it.RawEML)
+		e.archiveAnswered(it.ArchiveID, it.RawEML)
 		sent++
 		changed = true
 		e.emitMailSync(acc.ID)

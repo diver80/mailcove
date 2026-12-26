@@ -103,15 +103,24 @@ func (a *App) refreshReplyAutoEncrypt(encrypted, isPGP bool) {
 		}
 	}
 	for _, r := range rcpts {
-		em := strings.ToLower(strings.TrimSpace(r))
-		if addr, err := mail.ParseAddress(r); err == nil {
-			em = strings.ToLower(strings.TrimSpace(addr.Address))
-		}
-		if !known[em] {
+		if !known[emailAddrKey(r)] {
 			return
 		}
 	}
 	a.composeEncrypt = true
+	// An "always BCC" address without a key would stop the encrypted answer from being sent.
+	var kept, left []string
+	for _, r := range splitEmailList(a.composeBCC) {
+		if known[emailAddrKey(r)] {
+			kept = append(kept, r)
+		} else {
+			left = append(left, r)
+		}
+	}
+	if len(left) > 0 {
+		a.composeBCC = strings.Join(kept, ", ")
+		a.toast(a.trf("Verschlüsselte Antwort: kein BCC an %s, denn dafür fehlt der Schlüssel.", "Encrypted reply: no BCC to %s, there is no key for it.", strings.Join(left, ", ")), "info")
+	}
 }
 
 // maxQuoteRunes bounds the quoted original in a reply.
