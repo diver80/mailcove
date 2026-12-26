@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -52,6 +53,7 @@ type copilotState struct {
 	modelsSeq     uint64
 
 	chatEntries    []ChatEntry
+	chatRefs       []copilot.MailRef // mails the chat's answers can cite
 	chatInput      string
 	chatStreaming  bool
 	chatCancel     context.CancelFunc
@@ -234,6 +236,10 @@ func (a *App) sendCopilotPrompt(ctx context.Context, prompt, selectedID string) 
 		SelectedMessageID: selectedID,
 		CheckedMessageIDs: a.CheckedMessageIDs(),
 		Messages:          history,
+		Refs:              slices.Clone(a.chatRefs),
+	}
+	if m := a.selectedMsg; m != nil && m.ID == selectedID {
+		req.StyleAccountID = m.AccountID
 	}
 	runner := a.copilotRunner
 	go func() {
@@ -298,6 +304,8 @@ func (a *App) applyCopilotEvent(asstID, lang string, ev copilot.Event) {
 		}
 		a.pendingActions[ev.Proposal.ID] = pa
 		entry.ActionIDs = append(entry.ActionIDs, ev.Proposal.ID)
+	case copilot.EventRefs:
+		a.chatRefs = append(a.chatRefs, ev.Refs...)
 	case copilot.EventDelta:
 		entry.Status = ""
 		entry.Content += ev.Text
@@ -323,6 +331,7 @@ func (a *App) ClearChat() {
 		return
 	}
 	a.chatEntries = nil
+	a.chatRefs = nil
 	a.pendingActions = make(map[string]*pendingAction)
 	a.widgets.mdChat = nil
 }

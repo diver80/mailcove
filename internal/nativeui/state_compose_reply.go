@@ -43,7 +43,7 @@ func (a *App) openComposeReplyImpl(msg *backend.MessageDetail, body string) {
 	a.composeReplyType = "reply"
 	a.composeTo = replyRecipient(msg, own)
 	a.composeCC = ""
-	a.composeBCC = ""
+	a.composeBCC = a.accountAlwaysBCC(a.composeAccountID)
 	subj := msg.Subject
 	if low := strings.ToLower(subj); !strings.HasPrefix(low, "re:") && !strings.HasPrefix(low, "aw:") {
 		subj = "Re: " + subj
@@ -257,7 +257,7 @@ func (a *App) openComposeForwardImpl(msg *backend.MessageDetail) {
 	a.composeReplyType = "forward"
 	a.composeTo = ""
 	a.composeCC = ""
-	a.composeBCC = ""
+	a.composeBCC = a.accountAlwaysBCC(a.composeAccountID)
 	subj := msg.Subject
 	low := strings.ToLower(subj)
 	if !strings.HasPrefix(low, "fwd:") && !strings.HasPrefix(low, "wg:") {

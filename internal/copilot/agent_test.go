@@ -130,6 +130,13 @@ func TestRunnerExecutesToolLoopAgainstLiveBridge(t *testing.T) {
 	if !sawToolCall || !sawToolResult || !sawDone {
 		t.Fatalf("missing expected events: call=%v result=%v done=%v events=%+v", sawToolCall, sawToolResult, sawDone, events)
 	}
+	var refs []MailRef
+	for _, ev := range events {
+		refs = append(refs, ev.Refs...)
+	}
+	if len(refs) != 1 || refs[0].N != 1 || refs[0].ID != "m1" {
+		t.Fatalf("refs = %+v", refs)
+	}
 	if answer == "" {
 		t.Fatal("expected non-empty final answer")
 	}

@@ -17,6 +17,8 @@ import (
 )
 
 type AnalyzeRequest struct {
+	// AccountID is the mail account the work is for: its own AI instructions replace the global ones.
+	AccountID        string                         `json:"accountId,omitempty"`
 	Backend          string                         `json:"backend,omitempty"`
 	Model            string                         `json:"model,omitempty"`
 	Mode             string                         `json:"mode,omitempty"`     // "summarize", "summarize_selection", "extract_events", "suggest_filter", "draft_reply", "review_draft", "improve_draft", "compose_new", "translate_draft"

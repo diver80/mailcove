@@ -1,9 +1,11 @@
 package mailengine
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/mail"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -482,6 +484,9 @@ func (e *Engine) rpcComposeDraft(ctx context.Context, params any) (json.RawMessa
 	if err != nil {
 		return nil, err
 	}
+	if req.AlwaysBCC {
+		req.BCC = append(req.BCC, missingAddresses(acc.AlwaysBCC, req.To, req.CC, req.BCC)...)
+	}
 	_, msgID, raw, _, err := e.buildComposeRaw(ctx, acc, req, true)
 	if err != nil {
 		return nil, err
@@ -576,6 +581,7 @@ func (e *Engine) scheduleComposeSend(ctx context.Context, accountID, fromEmail, 
 		DraftMessageID: draftID,
 		Undo:           undo,
 		IdemKey:        idemKey,
+		ArchiveID:      req.ArchiveMessageID,
 	}); err != nil {
 		return nil, err
 	}
@@ -663,6 +669,7 @@ func (e *Engine) rpcComposeSend(ctx context.Context, params any) (json.RawMessag
 				Status:         OutboxStatusQueued,
 				RawEML:         raw,
 				LastError:      err.Error(),
+				ArchiveID:      req.ArchiveMessageID,
 			}); qerr == nil {
 				a := sendAct
 				a.Target = "outbox"
@@ -693,6 +700,7 @@ func (e *Engine) rpcComposeSend(ctx context.Context, params any) (json.RawMessag
 		e.deleteDraftIfExists(postCtx, acc.ID, req.DraftMessageID)
 	}
 	e.logActivity(postCtx, sendAct)
+	e.archiveAnswered(ctx, acc.ID, req.ArchiveMessageID, raw)
 	e.emitMailSync(acc.ID)
 
 	resPayload := map[string]any{"ok": true, "messageId": msgID, "sent": true, "sentCopyFailed": sentErr != nil}
@@ -742,4 +750,45 @@ func (e *Engine) appendToSentFolder(ctx context.Context, acc config.DirectAccoun
 		_ = e.store.UpsertMessage(ctx, sm)
 	}
 	return nil
+}
+
+// missingAddresses returns the addresses of the comma-separated list that none of have contains.
+func missingAddresses(list string, have ...[]string) []string {
+	known := map[string]bool{}
+	for _, a := range ExtractAddresses(have...) {
+		known[strings.ToLower(a)] = true
+	}
+	var out []string
+	for _, a := range ExtractAddresses([]string{list}) {
+		if k := strings.ToLower(a); !known[k] {
+			known[k] = true
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// archiveAnswered archives the mail that the mail raw, sent just now, answers ("Send & archive").
+// It must still be that mail and in the inbox. Failing leaves it there; the send is not affected.
+func (e *Engine) archiveAnswered(ctx context.Context, accountID, id string, raw []byte) {
+	if id == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+	defer cancel()
+	m, err := e.store.GetMessageHeader(ctx, id)
+	if err != nil || !e.inInbox(ctx, m) || m.MessageID == "" || !answersMessage(raw, m.MessageID) {
+		return
+	}
+	if _, err := e.rpcMessagesActions(ctx, map[string]any{
+		"id": m.ID, "expectedMessageId": m.MessageID, "archive": true,
+	}); err == nil && m.AccountID != accountID {
+		e.emitMailSync(m.AccountID)
+	}
+}
+
+// answersMessage reports whether raw's In-Reply-To names messageID.
+func answersMessage(raw []byte, messageID string) bool {
+	msg, err := mail.ReadMessage(bytes.NewReader(raw))
+	return err == nil && cleanMsgID(msg.Header.Get("In-Reply-To")) == cleanMsgID(messageID)
 }

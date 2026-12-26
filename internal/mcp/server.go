@@ -1138,6 +1138,7 @@ func (s *Server) execCreateDraft(ctx context.Context, bc *backend.Client, rawArg
 		SourceAttachments: sources,
 		ReplyToMessageID:  replyID,
 		ReplyType:         replyType,
+		AlwaysBCC:         true,
 		IdempotencyKey:    backend.NewIdempotencyKey(),
 	})
 	if err != nil {

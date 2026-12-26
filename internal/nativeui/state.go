@@ -228,6 +228,7 @@ type composeState struct {
 	composeAutoSaveSnap      string
 	composeMissingAttWarn    string
 	composeMissingAttAck     bool
+	composeArchive           bool  // send with "Send & archive": archive the answered mail
 	composeWarnSendAt        int64 // "send later" time of the send the attachment warning holds
 	when                     whenUI
 	composeTplOpen           bool

@@ -47,6 +47,14 @@ func (a *App) armComposeSend() {
 // composeSendKey is the two-step send of ⌘↩ and the Send button: the first press arms (toast when
 // hint is set), a second one within batchKeyConfirmWindow sends.
 func (a *App) composeSendKey(hint bool) {
+	if a.composeArchive {
+		a.disarmComposeSend() // it was "Send & archive" that waits for its second press
+		a.composeArchive = false
+	}
+	a.composeSendStep(hint)
+}
+
+func (a *App) composeSendStep(hint bool) {
 	if a.readOnly || a.composeBusy {
 		return
 	}
@@ -58,6 +66,32 @@ func (a *App) composeSendKey(hint bool) {
 		return
 	}
 	a.requestComposeSend(context.Background(), a.buildComposeReq(false))
+}
+
+// composeSendArchive is the button and key of "Send & archive": the two steps of composeSendKey,
+// then the answered mail moves to the archive once this one is sent.
+func (a *App) composeSendArchive(hint bool) {
+	if !a.composeCanArchive() {
+		return
+	}
+	armed := a.composeSendArmed()
+	if armed && !a.composeArchive {
+		a.disarmComposeSend() // it was "Send" that waits for its second press
+	}
+	a.composeArchive = true
+	if hint && !a.composeSendArmed() && !a.readOnly && !a.composeBusy {
+		a.armComposeSend()
+		a.toast(a.tr("Nochmal ⌘⇧↩ drücken zum Senden & Archivieren", "Press ⌘⇧↩ again to send & archive"), "info")
+		return
+	}
+	a.composeSendStep(false)
+}
+
+// composeCanArchive reports whether the open compose window answers a mail in the inbox.
+func (a *App) composeCanArchive() bool {
+	m := a.composeSourceMsg
+	return a.isDirectMode() && !a.readOnly && m != nil && m.InInbox && m.ID == a.composeReplyTo &&
+		(a.composeReplyType == "reply" || a.composeReplyType == "replyAll")
 }
 
 func (a *App) disarmComposeSend() {
@@ -303,7 +337,7 @@ func (a *App) openComposeNewImpl() {
 	a.composeReplyType = ""
 	a.composeTo = ""
 	a.composeCC = ""
-	a.composeBCC = ""
+	a.composeBCC = a.accountAlwaysBCC(a.composeAccountID)
 	a.composeSubject = ""
 	sig, sigHTML, sigBelow := a.composeSignatureParts(a.composeAccountID, a.composeFromEmail)
 	a.composeBody = appendAccountSignature("", sig)
@@ -322,7 +356,7 @@ func (a *App) OpenComposeFromMailto(rawURL string) {
 		a.openComposeNewImpl()
 		a.composeTo = f.To
 		a.composeCC = f.CC
-		a.composeBCC = f.BCC
+		a.composeBCC = joinAddressLists(f.BCC, a.accountAlwaysBCC(a.composeAccountID))
 		a.composeSubject = f.Subject
 		if f.Body != "" {
 			sig, sigHTML, sigBelow := a.composeSignatureParts(a.composeAccountID, a.composeFromEmail)

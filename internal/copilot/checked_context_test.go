@@ -61,7 +61,7 @@ func TestCollectContextSnapshotIncludesCheckedMessagesWithoutDecrypting(t *testi
 	r := &Runner{ConfigLoader: func() (config.Config, error) { return cfg, nil }, Backend: bc}
 
 	// Selected mail "m2" is also in checkedIDs alongside "m1" and encrypted "enc".
-	snap := r.collectContextSnapshot(ctx, bc, "de", "", "m2", "m1", "m2", "enc", "m1")
+	snap := r.collectContextSnapshot(ctx, bc, nil, "de", "", "m2", "m1", "m2", "enc", "m1")
 	if !strings.Contains(snap, "Markierte Mails (3 ausgewählt):") {
 		t.Fatalf("expected German checked mails header, got:\n%s", snap)
 	}
@@ -89,7 +89,7 @@ func TestCollectContextSnapshotIncludesCheckedMessagesWithoutDecrypting(t *testi
 	}
 
 	// When selected mail is NOT in checkedIDs, both blocks appear.
-	snap2 := r.collectContextSnapshot(ctx, bc, "en", "", "m9", "m1", "m2")
+	snap2 := r.collectContextSnapshot(ctx, bc, nil, "en", "", "m9", "m1", "m2")
 	if !strings.Contains(snap2, "Selected email:") || !strings.Contains(snap2, "Body content for m9") {
 		t.Fatalf("expected separate selected email block when not in checkedIDs:\n%s", snap2)
 	}

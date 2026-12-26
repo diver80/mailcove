@@ -130,6 +130,8 @@ type directUI struct {
 	accSignature          string
 	accSignatureHTML      string
 	accSigPos             int // 0 = above reply quote, 1 = below quote
+	accAIInstructions     string
+	accAlwaysBCC          string
 	imapHost              string
 	imapPort              string
 	imapTLS               string

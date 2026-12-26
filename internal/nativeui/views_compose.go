@@ -203,6 +203,7 @@ func (a *App) renderComposeContent(inWindow bool) {
 						oldPlain, _, _ := a.composeSignatureParts(a.composeAccountID, a.composeFromEmail)
 						oldSig := stripSignatureDelim(oldPlain)
 						ch := choiceByLabel[lbl]
+						a.moveAlwaysBCC(a.composeAccountID, ch.AccountID)
 						a.composeAccountID = ch.AccountID
 						a.composeIdentityID = ch.IdentityID
 						a.composeFromEmail = ch.Email
@@ -323,6 +324,9 @@ func (a *App) renderComposeContent(inWindow bool) {
 							tp := tpl
 							ui.Row().Key("cmp-tpl-r-"+tp.ID).Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
 								lbl := tp.Name
+								if al := composeSnippetAlias(tp.Name); al != "" && !a.isPhone() {
+									lbl += "  ;" + al
+								}
 								if tp.Subject != "" {
 									lbl += " · " + tp.Subject
 								}
@@ -336,6 +340,9 @@ func (a *App) renderComposeContent(inWindow bool) {
 								})
 							})
 						}
+					}
+					if len(a.cfg.App.ComposeTemplates) > 0 && !a.isPhone() {
+						ui.Text(a.tr("Tipp: ;kürzel und Tab im Text fügt den Baustein ein, der Anfang des Kürzels genügt.", "Tip: type ;alias and Tab in the text to insert a snippet; the start of the alias is enough.")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 					}
 					ui.Divider()
 					ui.Row().Key("cmp-tpl-save-row").Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -400,6 +407,9 @@ func (a *App) renderComposeContent(inWindow bool) {
 						bodyArea.SetTextSelection(a.composeCaret, a.composeCaret)
 						a.composeCaretApply = false
 					}
+					bodyArea.OnKey(func(k ui.KeyEvent) bool {
+						return k.Key == ui.KeyTab && k.Mods == 0 && a.expandComposeSnippet(bodyArea.TextSelection())
+					})
 					bodyArea.OnChange(func() {
 						_, a.composeCaret = bodyArea.TextSelection()
 						a.composeCaretBody, a.composeCaretOK = a.composeBody, true
@@ -620,7 +630,7 @@ func (a *App) renderComposeContent(inWindow bool) {
 						a.SaveDraft(context.Background(), a.buildComposeReq(false), a.composeDraftSavedMsg())
 					})
 					sendLabel := a.tr("Senden", "Send")
-					if a.composeSendArmed() {
+					if a.composeSendArmed() && !a.composeArchive {
 						sendLabel = a.tr("Wirklich senden?", "Confirm Send?")
 					}
 					if a.composeBusy {
@@ -629,6 +639,17 @@ func (a *App) renderComposeContent(inWindow bool) {
 					// Only the engine keeps mails for later; without it there is no "send later".
 					if a.isDirectMode() {
 						a.renderSendLaterButton()
+					}
+					if a.composeCanArchive() {
+						lbl := a.tr("Senden & archivieren", "Send & archive")
+						if a.composeArchive && a.composeSendArmed() {
+							lbl = a.tr("Wirklich senden?", "Confirm Send?")
+						}
+						ui.Button(lbl).Key("cmp-send-arc").Disabled(a.composeBusy).Style(phoneTapHeight()...).
+							Tooltip(a.tr("Senden und die beantwortete Mail archivieren (⌘⇧↩)", "Send and archive the email you are answering (⌘⇧↩)")).OnClick(func() {
+							a.composeSendArchive(false)
+							a.notifyUI()
+						})
 					}
 					ui.PrimaryButton(sendLabel).Key("cmp-send").Style(phoneTapHeight()...).Tooltip(a.tr("Senden (⌘↩)", "Send (⌘↩)")).OnClick(func() {
 						if a.composeBusy {
@@ -677,6 +698,13 @@ func (a *App) renderComposeContent(inWindow bool) {
 					return
 				}
 				a.composeSendKey(true)
+				a.notifyUI()
+			})
+			ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyEnter, func() {
+				if a.readOnly || a.composeBusy {
+					return
+				}
+				a.composeSendArchive(true)
 				a.notifyUI()
 			})
 			ui.Shortcut(ui.Cmd, ui.KeyS, func() {
@@ -748,6 +776,9 @@ func (a *App) buildComposeReq(openWindow bool) backend.ComposeRequest {
 		Sign:              [...]string{"", "on", "off"}[min(max(a.composeSign, 0), 2)],
 		Encrypt:           a.composeEncrypt,
 		CryptoTech:        [...]string{"", "smime", "pgp"}[min(max(a.composeCryptoTech, 0), 2)],
+	}
+	if a.composeArchive && a.composeCanArchive() {
+		req.ArchiveMessageID = a.composeReplyTo
 	}
 	if a.composeMD {
 		req.BodyHTML, req.Body = composeMarkdownOutgoing(a.composeBody, a.composeBodyHTML)

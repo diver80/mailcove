@@ -48,6 +48,8 @@ type OutboxItem struct {
 	// IdemKey is the idempotency key the entry was made with; taking the mail back frees it, so
 	// that sending the same text again is a new send.
 	IdemKey string `json:"-"`
+	// ArchiveID is the answered mail to archive once this one was sent.
+	ArchiveID string `json:"-"`
 }
 
 func (s *Store) ensureOutboxTable() error {
@@ -76,6 +78,7 @@ func (s *Store) ensureOutboxTable() error {
 		`ALTER TABLE outbox ADD COLUMN undo INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE outbox ADD COLUMN held_at INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE outbox ADD COLUMN idem_key TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE outbox ADD COLUMN archive_id TEXT NOT NULL DEFAULT ''`,
 	} {
 		_, _ = s.db.Exec(ddl)
 	}
@@ -95,10 +98,10 @@ func (s *Store) EnqueueOutbox(ctx context.Context, item OutboxItem) error {
 		item.Status = "queued"
 	}
 	_, err := s.db.ExecContext(ctx,
-		`INSERT OR REPLACE INTO outbox (id, account_id, from_email, recipients_json, subject, draft_message_id, status, raw_eml, attempts, last_error, created_at, next_retry_at, scheduled_at, undo, idem_key)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT OR REPLACE INTO outbox (id, account_id, from_email, recipients_json, subject, draft_message_id, status, raw_eml, attempts, last_error, created_at, next_retry_at, scheduled_at, undo, idem_key, archive_id)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		item.ID, item.AccountID, item.FromEmail, string(rcptJSON), item.Subject, item.DraftMessageID, item.Status, item.RawEML,
-		item.Attempts, item.LastError, item.CreatedAt, item.NextRetryAt, item.ScheduledAt, item.Undo, item.IdemKey,
+		item.Attempts, item.LastError, item.CreatedAt, item.NextRetryAt, item.ScheduledAt, item.Undo, item.IdemKey, item.ArchiveID,
 	)
 	return err
 }
@@ -123,12 +126,12 @@ func (s *Store) ListOutbox(ctx context.Context) ([]OutboxItem, error) {
 	return out, nil
 }
 
-const outboxMetaCols = `id, account_id, from_email, recipients_json, subject, draft_message_id, status, attempts, last_error, created_at, next_retry_at, scheduled_at, undo, held_at`
+const outboxMetaCols = `id, account_id, from_email, recipients_json, subject, draft_message_id, status, attempts, last_error, created_at, next_retry_at, scheduled_at, undo, held_at, archive_id`
 
 func scanOutboxMeta(row interface{ Scan(dest ...any) error }) (OutboxItem, error) {
 	var it OutboxItem
 	var rcptJSON string
-	if err := row.Scan(&it.ID, &it.AccountID, &it.FromEmail, &rcptJSON, &it.Subject, &it.DraftMessageID, &it.Status, &it.Attempts, &it.LastError, &it.CreatedAt, &it.NextRetryAt, &it.ScheduledAt, &it.Undo, &it.HeldAt); err != nil {
+	if err := row.Scan(&it.ID, &it.AccountID, &it.FromEmail, &rcptJSON, &it.Subject, &it.DraftMessageID, &it.Status, &it.Attempts, &it.LastError, &it.CreatedAt, &it.NextRetryAt, &it.ScheduledAt, &it.Undo, &it.HeldAt, &it.ArchiveID); err != nil {
 		return OutboxItem{}, err
 	}
 	if it.Status == "" {
@@ -617,6 +620,7 @@ func (e *Engine) flushOutbox(ctx context.Context, force bool, only *OutboxItem) 
 		}
 		postCancel()
 		e.emitOutboxResult(it, outboxResultSent, "", copyErr != nil)
+		e.archiveAnswered(ctx, acc.ID, it.ArchiveID, it.RawEML)
 		sent++
 		changed = true
 		e.emitMailSync(acc.ID)

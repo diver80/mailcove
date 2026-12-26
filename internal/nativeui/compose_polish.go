@@ -703,6 +703,7 @@ func (a *App) saveNewComposeTemplate(name, subject, body string) bool {
 		return false
 	}
 	a.applyConfig(cfg)
+	a.refreshComposeSnippets()
 	a.toast(a.trf("Vorlage „%s“ gespeichert", "Template “%s” saved", name), "success")
 	return true
 }
@@ -718,6 +719,7 @@ func (a *App) deleteComposeTemplate(id string) {
 		return
 	}
 	a.applyConfig(cfg)
+	a.refreshComposeSnippets()
 }
 
 func isPreviewableAttachmentName(name string) bool {
