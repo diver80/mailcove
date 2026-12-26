@@ -1571,7 +1571,7 @@ func (e *Engine) ImportICSBytes(ctx context.Context, calendarID string, data []b
 	}
 	// Read-only mailbox: Google/CalDAV imports write to a server. Imports into the purely local
 	// calendar (e.g. an .ics file) change nothing remote and stay allowed.
-	if cal.Source == "google" || cal.Source == "caldav" {
+	if cal.Source == "google" || cal.Source == "caldav" || cal.Source == sourceMicrosoft {
 		if err := e.requireWritable(); err != nil {
 			return 0, err
 		}
@@ -1579,6 +1579,13 @@ func (e *Engine) ImportICSBytes(ctx context.Context, calendarID string, data []b
 	events, err := ParseICS(cal.ID, cal.Name, cal.ReadOnly, bytes.NewReader(data))
 	if err != nil {
 		return 0, err
+	}
+	if cal.Source == sourceMicrosoft {
+		n, err := e.importMicrosoftEvents(ctx, cal, events)
+		if n > 0 {
+			e.emitCalendarChanged()
+		}
+		return n, err
 	}
 	for _, ev := range events {
 		switch cal.Source {

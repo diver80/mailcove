@@ -432,6 +432,9 @@ func (a *App) renderCalDeleteModal() {
 			switch {
 			case ev.CanNotify:
 				a.checkbox(&a.calDelNotify, a.trf("Absage an %d Teilnehmer senden", "Send a cancellation to %d attendees", len(ev.Attendees))).Key("cd-notify")
+				if !a.calDelNotify && a.calendarType(ev.CalendarID) == "microsoft" {
+					a.microsoftTellsAttendees()
+				}
 			case ev.CanDecline:
 				a.checkbox(&a.calDelNotify, a.trf("Absage an den Organisator senden (%s)", "Decline to the organizer (%s)", ev.Organizer)).Key("cd-notify")
 				if !a.calDelNotify {
@@ -583,7 +586,7 @@ func (a *App) renderHelpModal() {
 						helpSection(iconBookOpen, style.Palette.Accent,
 							a.tr("Was MailCove macht · Überblick", "What MailCove Does · Overview"),
 							[]string{
-								a.tr("• MailCove ist dein eigenständiger nativer E-Mail-, Kalender- & Kontakte-Client: direkte IMAP/SMTP-Anbindung (IDLE), Google Kalender, CalDAV/CardDAV & iCal (.ics), Cron-Kalenderansicht mit Mini-Monat & Live-Meeting-Pill sowie optionale KI rechts.", "• MailCove is your standalone native email, calendar & contacts client: direct IMAP/SMTP (IDLE), Google Calendar, CalDAV/CardDAV & iCal (.ics), Cron-style calendar with mini-month & live-meeting pill, plus optional right-side AI."),
+								a.tr("• MailCove ist dein eigenständiger nativer E-Mail-, Kalender- & Kontakte-Client: direkte IMAP/SMTP-Anbindung (IDLE), Google Kalender, Microsoft 365, CalDAV/CardDAV & iCal (.ics), Cron-Kalenderansicht mit Mini-Monat & Live-Meeting-Pill sowie optionale KI rechts.", "• MailCove is your standalone native email, calendar & contacts client: direct IMAP/SMTP (IDLE), Google Calendar, Microsoft 365, CalDAV/CardDAV & iCal (.ics), Cron-style calendar with mini-month & live-meeting pill, plus optional right-side AI."),
 								a.tr("• Ruhige Inbox Zero Workflows: Mails zurückstellen („Zurückgestellt“), lokale „Wartet auf Antwort“-Erkennung ohne KI, Newsletter unter „Abos aufräumen“ abmelden, Quick-Filter und Quick-Regel-Assistent.", "• Calm Inbox Zero workflows: Snooze emails, local 0-token Waiting-for-Reply detection, Newsletter cleanup (“Subscriptions”), quick filters, and Quick-Rule Wizard."),
 								a.tr("• KI bleibt strikt opt-in: Solange du keinen KI-Button klickst, läuft die App 100 % lokal direkt über IMAP/SMTP ohne Token-Verbrauch.", "• AI stays strictly opt-in: until you trigger an AI action, everything runs 100% locally via IMAP/SMTP with zero token usage."),
 							},

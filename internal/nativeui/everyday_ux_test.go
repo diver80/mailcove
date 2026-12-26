@@ -480,3 +480,13 @@ func TestSettingsEscapeAsksWhenDirty(t *testing.T) {
 		}
 	}
 }
+
+func (d *directFake) MicrosoftCalStatus(context.Context) mailengine.MicrosoftCalStatus {
+	return mailengine.MicrosoftCalStatus{}
+}
+
+func (d *directFake) StartMicrosoftCalAuth(context.Context, string, string) (string, error) {
+	return "", nil
+}
+
+func (d *directFake) DisconnectMicrosoftCal(context.Context) error { return nil }

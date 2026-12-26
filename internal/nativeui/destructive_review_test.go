@@ -294,3 +294,13 @@ func TestDestructiveConfirmArming(t *testing.T) {
 func rerenderOnRev(app *App, view func()) {
 	ui.DynamicOn(func() uint64 { return app.revSignal().Get() }, func(_ uint64) { view() })
 }
+
+func (f *destructiveDirect) MicrosoftCalStatus(context.Context) mailengine.MicrosoftCalStatus {
+	return mailengine.MicrosoftCalStatus{}
+}
+
+func (f *destructiveDirect) StartMicrosoftCalAuth(context.Context, string, string) (string, error) {
+	return "", nil
+}
+
+func (f *destructiveDirect) DisconnectMicrosoftCal(context.Context) error { return nil }

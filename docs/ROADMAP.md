@@ -18,7 +18,6 @@ GitHub Issues are the single source of truth for scope, progress, and discussion
 
 | Issue | Area | Summary |
 |---|---|---|
-| [#11](https://github.com/diver80/mailcove/issues/11) | Calendar / UX | **Microsoft 365 Graph calendar sync & natural-language quick-add** — bidirectional M365 calendar sync + local 0-token DE/EN parser for Calendar, Snooze, and Send Later |
 | [#12](https://github.com/diver80/mailcove/issues/12) | Compose / AI | **Compose & AI writing polish** — inline selection rewrite & `/describe`, per-account AI instructions, clickable Copilot citations (`[1]`), Send & Archive, Always-BCC, and `;`+Tab snippets |
 
 ---

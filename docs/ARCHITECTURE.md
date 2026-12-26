@@ -7,7 +7,7 @@ MailCove is a native desktop & mobile mail client with calendar, contacts and an
 ```
 cmd/mailcove [--mcp]
    │
-   ├─ internal/mailengine   IMAP (IDLE) · SMTP · SQLite + FTS5 · Google Calendar/Contacts · CalDAV/CardDAV · iCal · S/MIME & OpenPGP · Thunderbird import
+   ├─ internal/mailengine   IMAP (IDLE) · SMTP · SQLite + FTS5 · Google Calendar/Contacts · Microsoft 365 calendars (Graph) · CalDAV/CardDAV · iCal · S/MIME & OpenPGP · Thunderbird import
    │        │  Engine.Call(method, params)          events.Hub (mail.new, mail.sync, calendar.changed, …)
    │        ▼                                                │
    ├─ internal/backend      typed client: errors with codes, read-only and assistant gates, idempotency keys
@@ -21,7 +21,7 @@ cmd/mailcove [--mcp]
 
 | Package | Job |
 |---|---|
-| `mailengine` | Accounts and sync (IMAP IDLE on INBOX with context socket deadlines, 45 s polling fallback where IDLE is missing, folder sync, one Outbox for undo countdowns, "send later" and offline retries), local store, message actions written back to the server, sending, calendars (local, Google Calendar, two-way CalDAV, iCal feeds), contacts (local, Google Contacts, two-way CardDAV), filter rules, attachments, Thunderbird profile import (read-only). |
+| `mailengine` | Accounts and sync (IMAP IDLE on INBOX with context socket deadlines, 45 s polling fallback where IDLE is missing, folder sync, one Outbox for undo countdowns, "send later" and offline retries), local store, message actions written back to the server, sending, calendars (local, Google Calendar, Microsoft Graph, two-way CalDAV, iCal feeds), contacts (local, Google Contacts, two-way CardDAV), filter rules, attachments, Thunderbird profile import (read-only). |
 | `backend` | The API the UI, copilot and jobs use. `Engine.Call` takes JSON-shaped parameters, so the method set stays the same one the engine tests exercise. Engine errors arrive as `code: detail` and become `*backend.APIError`; a mutating call that times out becomes `outcome_unknown`; compose carries an idempotency key and returns outbox/security status. |
 | `events` | In-process fan-out of engine events. Subscribers get a buffered channel; a slow subscriber drops events instead of blocking the engine. |
 | `jobs`, `triage`, `archive` | Triage classification (local rules first, then the model within `ai.maxAiCallsPerScan`), result in `triage-state.json`; archive runs write `.eml` files, maintain `.mailcove-index.json`, check SHA-256 and only then delete. |

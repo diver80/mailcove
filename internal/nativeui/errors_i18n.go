@@ -3,6 +3,7 @@ package nativeui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/diver80/mailcove/internal/backend"
@@ -197,6 +198,29 @@ func localizeError(err error, lang string) string {
 		base = trLang(lang, "Konflikt — bitte erneut versuchen", "Conflict — please try again")
 	case "outcome_unknown":
 		base = trLang(lang, "Zeitüberschreitung — Ergebnis unbekannt, bitte im Postfach prüfen", "Timed out — outcome unknown, please check your mailbox")
+		detail = ""
+	case "mscal_reauth":
+		base = trLang(lang,
+			"Microsoft-Anmeldung abgelaufen oder widerrufen — bitte unter Einstellungen → Konten → Kalender „Mit Microsoft verbinden“ erneut ausführen",
+			"Microsoft sign-in expired or was revoked — reconnect under Settings → Accounts → Calendar (“Connect Microsoft 365”)")
+		detail = ""
+	case "mscal_notifies":
+		base = trLang(lang,
+			"Nicht geändert: Microsoft 365 informiert die Teilnehmer bei jeder Änderung selbst. Bitte zustimmen, sie zu informieren, oder den Termin in Outlook ändern.",
+			"Not changed: Microsoft 365 tells the attendees about every change itself. Agree to telling them, or change the event in Outlook.")
+		detail = ""
+	case "mscal_teams_notes":
+		base = trLang(lang,
+			"Nicht geändert: In den Notizen eines Teams-Termins stehen seine Einwahldaten. Bitte die Notizen in Outlook oder Teams ändern.",
+			"Not changed: the notes of a Teams meeting hold its join information. Please change the notes in Outlook or Teams.")
+		detail = ""
+	case "mscal_signin_unfinished":
+		base = trLang(lang, "Die Microsoft-Anmeldung wurde nicht abgeschlossen — bitte erneut verbinden", "The Microsoft sign-in was not completed — please connect again")
+		detail = ""
+	case "mscal_import_partial":
+		count, cause, _ := strings.Cut(detail, ":")
+		base = fmt.Sprintf(trLang(lang, "%s Termine übernommen, erneutes Importieren holt den Rest. Grund: %s", "%s events imported, importing again adds the rest. Reason: %s"),
+			strings.TrimSpace(count), localizeError(errors.New(strings.TrimSpace(cause)), lang))
 		detail = ""
 	case "gcal_reauth":
 		base = trLang(lang,

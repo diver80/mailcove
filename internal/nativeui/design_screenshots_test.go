@@ -442,3 +442,13 @@ func themeLabelForPreset(preset string) string {
 	}
 	return "Diver (diver)"
 }
+
+func (designDirectStub) MicrosoftCalStatus(context.Context) mailengine.MicrosoftCalStatus {
+	return mailengine.MicrosoftCalStatus{}
+}
+
+func (designDirectStub) StartMicrosoftCalAuth(context.Context, string, string) (string, error) {
+	return "", nil
+}
+
+func (designDirectStub) DisconnectMicrosoftCal(context.Context) error { return nil }

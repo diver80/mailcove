@@ -49,7 +49,7 @@ func (s *Store) SetCalendarColor(ctx context.Context, calID, color string) error
 }
 
 func (s *Store) ListCalendars(ctx context.Context) ([]StoredCalendar, error) {
-	rows, err := s.readDB().QueryContext(ctx, `SELECT id, name, source, read_only, color, sync_token, etag, external_id, last_sync FROM calendars ORDER BY CASE WHEN source='local' THEN 0 WHEN source='google' THEN 1 ELSE 2 END, lower(name)`)
+	rows, err := s.readDB().QueryContext(ctx, `SELECT id, name, source, read_only, color, sync_token, etag, external_id, last_sync FROM calendars ORDER BY CASE WHEN source='local' THEN 0 WHEN source='google' THEN 1 WHEN source='microsoft' THEN 2 ELSE 3 END, lower(name)`)
 	if err != nil {
 		return nil, err
 	}

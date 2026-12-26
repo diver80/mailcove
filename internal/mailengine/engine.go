@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -80,27 +81,38 @@ type Engine struct {
 	gcalAPIBase        string
 	gcalPeopleBase     string
 	gcalEndpoint       oauth2.Endpoint
+	graphBase          string
+	msCalEndpoint      oauth2.Endpoint
 	disableBrowserOpen bool
 	allowLoopbackICal  bool
 
-	cfgMu           sync.Mutex
-	outboxMu        sync.Mutex    // one outbox flush at a time
-	outboxWake      chan struct{} // a countdown started or changed, or the network is back (wakeOutbox)
-	mu              sync.RWMutex
-	wg              sync.WaitGroup
-	rootCtx         context.Context
-	rootCancel      context.CancelFunc
-	workers         map[string]context.CancelFunc
-	accState        map[string]string
-	accLastSync     map[string]time.Time
-	accLastErr      map[string]string
-	syncLocks       map[string]*sync.Mutex
-	configErr       error
-	gcalLastErr     string
-	gcalOAuthCancel context.CancelFunc
-	started         bool
-	closed          bool
-	workersPaused   bool
+	cfgMu            sync.Mutex
+	outboxMu         sync.Mutex    // one outbox flush at a time
+	outboxWake       chan struct{} // a countdown started or changed, or the network is back (wakeOutbox)
+	mu               sync.RWMutex
+	wg               sync.WaitGroup
+	rootCtx          context.Context
+	rootCancel       context.CancelFunc
+	workers          map[string]context.CancelFunc
+	accState         map[string]string
+	accLastSync      map[string]time.Time
+	accLastErr       map[string]string
+	syncLocks        map[string]*sync.Mutex
+	configErr        error
+	gcalLastErr      string
+	gcalOAuthCancel  context.CancelFunc
+	msCalLastErr     string
+	msCalOAuthCancel context.CancelFunc
+	msCalSignIn      int                    // the sign-in the browser was opened for last
+	msCalSigningIn   bool                   // it is neither done nor failed yet
+	msSyncCancel     context.CancelFunc     // ends the sync under way
+	msImported       map[string]StoredEvent // events of an import that failed halfway (msTokenMu)
+	msTokenMu        sync.Mutex             // refreshing the Microsoft sign-in
+	msSyncMu         sync.Mutex             // one sync of the Microsoft calendars at a time
+	msWrites         atomic.Int64           // counts the app's own changes to them
+	started          bool
+	closed           bool
+	workersPaused    bool
 }
 
 // New creates an Engine and opens its local SQLite database.
