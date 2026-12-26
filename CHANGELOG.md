@@ -25,6 +25,9 @@
 - **Letters like ø, ł, đ, ß and æ** ([#17](https://github.com/diver80/mailcove/issues/17)): "Lodz" finds "Łódź", "Strasse" finds "Straße", and Vietnamese works without its marks. The search index is rebuilt once at the first start; 50,000 mails take a phone about 20 seconds.
 - **Faster lists and searches:** folders and searches load a page without counting all matches first.
 
+### Calendar & times
+- **Type the time** ([#11](https://github.com/diver80/mailcove/issues/11)): *Snooze* and *Send later* have *Another time…*, which understands "fri 3pm", "morgen 8:30" or "in 2 hours", and the title of a new event offers the day, time and repetition typed into it ("Coffee with Ali tomorrow at 3", "Standup jeden Montag 9:30"). English and German, read on the device without AI.
+
 ### Accounts & devices
 - **Encrypted backup file** ([#14](https://github.com/diver80/mailcove/issues/14)): Settings → *Devices & MCP* writes accounts, settings, filter rules, signatures, templates and, unless you say no, passwords and API keys into one file, encrypted with your passphrase (Argon2id, AES-256-GCM). Importing it on another device adds only what is missing there; importing it twice changes nothing. Emails, S/MIME and PGP keys, the Google Calendar sign-in, triage jobs and scan settings are not in it.
 

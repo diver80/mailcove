@@ -1555,7 +1555,7 @@ func (a *App) renderEventFormContent(inWindow bool) {
 	} else if isEdit && a.eventCalendar != "" {
 		ui.Text(a.tr("Kalender: ", "Calendar: ")+a.eventCalendar).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 	}
-	a.textInput(&a.eventTitle).Placeholder(a.tr("Titel…", "Title…")).Key("ev-title").Style(style.Width(style.Fill))
+	a.renderEventTitleField()
 	a.renderEventTimeFields()
 	a.checkbox(&a.eventAllDay, a.tr("Ganztägiger Termin", "All-day event")).Key("ev-allday")
 
