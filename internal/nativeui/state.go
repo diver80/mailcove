@@ -331,12 +331,15 @@ type App struct {
 	copilotRunner *copilot.Runner
 
 	// Hooks supplied by the desktop shell (nil in headless tests). All are called on the UI thread.
-	updateUI           func(func())
-	onTray             func()
-	onShowMain         func()
-	onHideFly          func()
-	onNotify           func(item AlertItem)
-	onLangChanged      func()
+	updateUI      func(func())
+	onTray        func()
+	onShowMain    func()
+	onHideFly     func()
+	onNotify      func(item AlertItem)
+	onLangChanged func()
+	// keys is the resolved keymap (nil: resolve it from cfg); onKeymapChanged updates the app menu.
+	keys               *keymap
+	onKeymapChanged    func()
 	onPickFile         func(req FilePickRequest, onDone func(paths []string))
 	onSaveCopy         func(path, name string) (string, error)
 	onPrint            func(title, htmlDoc string)
@@ -732,6 +735,9 @@ func (a *App) FlyoutBackgroundHex() string {
 // SetLanguageHook registers a callback (UI thread) run after the UI language changed, e.g. to
 // update the window title and the application menu.
 func (a *App) SetLanguageHook(fn func()) { a.onLangChanged = fn }
+
+// SetKeymapHook registers a callback (UI thread) run after the keyboard shortcuts changed.
+func (a *App) SetKeymapHook(fn func()) { a.onKeymapChanged = fn }
 
 // SetFilePickerHook registers the native OS file/folder dialog callback supplied by desktopShell.
 func (a *App) SetFilePickerHook(fn func(req FilePickRequest, onDone func(paths []string))) {

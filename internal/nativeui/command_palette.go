@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/command"
 )
 
@@ -58,20 +57,20 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 		Title:    a.tr("Neue E-Mail verfassen", "Compose new email"),
 		Detail:   roDetail,
 		Keywords: "new mail write compose schreiben verfassen",
-		Shortcut: command.Shortcut{Mods: ui.Cmd, Key: ui.KeyN},
+		Shortcut: a.paletteKey("app.compose"),
 		Disabled: a.readOnly,
 	})
 	add(command.Item{
 		ID:       "act:search",
 		Title:    a.tr("E-Mails durchsuchen", "Search emails"),
 		Keywords: "find filter search suchen finden",
-		Shortcut: command.Shortcut{Mods: ui.Cmd, Key: ui.KeyF},
+		Shortcut: a.paletteKey("app.search"),
 	})
 	add(command.Item{
 		ID:       "act:copilot",
 		Title:    a.tr("KI-Assistent ein-/ausblenden", "Toggle AI Assistant"),
 		Keywords: "ai copilot chat assistant ki assistent",
-		Shortcut: command.Shortcut{Mods: ui.Cmd, Key: ui.KeyJ},
+		Shortcut: a.paletteKey("app.assistant"),
 	})
 	add(command.Item{
 		ID:       "act:briefing",
@@ -82,7 +81,7 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 		ID:       "act:refresh",
 		Title:    a.tr("Postfächer & Kalender aktualisieren", "Refresh mailboxes & calendar"),
 		Keywords: "sync reload refresh aktualisieren",
-		Shortcut: command.Shortcut{Mods: ui.Cmd, Key: ui.KeyR},
+		Shortcut: a.paletteKey("app.refresh"),
 	})
 	add(command.Item{
 		ID:       "act:triage-review",
@@ -122,7 +121,7 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 			Title:    a.tr("Letzte Aktion rückgängig machen", "Undo last action"),
 			Detail:   u.Label,
 			Keywords: "undo revert rückgängig",
-			Shortcut: command.Shortcut{Mods: ui.Cmd, Key: ui.KeyZ},
+			Shortcut: a.paletteKey("app.undo"),
 		})
 	}
 
@@ -140,15 +139,15 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 		})
 		// The same keys as in the list: they act on the checked mails.
 		add(command.Item{ID: "mail:archive", Title: a.trf("%d markierte Mails archivieren", "Archive %d checked emails", checkedCount), Detail: roDetail,
-			Keywords: "archive archivieren checked markierte", Shortcut: command.Shortcut{Key: ui.KeyE}, Disabled: a.readOnly})
+			Keywords: "archive archivieren checked markierte", Shortcut: a.paletteKey("mail.archive"), Disabled: a.readOnly})
 		add(command.Item{ID: "mail:trash", Title: a.trf("%d markierte Mails in den Papierkorb", "Move %d checked emails to Trash", checkedCount), Detail: roDetail,
-			Keywords: "delete trash löschen papierkorb checked markierte", Shortcut: command.Shortcut{Key: ui.KeyD}, Disabled: a.readOnly})
+			Keywords: "delete trash löschen papierkorb checked markierte", Shortcut: a.paletteKey("mail.trash"), Disabled: a.readOnly})
 		add(command.Item{ID: "mail:toggle-read", Title: a.trf("%d markierte Mails gelesen/ungelesen", "Mark %d checked emails read/unread", checkedCount), Detail: roDetail,
-			Keywords: "read unread gelesen ungelesen checked markierte", Shortcut: command.Shortcut{Key: ui.KeyU}, Disabled: a.readOnly})
+			Keywords: "read unread gelesen ungelesen checked markierte", Shortcut: a.paletteKey("mail.toggle-read"), Disabled: a.readOnly})
 		add(command.Item{ID: "mail:toggle-star", Title: a.trf("%d markierte Mails: Stern setzen/entfernen", "Star / unstar %d checked emails", checkedCount), Detail: roDetail,
-			Keywords: "star flag stern checked markierte", Shortcut: command.Shortcut{Key: ui.KeyS}, Disabled: a.readOnly})
+			Keywords: "star flag stern checked markierte", Shortcut: a.paletteKey("mail.star"), Disabled: a.readOnly})
 		add(command.Item{ID: "mail:move", Title: a.trf("%d markierte Mails verschieben…", "Move %d checked emails…", checkedCount), Detail: roDetail,
-			Keywords: "move folder verschieben ordner checked markierte", Shortcut: command.Shortcut{Key: ui.KeyV}, Disabled: a.readOnly})
+			Keywords: "move folder verschieben ordner checked markierte", Shortcut: a.paletteKey("mail.move"), Disabled: a.readOnly})
 	}
 
 	// --- Snooze (b) for the checked or the open mail ---
@@ -162,7 +161,7 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 				Disabled: a.readOnly,
 			}
 			if i == 0 {
-				it.Shortcut = command.Shortcut{Key: ui.KeyB}
+				it.Shortcut = a.paletteKey("mail.snooze")
 			}
 			add(it)
 		}
@@ -179,7 +178,7 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 			Title:    a.tr("Auf Mail antworten", "Reply to email"),
 			Detail:   roDetail,
 			Keywords: "reply answer antworten",
-			Shortcut: command.Shortcut{Key: ui.KeyR},
+			Shortcut: a.paletteKey("mail.reply"),
 			Disabled: a.readOnly,
 		})
 		add(command.Item{
@@ -187,7 +186,7 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 			Title:    a.tr("Allen antworten", "Reply all"),
 			Detail:   roDetail,
 			Keywords: "reply all allen antworten",
-			Shortcut: command.Shortcut{Key: ui.KeyA},
+			Shortcut: a.paletteKey("mail.reply-all"),
 			Disabled: a.readOnly,
 		})
 		add(command.Item{
@@ -195,7 +194,7 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 			Title:    a.tr("Mail weiterleiten", "Forward email"),
 			Detail:   roDetail,
 			Keywords: "forward weiterleiten",
-			Shortcut: command.Shortcut{Key: ui.KeyF},
+			Shortcut: a.paletteKey("mail.forward"),
 			Disabled: a.readOnly,
 		})
 		add(command.Item{
@@ -203,7 +202,7 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 			Title:    a.tr("Mail archivieren (öffnet die nächste)", "Archive email (opens the next one)"),
 			Detail:   roDetail,
 			Keywords: "archive archivieren",
-			Shortcut: command.Shortcut{Key: ui.KeyE},
+			Shortcut: a.paletteKey("mail.archive"),
 			Disabled: a.readOnly,
 		})
 		add(command.Item{
@@ -211,7 +210,7 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 			Title:    a.tr("In Papierkorb verschieben", "Move to Trash"),
 			Detail:   roDetail,
 			Keywords: "delete trash löschen papierkorb",
-			Shortcut: command.Shortcut{Key: ui.KeyD},
+			Shortcut: a.paletteKey("mail.trash"),
 			Disabled: a.readOnly,
 		})
 		readTitle := a.tr("Als ungelesen markieren", "Mark as unread")
@@ -223,7 +222,7 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 			Title:    readTitle,
 			Detail:   roDetail,
 			Keywords: "read unread gelesen ungelesen",
-			Shortcut: command.Shortcut{Key: ui.KeyU},
+			Shortcut: a.paletteKey("mail.toggle-read"),
 			Disabled: a.readOnly,
 		})
 		starTitle := a.tr("Mit Stern markieren", "Add star")
@@ -235,7 +234,7 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 			Title:    starTitle,
 			Detail:   roDetail,
 			Keywords: "star flag favorite stern markieren",
-			Shortcut: command.Shortcut{Key: ui.KeyS},
+			Shortcut: a.paletteKey("mail.star"),
 			Disabled: a.readOnly,
 		})
 		add(command.Item{
@@ -243,7 +242,7 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 			Title:    a.tr("In Ordner verschieben…", "Move to folder…"),
 			Detail:   roDetail,
 			Keywords: "move folder verschieben ordner",
-			Shortcut: command.Shortcut{Key: ui.KeyV},
+			Shortcut: a.paletteKey("mail.move"),
 			Disabled: a.readOnly,
 		})
 		add(command.Item{
@@ -255,7 +254,7 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 			ID:       "mail:print",
 			Title:    a.tr("Mail drucken", "Print email"),
 			Keywords: "print pdf drucken",
-			Shortcut: command.Shortcut{Mods: ui.Cmd, Key: ui.KeyP},
+			Shortcut: a.paletteKey("app.print"),
 		})
 		if strings.TrimSpace(msg.BodyHtml) != "" && msg.Security.Readable() && a.readerHTMLAvailable() {
 			htmlTitle := a.tr("Ansicht: HTML (Original-Layout)", "View: HTML (Original layout)")
@@ -284,7 +283,7 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 			ID:       "mail:quick-rule",
 			Title:    a.tr("Filterregel aus dieser Mail erstellen…", "Create filter rule from this email…"),
 			Keywords: "rule filter regel",
-			Shortcut: command.Shortcut{Key: ui.KeyQ},
+			Shortcut: a.paletteKey("mail.quick-rule"),
 		})
 		add(command.Item{
 			ID:       "mail:ai-summarize",
@@ -313,9 +312,9 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 		})
 	}
 
-	// --- Workspaces & Views (⌘1…⌘7) ---
+	// --- Workspaces & Views ---
 	navItem := func(nav, title, keywords string) {
-		add(command.Item{ID: "nav:" + nav, Title: title, Keywords: keywords, Shortcut: command.Shortcut{Mods: ui.Cmd, Key: viewShortcutKey(nav)}})
+		add(command.Item{ID: "nav:" + nav, Title: title, Keywords: keywords, Shortcut: a.paletteKey("view." + nav)})
 	}
 	navItem("focus", a.tr("Ansicht: Fokus (Ungelesen & ★)", "View: Focus (Unread & ★)"), "inbox focus unread fokus posteingang")
 	navItem("recent", a.tr("Ansicht: Aktuelle Mails", "View: Recent Mail"), "recent all mail aktuelle")
@@ -327,7 +326,7 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 
 	// --- Search scope (⇧⌘F cycles) ---
 	add(command.Item{ID: "scope:" + fmt.Sprint(searchEverywhere), Title: a.tr("Suchen in: Überall", "Search in: Everywhere"),
-		Keywords: "search scope everywhere suche bereich überall", Shortcut: command.Shortcut{Mods: ui.Cmd | ui.Shift, Key: ui.KeyF}})
+		Keywords: "search scope everywhere suche bereich überall", Shortcut: a.paletteKey("app.search-scope")})
 	if a.searchAccountID() != "" {
 		add(command.Item{ID: "scope:" + fmt.Sprint(searchAccount), Title: a.tr("Suchen in: ", "Search in: ") + a.searchScopeName(searchAccount),
 			Keywords: "search scope account suche bereich konto"})
@@ -339,12 +338,12 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 
 	// --- Calendar navigation (j/k, t, d/w/m in the calendar) ---
 	if a.navID == "calendar" {
-		add(command.Item{ID: "cal:today", Title: a.tr("Kalender: Heute", "Calendar: Today"), Keywords: "calendar today kalender heute", Shortcut: command.Shortcut{Key: ui.KeyT}})
-		add(command.Item{ID: "cal:next", Title: a.tr("Kalender: Weiter", "Calendar: Next"), Keywords: "calendar next kalender weiter", Shortcut: command.Shortcut{Key: ui.KeyJ}})
-		add(command.Item{ID: "cal:prev", Title: a.tr("Kalender: Zurück", "Calendar: Previous"), Keywords: "calendar previous kalender zurück", Shortcut: command.Shortcut{Key: ui.KeyK}})
-		add(command.Item{ID: "cal:mode:2", Title: a.tr("Kalender: Tag", "Calendar: Day"), Keywords: "calendar day kalender tag", Shortcut: command.Shortcut{Key: ui.KeyD}})
-		add(command.Item{ID: "cal:mode:1", Title: a.tr("Kalender: Woche", "Calendar: Week"), Keywords: "calendar week kalender woche", Shortcut: command.Shortcut{Key: ui.KeyW}})
-		add(command.Item{ID: "cal:mode:0", Title: a.tr("Kalender: Monat", "Calendar: Month"), Keywords: "calendar month kalender monat", Shortcut: command.Shortcut{Key: ui.KeyM}})
+		add(command.Item{ID: "cal:today", Title: a.tr("Kalender: Heute", "Calendar: Today"), Keywords: "calendar today kalender heute", Shortcut: a.paletteKey("calendar.today")})
+		add(command.Item{ID: "cal:next", Title: a.tr("Kalender: Weiter", "Calendar: Next"), Keywords: "calendar next kalender weiter", Shortcut: a.paletteKey("calendar.next")})
+		add(command.Item{ID: "cal:prev", Title: a.tr("Kalender: Zurück", "Calendar: Previous"), Keywords: "calendar previous kalender zurück", Shortcut: a.paletteKey("calendar.previous")})
+		add(command.Item{ID: "cal:mode:2", Title: a.tr("Kalender: Tag", "Calendar: Day"), Keywords: "calendar day kalender tag", Shortcut: a.paletteKey("calendar.day")})
+		add(command.Item{ID: "cal:mode:1", Title: a.tr("Kalender: Woche", "Calendar: Week"), Keywords: "calendar week kalender woche", Shortcut: a.paletteKey("calendar.week")})
+		add(command.Item{ID: "cal:mode:0", Title: a.tr("Kalender: Monat", "Calendar: Month"), Keywords: "calendar month kalender monat", Shortcut: a.paletteKey("calendar.month")})
 		add(command.Item{ID: "cal:mode:3", Title: a.tr("Kalender: Agenda", "Calendar: Agenda"), Keywords: "calendar agenda list kalender liste"})
 	}
 	add(command.Item{ID: "act:subscriptions", Title: a.tr("Abos & Newsletter aufräumen", "Clean up subscriptions & newsletters"), Keywords: "subscriptions newsletter unsubscribe abos abmelden"})
@@ -355,13 +354,13 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 		ID:       "act:settings",
 		Title:    a.tr("Einstellungen öffnen", "Open Settings"),
 		Keywords: "settings preferences config einstellungen",
-		Shortcut: command.Shortcut{Mods: ui.Cmd, Key: ui.KeyComma},
+		Shortcut: a.paletteKey("app.settings"),
 	})
 	add(command.Item{
 		ID:       "act:help",
 		Title:    a.tr("Tastenkürzel & Hilfe anzeigen", "Show keyboard shortcuts & help"),
 		Keywords: "help shortcuts keys hilfe tastenkürzel",
-		Shortcut: command.Shortcut{Mods: ui.Cmd, Key: ui.KeySlash},
+		Shortcut: a.paletteKey("app.help"),
 	})
 
 	// --- Accounts ---
@@ -484,7 +483,7 @@ func (a *App) dispatchCommandPalette(ctx context.Context, id string) {
 	case id == "mail:trash":
 		a.paletteTrash(ctx)
 	case id == "mail:toggle-read":
-		a.readKey(ctx)
+		a.readKey(ctx, nil)
 	case id == "mail:toggle-star":
 		a.starKey(ctx)
 	case id == "mail:move":

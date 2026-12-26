@@ -455,6 +455,7 @@ func (a *App) renderEmptyFolderDialog() {
 func settingsFingerprint(s *settingsUI) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%d|%d|%d|%v|%v|", s.markRead, s.undoSendOpt, s.autoSaveOpt, s.templates, s.compactFolders)
+	fmt.Fprintf(&b, "%v|", s.keyboard)
 	for _, id := range sortedKeys(s.folderPrefs) {
 		if p := s.folderPrefs[id]; p != nil {
 			fmt.Fprintf(&b, "%s:%v:%v:%v:%v|", id, p.custom, p.expanded, p.customPinned, p.pinned)

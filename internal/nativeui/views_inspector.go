@@ -43,9 +43,9 @@ func (a *App) renderMessageInspector() {
 				),
 				func() {
 					ui.Row().Style(style.Gap(14), style.Wrap(true), style.Align(style.Center), style.Padding(6, 0, 0, 0)).Children(func() {
-						keycapHint("j/k", a.tr("Auswählen", "Select"))
-						keycapHint("c", a.tr("Verfassen", "Compose"))
-						keycapHint("⌘K", a.tr("Befehle", "Commands"))
+						keycapHint(a.firstKeys("/", "mail.next", "mail.previous"), a.tr("Auswählen", "Select"))
+						keycapHint(a.firstKeys("", "app.compose"), a.tr("Verfassen", "Compose"))
+						keycapHint(a.firstKeys("", "app.palette"), a.tr("Befehle", "Commands"))
 					})
 				})
 			return

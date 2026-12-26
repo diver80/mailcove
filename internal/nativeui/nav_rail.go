@@ -21,7 +21,7 @@ func (a *App) renderNavRail() {
 		compose := ui.ButtonBase().Key("rail-compose").Style(
 			s.Width(38), s.Height(38), s.Radius(9), s.Align(s.Center), s.Justify(s.Center), s.Margin(0, 0, 8, 0),
 			s.Background(s.Palette.Accent), s.Hover(s.Background(s.Palette.AccentHover)),
-		).Label(a.tr("Neue E-Mail", "New Email")).Tooltip(a.tr("Neue E-Mail (c / ⌘N)", "New email (c / ⌘N)"))
+		).Label(a.tr("Neue E-Mail", "New Email")).Tooltip(a.withKey(a.tr("Neue E-Mail", "New email"), "app.compose"))
 		compose.Children(func() {
 			ui.Icon(iconCompose).Style(s.Width(18), s.Height(18), s.TextColor(s.Palette.AccentText))
 		})

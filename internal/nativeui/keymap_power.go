@@ -1,115 +1,11 @@
 package nativeui
 
-// Power-user keyboard paths: switching views, snooze, calendar navigation, the search scope and
-// the typed-character keys "/" and "?". Like the single keys in keymap.go they are window
-// shortcuts, mounted only while no text field has the focus (except the ⌘ chords).
+// What the power-user keys do: switching views, snooze, calendar navigation and the search scope.
 
 import (
 	"context"
-	"runtime"
 	"time"
-
-	"github.com/egoist/mygo/ui"
 )
-
-// viewShortcuts are the views ⌘1…⌘7 open, in sidebar order. Digits sit on the same keys on
-// QWERTZ and QWERTY, and with ⌘ they never type.
-var viewShortcuts = []struct {
-	key ui.Key
-	nav string
-}{
-	{ui.Key1, "focus"},
-	{ui.Key2, "recent"},
-	{ui.Key3, "action"},
-	{ui.Key4, "snoozed"},
-	{ui.Key5, "calendar"},
-	{ui.Key6, "contacts"},
-	{ui.Key7, "activity"},
-}
-
-// viewShortcutKey is the ⌘ digit of view nav (0 when it has none).
-func viewShortcutKey(nav string) ui.Key {
-	for _, v := range viewShortcuts {
-		if v.nav == nav {
-			return v.key
-		}
-	}
-	return 0
-}
-
-// handleViewShortcuts registers ⌘1…⌘7 (views) and ⇧⌘F (search scope).
-func (a *App) handleViewShortcuts(ctx context.Context) {
-	for _, v := range viewShortcuts {
-		nav := v.nav
-		ui.Shortcut(ui.Cmd, v.key, func() {
-			if a.modalOpen() {
-				return
-			}
-			a.jumpToNav(ctx, nav)
-			a.notifyUI()
-		})
-	}
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyF, func() {
-		if a.modalOpen() {
-			return
-		}
-		a.cycleSearchScope()
-		a.focusSearch = true
-		a.notifyUI()
-	})
-}
-
-// handleTypedCharKeys binds "/" (search) and "?" (help) by the character typed where MyGo can
-// tell it: "/" is the slash key on QWERTY and ⇧7 on QWERTZ, which macOS and Linux both report as
-// the slash key (with Shift on QWERTZ). Windows reports keys by position, so there ⇧/ is "?" on
-// QWERTY and ⇧7 is "/" on QWERTZ. Elsewhere "?" types no key MyGo names: h and ⌘/ open help.
-func (a *App) handleTypedCharKeys(singleKey func(ui.Modifiers, ui.Key, func())) {
-	search := func() {
-		a.focusSearch = true
-		a.notifyUI()
-	}
-	help := func() {
-		a.toggleShortcuts()
-		a.notifyUI()
-	}
-	singleKey(0, ui.KeySlash, search)
-	if runtime.GOOS == "windows" {
-		singleKey(ui.Shift, ui.KeySlash, help)
-		singleKey(ui.Shift, ui.Key7, search)
-		return
-	}
-	singleKey(ui.Shift, ui.KeySlash, search)
-}
-
-// helpKeysLabel names the keys that open the shortcuts overview on this platform.
-func helpKeysLabel() string {
-	if runtime.GOOS == "windows" {
-		return "? · h"
-	}
-	return "h"
-}
-
-// handleCalendarKeys: j/k next/previous period, t today, d/w/m day/week/month view.
-func (a *App) handleCalendarKeys(ctx context.Context, singleKey func(ui.Modifiers, ui.Key, func())) {
-	singleKey(0, ui.KeyJ, func() {
-		a.stepCalendar(ctx, 1)
-		a.notifyUI()
-	})
-	singleKey(0, ui.KeyK, func() {
-		a.stepCalendar(ctx, -1)
-		a.notifyUI()
-	})
-	singleKey(0, ui.KeyT, func() {
-		a.calendarToday(ctx)
-		a.notifyUI()
-	})
-	for key, mode := range map[ui.Key]int{ui.KeyM: 0, ui.KeyW: 1, ui.KeyD: 2} {
-		singleKey(0, key, func() {
-			a.setCalendarMode(ctx, mode)
-			a.notifyUI()
-		})
-	}
-}
 
 // calendarToday jumps the calendar to today, as its Today button.
 func (a *App) calendarToday(ctx context.Context) {
