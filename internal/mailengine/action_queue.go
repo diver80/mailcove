@@ -36,6 +36,7 @@ const localUIDs = 4_000_000_000
 const (
 	actionMaxRefusals        = 8 // for what the server says may pass
 	actionMaxUnclearRefusals = 3
+	actionMaxReconnects      = 3 // in one go
 )
 
 // actionLease is how long a process may work on an entry: the app and its MCP server share the database.
@@ -160,6 +161,26 @@ func (s *Store) claimActions(ctx context.Context, as []pendingAction, sentTo str
 		out = append(out, a)
 	}
 	return out, tx.Commit()
+}
+
+// withoutTwinsOnTheirWay sets those aside that look like a mail whose move has no known outcome
+// yet: both in the target folder, nobody could tell which of them arrived.
+func (s *Store) withoutTwinsOnTheirWay(ctx context.Context, as []pendingAction) (free, alike []pendingAction, err error) {
+	for _, a := range as {
+		var n int
+		if a.moves() {
+			if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pending_actions WHERE account_id=? AND sent_to=? AND message_id=? AND id<>?`,
+				a.AccountID, a.Target, a.MessageID, a.ID).Scan(&n); err != nil {
+				return nil, nil, err
+			}
+		}
+		if n > 0 {
+			alike = append(alike, a)
+		} else {
+			free = append(free, a)
+		}
+	}
+	return free, alike, nil
 }
 
 func (s *Store) releaseActions(ctx context.Context) {
@@ -508,9 +529,19 @@ func (e *Engine) kickActions() {
 // FlushActions sends the queued actions of an account ("": of all) to the server. force ignores how
 // long a failed one should wait. The error is the first that keeps an action waiting.
 func (e *Engine) FlushActions(ctx context.Context, accountID string, force bool) error {
-	e.actionMu.Lock()
-	resync, err := e.flushActionsLocked(ctx, accountID, force)
-	e.actionMu.Unlock()
+	// Closing the app ends a flush whoever asked for it, and nobody waits for one longer than wanted.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(e.rootCtx, cancel)()
+	select {
+	case e.actionSem <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	resync, err := func() (map[string][]string, error) {
+		defer func() { <-e.actionSem }()
+		return e.flushActionsLocked(ctx, accountID, force)
+	}()
 	for id, folders := range resync {
 		if acc, ok := e.findAccount(id); ok {
 			if serr := e.syncSpecificFoldersIMAP(ctx, acc, folders); serr != nil && err == nil {
@@ -631,7 +662,9 @@ func (s *actionSender) send(actions []pendingAction) error {
 	stopWatch := watchIMAPCtx(ctx, s.c)
 	defer func() {
 		stopWatch()
-		e.returnIMAP(ctx, s.c)
+		if s.c != nil {
+			e.returnIMAP(ctx, s.c)
+		}
 	}()
 
 	// The same thing for several mails of a folder is one command. Mails that look alike never
@@ -650,7 +683,7 @@ func (s *actionSender) send(actions []pendingAction) error {
 	var order []string
 	for _, a := range actions {
 		k := fmt.Sprintf("%q", a.ID)
-		if a.SentTo == "" {
+		if a.SentTo == "" && a.Refusals == 0 { // refused ones alone, to find the one at fault
 			k = key(a) + " " + a.MessageID
 			alike[k]++
 			k = fmt.Sprintf("%s %d", key(a), alike[k])
@@ -665,6 +698,7 @@ func (s *actionSender) send(actions []pendingAction) error {
 		return boolInt(groups[a][0].SentTo == "") - boolInt(groups[b][0].SentTo == "")
 	})
 	var waits error
+	reconnects := 0
 	for i, k := range order {
 		for chunk := range slices.Chunk(groups[k], imapUIDChunkSize) {
 			if e.loadConfig().Mailbox.ReadOnly {
@@ -676,6 +710,18 @@ func (s *actionSender) send(actions []pendingAction) error {
 			if len(chunk) == 0 {
 				continue // changed meanwhile: the next round
 			}
+			if chunk[0].SentTo == "" {
+				free, alike, err := e.store.withoutTwinsOnTheirWay(ctx, chunk)
+				if err != nil {
+					return err
+				}
+				if len(alike) > 0 {
+					waits = cmpErr(waits, s.later(alike, errActionPending))
+				}
+				if chunk = free; len(chunk) == 0 {
+					continue
+				}
+			}
 			if chunk[0].SentTo != "" {
 				err = s.lookAfter(chunk[0])
 			} else {
@@ -684,18 +730,49 @@ func (s *actionSender) send(actions []pendingAction) error {
 			if err == nil {
 				continue
 			}
+			if !s.hungUp(err) {
+				waits = cmpErr(waits, s.settleFailure(chunk, err))
+				continue
+			}
+			// Nothing more goes over this connection. If the server takes a new one, the network is
+			// fine and these mails may be at fault: they must not keep the others waiting.
+			stopWatch()
+			e.returnIMAP(ctx, s.c)
+			s.c, stopWatch = nil, func() {}
+			if reconnects < actionMaxReconnects && ctx.Err() == nil {
+				if c, cerr := e.borrowIMAP(ctx, acc, pass); cerr == nil {
+					s.c, stopWatch = c, watchIMAPCtx(ctx, c)
+					reconnects++
+					err = fmt.Errorf("%w: %w", errHungUp, err)
+				}
+			}
 			waits = cmpErr(waits, s.settleFailure(chunk, err))
-			select {
-			case <-s.c.Closed(): // nothing more goes over this connection
+			if s.c == nil {
 				for _, rest := range order[i+1:] {
 					_ = s.later(groups[rest], err)
 				}
 				return waits
-			default:
 			}
 		}
 	}
 	return waits
+}
+
+// errHungUp: the server ended the connection over an action, but takes new ones.
+var errHungUp = errors.New("der Mailserver hat die Verbindung beendet")
+
+// hungUp reports whether err means that the connection is gone.
+func (s *actionSender) hungUp(err error) bool {
+	var no *imap.Error
+	if errors.As(err, &no) || errors.Is(err, errUIDValidity) {
+		return false // it answered
+	}
+	select {
+	case <-s.c.Closed():
+		return true
+	case <-time.After(100 * time.Millisecond): // a command fails a moment before
+		return !aliveIMAP(s.c)
+	}
 }
 
 // later has actions wait for the next try.
@@ -710,7 +787,7 @@ func (s *actionSender) later(as []pendingAction, why error) error {
 // error if something waits.
 func (s *actionSender) settleFailure(as []pendingAction, err error) error {
 	// The MCP server has nobody to tell; the app finds out for itself.
-	if s.ctx.Err() != nil || !refusedForGood(err, as[0].Refusals) || s.e.activitySource == ActivityByMCP {
+	if s.ctx.Err() != nil || !refusedForGood(err, as[0].Refusals, as[0].SentTo != "") || s.e.activitySource == ActivityByMCP {
 		return s.later(as, err)
 	}
 	log.Printf("mailengine: %d queued mail actions refused: %v", len(as), err)
@@ -863,7 +940,9 @@ func (s *actionSender) arrived(a pendingAction, here *imapclient.FetchMessageBuf
 	sel, err := s.c.Select(a.SentTo, &imap.SelectOptions{ReadOnly: true}).Wait()
 	var no *imap.Error
 	if errors.As(err, &no) {
-		return 0, nil // the folder is gone
+		if gone, lerr := s.folderGone(a.SentTo); lerr != nil || gone {
+			return 0, lerr
+		}
 	}
 	if err != nil {
 		return 0, fmt.Errorf("IMAP SELECT %q: %w", a.SentTo, err)
@@ -905,10 +984,25 @@ func (s *actionSender) arrived(a pendingAction, here *imapclient.FetchMessageBuf
 	return found, nil
 }
 
+// folderGone asks the server, as a refused SELECT may have other reasons.
+func (s *actionSender) folderGone(path string) (bool, error) {
+	list, err := s.c.List("", path, nil).Collect()
+	if err != nil {
+		return false, fmt.Errorf("IMAP LIST %q: %w", path, err)
+	}
+	return !slices.ContainsFunc(list, func(f *imap.ListData) bool {
+		return strings.EqualFold(f.Mailbox, path) && !slices.Contains(f.Attrs, imap.MailboxAttrNonExistent)
+	}), nil
+}
+
 // refusedForGood reports whether trying again is pointless: the server answered and said no.
-func refusedForGood(err error, refusals int) bool {
+// halfDone: a move may have happened, so giving up early could leave two copies.
+func refusedForGood(err error, refusals int, halfDone bool) bool {
 	if errors.Is(err, errUIDValidity) {
 		return true
+	}
+	if errors.Is(err, errHungUp) {
+		return refusals+1 >= actionMaxRefusals
 	}
 	var no *imap.Error
 	if !errors.As(err, &no) {
@@ -923,6 +1017,9 @@ func refusedForGood(err error, refusals int) bool {
 	case imap.ResponseCodeUnavailable, imap.ResponseCodeInUse, imap.ResponseCodeLimit, imap.ResponseCodeServerBug:
 		return refusals+1 >= actionMaxRefusals
 	}
+	if halfDone {
+		return refusals+1 >= actionMaxRefusals
+	}
 	return refusals+1 >= actionMaxUnclearRefusals
 }
 
@@ -933,7 +1030,7 @@ func (s *Store) postponeActions(ctx context.Context, as []pendingAction, why err
 	}
 	defer tx.Rollback()
 	var no *imap.Error
-	refused := errors.As(why, &no)
+	refused := errors.As(why, &no) || errors.Is(why, errHungUp)
 	for _, a := range as {
 		wait := min(10*time.Second<<min(a.Attempts, 6), 10*time.Minute)
 		if _, err := tx.ExecContext(ctx, `UPDATE pending_actions SET attempts=attempts+1, refusals=refusals+?, next_try=?, last_error=? WHERE id=? AND version=?`,
@@ -953,10 +1050,9 @@ func (e *Engine) actionsFailed(accountID string, count int, why error) {
 
 // actionsAfterSync: the server just answered, so there is a network; what waits need not wait on.
 func (e *Engine) actionsAfterSync(ctx context.Context, accountID string) {
-	if res, err := e.store.db.ExecContext(ctx, `UPDATE pending_actions SET next_try=0 WHERE account_id=?`, accountID); err == nil {
-		if n, _ := res.RowsAffected(); n > 0 {
-			e.kickActions()
-		}
+	_, _ = e.store.db.ExecContext(ctx, `UPDATE pending_actions SET next_try=0 WHERE account_id=? AND refusals=0`, accountID) // the server wants the others to wait
+	if due, err := e.store.pendingActions(ctx, accountID, false); err == nil && len(due) > 0 {
+		e.kickActions()
 	}
 }
 

@@ -623,11 +623,18 @@ func (e *Engine) syncSingleFolderIMAP(ctx context.Context, c *imapclient.Client,
 		}
 	}
 
+	// A mail the action queue moved here after the SELECT is not in what the server lists for it.
+	cameLater := func(uid uint32) bool { return sel.UIDNext > 0 && uid >= uint32(sel.UIDNext) }
+
 	if sel.NumMessages == 0 {
-		if len(cached) > 0 {
-			_ = e.store.ClearFolderMessages(ctx, f.ID)
-			res.RemovedUIDs = len(cached)
+		var gone []uint32
+		for uid := range cached {
+			if !cameLater(uid) {
+				gone = append(gone, uid)
+			}
 		}
+		_ = e.store.DeleteFolderUIDs(ctx, f.ID, gone)
+		res.RemovedUIDs = len(gone)
 		forgetArrived()
 		_ = e.store.UpdateFolderSyncState(ctx, f.ID, sel.UIDValidity, uint32(sel.UIDNext))
 		return res, nil
@@ -683,7 +690,7 @@ func (e *Engine) syncSingleFolderIMAP(ctx context.Context, c *imapclient.Client,
 	// Remove expunged UIDs that should have been in the fetched window.
 	var toDelete []uint32
 	for cachedUID := range cached {
-		if !serverUIDs[cachedUID] && (startSeq == 1 || cachedUID >= minWindowUID) {
+		if !serverUIDs[cachedUID] && !cameLater(cachedUID) && (startSeq == 1 || cachedUID >= minWindowUID) {
 			toDelete = append(toDelete, cachedUID)
 		}
 	}

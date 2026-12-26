@@ -682,3 +682,163 @@ func TestTwoProcessesShareTheQueue(t *testing.T) {
 	q.flush()
 	q.check("released", q.msgs[0], "Archive 0 0;", "Archive 0 0;")
 }
+
+// The answer to a move is lost, and then the server is too busy to say what is in the target.
+func TestBusyServerAfterALostAnswer(t *testing.T) {
+	for name, caps := range serverKinds {
+		for _, undo := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s undo=%v", name, undo), func(t *testing.T) {
+				q := newQueueEngine(t, caps...)
+				m, want := q.msgs[0], "Archive 0 0;"
+				q.SetWorkersPaused(true)
+				q.act(m, map[string]any{"archive": true})
+				if q.mode.Store(proxyNoDel); caps != nil {
+					q.mode.Store(proxyMoved)
+				}
+				q.tryFlush()
+				if undo {
+					want = "INBOX 0 0;"
+					q.undo(m)
+				}
+				q.mode.Store(proxyBusy)
+				for range 4 {
+					q.tryFlush()
+				}
+				if q.waiting() != 1 {
+					t.Fatal("it did not wait")
+				}
+				q.offline(false)
+				q.flush()
+				q.sync()
+				q.check("in the end", m, want, want)
+			})
+		}
+	}
+}
+
+// A mail the server hangs up on does not keep the others waiting, and is given up some time.
+func TestOneMailCannotBlockTheQueue(t *testing.T) {
+	q := newQueueEngine(t)
+	q.SetWorkersPaused(true)
+	q.mode.Store(proxyNoDel)
+	q.act(q.msgs[0], map[string]any{"archive": true})
+	q.act(q.msgs[1], map[string]any{"flagged": true})
+	q.tryFlush()
+	q.check("behind it", q.msgs[1], "INBOX 0 1;", "INBOX 0 1;")
+	if q.waiting() != 1 {
+		t.Fatalf("%d wait", q.waiting())
+	}
+	for range actionMaxRefusals {
+		q.tryFlush()
+	}
+	if q.waiting() != 0 {
+		t.Fatal("it is tried forever")
+	}
+	// Without a network nothing is ever given up.
+	q.offline(true)
+	q.act(q.msgs[2], map[string]any{"archive": true})
+	for range 2 * actionMaxRefusals {
+		q.tryFlush()
+	}
+	q.check("offline", q.msgs[2], "Archive 0 0;", "INBOX 0 0;")
+	if q.waiting() != 1 {
+		t.Fatal("given up")
+	}
+}
+
+// A mail alike one whose move has no known outcome waits for that first.
+func TestTwinWaitsForALostAnswer(t *testing.T) {
+	q := newQueueEngine(t)
+	ctx := context.Background()
+	for range 2 {
+		q.append("INBOX", "twin@x", "Twin")
+	}
+	q.sync()
+	q.SetWorkersPaused(true)
+	rows, err := q.store.db.Query(`SELECT id FROM messages WHERE subject='Twin' ORDER BY uid`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var twins []StoredMessage
+	var ids []string
+	for rows.Next() {
+		var id string
+		_ = rows.Scan(&id)
+		ids = append(ids, id)
+	}
+	_ = rows.Close()
+	for _, id := range ids {
+		twins = append(twins, mustMessage(t, q.Engine, id))
+	}
+	q.act(twins[0], map[string]any{"archive": true})
+	q.mode.Store(proxyNoDel)
+	q.tryFlush()
+	q.mode.Store(proxyPass)
+	q.act(twins[1], map[string]any{"archive": true})
+	if err := q.FlushActions(ctx, "", false); err == nil { // the first waits for its time
+		t.Error("the second did not wait")
+	}
+	q.flush()
+	q.sync()
+	q.check("both", twins[0], "Archive 0 0;Archive 0 0;", "Archive 0 0;Archive 0 0;")
+}
+
+// A sync whose view of the folder is older than a finished move leaves the moved mail alone.
+func TestSyncKeepsMailsThatCameLater(t *testing.T) {
+	q := newQueueEngine(t)
+	for _, folder := range []string{"Archive", "INBOX"} { // an empty one, and one with mails
+		m := q.msgs[0]
+		m.FolderPath, m.FolderID, m.UID, m.MessageID = folder, FolderID(q.accID, folder), 77, "<later-"+folder+"@x>"
+		m.ID = MessageStoreID(q.accID, folder, 77)
+		if err := q.store.UpsertMessage(context.Background(), m); err != nil {
+			t.Fatal(err)
+		}
+		q.sync()
+		q.check("moved meanwhile", m, folder+" 0 0;", "")
+	}
+}
+
+// Closing does not wait for an action somebody else is sending to a silent server.
+func TestCloseDuringASilentFlush(t *testing.T) {
+	q := newQueueEngine(t)
+	q.SetWorkersPaused(true)
+	q.act(q.msgs[0], map[string]any{"archive": true})
+	q.offline(true)
+	q.mode.Store(proxySilent)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		_ = q.FlushActions(ctx, "", true)
+	}()
+	time.Sleep(200 * time.Millisecond)
+	q.SetWorkersPaused(false)
+	q.kickActions()
+	start := time.Now()
+	_ = q.Close()
+	<-done
+	if d := time.Since(start); d > 3*time.Second {
+		t.Fatalf("closing took %s", d)
+	}
+}
+
+// Quiet hours do not report a mail that was archived, sent to the server or not; and a sync does not
+// hurry what the server refused.
+func TestWaitingActionsElsewhere(t *testing.T) {
+	q := newQueueEngine(t)
+	ctx := context.Background()
+	q.SetWorkersPaused(true)
+	q.act(q.msgs[0], map[string]any{"archive": true})
+	if got, err := q.StillUnread(ctx, []string{q.msgs[0].ID, q.msgs[1].ID}); err != nil || got[q.msgs[0].ID] || !got[q.msgs[1].ID] {
+		t.Fatal(got, err)
+	}
+	later := time.Now().Add(time.Hour).Unix()
+	if _, err := q.store.db.Exec(`UPDATE pending_actions SET refusals=1, next_try=?`, later); err != nil {
+		t.Fatal(err)
+	}
+	q.sync()
+	if due, err := q.store.pendingActions(ctx, "", false); err != nil || len(due) != 0 {
+		t.Fatal("the sync made a refused action due", err)
+	}
+}

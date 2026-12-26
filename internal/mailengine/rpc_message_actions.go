@@ -483,7 +483,10 @@ func (e *Engine) rpcMessagesMarkAllRead(ctx context.Context, params any) (json.R
 		}
 		succeededPaths := paths
 		if acc, ok := e.findAccount(accID); ok {
-			_ = e.settleActions(ctx, accID) // or a mail marked unread before would become unread again
+			if err := e.settleActions(ctx, accID); err != nil { // or a mail marked unread before would become unread again
+				firstErr = cmpErr(firstErr, err)
+				continue
+			}
 			var imapErr error
 			succeededPaths, _, imapErr = e.markFoldersReadIMAP(ctx, acc, paths)
 			if imapErr != nil && firstErr == nil {

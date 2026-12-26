@@ -89,7 +89,7 @@ type Engine struct {
 
 	cfgMu            sync.Mutex
 	imapPool         imapPool
-	actionMu         sync.Mutex    // one flush of the action queue at a time
+	actionSem        chan struct{} // one flush of the action queue at a time
 	outboxMu         sync.Mutex    // one outbox flush at a time
 	outboxWake       chan struct{} // a countdown started or changed, or the network is back (wakeOutbox)
 	mu               sync.RWMutex
@@ -180,6 +180,7 @@ func New(opts Options) (*Engine, error) {
 		accLastErr:    map[string]string{},
 		syncLocks:     map[string]*sync.Mutex{},
 
+		actionSem:      make(chan struct{}, 1),
 		activitySource: opts.ActivitySource,
 	}, nil
 }
