@@ -609,7 +609,7 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
   let snippets = %s;
   let aiOn = %t;
   let aiSeq = 0;
-  let aiPassage = null;
+  const aiPassages = new Map(); // passages the AI is working on, by id
   ed.innerHTML = %s;
   try { document.execCommand('defaultParagraphSeparator', false, 'p'); } catch (_) {}
 
@@ -898,7 +898,7 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
       hideFloatTb();
       return;
     }
-    floatTb.classList.toggle('ai', aiOn && inUserText(sel.getRangeAt(0)));
+    floatTb.classList.toggle('ai', aiOn && inUserText(sel.getRangeAt(0)) && !splitsTable(sel.getRangeAt(0)));
     floatTb.classList.add('open');
     const w = floatTb.offsetWidth, h = floatTb.offsetHeight;
     const left = Math.max(6, Math.min(window.innerWidth - w - 6, r.left + r.width / 2 - w / 2));
@@ -920,16 +920,35 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
     if (!box.contains(r.startContainer) || !box.contains(r.endContainer)) return false;
     return !Array.from(box.querySelectorAll(other)).some((el) => r.intersectsNode(el));
   }
+  const elementOf = (n) => n.nodeType === 1 ? n : n.parentElement;
+  // Text across the cells of a table cannot be put back as one passage.
+  function splitsTable(r) {
+    const a = elementOf(r.startContainer), b = elementOf(r.endContainer);
+    return (a && a.closest('td,th')) !== (b && b.closest('td,th'));
+  }
+  // A selection of all of a link's or a bold word's text means the element, too.
+  function takeWhole(r) {
+    let el = elementOf(r.commonAncestorContainer);
+    while (el && el !== ed && /^(A|B|STRONG|I|EM|U|S|SPAN|CODE|FONT|SUB|SUP|MARK)$/.test(el.tagName) && r.toString() === el.textContent) {
+      const up = el.parentElement;
+      r.setStartBefore(el);
+      r.setEndAfter(el);
+      el = up;
+    }
+  }
   function askAI(op, r) {
+    r = r.cloneRange();
+    takeWhole(r);
     const tmp = document.createElement('div');
     tmp.appendChild(r.cloneContents());
-    aiPassage = { id: ++aiSeq, range: r.cloneRange(), text: r.toString(), html: tmp.innerHTML };
+    aiPassages.set(++aiSeq, { id: aiSeq, range: r, text: r.toString(), html: tmp.innerHTML });
+    if (aiPassages.size > 20) aiPassages.delete(aiPassages.keys().next().value);
     notify('mdv:ai:' + op);
   }
   document.querySelectorAll('#float-ai [data-ai]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const sel = window.getSelection();
-      if (!sel || sel.rangeCount === 0 || sel.isCollapsed || !inUserText(sel.getRangeAt(0))) return;
+      if (!sel || sel.rangeCount === 0 || sel.isCollapsed || !inUserText(sel.getRangeAt(0)) || splitsTable(sel.getRangeAt(0))) return;
       hideFloatTb();
       askAI(btn.dataset.ai, sel.getRangeAt(0));
     });
@@ -939,27 +958,37 @@ func composeEditorDocumentHTML(initialBodyHTML string, pal ComposeThemePalette, 
     const sel = window.getSelection();
     if (!aiOn || !sel || !sel.isCollapsed || !sel.anchorNode || !inUserText(sel.getRangeAt(0))) return false;
     const el = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
-    const block = el && el.closest('p,li,td,th,div,blockquote,h1,h2,h3');
-    if (!block || block === ed || !ed.contains(block) || block.hasAttribute('data-mdv-user') || block.querySelector('img,table,br')) return false;
-    if (!/^\s*\/\s*\S{2}/.test(block.textContent)) return false;
+    const block = el && el.closest('p,li,div,blockquote,h1,h2,h3');
+    if (!block || block.closest('td,th') || block === ed || !ed.contains(block) || block.hasAttribute('data-mdv-user') || block.querySelector('img,table,br,ul,ol,li,p,div,blockquote')) return false;
+    if (!/^\s*\/\s*[^\s\/]\s*\S/.test(block.textContent)) return false;
     const r = document.createRange();
     r.selectNodeContents(block);
     askAI('prompt', r);
     return true;
   }
-  window.__mdvAIPassage = () => aiPassage && { id: aiPassage.id, html: aiPassage.html, text: aiPassage.text };
+  window.__mdvAIPassage = () => {
+    const p = aiPassages.get(aiSeq);
+    return p ? { id: p.id, html: p.html, text: p.text } : null;
+  };
   window.__mdvPlaceAI = function(id, frag) {
-    const p = aiPassage;
-    if (!p || p.id !== id || !p.range.startContainer.isConnected || !p.range.endContainer.isConnected || p.range.toString() !== p.text || !inUserText(p.range)) return false;
+    const p = aiPassages.get(id);
+    aiPassages.delete(id);
+    if (!p || !p.range.startContainer.isConnected || !p.range.endContainer.isConnected || p.range.toString() !== p.text || !inUserText(p.range)) return false;
     ed.focus();
     const sel = window.getSelection();
+    // Who writes on elsewhere keeps the caret there.
+    const now = sel.rangeCount ? sel.getRangeAt(0) : null;
+    const elsewhere = now && ed.contains(now.startContainer) && ed.contains(now.endContainer) &&
+      (now.compareBoundaryPoints(Range.START_TO_END, p.range) < 0 || now.compareBoundaryPoints(Range.END_TO_START, p.range) > 0) ? now.cloneRange() : null;
     sel.removeAllRanges();
     sel.addRange(p.range);
-    const before = ed.innerHTML;
     let done = false;
     try { done = document.execCommand('insertHTML', false, frag); } catch (_) {}
-    if (!done || ed.innerHTML === before) return false;
-    aiPassage = null;
+    if (elsewhere && elsewhere.startContainer.isConnected && elsewhere.endContainer.isConnected) {
+      sel.removeAllRanges();
+      sel.addRange(elsewhere);
+    }
+    if (!done) return false;
     saveSel();
     notify('mdv:dirty');
     return true;

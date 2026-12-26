@@ -175,3 +175,80 @@ func TestSelectionButtonsShowInTheAIPanel(t *testing.T) {
 		t.Fatal("the editor page lacks the AI buttons")
 	}
 }
+
+func TestPassageThatWouldLoseSomething(t *testing.T) {
+	p, ok := markPassage("liebe ")
+	if got, _ := p.html("teure"); !ok || got != "teure " {
+		t.Errorf("blank after the word: %q", got)
+	}
+	for _, frag := range []string{"<td>A1</td><td>B1</td>", " <tr><td>A</td></tr><tr><td>B</td></tr>"} {
+		if _, ok := markPassage(frag); ok {
+			t.Errorf("cells would merge: %s", frag)
+		}
+	}
+	p, _ = markPassage(`Mehr <a href="https://x.de">hier</a> und dann`)
+	for answer, want := range map[string]bool{
+		"Mehr ⟦1⟧da⟦/1⟧.": true, "Mehr ⟦1/⟧.": false, "⟦1⟧⟦/1⟧Mehr da.": false, "Mehr ⟦1⟧da und so weiter": false,
+	} {
+		if got, ok := p.html(answer); ok != want {
+			t.Errorf("%s: %q %v", answer, got, ok)
+		}
+	}
+}
+
+func TestInlineAIRefusals(t *testing.T) {
+	app, loop, ai := inlineApp(t, "Hallo ⟦1⟧Ann⟦/1⟧!")
+	ed := &fakeComposeEditorHost{ensured: true, passage: editorPassage{ID: 1, HTML: "Hallo <b>Ann</b>!", Text: "Hallo Ann!"}}
+	app.SetComposeEditorHost(ed)
+	app.OpenComposeNew()
+	done := func() bool { return len(ai.requests()) > 0 && !app.composeAILoading }
+
+	// Nothing to correct is no failure.
+	app.NotifyComposeInlineAI("grammar")
+	if !loop.waitUntil(t, 5*time.Second, done) || ed.placed != "" || app.composeAIResult != "" || app.composeAIOpen {
+		t.Fatalf("placed %q, result %q", ed.placed, app.composeAIResult)
+	}
+	// The panel never offers to replace the whole mail with one passage.
+	ed.refuse = true
+	ai.mu.Lock()
+	ai.answer = "Hi ⟦1⟧Ann⟦/1⟧!"
+	ai.mu.Unlock()
+	app.NotifyComposeInlineAI("short")
+	if !loop.waitUntil(t, 5*time.Second, func() bool { return app.composeAIResult != "" }) {
+		t.Fatal("no suggestion")
+	}
+	texts := func() string {
+		tt := ui.NewTester(app.RenderComposeWindow, 1100, 900)
+		tt.Frame()
+		return strings.Join(tt.Texts(), "\n")
+	}
+	if got := texts(); strings.Contains(got, "Übernehmen") || !strings.Contains(got, "Einfügen") {
+		t.Fatal(got)
+	}
+	// A second request while one runs is not started and not silent.
+	app.composeAILoading, app.toasts = true, nil
+	before := len(ai.requests())
+	app.NotifyComposeInlineAI("short")
+	app.composeAILoading = false
+	if len(ai.requests()) != before || len(app.toasts) != 1 {
+		t.Fatalf("%+v", app.toasts)
+	}
+}
+
+// Leaving the text field with a selection must not move the buttons under the mouse.
+func TestSelectionDoesNotMoveQuickActions(t *testing.T) {
+	app, _, _ := inlineApp(t, "x")
+	app.OpenComposeNew()
+	app.composeEditor = nil
+	app.composeBody = "Hallo Ann, das ist ein Text."
+	app.composeAIOpen = true
+	tt := ui.NewTester(app.RenderComposeWindow, 1100, 900)
+	tt.Frame()
+	before, ok := tt.Find("Verbessern")
+	app.rememberComposeSelection(0, 9)
+	tt.Frame()
+	after, ok2 := tt.Find("Verbessern")
+	if _, shown := tt.Find("Freundlicher"); !ok || !ok2 || !shown || before != after {
+		t.Fatalf("%v %v shown=%v", before, after, shown)
+	}
+}

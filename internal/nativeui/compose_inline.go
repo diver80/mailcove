@@ -58,7 +58,11 @@ func slashRequest(line string) string {
 // NotifyComposeInlineAI: the HTML editor marked a passage for the AI, op says what for (UI thread).
 func (a *App) NotifyComposeInlineAI(op string) {
 	ed := a.composeEditor
-	if !a.composeOpen || ed == nil || a.composeAILoading {
+	if !a.composeOpen || ed == nil {
+		return
+	}
+	if a.composeAILoading {
+		a.toast(a.tr("Die KI schreibt noch am letzten Auftrag.", "The AI is still working on the last request."), "info")
 		return
 	}
 	session := a.composeSessionSeq
@@ -67,11 +71,20 @@ func (a *App) NotifyComposeInlineAI(op string) {
 		p, ok := ed.AIPassage(ctx)
 		cancel()
 		a.emitUpdate(func() {
-			if ok && a.composeOpen && session == a.composeSessionSeq {
-				a.runEditorPassage(op, p)
+			if !a.composeOpen || session != a.composeSessionSeq {
+				return
 			}
+			if !ok {
+				a.passageRefused()
+				return
+			}
+			a.runEditorPassage(op, p)
 		})
 	}()
+}
+
+func (a *App) passageRefused() {
+	a.toast(a.tr("Diese Stelle kann die KI nicht umschreiben. Bitte anders markieren.", "The AI cannot rewrite this passage. Please select it differently."), "info")
 }
 
 func (a *App) runEditorPassage(op string, p editorPassage) {
@@ -88,12 +101,31 @@ func (a *App) runEditorPassage(op string, p editorPassage) {
 		}
 	}
 	if op == "prompt" {
-		a.runInlinePrompt(slashRequest(p.Text), placeIn(func(answer string) (string, bool) { return inlineTextHTML(answer), true }))
+		request := slashRequest(p.Text)
+		if request == "" {
+			a.passageRefused()
+			return
+		}
+		a.runInlinePrompt(request, placeIn(func(answer string) (string, bool) { return inlineTextHTML(answer), true }))
 		return
 	}
-	if marked, ok := markPassage(p.HTML); ok {
-		a.runInlineRewrite(op, marked.Text, placeIn(marked.html))
+	marked, ok := markPassage(p.HTML)
+	if !ok {
+		a.passageRefused()
+		return
 	}
+	place := placeIn(marked.html)
+	a.runInlineRewrite(op, marked.Text, func(ctx context.Context, answer string, done func(bool)) {
+		if strings.TrimSpace(strings.ReplaceAll(answer, "\r\n", "\n")) == marked.Text {
+			a.emitUpdate(func() { a.passageUnchanged(); done(true) })
+			return
+		}
+		place(ctx, answer, done)
+	})
+}
+
+func (a *App) passageUnchanged() {
+	a.toast(a.tr("Die KI ändert daran nichts.", "The AI would change nothing here."), "info")
 }
 
 // inlineTextHTML is text for a place inside a paragraph: a single paragraph needs none of its own.
@@ -120,11 +152,7 @@ func (a *App) runInlinePrompt(request string, place func(context.Context, string
 }
 
 func (a *App) runInline(r composeAIRun) {
-	busy := a.composeAILoading
 	a.runComposeAI(context.Background(), r)
-	if !busy && a.composeAILoading && !a.composeAIOpen {
-		a.toast(a.tr("KI schreibt…", "AI is writing…"), "info")
-	}
 }
 
 // Plain-text and Markdown editor.
@@ -146,7 +174,7 @@ func (a *App) composeSelectedText() string {
 		return ""
 	}
 	lines := strings.Split(a.composeBody, "\n")
-	if own := len([]rune(strings.Join(lines[:composeTailStart(lines)], "\n"))); a.composeSelB > own+1 {
+	if own := len([]rune(strings.Join(lines[:composeTailStart(lines)], "\n"))); own == 0 || a.composeSelB > own+1 {
 		return ""
 	}
 	text := string(body[a.composeSelA:a.composeSelB])
@@ -169,7 +197,12 @@ func (a *App) placeInBody(at int, old string) func(context.Context, string, func
 			// The blanks around a selection are not the AI's business.
 			lead := old[:len(old)-len(strings.TrimLeft(old, " \t\n"))]
 			trail := old[len(strings.TrimRight(old, " \t\n")):]
-			next := lead + strings.TrimSpace(plainPassage(answer)) + trail
+			next := lead + plainPassage(answer) + trail
+			if next == old {
+				a.passageUnchanged()
+				done(true)
+				return
+			}
 			a.composeAIBeforeUndo, a.composeAIUndoReady = extractComposeUserTextOnly(a.composeBody), true
 			a.composeBody = string(body[:at]) + next + string(body[at+n:])
 			a.composeCaret, a.composeCaretBody = at+len([]rune(next)), a.composeBody

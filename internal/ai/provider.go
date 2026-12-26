@@ -684,7 +684,7 @@ func Analyze(ctx context.Context, cfg config.AIConfig, req AnalyzeRequest) (Anal
 		quickReplies = extractQuickRepliesFallback(parsed.Answer)
 	}
 
-	return ensureDraftProposal(AnalyzeResponse{
+	answered := AnalyzeResponse{
 		Mode:              mode,
 		Answer:            parsed.Answer,
 		ReviewIssues:      reviewIssues,
@@ -696,7 +696,11 @@ func Analyze(ctx context.Context, cfg config.AIConfig, req AnalyzeRequest) (Anal
 		FilterSuggestions: parsed.FilterSuggestions,
 		Provider:          completer.Name(),
 		Model:             completer.ModelName(),
-	}, req, now), nil
+	}
+	if mode == "rewrite_selection" || mode == "write_passage" {
+		return answered, nil // "answer" may be a remark, which must not end up in the mail
+	}
+	return ensureDraftProposal(answered, req, now), nil
 }
 
 func cleanQuickReplies(in []string) []string {

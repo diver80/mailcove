@@ -17,8 +17,10 @@ import (
 
 // markedPassage is a passage with marks and the elements behind them.
 type markedPassage struct {
-	Text string
-	els  []*html.Node // els[n-1] is the element of mark n
+	Text        string
+	els         []*html.Node // els[n-1] is the element of mark n
+	hasText     []bool       // the element holds text
+	lead, trail string       // blanks around the passage, which the AI does not see
 }
 
 var passageMarkRE = regexp.MustCompile(`⟦\s*(/?)\s*(\d{1,4})\s*(/?)\s*⟧`)
@@ -53,8 +55,14 @@ func passageNeeded(n *html.Node) bool {
 	return false
 }
 
+// passageCells finds a selection across the cells of a table: only parts of the table are in it.
+var passageCells = regexp.MustCompile(`(?i)^\s*<(td|th|tr|tbody|thead|tfoot|caption)\b`)
+
 // markPassage turns the HTML of a selection into text with marks.
 func markPassage(frag string) (markedPassage, bool) {
+	if passageCells.MatchString(frag) {
+		return markedPassage{}, false
+	}
 	nodes, err := html.ParseFragment(strings.NewReader(frag), &html.Node{Type: html.ElementNode, Data: "div", DataAtom: atom.Div})
 	if err != nil {
 		return markedPassage{}, false
@@ -78,6 +86,8 @@ func markPassage(frag string) (markedPassage, bool) {
 			}
 			p.els = append(p.els, n)
 			num := len(p.els)
+			from := b.Len()
+			p.hasText = append(p.hasText, false)
 			if passageVoid(n) {
 				fmt.Fprintf(&b, "⟦%d/⟧", num)
 				return
@@ -86,6 +96,7 @@ func markPassage(frag string) (markedPassage, bool) {
 			for c := n.FirstChild; c != nil; c = c.NextSibling {
 				walk(c, pre || n.DataAtom == atom.Pre)
 			}
+			p.hasText[num-1] = plainPassage(b.String()[from:]) != ""
 			fmt.Fprintf(&b, "⟦/%d⟧", num)
 			if passageBlock(n) {
 				b.WriteString("\n")
@@ -95,7 +106,13 @@ func markPassage(frag string) (markedPassage, bool) {
 	for _, n := range nodes {
 		walk(n, false)
 	}
-	p.Text = strings.TrimSpace(b.String())
+	const blanks = " \u00a0"
+	raw := b.String()
+	p.Text = strings.TrimSpace(raw)
+	if p.Text != "" {
+		p.lead = raw[:len(raw)-len(strings.TrimLeft(raw, blanks))]
+		p.trail = raw[len(strings.TrimRight(raw, blanks)):]
+	}
 	return p, strings.TrimSpace(plainPassage(p.Text)) != ""
 }
 
@@ -114,7 +131,7 @@ func openTag(b *strings.Builder, n *html.Node) {
 }
 
 // html puts the AI's answer back into the elements of the passage. ok is false when an element is
-// missing without which content would be lost, or text stands where none can.
+// missing or empty without which content would be lost, or text stands where none can.
 func (p markedPassage) html(answer string) (out string, ok bool) {
 	answer = strings.TrimSpace(strings.ReplaceAll(answer, "\r\n", "\n"))
 	hasBlocks := false
@@ -124,7 +141,9 @@ func (p markedPassage) html(answer string) (out string, ok bool) {
 	var b strings.Builder
 	var stack []int
 	seen := make([]bool, len(p.els))
-	loose := false // text outside of every block, in a paragraph of its own
+	filled := make([]bool, len(p.els))
+	closed := make([]bool, len(p.els)) // by its own mark, not by the end of the text
+	loose := false                     // text outside of every block, in a paragraph of its own
 	closeLoose := func() {
 		if loose {
 			b.WriteString("</p>")
@@ -171,6 +190,11 @@ func (p markedPassage) html(answer string) (out string, ok bool) {
 			t = strings.TrimRight(t, "\n")
 		}
 		b.WriteString(strings.ReplaceAll(html.EscapeString(t), "\n", "<br>"))
+		if strings.TrimSpace(t) != "" {
+			for _, n := range stack {
+				filled[n-1] = true
+			}
+		}
 	}
 	isBlockMark := func(m []int) bool {
 		n, _ := strconv.Atoi(answer[m[4]:m[5]])
@@ -195,6 +219,7 @@ func (p markedPassage) html(answer string) (out string, ok bool) {
 		case closing:
 			for i := len(stack) - 1; i >= 0; i-- {
 				if stack[i] == num {
+					closed[num-1] = true
 					for len(stack) > i {
 						pop()
 					}
@@ -223,9 +248,9 @@ func (p markedPassage) html(answer string) (out string, ok bool) {
 	}
 	closeLoose()
 	for i, n := range p.els {
-		if passageNeeded(n) && !seen[i] {
+		if passageNeeded(n) && (!seen[i] || p.hasText[i] && (!filled[i] || !closed[i])) {
 			return "", false
 		}
 	}
-	return b.String(), ok
+	return p.lead + b.String() + p.trail, ok
 }

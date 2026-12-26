@@ -156,8 +156,16 @@ func (a *App) runComposeAI(ctx context.Context, r composeAIRun) {
 		))
 		return
 	}
-	if !a.aiGate(a.agentBackend, func() { a.runComposeAI(ctx, r) }) {
+	session := a.composeSessionSeq
+	if !a.aiGate(a.agentBackend, func() {
+		if a.composeOpen && session == a.composeSessionSeq { // else r belongs to another mail
+			a.runComposeAI(ctx, r)
+		}
+	}) {
 		return
+	}
+	if r.place != nil && !a.composeAIOpen {
+		a.toast(a.tr("KI schreibt…", "AI is writing…"), "info")
 	}
 	a.composeAISeq++
 	seq := a.composeAISeq
@@ -352,7 +360,7 @@ func (a *App) runComposeAI(ctx context.Context, r composeAIRun) {
 		// in the compose window and are left out. In review_draft, only use an explicit draft
 		// proposal so review commentary is never inserted as email body text.
 		draftBody := ""
-		if effMode != "review_draft" {
+		if effMode != "review_draft" && r.place == nil {
 			draftBody = strings.TrimSpace(res.Answer)
 		}
 		draftSubj := ""
@@ -515,8 +523,6 @@ func (a *App) renderComposeAIAssist() {
 			})
 		})
 
-		a.renderComposeSelectionAI()
-
 		// 1-click quick actions
 		ui.Row().Style(s.Width(s.Fill), s.Gap(5), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			if hasReplySource {
@@ -559,7 +565,10 @@ func (a *App) renderComposeAIAssist() {
 			})
 		})
 
+		// Below everything else: it comes and goes when the text field loses the focus, which a click
+		// on a button above does, and must not move that button away.
 		a.renderComposeAIOutput()
+		a.renderComposeSelectionAI()
 	})
 }
 
@@ -590,7 +599,6 @@ func (a *App) renderComposeAIPanel() {
 		ui.ScrollView().Key("cmp-ai-scroll").TrackScroll(a.scrollState("cmp-ai-scroll")).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(8)).Children(func() {
 				a.renderComposeAIOutput()
-				a.renderComposeSelectionAI()
 				sidePanelSectionLabel(a.tr("Schnellaktionen", "Quick actions"))
 				if hasReplySource {
 					a.sidePanelSuggestion("cmp-ai-reply", iconReply, a.tr("Antwort entwerfen", "Draft Reply"), a.tr("Antwort auf die Original-Mail", "Reply to the original email"), busy, func() {
@@ -612,6 +620,7 @@ func (a *App) renderComposeAIPanel() {
 				a.sidePanelSuggestion("cmp-ai-review", iconShieldChk, a.tr("Prüfen", "Review"), a.tr("Fehlende Punkte, Tonfall, vergessene Anhänge", "Missed questions, tone, forgotten attachments"), busy, func() {
 					a.RunComposeAI(context.Background(), "review_draft", "")
 				})
+				a.renderComposeSelectionAI() // last, see renderComposeAIBar
 			})
 		})
 		goLabel := a.tr("Generieren", "Generate")
@@ -673,10 +682,13 @@ func (a *App) renderComposeAIOutput() {
 				ui.Text(a.composeAIResult).Style(s.FontSize(12), s.TextColor(s.Palette.Text)).Selectable()
 			})
 			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ui.PrimaryButton(a.tr("Übernehmen", "Use Draft")).Key("cmp-ai-apply").Tooltip(a.tr("Ersetzt deinen Entwurfstext (Signatur & Zitat bleiben erhalten)", "Replaces your draft text (keeps signature & reply quote)")).OnClick(func() {
-					defer a.notifyUI()
-					a.applyComposeAIResult(true)
-				})
+				// The rewrite of a passage must not replace the whole mail.
+				if a.composeAIMode != "rewrite_selection" && a.composeAIMode != "write_passage" {
+					ui.PrimaryButton(a.tr("Übernehmen", "Use Draft")).Key("cmp-ai-apply").Tooltip(a.tr("Ersetzt deinen Entwurfstext (Signatur & Zitat bleiben erhalten)", "Replaces your draft text (keeps signature & reply quote)")).OnClick(func() {
+						defer a.notifyUI()
+						a.applyComposeAIResult(true)
+					})
+				}
 				ui.Button(a.tr("Einfügen", "Insert")).Key("cmp-ai-insert").Tooltip(a.tr("Fügt den Text zusätzlich an der Cursorposition ein", "Inserts text without replacing existing draft")).OnClick(func() {
 					defer a.notifyUI()
 					a.applyComposeAIResult(false)
