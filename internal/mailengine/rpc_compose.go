@@ -777,7 +777,8 @@ func (e *Engine) archiveAnswered(id string, raw []byte) {
 		return
 	}
 	e.spawn(func(ctx context.Context) {
-		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		// Quitting right after the send still waits for this, as nothing would try it again.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
 		m, err := e.store.GetMessageHeader(ctx, id)
 		if err != nil || !e.inInbox(ctx, m) || m.MessageID == "" || !answersMessage(raw, m.MessageID) {

@@ -179,6 +179,7 @@ type composeState struct {
 	composeCaretBody         string
 	composeCaretOK           bool
 	composeCaretApply        bool
+	composeBCCLeft           string // "always BCC" addresses an encrypted reply leaves out
 	composeReplyTo           string
 	composeReplyType         string
 	composeInReplyTo         string

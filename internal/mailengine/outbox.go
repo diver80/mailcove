@@ -619,8 +619,8 @@ func (e *Engine) flushOutbox(ctx context.Context, force bool, only *OutboxItem) 
 			e.logActivity(postCtx, ActivityEntry{Kind: ActivitySend, AccountID: acc.ID, MessageID: parsed.MessageID, Subject: it.Subject, Peer: strings.Join(parsed.To, ", ")})
 		}
 		postCancel()
+		e.archiveAnswered(it.ArchiveID, it.RawEML) // before the app hears of it, and may close
 		e.emitOutboxResult(it, outboxResultSent, "", copyErr != nil)
-		e.archiveAnswered(it.ArchiveID, it.RawEML)
 		sent++
 		changed = true
 		e.emitMailSync(acc.ID)

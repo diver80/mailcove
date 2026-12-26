@@ -49,7 +49,7 @@ func archiveFixture(t *testing.T, n int) (eng *Engine, acc config.DirectAccount,
 	}
 	folder = func(i int) string {
 		t.Helper()
-		eng.wg.Wait() // archiving runs in the background
+		eng.wg.Wait()                                                  // archiving runs in the background
 		if _, err := eng.SyncAccount(ctx, acc.ID, false); err != nil { // a moved mail gets its new number
 			t.Fatal(err)
 		}

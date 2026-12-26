@@ -140,4 +140,11 @@ func TestEncryptedReplyLeavesOutAlwaysBCCWithoutKey(t *testing.T) {
 	if !app.composeEncrypt || app.composeBCC != "log@x.de" {
 		t.Fatalf("encrypt=%v bcc=%q", app.composeEncrypt, app.composeBCC)
 	}
+	// Somebody in CC without a key: not encrypted, so everybody gets their copy.
+	app.discardCompose()
+	msg.CC = []string{"nokey@x.de"}
+	app.OpenComposeReplyAll(msg, "")
+	if app.composeEncrypt || app.composeBCC != "crm@x.de, log@x.de" || app.composeBCCLeft != "" {
+		t.Fatalf("reply all: encrypt=%v bcc=%q left=%q", app.composeEncrypt, app.composeBCC, app.composeBCCLeft)
+	}
 }

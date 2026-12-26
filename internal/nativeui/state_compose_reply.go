@@ -24,7 +24,15 @@ func (a *App) openComposeReplyGuarded(msg *backend.MessageDetail, body string, o
 		if onOpened != nil {
 			onOpened()
 		}
+		a.tellBCCLeft()
 	})
+}
+
+// tellBCCLeft says which "always BCC" addresses an encrypted reply leaves out.
+func (a *App) tellBCCLeft() {
+	if a.composeBCCLeft != "" {
+		a.toast(a.trf("Verschlüsselte Antwort: kein BCC an %s, denn dafür fehlt der Schlüssel.", "Encrypted reply: no BCC to %s, there is no key for it.", a.composeBCCLeft), "info")
+	}
 }
 
 func (a *App) openComposeReplyImpl(msg *backend.MessageDetail, body string) {
@@ -64,6 +72,7 @@ func (a *App) openComposeReplyImpl(msg *backend.MessageDetail, body string) {
 // and sets composeEncrypt accordingly when replying to an encrypted email.
 func (a *App) refreshReplyAutoEncrypt(encrypted, isPGP bool) {
 	a.composeEncrypt = false
+	a.composeBCC, a.composeBCCLeft = a.accountAlwaysBCC(a.composeAccountID), ""
 	if !encrypted || a.opts.Direct == nil {
 		return
 	}
@@ -117,10 +126,7 @@ func (a *App) refreshReplyAutoEncrypt(encrypted, isPGP bool) {
 			left = append(left, r)
 		}
 	}
-	if len(left) > 0 {
-		a.composeBCC = strings.Join(kept, ", ")
-		a.toast(a.trf("Verschlüsselte Antwort: kein BCC an %s, denn dafür fehlt der Schlüssel.", "Encrypted reply: no BCC to %s, there is no key for it.", strings.Join(left, ", ")), "info")
-	}
+	a.composeBCC, a.composeBCCLeft = strings.Join(kept, ", "), strings.Join(left, ", ")
 }
 
 // maxQuoteRunes bounds the quoted original in a reply.
@@ -240,6 +246,7 @@ func (a *App) OpenComposeReplyAll(msg *backend.MessageDetail, body string) {
 		if msgCopy.Security.Encrypted {
 			a.refreshReplyAutoEncrypt(true, msgCopy.Security.PGP)
 		}
+		a.tellBCCLeft()
 		a.composeBaseline = a.composeSnapshot()
 	})
 }
