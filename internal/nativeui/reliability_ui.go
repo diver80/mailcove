@@ -208,18 +208,13 @@ func (a *App) renderQuitEncryptedComposeModal() {
 			style.BorderColor(style.Palette.Border),
 			style.Gap(12),
 		).Children(func() {
-			a.modalHeader("quit-enc-x", iconLock, a.tr("Verschlüsselte E-Mail nicht gespeichert", "Encrypted email not saved"), "", nil, func() {
-				a.composeQuitAsk = false
-			})
+			a.modalHeader("quit-enc-x", iconLock, a.tr("Verschlüsselte E-Mail nicht gespeichert", "Encrypted email not saved"), "", nil, a.StayOpen)
 			ui.Text(a.tr(
 				"Der geöffnete Entwurf enthält verschlüsselte oder entschlüsselte Inhalte und wird nicht automatisch unverschlüsselt als Entwurf gespeichert. Wenn du MailCove jetzt beendest, gehen diese Änderungen verloren.",
 				"The open compose draft contains encrypted or decrypted content and will not be automatically saved unencrypted as a draft. Quitting MailCove now will discard these changes.",
 			)).Style(style.FontSize(12.5), style.TextColor(style.Palette.Text))
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Justify(style.End)).Children(func() {
-				ui.PrimaryButton(a.tr("Zurück zum Entwurf", "Return to draft")).Key("quit-enc-stay").OnClick(func() {
-					a.composeQuitAsk = false
-					a.notifyUI()
-				})
+				ui.PrimaryButton(a.tr("Zurück zum Entwurf", "Return to draft")).Key("quit-enc-stay").OnClick(a.StayOpen)
 				ui.Button(a.tr("Verwerfen & Beenden", "Discard & Quit")).Key("quit-enc-quit").Style(style.TextColor(style.Palette.Danger)).OnClick(func() {
 					a.composeQuitConfirmed = true
 					a.composeQuitAsk = false
@@ -230,5 +225,5 @@ func (a *App) renderQuitEncryptedComposeModal() {
 				})
 			})
 		})
-	})
+	}, a.StayOpen)
 }

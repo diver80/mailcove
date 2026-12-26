@@ -89,7 +89,7 @@ func TestComposeSendLaterWaitsInOutboxThenSendsOrGoesBackToDrafts(t *testing.T) 
 	}
 
 	// "Send now" sends it with the time it went out.
-	if err := eng.SendOutboxNow(ctx, items[0].ID); err != nil {
+	if err := eng.SendOutboxNow(ctx, items[0].ID, false); err != nil {
 		t.Fatalf("SendOutboxNow: %v", err)
 	}
 	if !strings.Contains(*smtpBody, "Kommt morgen") || strings.Contains(*smtpBody, "hidden@example.org") {

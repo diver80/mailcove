@@ -233,14 +233,17 @@ func TestUndoWhileActionRunsSaysStillRunning(t *testing.T) {
 
 // ⌘Z takes back the newest queued send first.
 func TestUndoKeyCancelsNewestPendingSend(t *testing.T) {
-	app, loop, _ := keymapApp(t)
+	app, loop, st := keymapApp(t)
+	st.rpc.mu.Lock()
+	st.rpc.answers = map[string]string{"outbox.reclaim": `{"reclaimed":true}`}
+	st.rpc.mu.Unlock()
 	app.pendingSends = []*pendingComposeSend{
-		{Nonce: "old", Restore: composeDraftBackup{To: "old@acme.de"}, Deadline: time.Now().Add(time.Minute)},
-		{Nonce: "new", Restore: composeDraftBackup{To: "new@acme.de"}, Deadline: time.Now().Add(time.Minute)},
+		{Nonce: "old", OutboxID: "ob-old", Restore: composeDraftBackup{To: "old@acme.de"}, Deadline: time.Now().Add(time.Minute)},
+		{Nonce: "new", OutboxID: "ob-new", Restore: composeDraftBackup{To: "new@acme.de"}, Deadline: time.Now().Add(time.Minute)},
 	}
 	app.undo = &undoAction{Kind: "read", CreatedAt: time.Now()}
 	app.undoKey(context.Background())
-	loop.drain()
+	loop.waitUntil(t, 3*time.Second, func() bool { return app.composeOpen })
 	if len(app.pendingSends) != 1 || app.pendingSends[0].Nonce != "old" {
 		t.Fatalf("⌘Z must cancel the newest send, left=%d", len(app.pendingSends))
 	}

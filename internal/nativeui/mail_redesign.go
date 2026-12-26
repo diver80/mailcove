@@ -548,7 +548,7 @@ func (a *App) SendQuickReply(ctx context.Context, msg *backend.MessageDetail) {
 		a.enqueuePendingSend(req, backend.NewIdempotencyKey(), backup, delaySec)
 		return
 	}
-	a.sendPreparedCompose(ctx, req, backend.NewIdempotencyKey(), "", "", false, "", "", "", "", 0, &backup)
+	a.sendPreparedCompose(ctx, req, backend.NewIdempotencyKey(), "", "", false, "", "", "", "", 0, &backup, nil)
 }
 
 func (a *App) renderInlineQuickReplyCard(msg *backend.MessageDetail) {

@@ -42,6 +42,10 @@ func classifyErrorMessage(msg string) (code, detail string) {
 	switch {
 	case strings.Contains(low, "engine_offline") || strings.Contains(low, "thunderbird_disconnected") || strings.Contains(low, "engine unavailable"):
 		return "engine_offline", ""
+	case low == "wird schon gesendet":
+		return "already_sending", ""
+	case low == "nicht gesendet":
+		return "not_sent", ""
 	case strings.Contains(low, "nicht im path") || strings.Contains(low, "not found in path") ||
 		strings.Contains(low, "executable file not found"):
 		return "ai_cli_missing", ""
@@ -207,6 +211,12 @@ func localizeError(err error, lang string) string {
 		detail = ""
 	case "timeout":
 		base = trLang(lang, "Zeitüberschreitung — Server antwortet nicht. Bitte kurz warten und erneut versuchen.", "Timed out — server did not respond. Please try again shortly.")
+		detail = ""
+	case "already_sending":
+		base = trLang(lang, "Die E-Mail wird schon gesendet", "The email is already being sent")
+		detail = ""
+	case "not_sent":
+		base = trLang(lang, "Nicht gesendet", "Not sent")
 		detail = ""
 	case "canceled":
 		base = trLang(lang, "Abgebrochen", "Canceled")

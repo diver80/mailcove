@@ -161,7 +161,7 @@ func (a *App) outboxEntryAction(ctx context.Context, id string, run func(context
 		items, _ := bc.OutboxList(c)
 		a.emitUpdate(func() {
 			a.outboxBusy = false
-			a.outboxItems = items
+			a.setOutboxItems(items)
 			if len(items) == 0 {
 				a.outboxOpen = false
 			}

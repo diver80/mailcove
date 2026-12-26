@@ -509,6 +509,15 @@ type App struct {
 	undo         *undoAction
 	undoBusy     bool
 	pendingSends []*pendingComposeSend
+	// Quitting while a countdown runs: the question, its answers, and the countdowns it stopped.
+	sendQuitAsk       bool
+	sendQuitWait      bool // send now, then quit
+	sendQuitConfirmed bool // quit, the mails go out at the next start
+	sendsHeld         bool
+	sendsHoldSeq      int
+	sendsHoldMu       sync.Mutex
+	sendsHoldDone     int            // guarded by sendsHoldMu
+	sendHandovers     sync.WaitGroup // mails on their way to the engine
 	// readerSelectText backs the phone's read-only, selectable text view of the open mail.
 	readerSelectText string
 	// undoSendTick advances once per countdown second; only the Undo-Send label reads it.
