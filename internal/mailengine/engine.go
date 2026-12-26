@@ -74,6 +74,7 @@ type Engine struct {
 
 	// activitySource is who the activity log names by default (Options.ActivitySource).
 	activitySource string
+	oauthTokenMu   sync.Mutex // storing a token against removing its account
 
 	codeArchiveMu sync.Mutex // one ArchiveCopiedCodes at a time
 

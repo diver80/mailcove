@@ -425,6 +425,10 @@ func (e *Engine) DeleteAccount(ctx context.Context, accountID string) error {
 	lk := e.accountSyncLock(accountID)
 	lk.Lock()
 	_ = e.secrets.Delete(e.accountSecretKey(accountID))
+	e.oauthTokenMu.Lock() // a sign-in or refresh that ends now sees that the account is gone
+	_ = e.secrets.Delete(mailOAuthTokenKey(accountID))
+	e.oauthTokenMu.Unlock()
+	_ = e.secrets.Delete(mailOAuthSecretKey(accountID))
 	_ = e.store.DeleteAccountData(ctx, accountID)
 	if e.smime != nil {
 		for _, em := range removedEmails {
