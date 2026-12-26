@@ -946,7 +946,38 @@ func localIANATimezone() string {
 			}
 		}
 	}
-	return "UTC"
+	n, _ := zoneLike(time.Local, time.Now())
+	return n
+}
+
+// zoneLike names an IANA zone whose clock runs like loc's in the next two years, "UTC" and false
+// when there is none: Windows and Android do not tell the name of theirs.
+func zoneLike(loc *time.Location, now time.Time) (name string, ok bool) {
+	var names []string
+	for _, n := range windowsTimezoneToIANA {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	// The zones asked for most first, among those that run alike.
+	names = append([]string{"UTC", "Europe/Berlin", "Europe/London", "America/New_York", "America/Chicago", "America/Los_Angeles"}, names...)
+	from := now.UTC().Truncate(24 * time.Hour)
+next:
+	for _, n := range names {
+		cand, err := time.LoadLocation(n)
+		if err != nil {
+			continue
+		}
+		for d := range 731 { // every day: some rules differ by one only
+			t := from.AddDate(0, 0, d)
+			_, a := t.In(loc).Zone()
+			_, b := t.In(cand).Zone()
+			if a != b {
+				continue next
+			}
+		}
+		return n, true
+	}
+	return "UTC", false
 }
 
 func mergeGCalRecurrence(existingRecurrence []string, rruleStr string) []string {

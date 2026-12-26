@@ -103,7 +103,7 @@ type SubscriptionSummary = backend.SubscriptionSummary
 type StoredCalendar struct {
 	ID         string
 	Name       string
-	Source     string // "local", "google", "ical"
+	Source     string // "local", "google", "microsoft", "caldav", "ical"
 	ReadOnly   bool
 	Color      string
 	SyncToken  string

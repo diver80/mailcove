@@ -421,7 +421,7 @@ func (s *Server) Tools() []mcpTool {
 		},
 		{
 			Name:        "list_calendars",
-			Description: "List configured calendars (local, Google Calendar, CalDAV, iCal feeds) with IDs and read-only status.",
+			Description: "List configured calendars (local, Google Calendar, Microsoft 365, CalDAV, iCal feeds) with IDs and read-only status.",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
 			Annotations: readOnlyAnn,
 		},

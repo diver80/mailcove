@@ -78,7 +78,7 @@
   <tr>
     <td valign="top">
       <b>Cron-Style Calendar &amp; Unified Contacts</b><br/>
-      24h Day/Week/Month/Agenda views, collapsible mini-month sidebar, <b>Live-Meeting toolbar pill</b> with 1-click Join (Teams/Meet/Zoom), inline <code>.ics</code> RSVP with <b>Free/Busy conflict badge</b>, bidirectional Google &amp; CalDAV/CardDAV sync, and duplicate contact merger.
+      24h Day/Week/Month/Agenda views, collapsible mini-month sidebar, <b>Live-Meeting toolbar pill</b> with 1-click Join (Teams/Meet/Zoom), inline <code>.ics</code> RSVP with <b>Free/Busy conflict badge</b>, bidirectional Google, Microsoft 365 &amp; CalDAV/CardDAV sync, and duplicate contact merger.
     </td>
     <td valign="top">
       <b>4 Platforms, Thunderbird Import &amp; LAN QR</b><br/>

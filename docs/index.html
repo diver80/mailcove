@@ -1235,14 +1235,14 @@
         <div class="sec-head">
           <span class="sec-kicker" data-i18n="cal.kicker">Calendar &amp; Contacts</span>
           <h2 data-i18n-html="cal.title">Cron-style calendar, <em>right beside your mail.</em></h2>
-          <p data-i18n="cal.sub">24-hour Day &amp; Week grids, mini-month sidebar, Live-Meeting toolbar pill with 1-click Join (Teams/Meet/Zoom), Free/Busy conflict badges inside .ics invites, and unified Google/CalDAV/CardDAV sync.</p>
+          <p data-i18n="cal.sub">24-hour Day &amp; Week grids, mini-month sidebar, Live-Meeting toolbar pill with 1-click Join (Teams/Meet/Zoom), Free/Busy conflict badges inside .ics invites, and unified Google/Microsoft 365/CalDAV/CardDAV sync.</p>
         </div>
         <div class="gallery">
           <figure class="shot-card" data-full="screenshots/app-calendar-light.png">
             <img src="screenshots/app-calendar-light.png" alt="Cron-style calendar in Diver Light" loading="lazy" />
             <figcaption class="shot-cap">
               <strong data-i18n="s2.t">Cron-Style Calendar (Diver Light)</strong>
-              <span data-i18n="s2.d">24h Week/Day grid, collapsible mini-month &amp; calendar sidebar, Live-Meeting pill, and Google/CalDAV sync.</span>
+              <span data-i18n="s2.d">24h Week/Day grid, collapsible mini-month &amp; calendar sidebar, Live-Meeting pill, and Google/Microsoft 365/CalDAV sync.</span>
             </figcaption>
           </figure>
           <figure class="shot-card" data-full="screenshots/app-contacts-dark.png">
@@ -1374,7 +1374,7 @@
               <li data-i18n="cl.4.4">Tracker-pixel counter &amp; remote-image allowlist</li>
               <li data-i18n="cl.4.5">24h Day/Week/Month/Agenda calendar + Live-Meeting pill</li>
               <li data-i18n="cl.4.6">Inline .ics RSVP with Free/Busy conflict badge</li>
-              <li data-i18n="cl.4.7">Two-way Google Calendar/Contacts &amp; CalDAV/CardDAV</li>
+              <li data-i18n="cl.4.7">Two-way Google, Microsoft 365 calendars &amp; CalDAV/CardDAV</li>
               <li data-i18n="cl.4.8">24 themes (Diver/Diver Light) + live Omarchy sync</li>
               <li data-i18n="cl.4.9">macOS, Linux, Windows &amp; signed Android APK + LAN QR</li>
             </ul>
@@ -1456,7 +1456,7 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
         <div class="faq-list">
           <details open>
             <summary data-i18n="faq.q1">Does my mail go through a MailCove server?</summary>
-            <p data-i18n="faq.a1">No. There is no MailCove server and no MailCove account. MailCove talks straight to your IMAP, SMTP, CalDAV, CardDAV, and Google endpoints, storing passwords in your OS Keychain / Android Keystore and mail locally in SQLite.</p>
+            <p data-i18n="faq.a1">No. There is no MailCove server and no MailCove account. MailCove talks straight to your IMAP, SMTP, CalDAV, CardDAV, Google, and Microsoft endpoints, storing passwords in your OS Keychain / Android Keystore and mail locally in SQLite.</p>
           </details>
           <details>
             <summary data-i18n="faq.q2">Can AI or MCP ever read my encrypted S/MIME or OpenPGP emails?</summary>
@@ -1628,9 +1628,9 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
         "keys.g": "Jump to folder / account", "keys.z": "Undo send or action", "keys.views": "Focus … Activity",
         "cal.kicker": "Calendar & Contacts",
         "cal.title": "Cron-style calendar, <em>right beside your mail.</em>",
-        "cal.sub": "24-hour Day & Week grids, mini-month sidebar, Live-Meeting toolbar pill with 1-click Join (Teams/Meet/Zoom), Free/Busy conflict badges inside .ics invites, and unified Google/CalDAV/CardDAV sync.",
+        "cal.sub": "24-hour Day & Week grids, mini-month sidebar, Live-Meeting toolbar pill with 1-click Join (Teams/Meet/Zoom), Free/Busy conflict badges inside .ics invites, and unified Google/Microsoft 365/CalDAV/CardDAV sync.",
         "s2.t": "Cron-Style Calendar (Diver Light)",
-        "s2.d": "24h Week/Day grid, collapsible mini-month & calendar sidebar, Live-Meeting pill, and Google/CalDAV sync.",
+        "s2.d": "24h Week/Day grid, collapsible mini-month & calendar sidebar, Live-Meeting pill, and Google/Microsoft 365/CalDAV sync.",
         "cal.c.t": "Unified Contacts & Duplicate Merge",
         "cal.c.d": "Local, Google Contacts & two-way CardDAV, side-by-side duplicate merger, and optional AI contact enrichment.",
         "mob.kicker": "Cross-Platform Parity",
@@ -1681,7 +1681,7 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
         "cl.4.4": "Tracker-pixel counter & remote-image allowlist",
         "cl.4.5": "24h Day/Week/Month/Agenda calendar + Live-Meeting pill",
         "cl.4.6": "Inline .ics RSVP with Free/Busy conflict badge",
-        "cl.4.7": "Two-way Google Calendar/Contacts & CalDAV/CardDAV",
+        "cl.4.7": "Two-way Google, Microsoft 365 calendars & CalDAV/CardDAV",
         "cl.4.8": "24 themes (Diver/Diver Light) + live Omarchy sync",
         "cl.4.9": "macOS, Linux, Windows & signed Android APK + LAN QR",
         "inst.kicker": "Get Started", "inst.title": "Install in seconds",
@@ -1694,7 +1694,7 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
         "inst.src.note": "Requires Go 1.27+. Use ./build.sh --packages for .dmg/.deb/.rpm or ./build.sh --android for the APK.",
         "faq.title": "Straight answers",
         "faq.q1": "Does my mail go through a MailCove server?",
-        "faq.a1": "No. There is no MailCove server and no MailCove account. MailCove talks straight to your IMAP, SMTP, CalDAV, CardDAV, and Google endpoints, storing passwords in your OS Keychain / Android Keystore and mail locally in SQLite.",
+        "faq.a1": "No. There is no MailCove server and no MailCove account. MailCove talks straight to your IMAP, SMTP, CalDAV, CardDAV, Google, and Microsoft endpoints, storing passwords in your OS Keychain / Android Keystore and mail locally in SQLite.",
         "faq.q2": "Can AI or MCP ever read my encrypted S/MIME or OpenPGP emails?",
         "faq.a2": "Never. Encrypted and locally decrypted S/MIME and OpenPGP emails are hard-blocked in the engine from all AI backends, Copilot context snapshots, scheduled AI triage, contact enrichment, and the local MCP server.",
         "faq.q3": "Does MailCove require cloud AI or an API subscription?",
@@ -1794,9 +1794,9 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
         "keys.g": "Zu Ordner / Konto springen", "keys.z": "Senden oder Aktion rückgängig", "keys.views": "Fokus … Aktivität",
         "cal.kicker": "Kalender & Kontakte",
         "cal.title": "Cron-Kalender, <em>direkt neben deinen Mails.</em>",
-        "cal.sub": "24h-Tag- & Wochenraster, Mini-Monat-Seitenleiste, Live-Meeting-Pill mit 1-Klick-Beitritt (Teams/Meet/Zoom), Frei/Belegt-Prüfung in .ics-Einladungen und Google-/CalDAV-/CardDAV-Sync.",
+        "cal.sub": "24h-Tag- & Wochenraster, Mini-Monat-Seitenleiste, Live-Meeting-Pill mit 1-Klick-Beitritt (Teams/Meet/Zoom), Frei/Belegt-Prüfung in .ics-Einladungen und Google-, Microsoft-365-, CalDAV- und CardDAV-Sync.",
         "s2.t": "Cron-Kalender (Diver Light)",
-        "s2.d": "24h-Wochen-/Tagesraster, einklappbare Mini-Monat- & Kalender-Seitenleiste, Live-Meeting-Pill und Google-/CalDAV-Sync.",
+        "s2.d": "24h-Wochen-/Tagesraster, einklappbare Mini-Monat- & Kalender-Seitenleiste, Live-Meeting-Pill und Google-, Microsoft-365- und CalDAV-Sync.",
         "cal.c.t": "Einheitliche Kontakte & Duplikate zusammenführen",
         "cal.c.d": "Lokal, Google Kontakte & bidirektionales CardDAV, Duplikat-Vergleich und optionale KI-Vervollständigung.",
         "mob.kicker": "Plattform-Parität",
@@ -1847,7 +1847,7 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
         "cl.4.4": "Tracker-Pixel-Zähler & Bilder-Allowlist pro Absender",
         "cl.4.5": "24h Tag/Woche/Monat/Agenda + Live-Meeting-Pill",
         "cl.4.6": "Inline-.ics-RSVP mit Frei/Belegt-Konfliktprüfung",
-        "cl.4.7": "Bidirektionales Google & CalDAV/CardDAV",
+        "cl.4.7": "Bidirektionales Google, Microsoft 365 (Kalender) & CalDAV/CardDAV",
         "cl.4.8": "24 Themes (Diver/Diver Light) + Omarchy-Live-Sync",
         "cl.4.9": "macOS, Linux, Windows & signierte Android-APK + LAN-QR",
         "inst.kicker": "Loslegen", "inst.title": "In Sekunden installiert",
@@ -1860,7 +1860,7 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
         "inst.src.note": "Benötigt Go 1.27+. Mit ./build.sh --packages für .dmg/.deb/.rpm oder ./build.sh --android für die APK.",
         "faq.title": "Klare Antworten",
         "faq.q1": "Laufen meine Mails über einen MailCove-Server?",
-        "faq.a1": "Nein. Es gibt keinen MailCove-Server und kein MailCove-Konto. MailCove spricht direkt mit deinen IMAP-, SMTP-, CalDAV-, CardDAV- und Google-Servern und speichert Passwörter im OS-Schlüsselbund bzw. Android Keystore sowie Mails lokal in SQLite.",
+        "faq.a1": "Nein. Es gibt keinen MailCove-Server und kein MailCove-Konto. MailCove spricht direkt mit deinen IMAP-, SMTP-, CalDAV-, CardDAV-, Google- und Microsoft-Servern und speichert Passwörter im OS-Schlüsselbund bzw. Android Keystore sowie Mails lokal in SQLite.",
         "faq.q2": "Können KI oder MCP meine verschlüsselten S/MIME- oder OpenPGP-Mails lesen?",
         "faq.a2": "Niemals. Verschlüsselte und lokal entschlüsselte S/MIME- und OpenPGP-Mails sind in der Engine hart für alle KI-Backends, Copilot-Kontexte, geplante KI-Triage, Kontakt-Anreicherung und den lokalen MCP-Server gesperrt.",
         "faq.q3": "Braucht MailCove eine Cloud-KI oder ein API-Abo?",

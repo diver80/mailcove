@@ -33,6 +33,7 @@ For each provider:
 | Nextcloud | CalDAV (`https://…/remote.php/dav`) | CardDAV |
 | iCloud | CalDAV (`https://caldav.icloud.com`, app password) | CardDAV (`https://contacts.icloud.com`) |
 | Google | Google Calendar (OAuth) | Google Contacts (OAuth) |
+| Microsoft 365, Outlook.com | Microsoft Graph (OAuth, own app registration) | – |
 
 For each:
 
@@ -41,6 +42,8 @@ For each:
 3. **Invitation:** invite another test account from a CalDAV/Google calendar → the invitation mail arrives with an invite card; accept it in MailCove → the organizer's event shows *accepted* (MailCove and web UI). Decline from the attendee side once.
 4. **Contacts:** create and edit a contact (phone, company); delete one. Edit a contact **offline**, reconnect → the change reaches the server and is not overwritten by the server copy.
 5. **Read-only:** RSVP, invite/ICS import into a remote calendar and CardDAV changes are refused.
+
+For Microsoft also: a series with a moved and a deleted occurrence shows the same days as Outlook, an all-day event keeps its day, and a new event with *Add a Teams link* gets one.
 
 ## Record the result
 

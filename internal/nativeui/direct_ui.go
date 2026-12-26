@@ -33,6 +33,9 @@ type DirectController interface {
 	GoogleCalStatus(ctx context.Context) mailengine.GoogleCalStatus
 	StartGoogleCalAuth(ctx context.Context, clientID, clientSecret string) (string, error)
 	DisconnectGoogleCal(ctx context.Context) error
+	MicrosoftCalStatus(ctx context.Context) mailengine.MicrosoftCalStatus
+	StartMicrosoftCalAuth(ctx context.Context, clientID, tenant string) (string, error)
+	DisconnectMicrosoftCal(ctx context.Context) error
 	SyncCalendarsNow(ctx context.Context) error
 	DeleteFilter(ctx context.Context, accountID, name string) error
 	ToggleFilter(ctx context.Context, accountID, name string, enabled bool) error
@@ -162,6 +165,7 @@ type directUI struct {
 	gcalBusy     bool
 	gcalMsg      string
 	gcalErr      bool
+	mscal        msCalUI
 	icsFilePath  string
 	icsFeedName  string
 	icsFeedURL   string

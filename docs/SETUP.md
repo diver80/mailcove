@@ -14,7 +14,8 @@ sign-in tokens in the system keychain.
 | Microsoft 365 / Outlook.com mail | Account “Microsoft 365 / Outlook (Browser sign-in · own Client ID)” with your own app registration | ✓ | ✓ | high, often needs IT |
 | Google Calendar & Contacts | Settings → Accounts → Calendar → “Connect Google Calendar” | ✓ | ✓ | medium (once) |
 | Google Calendar without signing in | Secret iCal address as a calendar subscription | ✓ | – | low |
-| Outlook / Microsoft 365 calendar | Published calendar as a calendar subscription | ✓ | – | low, if allowed |
+| Microsoft 365 / Outlook.com calendar | Settings → Accounts → Calendar → “Connect Microsoft 365” with your own app registration | ✓ | ✓ | high, often needs IT |
+| The same without an app registration | Published calendar as a calendar subscription | ✓ | – | low, if allowed |
 | Scheduling a Teams meeting | Event editor → “Plan in Teams” | – | in Teams | none |
 | Nextcloud, Fastmail, Radicale … | CalDAV & CardDAV | ✓ | ✓ | low |
 
@@ -56,7 +57,8 @@ account you can add further sender addresses with their own name and signature.
 Microsoft only lets mail apps in with an OAuth sign-in. For that, MailCove needs **its own app
 registration** (client ID) in Microsoft Entra ID with the permissions `IMAP.AccessAsUser.All`,
 `SMTP.Send` and `offline_access`. In companies usually only IT may create one; without a
-registration, Microsoft mail does not work in MailCove. Calendars and Teams still do, see below.
+registration, Microsoft mail does not work in MailCove. A published calendar and Teams still do, see
+below.
 
 ## Google Calendar & Contacts
 
@@ -81,6 +83,25 @@ Integrate calendar*, copy the **“Secret address in iCal format”** and add it
 calendar subscription (see below).
 
 ## Outlook / Microsoft 365 calendar
+
+**Settings → Accounts → Calendar → Microsoft 365 / Outlook.com** syncs all calendars of the account
+both ways. It needs an app registration (the one for Microsoft mail will do):
+
+1. In **Microsoft Entra ID → App registrations**, create one. For Outlook.com accounts, allow
+   personal Microsoft accounts.
+2. Under **Authentication**, add the platform **“Mobile and desktop applications”** with the redirect
+   URI `http://localhost`. There is no client secret.
+3. Under **API permissions**, add the delegated Microsoft Graph permission **`Calendars.ReadWrite`**.
+   Many companies need an administrator to agree to it.
+4. Enter the **client ID** in MailCove, the **tenant** only if the registration is for one company
+   (or `consumers` if it is for personal accounts only),
+   and choose **Connect Microsoft 365**: the browser opens and you confirm the access.
+
+MailCove syncs the two months before this one and the twelve that follow. Microsoft itself tells the
+attendees about every new, changed or cancelled meeting you organize; it cannot be told not to, so
+MailCove changes such a meeting only when you agree to that. Changing a whole series can send one mail
+per occurrence that differs from it. The notes of a Teams meeting hold its
+join information and can only be changed in Outlook or Teams.
 
 Without an app registration this works **read-only**, through a published calendar:
 
@@ -113,6 +134,7 @@ password; MailCove finds the calendars and address books itself and writes chang
 | Calendar | Who sends the invitation? |
 |---|---|
 | Google Calendar | Google itself (with a Meet link if you like) |
+| Microsoft 365 / Outlook.com calendar | Microsoft itself, always (with a Teams link if you like) |
 | Local calendar, CalDAV | MailCove, as a calendar mail through your mail account (e.g. IONOS) |
 | Teams | Teams, after “Plan in Teams” |
 

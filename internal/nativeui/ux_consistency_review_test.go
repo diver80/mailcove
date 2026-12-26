@@ -323,3 +323,13 @@ func TestPhoneTapTargetsContactsEventDetailMovePicker(t *testing.T) {
 		t.Fatalf("desktop close button %v (found %v), want compact", r, ok)
 	}
 }
+
+func (*quickConnectDirect) MicrosoftCalStatus(context.Context) mailengine.MicrosoftCalStatus {
+	return mailengine.MicrosoftCalStatus{}
+}
+
+func (*quickConnectDirect) StartMicrosoftCalAuth(context.Context, string, string) (string, error) {
+	return "", nil
+}
+
+func (*quickConnectDirect) DisconnectMicrosoftCal(context.Context) error { return nil }

@@ -28,6 +28,8 @@ func (a *App) calendarGroupLabel(calType string) string {
 		return a.tr("Lokal", "Local")
 	case "google":
 		return a.tr("Google Kalender", "Google Calendar")
+	case "microsoft":
+		return "Microsoft 365"
 	case "caldav":
 		return "CalDAV"
 	case "ical":
@@ -43,12 +45,14 @@ func calendarGroupRank(calType string) int {
 		return 0
 	case "google":
 		return 1
-	case "caldav":
+	case "microsoft":
 		return 2
-	case "ical":
+	case "caldav":
 		return 3
-	default:
+	case "ical":
 		return 4
+	default:
+		return 5
 	}
 }
 
@@ -264,7 +268,7 @@ func (a *App) renderCalendarSidebar() {
 		if a.isDirectMode() {
 			ui.Divider()
 			ui.Row().Style(s.Width(s.Fill), s.Padding(8, 12)).Children(func() {
-				iconLabelBtn("cal-sb-manage", iconCalPlus, a.tr("Kalender verwalten", "Manage Calendars"), false, a.tr("Google Kalender, CalDAV & iCal-Abos verwalten", "Manage Google Calendar, CalDAV & iCal feeds")).Style(s.Width(s.Fill)).OnClick(func() {
+				iconLabelBtn("cal-sb-manage", iconCalPlus, a.tr("Kalender verwalten", "Manage Calendars"), false, a.tr("Google, Microsoft 365, CalDAV & iCal-Abos verwalten", "Manage Google Calendar, Microsoft 365, CalDAV & iCal feeds")).Style(s.Width(s.Fill)).OnClick(func() {
 					defer a.notifyUI()
 					a.OpenDirectModal(1)
 				})

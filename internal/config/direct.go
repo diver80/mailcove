@@ -131,6 +131,15 @@ type GoogleCalendarConfig struct {
 	AccountEmail string `json:"accountEmail,omitempty"`
 }
 
+// MicrosoftCalendarConfig configures the Microsoft 365 / Outlook.com calendars (Microsoft Graph).
+// The OAuth token is stored in secretstore ("mscal:token").
+type MicrosoftCalendarConfig struct {
+	Enabled      bool   `json:"enabled"`
+	ClientID     string `json:"clientId,omitempty"`
+	Tenant       string `json:"tenant,omitempty"` // empty: any account ("common")
+	AccountEmail string `json:"accountEmail,omitempty"`
+}
+
 // ICalFeedConfig configures an imported/subscribed .ics calendar (HTTP/webcal URL or local file).
 type ICalFeedConfig struct {
 	ID       string `json:"id"`
@@ -155,12 +164,13 @@ type DAVAccountConfig struct {
 // DirectConfig configures the Go mail/calendar engine.
 type DirectConfig struct {
 	// Mode is always "direct" (older files may say "thunderbird"; normalizing fixes that).
-	Mode            string               `json:"mode,omitempty"`
-	Accounts        []DirectAccount      `json:"accounts,omitempty"`
-	GoogleCalendar  GoogleCalendarConfig `json:"googleCalendar,omitempty"`
-	ICalFeeds       []ICalFeedConfig     `json:"icalFeeds,omitempty"`
-	CalDAVAccounts  []DAVAccountConfig   `json:"caldavAccounts,omitempty"`
-	CardDAVAccounts []DAVAccountConfig   `json:"carddavAccounts,omitempty"`
+	Mode              string                  `json:"mode,omitempty"`
+	Accounts          []DirectAccount         `json:"accounts,omitempty"`
+	GoogleCalendar    GoogleCalendarConfig    `json:"googleCalendar,omitempty"`
+	MicrosoftCalendar MicrosoftCalendarConfig `json:"microsoftCalendar,omitempty"`
+	ICalFeeds         []ICalFeedConfig        `json:"icalFeeds,omitempty"`
+	CalDAVAccounts    []DAVAccountConfig      `json:"caldavAccounts,omitempty"`
+	CardDAVAccounts   []DAVAccountConfig      `json:"carddavAccounts,omitempty"`
 }
 
 // MailProviderPreset describes well-known IMAP/SMTP defaults for 1-click setup.

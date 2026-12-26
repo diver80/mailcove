@@ -339,8 +339,8 @@ func (a *App) renderSettingsBackupSection() {
 	b := &a.settings.backup
 	a.settingsSection(a.tr("Sicherungsdatei", "Backup File"))
 	ui.Text(a.tr(
-		"Konten, Einstellungen, Filterregeln, Signaturen und Vorlagen in einer verschlüsselten Datei, zum Aufheben oder für einen neuen Computer. Nicht enthalten: Mails, S/MIME- und PGP-Schlüssel, die Google-Kalender-Anmeldung sowie Triage-Aufträge und Scan-Einstellungen. Ein Import ergänzt nur, was hier fehlt.",
-		"Accounts, settings, filter rules, signatures and templates in one encrypted file, to keep or for a new computer. Not in it: emails, S/MIME and PGP keys, the Google Calendar sign-in, triage jobs and scan settings. An import only adds what is missing here.",
+		"Konten, Einstellungen, Filterregeln, Signaturen und Vorlagen in einer verschlüsselten Datei, zum Aufheben oder für einen neuen Computer. Nicht enthalten: Mails, S/MIME- und PGP-Schlüssel, die Anmeldungen für Google- und Microsoft-Kalender sowie Triage-Aufträge und Scan-Einstellungen. Ein Import ergänzt nur, was hier fehlt.",
+		"Accounts, settings, filter rules, signatures and templates in one encrypted file, to keep or for a new computer. Not in it: emails, S/MIME and PGP keys, the Google and Microsoft calendar sign-ins, triage jobs and scan settings. An import only adds what is missing here.",
 	)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 	ui.Column().Key("set-backup").Style(style.Width(style.Fill), style.Padding(10), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(8)).Children(func() {
 		field := func(key string, value *string, label string) {

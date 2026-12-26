@@ -305,6 +305,7 @@ func (a *App) reloadDirectState(ctx context.Context) {
 		defer cancel()
 		accs := dc.AccountsStatus(c)
 		gcal := dc.GoogleCalStatus(c)
+		mscal := dc.MicrosoftCalStatus(c)
 		cfg, cfgErr := a.opts.ConfigLoader()
 		var rules []triage.NativeFilter
 		if bc != nil {
@@ -318,6 +319,7 @@ func (a *App) reloadDirectState(ctx context.Context) {
 			if a.direct.gcalClientID == "" && gcal.ClientID != "" {
 				a.direct.gcalClientID = gcal.ClientID
 			}
+			a.direct.mscal.load(mscal, cfg)
 			a.direct.rules = rules
 			if cfgErr == nil {
 				a.direct.icsFeeds = append([]config.ICalFeedConfig(nil), cfg.Direct.ICalFeeds...)

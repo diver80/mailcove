@@ -358,7 +358,9 @@ func (a *App) renderDirectCalendarTab() {
 		})
 	})
 
-	// Section 2: iCal (.ics) File Import & URL Subscriptions
+	a.renderMicrosoftCalendarSection()
+
+	// iCal (.ics) File Import & URL Subscriptions
 	ui.Column().Style(style.Width(style.Fill), style.Padding(12), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(8)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
 			ui.Text(a.tr("iCal (.ics) Import & Kalender-Abos", "iCal (.ics) Import & Subscriptions")).Style(style.FontSize(13), style.FontWeight(style.Bold), style.Grow(1))

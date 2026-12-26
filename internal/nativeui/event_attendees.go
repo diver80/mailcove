@@ -204,8 +204,8 @@ func (a *App) renderAttendees(key string, atts []backend.EventAttendee, ownStatu
 	})
 }
 
-// eventCalendarType is the type ("local", "caldav", "google"…) of the calendar the event form
-// writes to.
+// eventCalendarType is the type ("local", "caldav", "google", "microsoft"…) of the calendar the
+// event form writes to.
 func (a *App) eventCalendarType() string {
 	id := a.eventEditCalID
 	if id == "" {
@@ -214,6 +214,10 @@ func (a *App) eventCalendarType() string {
 	if id == "" {
 		return "local"
 	}
+	return a.calendarType(id)
+}
+
+func (a *App) calendarType(id string) string {
 	for _, cal := range a.calendars {
 		if cal.ID == id {
 			return cal.Type
@@ -265,9 +269,12 @@ func (a *App) renderEventAttendeeFields() {
 					label = a.tr("Teilnehmer über die Änderung informieren", "Tell the attendees about the change")
 				}
 				a.checkbox(&a.eventSendInvites, label).Key("ev-att-send")
+				if !a.eventSendInvites && a.eventCalendarType() == "microsoft" {
+					a.microsoftTellsAttendees()
+				}
 			}
 			calType := a.eventCalendarType()
-			if a.eventSendInvites && len(atts) > 0 && calType != "google" && !(isEdit && a.eventEditingEv.Organizer != "") && len(a.accounts) > 1 {
+			if a.eventSendInvites && len(atts) > 0 && calType != "google" && calType != "microsoft" && !(isEdit && a.eventEditingEv.Organizer != "") && len(a.accounts) > 1 {
 				labels := make([]string, 0, len(a.accounts))
 				sel := ""
 				for _, acc := range a.accounts {
@@ -295,6 +302,9 @@ func (a *App) renderEventAttendeeFields() {
 		calType := a.eventCalendarType()
 		if calType == "google" && !isEdit {
 			a.checkbox(&a.eventAddMeet, a.tr("Google-Meet-Link hinzufügen", "Add a Google Meet link")).Key("ev-meet")
+		}
+		if calType == "microsoft" && !isEdit {
+			a.checkbox(&a.eventAddMeet, a.tr("Teams-Link hinzufügen (Geschäfts- oder Schulkonto)", "Add a Teams link (work or school account)")).Key("ev-teams-link")
 		}
 		if isEdit && len(a.eventEditingEv.Attendees) > 0 {
 			a.renderAttendees("ev-att-st", a.eventEditingEv.Attendees, a.eventEditingEv.ResponseStatus, true)

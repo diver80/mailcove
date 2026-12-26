@@ -200,3 +200,13 @@ func TestFormatCalendarHintBusySlotsOnly(t *testing.T) {
 		t.Fatal("no events, no hint")
 	}
 }
+
+func (f *calendarSourceDirect) MicrosoftCalStatus(context.Context) mailengine.MicrosoftCalStatus {
+	return mailengine.MicrosoftCalStatus{}
+}
+
+func (f *calendarSourceDirect) StartMicrosoftCalAuth(context.Context, string, string) (string, error) {
+	return "", nil
+}
+
+func (f *calendarSourceDirect) DisconnectMicrosoftCal(context.Context) error { return nil }

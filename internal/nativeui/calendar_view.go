@@ -447,7 +447,7 @@ func (a *App) renderCalendarWorkspace() {
 					defer a.notifyUI()
 					a.syncDirectCalendarsNow(context.Background())
 				})
-				iconLabelBtn("cal-direct", iconCal, a.tr("Google / .ics", "Google / .ics"), false, a.tr("Google Kalender & iCal-Abos verwalten", "Manage Google Calendar & iCal feeds")).OnClick(func() {
+				iconLabelBtn("cal-direct", iconCal, a.tr("Google / .ics", "Google / .ics"), false, a.tr("Google, Microsoft 365 & iCal-Abos verwalten", "Manage Google, Microsoft 365 & iCal feeds")).OnClick(func() {
 					a.OpenDirectModal(1)
 					a.notifyUI()
 				})

@@ -203,12 +203,29 @@ func newInviteTestEngine(t *testing.T, smtpAddr string) *Engine {
 		IMAPHost: "127.0.0.1", IMAPPort: 1, IMAPTLS: "tls",
 		SMTPHost: host, SMTPPort: p, SMTPTLS: "plain",
 	}}
+	// Like the file: background syncs read and write it, and every load is a copy of its own.
+	var mu sync.Mutex
+	stored, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
 	secrets := secretstore.NewMemoryStore()
 	eng, err := New(Options{
 		DBPath:       filepath.Join(t.TempDir(), "mailcove.db"),
 		Secrets:      secrets,
-		ConfigLoader: func() (config.Config, error) { return cfg, nil },
-		ConfigSaver:  func(next config.Config) error { cfg = next; return nil },
+		ConfigLoader: func() (config.Config, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			var c config.Config
+			return c, json.Unmarshal(stored, &c)
+		},
+		ConfigSaver: func(next config.Config) error {
+			b, err := json.Marshal(next)
+			mu.Lock()
+			defer mu.Unlock()
+			stored = b
+			return err
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
