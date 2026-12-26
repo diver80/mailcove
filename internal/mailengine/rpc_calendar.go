@@ -256,7 +256,7 @@ func (e *Engine) rpcCalendarUpdate(ctx context.Context, params any) (json.RawMes
 		// Each on the clock its days are counted on: a series made all-day leaves its zone.
 		from := parseFlexibleEventTime(old.StartISO, old.StartUnix).In(seriesLocation(old))
 		to := time.Unix(ev.StartUnix, 0).In(seriesLocation(ev))
-		ev.RRule = moveUntil(moveRuleDays(ev.RRule, from, to), from, to)
+		ev.RRule = moveUntil(moveRuleDays(ev.RRule, from, to), from, to, old.AllDay, ev.AllDay)
 		if !serverInvites(cal.Source) {
 			ev.ExDates = slices.Clone(ev.ExDates)
 			for i, ex := range ev.ExDates {
@@ -452,8 +452,9 @@ func monthEndDays(last int) string {
 }
 
 // moveUntil lets the end of a rule follow the series' start, so that it keeps its last occurrence.
-func moveUntil(rule string, from, to time.Time) string {
+func moveUntil(rule string, from, to time.Time, wasAllDay, allDay bool) string {
 	days := daysBetween(from, to)
+	clock := func(t time.Time) int { return t.Hour()*3600 + t.Minute()*60 + t.Second() }
 	parts := strings.Split(rule, ";")
 	for i, p := range parts {
 		k, v, _ := strings.Cut(p, "=")
@@ -462,16 +463,31 @@ func moveUntil(rule string, from, to time.Time) string {
 		}
 		until, err := time.Parse("20060102T150405Z", v)
 		if err != nil {
-			if d, derr := time.Parse("20060102", v); derr == nil {
-				parts[i] = "UNTIL=" + d.AddDate(0, 0, days).Format("20060102")
+			d, derr := time.Parse("20060102", v)
+			if derr != nil {
+				continue
 			}
-			continue
+			if !wasAllDay || allDay {
+				parts[i] = "UNTIL=" + d.AddDate(0, 0, days).Format("20060102")
+				continue
+			}
+			// The day itself counts: a time from now on.
+			until = time.Date(d.Year(), d.Month(), d.Day(), from.Hour(), from.Minute(), from.Second(), 0, from.Location())
 		}
 		until = until.In(from.Location())
-		clock := func(t time.Time) int { return t.Hour()*3600 + t.Minute()*60 + t.Second() }
 		secs := clock(until)
-		if secs >= clock(from) {
-			secs = max(secs, clock(to))
+		before := secs < clock(from) // then the day before has the last occurrence
+		if allDay && !wasAllDay {
+			if before {
+				days--
+			}
+			parts[i] = "UNTIL=" + until.AddDate(0, 0, days).Format("20060102")
+			continue
+		}
+		if before != (secs < clock(to)) {
+			if secs = clock(to); before {
+				days--
+			}
 		}
 		until = time.Date(until.Year(), until.Month(), until.Day()+days, 0, 0, secs, 0, to.Location())
 		parts[i] = "UNTIL=" + until.UTC().Format("20060102T150405Z")

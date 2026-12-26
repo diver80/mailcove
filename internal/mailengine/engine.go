@@ -103,13 +103,13 @@ type Engine struct {
 	gcalOAuthCancel  context.CancelFunc
 	msCalLastErr     string
 	msCalOAuthCancel context.CancelFunc
-	msCalSignIn      int                // the sign-in the browser was opened for last
-	msCalSigningIn   bool               // it is neither done nor failed yet
-	msSyncCancel     context.CancelFunc // ends the sync under way
-	msImported       map[string]bool    // events of an import that failed halfway (msTokenMu)
-	msTokenMu        sync.Mutex         // refreshing the Microsoft sign-in
-	msSyncMu         sync.Mutex         // one sync of the Microsoft calendars at a time
-	msWrites         atomic.Int64       // counts the app's own changes to them
+	msCalSignIn      int                    // the sign-in the browser was opened for last
+	msCalSigningIn   bool                   // it is neither done nor failed yet
+	msSyncCancel     context.CancelFunc     // ends the sync under way
+	msImported       map[string]StoredEvent // events of an import that failed halfway (msTokenMu)
+	msTokenMu        sync.Mutex             // refreshing the Microsoft sign-in
+	msSyncMu         sync.Mutex             // one sync of the Microsoft calendars at a time
+	msWrites         atomic.Int64           // counts the app's own changes to them
 	started          bool
 	closed           bool
 	workersPaused    bool

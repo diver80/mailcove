@@ -70,7 +70,7 @@ func (a *App) startMicrosoftCalendarConnect(ctx context.Context) {
 		if err != nil {
 			return
 		}
-		deadline := clockNow().Add(5 * time.Minute)
+		deadline := clockNow().Add(9 * time.Minute) // 5 to sign in, 3 for the first sync
 		ticker := time.NewTicker(1500 * time.Millisecond)
 		defer ticker.Stop()
 		for clockNow().Before(deadline) {

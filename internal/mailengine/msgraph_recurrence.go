@@ -284,6 +284,9 @@ func rruleToGraph(rule string, start time.Time, tz string) (*graphRecurrence, er
 			}
 		} else {
 			until = until.In(start.Location())
+			if until.Format("150405") < start.Format("150405") {
+				until = until.AddDate(0, 0, -1) // too early for one on that day
+			}
 		}
 		rec.Range.Type, rec.Range.EndDate = "endDate", until.Format("2006-01-02")
 	}

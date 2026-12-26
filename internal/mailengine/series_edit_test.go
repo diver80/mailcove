@@ -146,3 +146,26 @@ func TestMovedSeriesKeepsItsChangedOccurrences(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 }
+
+func TestMoveUntilKeepsTheLastOccurrence(t *testing.T) {
+	ber, ny := inZone(t, "Europe/Berlin"), inZone(t, "America/New_York")
+	at := func(loc *time.Location, day, h int) time.Time { return time.Date(2026, 6, day, h, 0, 0, 0, loc) }
+	for _, c := range []struct {
+		until    string
+		from, to time.Time
+		was, is  bool
+		want     string
+	}{
+		{"20260630", at(ber, 1, 0), at(ber, 1, 9), true, false, "20260630T070000Z"},
+		{"20260630", at(ber, 1, 0), at(ber, 3, 0), true, true, "20260702"},
+		{"20260630T235959Z", at(ber, 1, 9), at(ber, 1, 1), false, false, "20260629T230000Z"},
+		{"20260630T235959Z", at(ber, 1, 9), at(ber, 1, 10), false, false, "20260630T235959Z"},
+		{"20260630T235959Z", at(ber, 1, 9), at(ber, 1, 0), false, true, "20260630"},
+		{"20260701T035959Z", at(ny, 1, 9), at(ny, 1, 0), false, true, "20260630"},
+		{"20260630T130000Z", at(ny, 1, 9), at(ny, 1, 11), false, false, "20260630T150000Z"},
+	} {
+		if got := moveUntil("FREQ=DAILY;UNTIL="+c.until, c.from, c.to, c.was, c.is); got != "FREQ=DAILY;UNTIL="+c.want {
+			t.Errorf("%s %s to %s: %s, want %s", c.until, c.from, c.to, got, c.want)
+		}
+	}
+}

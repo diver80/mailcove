@@ -37,28 +37,49 @@ func graphAttendees(atts []backend.EventAttendee) []map[string]any {
 	return out
 }
 
-// graphZone is the Windows name of the zone tz, whose clock loc has. Graph takes all of these, but
-// only some IANA names.
+// graphZone is the Windows name of the zone tz, whose clock loc has, "" when none runs like it.
+// Graph takes all of these, but only some IANA names.
 func graphZone(tz string, loc *time.Location) string {
 	low := strings.ToLower(tz)
 	if _, ok := windowsTimezoneToIANA[low]; ok {
 		return windowsZoneName(low)
 	}
-	for _, iana := range []string{tz, zoneLike(loc, time.Now())} {
-		if iana == "UTC" || iana == "Etc/UTC" {
-			return "UTC"
-		}
-		best := ""
-		for win, i := range windowsTimezoneToIANA {
-			if i == iana && (best == "" || win < best) {
-				best = win
-			}
-		}
-		if best != "" {
-			return windowsZoneName(best)
+	if win := windowsZoneOf(tz); win != "" {
+		return win
+	}
+	if like, ok := zoneLike(loc, time.Now()); ok {
+		return windowsZoneOf(like)
+	}
+	return ""
+}
+
+// windowsZoneOf is the Windows name of an IANA zone, "" when the table has none.
+func windowsZoneOf(iana string) string {
+	if iana == "UTC" || iana == "Etc/UTC" {
+		return "UTC"
+	}
+	best := ""
+	for win, i := range windowsTimezoneToIANA {
+		if i == iana && (best == "" || win < best) {
+			best = win
 		}
 	}
-	return tz
+	return windowsZoneName(best)
+}
+
+// sameClock reports whether the zone named name shows the clock of loc at all of times.
+func sameClock(name string, loc *time.Location, times ...time.Time) bool {
+	other, err := loadTimezone(name)
+	if name == "" || err != nil {
+		return false
+	}
+	for _, t := range times {
+		_, a := t.In(loc).Zone()
+		if _, b := t.In(other).Zone(); a != b {
+			return false
+		}
+	}
+	return true
 }
 
 // windowsZoneName writes the lowercased name of a Windows zone as Windows does.
@@ -91,7 +112,13 @@ func graphTimes(ev StoredEvent) (map[string]any, error) {
 	start := parseFlexibleEventTime(ev.StartISO, ev.StartUnix)
 	end := parseFlexibleEventTime(ev.EndISO, ev.EndUnix)
 	const layout = "2006-01-02T15:04:05"
-	tz = graphZone(tz, loc)
+	// The clock and the zone sent must belong together. A series needs its zone; Graph refuses the
+	// names it does not know.
+	if win := graphZone(tz, loc); sameClock(win, loc, start, end) {
+		tz = win
+	} else if ev.RRule == "" {
+		tz, loc = "UTC", time.UTC
+	}
 	if ev.AllDay {
 		start = time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, time.UTC)
 		end = time.Date(end.Year(), end.Month(), end.Day(), 0, 0, 0, 0, time.UTC)
@@ -174,7 +201,7 @@ func (e *Engine) storeGraphEvent(ctx context.Context, g *graphClient, cal Stored
 	if fresh {
 		it = &read
 	}
-	se := graphToStored(cal, g.own, it)
+	se := graphToStored(cal, "", it)
 	if it.Type == "seriesMaster" || !fresh {
 		se.ETag = "" // the next sync reads it again, a series with its occurrences
 	}
@@ -186,10 +213,15 @@ func (e *Engine) storeGraphEvent(ctx context.Context, g *graphClient, cal Stored
 			se.ExDates = old.ExDates // the answer does not name the deleted days
 		}
 	}
+	// Sent from another address of the user, or the calendar of somebody else: the sync knows.
+	unsure := old == nil && it.IsOrganizer && se.Organizer != "" && !strings.EqualFold(parseAttendeeAddress(se.Organizer).Email, g.own)
+	if unsure {
+		se.ETag = ""
+	}
 	if err := e.store.UpsertEvent(ctx, se); err != nil {
 		return se, err
 	}
-	if se.RRule != "" && old != nil {
+	if se.RRule != "" && old != nil || unsure {
 		e.syncMicrosoftSoon() // the days Microsoft makes of the rule
 	}
 	return se, nil
@@ -411,19 +443,20 @@ func (e *Engine) importMicrosoftEvents(ctx context.Context, cal StoredCalendar, 
 	key := func(ev StoredEvent) string {
 		return strings.Join([]string{cal.ID, ev.UID, ev.RecurrenceID, ev.StartISO, ev.Title}, "\x00")
 	}
-	have := func(ev StoredEvent) bool {
+	have := func(ev StoredEvent) (StoredEvent, bool) {
 		e.msTokenMu.Lock()
 		defer e.msTokenMu.Unlock()
-		return e.msImported[key(ev)]
+		stored, ok := e.msImported[key(ev)]
+		return stored, ok
 	}
-	made := func(ev StoredEvent) {
+	made := func(ev, stored StoredEvent) {
 		n++
 		e.msTokenMu.Lock()
 		defer e.msTokenMu.Unlock()
 		if e.msImported == nil {
-			e.msImported = map[string]bool{}
+			e.msImported = map[string]StoredEvent{}
 		}
-		e.msImported[key(ev)] = true
+		e.msImported[key(ev)] = stored
 	}
 	total := 0
 	err := e.msWrite(ctx, func(g *graphClient) error {
@@ -431,22 +464,30 @@ func (e *Engine) importMicrosoftEvents(ctx context.Context, cal StoredCalendar, 
 		for _, ev := range events {
 			if ev.RecurrenceID == "" && !strings.EqualFold(ev.Status, "cancelled") {
 				total++
-				if have(ev) {
-					continue
+				stored, ok := have(ev)
+				if !ok {
+					var err error
+					if stored, err = e.postGraphEvent(ctx, g, cal, ev, nil); err != nil {
+						return err
+					}
+					made(ev, stored)
 				}
-				stored, err := e.postGraphEvent(ctx, g, cal, ev, nil)
-				if err != nil {
-					return err
-				}
-				made(ev)
 				if ev.RRule != "" {
 					series[ev.UID] = stored
 				}
 				for _, ex := range ev.ExDates {
-					if id, err := graphInstanceID(ctx, g, cal, stored, ex); err == nil {
-						if err := g.do(ctx, http.MethodDelete, graphEventPath(cal.ExternalID, id), nil, nil); err != nil {
-							return err
-						}
+					if _, ok := parseStrictEventTime(ex); !ok {
+						continue
+					}
+					id, err := graphInstanceID(ctx, g, cal, stored, ex)
+					if errors.Is(err, errGraphNoInstance) {
+						continue // never one of the series, or gone since the last try
+					}
+					if err == nil {
+						err = g.do(ctx, http.MethodDelete, graphEventPath(cal.ExternalID, id), nil, nil)
+					}
+					if err != nil {
+						return err
 					}
 				}
 			}
@@ -457,7 +498,7 @@ func (e *Engine) importMicrosoftEvents(ctx context.Context, cal StoredCalendar, 
 				continue
 			}
 			total++
-			if have(ev) {
+			if _, ok := have(ev); ok {
 				continue
 			}
 			master, ok := series[ev.UID]
@@ -467,7 +508,7 @@ func (e *Engine) importMicrosoftEvents(ctx context.Context, cal StoredCalendar, 
 					if _, err := e.postGraphEvent(ctx, g, cal, ev, nil); err != nil {
 						return err
 					}
-					made(ev)
+					made(ev, ev)
 				}
 				continue
 			}
@@ -489,7 +530,7 @@ func (e *Engine) importMicrosoftEvents(ctx context.Context, cal StoredCalendar, 
 			if err != nil {
 				return err
 			}
-			made(ev)
+			made(ev, ev)
 		}
 		return nil
 	})
@@ -498,7 +539,7 @@ func (e *Engine) importMicrosoftEvents(ctx context.Context, cal StoredCalendar, 
 	}
 	if err != nil {
 		if n > 0 {
-			err = fmt.Errorf("%d von %d Terminen übernommen, der Rest beim nächsten Versuch: %w", n, total, err)
+			err = fmt.Errorf("mscal_import_partial: %d/%d: %w", n, total, err)
 		}
 		return n, err
 	}

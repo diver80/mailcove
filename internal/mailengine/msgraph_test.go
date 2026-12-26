@@ -676,20 +676,23 @@ func TestZoneLike(t *testing.T) {
 		if err != nil {
 			t.Skip(err)
 		}
-		like, err := time.LoadLocation(zoneLike(loc, now))
+		n, ok := zoneLike(loc, now)
+		like, err := time.LoadLocation(n)
+		if !ok {
+			t.Errorf("nothing like %s", name)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		for m := range 24 {
-			at := now.AddDate(0, m-12, 3)
-			if _, a := at.In(loc).Zone(); at.Year() >= 2026 && at.Year() < 2028 {
-				if _, b := at.In(like).Zone(); a != b {
-					t.Errorf("%s is not like %s in %s", like, name, at)
-				}
+		for m := range 23 {
+			at := now.AddDate(0, m, 3)
+			_, a := at.In(loc).Zone()
+			if _, b := at.In(like).Zone(); a != b {
+				t.Errorf("%s is not like %s in %s", like, name, at)
 			}
 		}
 	}
-	if got := zoneLike(time.FixedZone("odd", 1234), now); got != "UTC" {
+	if got, ok := zoneLike(time.FixedZone("odd", 1234), now); ok || got != "UTC" {
 		t.Errorf("%s", got)
 	}
 }
@@ -804,7 +807,7 @@ func TestMicrosoftImportGoesOnAfterAFailure(t *testing.T) {
 	}
 	bad := append([]StoredEvent(nil), events...)
 	bad[2].RRule = "FREQ=HOURLY" // refused
-	if n, err := eng.importMicrosoftEvents(ctx, cal, bad); n != 2 || err == nil || !strings.Contains(err.Error(), "2 von 3") {
+	if n, err := eng.importMicrosoftEvents(ctx, cal, bad); n != 2 || err == nil || !strings.Contains(err.Error(), "mscal_import_partial: 2/3") {
 		t.Fatalf("%d %v", n, err)
 	}
 	if n, err := eng.importMicrosoftEvents(ctx, cal, events); n != 1 || err != nil {
@@ -825,5 +828,56 @@ func TestGraphZone(t *testing.T) {
 		if got := graphZone(tz, loc); got != want {
 			t.Errorf("%s: %q, want %q", tz, got, want)
 		}
+	}
+}
+
+// Whatever zone an event is in: the clock and the zone sent name the instant it is at.
+func TestGraphTimesKeepTheInstant(t *testing.T) {
+	was := time.Local
+	defer func() { time.Local = was }()
+	for _, tz := range []string{"Europe/Berlin", "America/Vancouver", "America/Winnipeg", "America/Edmonton", "Canada/Pacific", "America/Toronto", "Antarctica/Troll", "Asia/Tel_Aviv",
+		"Asia/Gaza", "Asia/Kathmandu", "Australia/Lord_Howe", "Africa/Casablanca", "America/St_Johns", "Pacific/Chatham", "Pacific Standard Time", "UTC-03:30", "", "UTC"} {
+		if l, err := time.LoadLocation(tz); err == nil {
+			time.Local = l // events without a zone are in this one
+		}
+		for m := range 5 {
+			at := time.Date(2026, time.Month(1+6*m), 3, 16, 0, 0, 0, time.UTC)
+			for _, rule := range []string{"", "FREQ=DAILY;COUNT=3"} {
+				p, err := graphTimes(StoredEvent{StartUnix: at.Unix(), EndUnix: at.Unix() + 3600, StartISO: at.Format(time.RFC3339), EndISO: at.Add(time.Hour).Format(time.RFC3339), StartTZ: tz, RRule: rule})
+				if err != nil {
+					t.Fatal(err)
+				}
+				for k, want := range map[string]time.Time{"start": at, "end": at.Add(time.Hour)} {
+					sent := p[k].(graphTime)
+					if got, ok := sent.utc(); !ok || !got.Equal(want) {
+						t.Errorf("%q %s %q: sent %v = %s, want %s", tz, k, rule, sent, got, want)
+					}
+				}
+			}
+		}
+	}
+}
+
+// Halfway through a series: the next try goes on with it, and changes its day instead of adding one.
+func TestMicrosoftImportGoesOnWithinASeries(t *testing.T) {
+	f, eng := newFakeGraph(t)
+	ctx := context.Background()
+	if err := eng.SyncMicrosoftCalendar(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cal, _ := eng.store.GetCalendar(ctx, msCal)
+	at := time.Date(2027, 3, 1, 9, 0, 0, 0, time.UTC)
+	ev := StoredEvent{UID: "u1", Title: "Serie", RRule: "FREQ=WEEKLY;COUNT=3", StartTZ: "UTC", StartISO: at.Format(time.RFC3339), EndISO: at.Add(time.Hour).Format(time.RFC3339), StartUnix: at.Unix(), EndUnix: at.Unix() + 3600}
+	day := ev
+	day.Title, day.RRule, day.RecurrenceID = "Anders", "", at.AddDate(0, 0, 7).Format(time.RFC3339)
+	f.takeCalls()
+	bad := day
+	bad.RecurrenceID = "?" // stops the first try after the series
+	if n, err := eng.importMicrosoftEvents(ctx, cal, []StoredEvent{ev, bad}); n != 1 || err == nil {
+		t.Fatalf("%d %v", n, err)
+	}
+	_, err := eng.importMicrosoftEvents(ctx, cal, []StoredEvent{ev, day})
+	if calls := f.takeCalls(); strings.Count(calls, "POST") != 1 {
+		t.Fatalf("%v\n%s", err, calls)
 	}
 }

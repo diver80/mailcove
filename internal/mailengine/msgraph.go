@@ -180,6 +180,14 @@ func (e *Engine) StartMicrosoftCalAuth(ctx context.Context, clientID, tenant str
 			return
 		}
 		e.msTokenMu.Lock()
+		e.mu.Lock()
+		stale := e.msCalSignIn != attempt // disconnected, or signing in again, meanwhile
+		e.mu.Unlock()
+		if stale {
+			e.msTokenMu.Unlock()
+			page(w, "Microsoft-Anmeldung abgebrochen / Microsoft sign-in cancelled", "")
+			return
+		}
 		// Another account may have signed in: its calendars replace the former ones.
 		// The app registration is saved with its token, never before: they only work together.
 		err = e.saveMSCalToken(tok)
@@ -209,7 +217,7 @@ func (e *Engine) StartMicrosoftCalAuth(ctx context.Context, clientID, tenant str
 		<-authCtx.Done()
 		_ = srv.Close()
 		if !answered.Load() {
-			done("Microsoft-Anmeldung nicht abgeschlossen")
+			done("mscal_signin_unfinished")
 		}
 	}()
 	if !e.disableBrowserOpen {
@@ -232,16 +240,19 @@ func (e *Engine) DisconnectMicrosoftCal(ctx context.Context) error {
 	e.msCalSignIn++
 	e.msCalSigningIn = false
 	e.mu.Unlock()
-	if _, err := e.updateConfig(func(cfg *config.Config) error {
+	e.msTokenMu.Lock()
+	_, err := e.updateConfig(func(cfg *config.Config) error {
 		cfg.Direct.MicrosoftCalendar.Enabled = false
 		cfg.Direct.MicrosoftCalendar.AccountEmail = ""
 		return nil
-	}); err != nil {
+	})
+	if err == nil {
+		_ = e.secrets.Delete(secretMSCalToken)
+	}
+	e.msTokenMu.Unlock()
+	if err != nil {
 		return err
 	}
-	e.msTokenMu.Lock()
-	_ = e.secrets.Delete(secretMSCalToken)
-	e.msTokenMu.Unlock()
 	// A sync under way must not bring them back. Once the sign-in is gone, the calendars go too,
 	// whatever is left of the caller's time.
 	e.mu.Lock()
