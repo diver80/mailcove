@@ -71,6 +71,18 @@
 - After an unexpected exit, the next start shows a one-time hint *MailCove quit unexpectedly – copy diagnostics?*.
 - New GitHub issue form (`.github/ISSUE_TEMPLATE/bug_report.yml`) with a diagnostics field.
 
+### Fixes & reliability
+- **Standard AI after updating from 0.10.23 or older:** the migration to the standard AI (0.10.24) never ran when the config was loaded, so the standard AI silently became `claude-cli` and scheduled triage jobs without a provider of their own ran on the local CLI instead of the classifier's provider. Configs are now migrated on load. **If you updated to 0.10.24–0.10.31 and saved settings since, check Settings → AI → standard AI once.**
+- New mail that arrived just before the IDLE watcher started was only shown at the next full sync (up to 15 minutes later); it now appears at once.
+- A mail server that drops the connection before its greeting is treated as a temporary network error, so the mail goes to the outbox and is retried instead of failing as "server does not support AUTH".
+- Filter rules, events, DAV items and templates created in the same moment could get the same ID on Windows (coarse clock), so the second one failed to save; IDs now carry a random part.
+- Thunderbird import on Windows read no local calendars or address books (wrong SQLite file URI).
+- The account dialog no longer runs past narrow phone windows.
+- Omalauncher widget guide: a ready-made widget that marks mails read with the new notification button ([docs/OMALAUNCHER.md](docs/OMALAUNCHER.md)).
+
+### Testing
+- GitHub Actions CI on Linux, macOS, Windows and Android; Docker integration tests against GreenMail, Dovecot and Radicale (sync, send, read-only, IDLE, UIDVALIDITY reset, connection drops, CalDAV/CardDAV, S/MIME/OpenPGP); database and config upgrade tests from releases back to 0.8.0.
+
 ### mygo 1.0.0-beta.17
 - Upgraded `github.com/egoist/mygo` from `v1.0.0-beta.15` to `v1.0.0-beta.17` (native notification action buttons, faster virtual list reconciliation, sidebar keyboard navigation and theme menu highlight improvements, rich-text/Markdown & macOS main-thread fixes).
 
