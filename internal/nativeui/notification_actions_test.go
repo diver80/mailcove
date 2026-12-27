@@ -127,6 +127,19 @@ func TestHandleNotificationActionDispatchesInBackground(t *testing.T) {
 		Backend:      bc,
 		Store:        triage.NewStoreAt(t.TempDir()),
 	})
+	t.Cleanup(app.msgReload.stop)
+	uiCh := make(chan func(), 256)
+	app.SetHooks(func(fn func()) { uiCh <- fn }, nil, nil, nil, nil)
+	drainUI := func() {
+		for {
+			select {
+			case fn := <-uiCh:
+				fn()
+			default:
+				return
+			}
+		}
+	}
 	shown := false
 	app.onShowMain = func() { shown = true }
 	app.messages = []backend.MessageHeader{{ID: "m1", Unread: true, Folder: "INBOX"}}
@@ -141,6 +154,7 @@ func TestHandleNotificationActionDispatchesInBackground(t *testing.T) {
 	// Mark read
 	app.handleNotificationAction(alertMailPrefix+"m1", notifyActionRead, release)
 	<-released
+	drainUI()
 	if shown {
 		t.Fatal("background notification action must not show main window")
 	}
@@ -151,10 +165,12 @@ func TestHandleNotificationActionDispatchesInBackground(t *testing.T) {
 	// Archive
 	app.handleNotificationAction(alertMailPrefix+"m2", notifyActionArchive, release)
 	<-released
+	drainUI()
 
 	// Trash
 	app.handleNotificationAction(alertMailPrefix+"m3", notifyActionTrash, release)
 	<-released
+	drainUI()
 
 	if rpc.count() != 3 {
 		t.Fatalf("got %d action calls, want 3", rpc.count())
