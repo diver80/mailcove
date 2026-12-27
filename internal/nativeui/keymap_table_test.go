@@ -123,8 +123,8 @@ func TestReservedKeys(t *testing.T) {
 			}
 		}
 		// Keys mygo cannot write down could not be saved.
-		if !reservedKey(ui.KeyShortcut{Key: ui.KeyBracketLeft}, goos) {
-			t.Errorf("%s: [ has no name", goos)
+		if !reservedKey(ui.KeyShortcut{Key: ui.Key(0)}, goos) {
+			t.Errorf("%s: unnamed key must be reserved", goos)
 		}
 	}
 }

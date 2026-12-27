@@ -264,15 +264,27 @@ func (a *App) openSignInLink(msgID, link string) {
 // copySignInCodeOf copies the code of a clicked notification, reading the mail again when the app
 // was started by the click (UI thread).
 func (a *App) copySignInCodeOf(ctx context.Context, msgID string) {
+	a.copySignInCodeOfDone(ctx, msgID, nil)
+}
+
+func (a *App) copySignInCodeOfDone(ctx context.Context, msgID string, onDone func()) {
+	finish := func() {
+		if onDone != nil {
+			onDone()
+		}
+	}
 	if o := a.signIn; o != nil && o.MsgID == msgID && o.Code != "" {
 		a.copySignInCode(msgID, o.Code)
+		finish()
 		return
 	}
 	bc, err := a.client()
 	if err != nil {
+		finish()
 		return
 	}
 	go func() {
+		defer finish()
 		find := readSignIn(ctx, bc, msgID)
 		a.emitUpdate(func() {
 			if find.Code == "" {

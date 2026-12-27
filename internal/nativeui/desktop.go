@@ -186,6 +186,14 @@ func Run(ctx context.Context, opts Options) error {
 			app.HandleNotificationClick(id)
 		})
 	})
+	mygo.App.OnNotificationAction(func(id, action string) {
+		// Hold KeepRunning synchronously in the listener so mobile OSes keep the app alive
+		// while a background notification action finishes.
+		release := mygo.Power.KeepRunning("MailCove notification action")
+		app.emitUpdate(func() {
+			app.handleNotificationAction(id, action, release)
+		})
+	})
 	mygo.App.OnOpenURL(func(rawURL string) {
 		s.handleLaunchURL(rawURL)
 	})
@@ -946,6 +954,7 @@ func (s *desktopShell) sendNativeNotification(item AlertItem) {
 		Subtitle: item.Subtitle,
 		Body:     item.Body,
 		Group:    group,
+		Actions:  s.app.notificationActions(item.ID),
 	})
 	go func() {
 		if err := n.ShowContext(s.ctx); err != nil {

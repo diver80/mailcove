@@ -22,16 +22,28 @@ func (a *App) PerformMessageAction(ctx context.Context, id string, patch backend
 // left the list (trash/move) while it was still the open one, so triage continues with its
 // neighbour.
 func (a *App) performMessageAction(ctx context.Context, id string, patch backend.MessageActionsRequest, toastMsg, openNext string) {
+	a.performMessageActionDone(ctx, id, patch, toastMsg, openNext, nil)
+}
+
+func (a *App) performMessageActionDone(ctx context.Context, id string, patch backend.MessageActionsRequest, toastMsg, openNext string, onDone func()) {
+	finish := func() {
+		if onDone != nil {
+			onDone()
+		}
+	}
 	if id == "" {
+		finish()
 		return
 	}
 	if a.readOnly {
 		a.toast(a.tr("Read-Only-Modus aktiv — Änderung blockiert", "Read-only mode active — change blocked"), "error")
+		finish()
 		return
 	}
 	bc, err := a.client()
 	if err != nil {
 		a.toast(a.tr("Aktion fehlgeschlagen: ", "Action failed: ")+a.errText(err), "error")
+		finish()
 		return
 	}
 	if patch.ExpectedMessageID == "" {
@@ -58,6 +70,7 @@ func (a *App) performMessageAction(ctx context.Context, id string, patch backend
 		a.setLocalRead(id, *patch.Read)
 	}
 	go func() {
+		defer finish()
 		c, cancel := context.WithTimeout(ctx, 12*time.Second)
 		raw, err := bc.MessageActions(c, id, patch)
 		cancel()
