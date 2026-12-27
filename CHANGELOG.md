@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.11.0 (2026-12-27)
 
 ### Reading
+- **Optional HTML view** ([#7](https://github.com/diver80/mailcove/issues/7)): *View: HTML (original)* next to Formatted, Text and Source shows a mail in its own layout. It runs in a locked-down web view: no scripts, no direct network access (remote images are fetched by MailCove only when allowed, tracking pixels stay blocked), and links open only when clicked.
 - **Sign-in codes and links** ([#8](https://github.com/diver80/mailcove/issues/8)): a one-time code in a new mail shows a banner with *Copy code*, clicking its notification copies it, and the open mail offers it too. *Open link* appears only when the sender is authenticated (DMARC, aligned DKIM or a trusted signature) and the link leads to the sender's own domain. Found on the device, never in encrypted mail; the notification shows neither code nor subject.
 - **Hidden from AI and agents:** mails with a one-time code, a sign-in link or a password reset reach AI backends, the assistant and MCP only as sender and date, and their searches do not find them, so nobody who steers an agent can sign in with them. "Open in…" does not hand them to Claude or Antigravity either; copying and sharing still work.
 - **Warning before misleading links** ([#24](https://github.com/diver80/mailcove/issues/24)): when a link's text names one site and the link leads to another, MailCove asks first and shows both. It also names the site a click tracker passes on to, when the address says so. The check is local and covers Formatted, Text and HTML view and the web preview.
@@ -19,6 +20,7 @@
 - **Choose your shortcuts** ([#9](https://github.com/diver80/mailcove/issues/9)): Settings → *Keyboard* offers presets for people coming from Gmail, Superhuman or Thunderbird, and every action can get a key of its own. A key that is taken or reserved is refused with the reason; one click takes it over. Help, tooltips and the Command Palette always show the keys that are in use. New actions without a key in the MailCove preset: mark as read, mark as unread, and back to the list.
 
 ### Notifications
+- **Notification actions** ([#52](https://github.com/diver80/mailcove/pull/52)): mail notifications offer *Mark as read*, *Archive* and *Delete* buttons right on the notification, and sign-in code notifications offer *Copy code*, *Mark as read* and *Delete*. Every action runs in the background without opening the main window.
 - **Quiet hours** ([#26](https://github.com/diver80/mailcove/issues/26)): Settings → *General* → *Notifications* sets a daily time and weekdays without new-mail notifications, optionally not for every account. Afterwards one notification sums up what is still unread (on the desktop only while MailCove keeps running). Sync, the unread badge and event reminders carry on. Off by default.
 
 ### Search
@@ -31,6 +33,7 @@
 - **Editing a series:** saving a later occurrence no longer moves the start of the whole series there, rules like "every second Monday and Wednesday" survive an edit, and in local and CalDAV calendars deleted occurrences stay deleted when the time changes.
 
 ### Accounts & devices
+- **Colors per account** ([#6](https://github.com/diver80/mailcove/issues/6)) in the unified lists, the sidebar and Compose, and **Quiet Inbox**: an account that still syncs but sends no notifications and does not count in the badge.
 - **Mail actions work offline** ([#3](https://github.com/diver80/mailcove/issues/3)): reading, starring, archiving, moving and trashing show at once and reach the mail server in the background, or as soon as there is a connection again, also after a restart. If the server refuses one, MailCove takes it back and says so. Deleting for good, *Mark all as read* and the first archiving on an account without an archive folder still need a connection.
 - **Faster on remote mail servers** ([#3](https://github.com/diver80/mailcove/issues/3)): archiving, starring, deleting and opening mails reuse the connection of the action before instead of signing in again each time. A connection closes after a minute without use.
 - **Encrypted backup file** ([#14](https://github.com/diver80/mailcove/issues/14)): Settings → *Devices & MCP* writes accounts, settings, filter rules, signatures, templates and, unless you say no, passwords and API keys into one file, encrypted with your passphrase (Argon2id, AES-256-GCM). Importing it on another device adds only what is missing there; importing it twice changes nothing. Emails, S/MIME and PGP keys, the Google Calendar sign-in, triage jobs and scan settings are not in it.
@@ -47,14 +50,6 @@
 - **Write from a line** ([#12](https://github.com/diver80/mailcove/issues/12)): start a new paragraph with `/` and what the mail should say, such as `/accept, Tuesday suits me`, and press `Tab`: the text takes its place. Like all AI help it is off for encrypted mail.
 - **Instructions per account** ([#12](https://github.com/diver80/mailcove/issues/12)): an account can have its own style and sign-off for AI drafts, in place of the general instructions.
 - **Assistant answers name their mails** ([#12](https://github.com/diver80/mailcove/issues/12)): numbers in an answer open the mail a statement comes from, and the mails are listed below it. The AI only gets numbers for mails it was given, so none of them can lead elsewhere.
-
-## 0.11.0 (2026-12-25)
-
-### Reading
-- **Optional HTML view** ([#7](https://github.com/diver80/mailcove/issues/7)): *View: HTML (original)* next to Formatted, Text and Source shows a mail in its own layout. It runs in a locked-down web view: no scripts, no direct network access (remote images are fetched by MailCove only when allowed, tracking pixels stay blocked), and links open only when clicked.
-
-### Accounts
-- **Colors per account** ([#6](https://github.com/diver80/mailcove/issues/6)) in the unified lists, the sidebar and Compose, and **Quiet Inbox**: an account that still syncs but sends no notifications and does not count in the badge.
 
 ### MCP
 - **Access per account** ([#5](https://github.com/diver80/mailcove/issues/5)): Settings → *Devices & MCP* and `mailcove --mcp --accounts` choose which accounts agents may see; the flag can only narrow the setting.
@@ -75,6 +70,9 @@
 - **Copy diagnostics / Report a problem …** in Settings → General → About MailCove: a preview shows the exact text first (version, OS/arch, platform, mygo version, read-only state, per account only the provider domain or "custom host", auth kind and sync state/error class, AI backend type, the newest crash log and recent account-log lines, truncated). Everything passes a scrubber that removes passwords, tokens, OAuth bearer strings, e-mail addresses, user names, home paths and IP addresses; mail subjects, bodies and addresses are never included. *Report a problem* copies the text and opens GitHub's bug form – the diagnostics are pasted by the user, never put into the URL or sent automatically.
 - After an unexpected exit, the next start shows a one-time hint *MailCove quit unexpectedly – copy diagnostics?*.
 - New GitHub issue form (`.github/ISSUE_TEMPLATE/bug_report.yml`) with a diagnostics field.
+
+### mygo 1.0.0-beta.17
+- Upgraded `github.com/egoist/mygo` from `v1.0.0-beta.15` to `v1.0.0-beta.17` (native notification action buttons, faster virtual list reconciliation, sidebar keyboard navigation and theme menu highlight improvements, rich-text/Markdown & macOS main-thread fixes).
 
 ## 0.10.31 (2026-12-23)
 
