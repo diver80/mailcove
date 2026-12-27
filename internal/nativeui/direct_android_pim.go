@@ -90,6 +90,36 @@ func (a *App) toggleAndroidContacts(ctx context.Context, enabled bool) {
 	}()
 }
 
+func (a *App) syncAndroidPIMNow(ctx context.Context) {
+	dc := a.opts.Direct
+	if dc == nil || a.direct.androidPIMBusy {
+		return
+	}
+	a.direct.androidPIMBusy = true
+	a.direct.androidPIMMsg = a.tr("Synchronisiere Android-Kalender & -Kontakte…", "Syncing Android calendars & contacts…")
+	a.direct.androidPIMErr = false
+	a.notifyUI()
+	go func() {
+		c, cancel := context.WithTimeout(ctx, 30*time.Second)
+		err := dc.SyncCalendarsNow(c)
+		st := dc.AndroidPIMStatus(c)
+		cancel()
+		a.emitUpdate(func() {
+			a.direct.androidPIMBusy = false
+			a.direct.androidPIM = st
+			if err != nil {
+				a.direct.androidPIMErr = true
+				a.direct.androidPIMMsg = a.errText(err)
+				return
+			}
+			a.direct.androidPIMErr = false
+			a.direct.androidPIMMsg = a.tr("Synchronisiert.", "Synced.")
+			a.RefreshAll(context.Background())
+			a.LoadContacts(context.Background())
+		})
+	}()
+}
+
 func (a *App) syncAndroidContactsNow(ctx context.Context) {
 	dc := a.opts.Direct
 	ct := &a.contacts
@@ -202,7 +232,7 @@ func (a *App) renderAndroidPIMCard() {
 					syncBtn.Disabled(true)
 				}
 				syncBtn.OnClick(func() {
-					a.syncCalendarsNow(context.Background())
+					a.syncAndroidPIMNow(context.Background())
 				})
 			})
 		}
