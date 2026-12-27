@@ -179,6 +179,34 @@ func Run(ctx context.Context, opts Options) error {
 			s.showMain()
 		}
 	})
+	// Wire App hooks before registering notification/lifecycle listeners so cold-start
+	// background wakeups never race with SetHooks or run emitUpdate off the UI thread.
+	s.app.SetHooks(
+		func(fn func()) {
+			wrapped := func() {
+				fn()
+				if s.flyoutWin != nil && !s.flyoutWin.IsDestroyed() {
+					s.flyoutWin.Invalidate()
+				}
+				if s.composeWin != nil && !s.composeWin.IsDestroyed() && s.composeWinShown {
+					s.composeWin.Invalidate()
+				}
+				if s.eventWin != nil && !s.eventWin.IsDestroyed() && s.eventWinShown {
+					s.eventWin.Invalidate()
+				}
+				s.syncAuxWindows()
+			}
+			if s.mainWin != nil && !s.mainWin.IsDestroyed() {
+				s.mainWin.Update(wrapped)
+			} else {
+				mygo.RunOnMain(wrapped)
+			}
+		},
+		func() { s.updateTray() },
+		func() { s.showMain() },
+		func() { s.hideFlyout() },
+		func(item AlertItem) { s.sendNativeNotification(item) },
+	)
 	mygo.App.OnNotificationClick(func(id string) {
 		// App state is owned by the UI thread: post instead of touching it from the callback.
 		app.emitUpdate(func() {
@@ -279,32 +307,6 @@ func (s *desktopShell) ready(opts Options) {
 		mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 	}
 
-	s.app.SetHooks(
-		func(fn func()) {
-			wrapped := func() {
-				fn()
-				if s.flyoutWin != nil && !s.flyoutWin.IsDestroyed() {
-					s.flyoutWin.Invalidate()
-				}
-				if s.composeWin != nil && !s.composeWin.IsDestroyed() && s.composeWinShown {
-					s.composeWin.Invalidate()
-				}
-				if s.eventWin != nil && !s.eventWin.IsDestroyed() && s.eventWinShown {
-					s.eventWin.Invalidate()
-				}
-				s.syncAuxWindows()
-			}
-			if s.mainWin != nil && !s.mainWin.IsDestroyed() {
-				s.mainWin.Update(wrapped)
-			} else {
-				mygo.RunOnMain(wrapped)
-			}
-		},
-		func() { s.updateTray() },
-		func() { s.showMain() },
-		func() { s.hideFlyout() },
-		func(item AlertItem) { s.sendNativeNotification(item) },
-	)
 	if runtime.GOOS == "darwin" && !isMobile && mygo.NotificationsSupported() {
 		s.app.SetSystemNotifyProbe(macNotifyStatus, openMacNotifySettings)
 	} else if runtime.GOOS == "android" {

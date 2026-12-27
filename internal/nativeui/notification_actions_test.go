@@ -45,6 +45,12 @@ func TestNotificationActionsForKinds(t *testing.T) {
 	if got := app.notificationActions(alertCalPrefix + "e1"); len(got) != 0 {
 		t.Fatalf("calendar actions = %+v, want none", got)
 	}
+	if got := app.notificationActions(alertMailPrefix); len(got) != 0 {
+		t.Fatalf("empty mail suffix actions = %+v, want none", got)
+	}
+	if got := app.notificationActions(alertCodePrefix); len(got) != 0 {
+		t.Fatalf("empty code suffix actions = %+v, want none", got)
+	}
 }
 
 func TestBackgroundMailNotificationIncludesActions(t *testing.T) {
@@ -150,11 +156,22 @@ func TestHandleNotificationActionDispatchesInBackground(t *testing.T) {
 
 	released := make(chan struct{}, 3)
 	release := func() { released <- struct{}{} }
+	waitRelease := func() {
+		t.Helper()
+		for {
+			select {
+			case <-released:
+				drainUI()
+				return
+			case fn := <-uiCh:
+				fn()
+			}
+		}
+	}
 
 	// Mark read
 	app.handleNotificationAction(alertMailPrefix+"m1", notifyActionRead, release)
-	<-released
-	drainUI()
+	waitRelease()
 	if shown {
 		t.Fatal("background notification action must not show main window")
 	}
@@ -164,13 +181,11 @@ func TestHandleNotificationActionDispatchesInBackground(t *testing.T) {
 
 	// Archive
 	app.handleNotificationAction(alertMailPrefix+"m2", notifyActionArchive, release)
-	<-released
-	drainUI()
+	waitRelease()
 
 	// Trash
 	app.handleNotificationAction(alertMailPrefix+"m3", notifyActionTrash, release)
-	<-released
-	drainUI()
+	waitRelease()
 
 	if rpc.count() != 3 {
 		t.Fatalf("got %d action calls, want 3", rpc.count())
@@ -196,18 +211,18 @@ func TestHandleNotificationActionCopyCodeAndRelease(t *testing.T) {
 	shown := false
 	app.onShowMain = func() { shown = true }
 
-	released := make(chan struct{}, 1)
-	app.handleNotificationAction(alertCodePrefix+"m1", notifyActionCopyCode, func() { released <- struct{}{} })
-	<-released
-	app.waitFor(t, "code copied", func() bool { return len(*copied) == 1 })
-	if (*copied)[0] != "482913" {
-		t.Fatalf("copied = %v, want [482913]", *copied)
+	released := false
+	app.handleNotificationAction(alertCodePrefix+"m1", notifyActionCopyCode, func() { released = true })
+	app.waitFor(t, "release after clipboard copy", func() bool { return released })
+	if len(*copied) != 1 || (*copied)[0] != "482913" {
+		t.Fatalf("copied = %v at release time, want [482913] before KeepRunning releases", *copied)
 	}
 	if shown {
 		t.Fatal("copy-code action must not open main window")
 	}
 
-	// Unknown action and non-mail ID still release KeepRunning synchronously.
+	// Unknown action, non-mail ID, and read-only mode still release KeepRunning synchronously.
+	app.recentAlerts = []AlertItem{{ID: alertMailPrefix + "m1", Kind: "mail", MessageID: "m1"}}
 	var releases int
 	app.handleNotificationAction(alertCalPrefix+"e1", notifyActionRead, func() { releases++ })
 	app.handleNotificationAction(alertMailPrefix+"m1", "unknown", func() { releases++ })
@@ -215,6 +230,9 @@ func TestHandleNotificationActionCopyCodeAndRelease(t *testing.T) {
 	app.handleNotificationAction(alertMailPrefix+"m1", notifyActionTrash, func() { releases++ })
 	if releases != 3 {
 		t.Fatalf("releases = %d, want 3", releases)
+	}
+	if len(app.recentAlerts) != 1 {
+		t.Fatalf("read-only mode should not dismiss alert, got %+v", app.recentAlerts)
 	}
 	// Keep mygo import referenced explicitly for NotificationAction type checks.
 	var _ []mygo.NotificationAction = app.notificationActions(alertMailPrefix + "m1")

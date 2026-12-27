@@ -70,7 +70,12 @@ func (a *App) performMessageActionDone(ctx context.Context, id string, patch bac
 		a.setLocalRead(id, *patch.Read)
 	}
 	go func() {
-		defer finish()
+		posted := false
+		defer func() {
+			if !posted {
+				finish()
+			}
+		}()
 		c, cancel := context.WithTimeout(ctx, 12*time.Second)
 		raw, err := bc.MessageActions(c, id, patch)
 		cancel()
@@ -82,7 +87,9 @@ func (a *App) performMessageActionDone(ctx context.Context, id string, patch bac
 			_ = json.Unmarshal(raw, &res)
 			movedTarget = res.MovedTargetPath
 		}
+		posted = true
 		a.emitUpdate(func() {
+			defer finish()
 			stillCurrent := true
 			if readOpSeq != 0 {
 				stillCurrent = a.endPendingRead(id, readOpSeq)

@@ -284,9 +284,16 @@ func (a *App) copySignInCodeOfDone(ctx context.Context, msgID string, onDone fun
 		return
 	}
 	go func() {
-		defer finish()
+		posted := false
+		defer func() {
+			if !posted {
+				finish()
+			}
+		}()
 		find := readSignIn(ctx, bc, msgID)
+		posted = true
 		a.emitUpdate(func() {
+			defer finish()
 			if find.Code == "" {
 				a.toast(a.tr("Code nicht mehr verfügbar – bitte in der Mail nachsehen", "Code no longer available – please check the mail"), "error")
 				return

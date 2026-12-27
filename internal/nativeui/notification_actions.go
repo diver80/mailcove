@@ -23,13 +23,13 @@ func (a *App) notificationActions(id string) []mygo.NotificationAction {
 	switch {
 	case strings.HasPrefix(id, alertMailBatchPrefix):
 		return nil
-	case strings.HasPrefix(id, alertCodePrefix):
+	case strings.HasPrefix(id, alertCodePrefix) && strings.TrimPrefix(id, alertCodePrefix) != "":
 		return []mygo.NotificationAction{
 			{ID: notifyActionCopyCode, Title: a.tr("Code kopieren", "Copy code")},
 			{ID: notifyActionRead, Title: a.tr("Gelesen", "Mark as read")},
 			{ID: notifyActionTrash, Title: a.tr("Löschen", "Delete"), Destructive: true},
 		}
-	case strings.HasPrefix(id, alertMailPrefix):
+	case strings.HasPrefix(id, alertMailPrefix) && strings.TrimPrefix(id, alertMailPrefix) != "":
 		return []mygo.NotificationAction{
 			{ID: notifyActionRead, Title: a.tr("Gelesen", "Mark as read")},
 			{ID: notifyActionArchive, Title: a.tr("Archivieren", "Archive")},
@@ -78,14 +78,20 @@ func (a *App) handleNotificationAction(id, action string, release func()) {
 		a.dismissAlertByID(id)
 		a.copySignInCodeOfDone(ctx, msgID, done)
 	case notifyActionRead:
-		a.dismissAlertByID(id)
+		if !a.readOnly {
+			a.dismissAlertByID(id)
+		}
 		read := true
 		a.performMessageActionDone(ctx, msgID, backend.MessageActionsRequest{Read: &read}, a.tr("Als gelesen markiert", "Marked as read"), "", done)
 	case notifyActionArchive:
-		a.dismissAlertByID(id)
+		if !a.readOnly {
+			a.dismissAlertByID(id)
+		}
 		a.performMessageActionDone(ctx, msgID, backend.MessageActionsRequest{Archive: true}, a.tr("Archiviert", "Archived"), "", done)
 	case notifyActionTrash:
-		a.dismissAlertByID(id)
+		if !a.readOnly {
+			a.dismissAlertByID(id)
+		}
 		a.performMessageActionDone(ctx, msgID, backend.MessageActionsRequest{Trash: true}, a.tr("In Papierkorb verschoben", "Moved to Trash"), "", done)
 	default:
 		done()
