@@ -501,6 +501,21 @@ func (a *App) renderContactsWorkspace() {
 					a.syncGoogleContactsNow(context.Background())
 				}
 			})
+			if a.direct.androidPIM.Supported && a.direct.androidPIM.ContactsEnabled {
+				aSyncLbl := a.tr("Android Sync", "Android Sync")
+				if ct.syncBusy {
+					aSyncLbl = a.tr("Sync…", "Syncing…")
+				}
+				aBtn := iconLabelBtn("ct-async", iconRefresh, aSyncLbl, false, a.tr("Android-Gerätekontakte aktualisieren (nur Lesen)", "Refresh Android device contacts (read-only)")).Style(tapStyle()...)
+				if ct.syncBusy {
+					aBtn.Disabled(true)
+				}
+				aBtn.OnClick(func() {
+					if !ct.syncBusy {
+						a.syncAndroidContactsNow(context.Background())
+					}
+				})
+			}
 		})
 
 		// Optional collapsible vCard (.vcf) bar

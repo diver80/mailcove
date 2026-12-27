@@ -17,6 +17,7 @@ import (
 	"github.com/diver80/mailcove/internal/events"
 	"github.com/diver80/mailcove/internal/pgp"
 	"github.com/diver80/mailcove/internal/safe"
+	"github.com/diver80/mailcove/internal/androidpim"
 	"github.com/diver80/mailcove/internal/secretstore"
 	"github.com/diver80/mailcove/internal/smime"
 )
@@ -77,6 +78,9 @@ type Engine struct {
 	oauthTokenMu   sync.Mutex // storing a token against removing its account
 
 	codeArchiveMu sync.Mutex // one ArchiveCopiedCodes at a time
+
+	androidPIMMu   sync.RWMutex
+	androidPIMProv androidpim.Provider
 
 	// Test hooks for Google Calendar/Contacts/iCal httptest mocking.
 	gcalAPIBase        string

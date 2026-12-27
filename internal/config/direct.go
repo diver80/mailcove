@@ -174,9 +174,11 @@ type DirectConfig struct {
 	Accounts          []DirectAccount         `json:"accounts,omitempty"`
 	GoogleCalendar    GoogleCalendarConfig    `json:"googleCalendar,omitempty"`
 	MicrosoftCalendar MicrosoftCalendarConfig `json:"microsoftCalendar,omitempty"`
-	ICalFeeds         []ICalFeedConfig        `json:"icalFeeds,omitempty"`
-	CalDAVAccounts    []DAVAccountConfig      `json:"caldavAccounts,omitempty"`
-	CardDAVAccounts   []DAVAccountConfig      `json:"carddavAccounts,omitempty"`
+	ICalFeeds               []ICalFeedConfig        `json:"icalFeeds,omitempty"`
+	CalDAVAccounts          []DAVAccountConfig      `json:"caldavAccounts,omitempty"`
+	CardDAVAccounts         []DAVAccountConfig      `json:"carddavAccounts,omitempty"`
+	AndroidCalendarsEnabled bool                    `json:"androidCalendarsEnabled,omitempty"`
+	AndroidContactsEnabled  bool                    `json:"androidContactsEnabled,omitempty"`
 }
 
 // MailProviderPreset describes well-known IMAP/SMTP defaults for 1-click setup.

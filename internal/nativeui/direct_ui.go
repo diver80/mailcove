@@ -70,6 +70,10 @@ type DirectController interface {
 	ImportVCFFile(ctx context.Context, filePath string) (int, error)
 	ExportVCFFile(ctx context.Context, filePath string) (int, error)
 	SyncGoogleContacts(ctx context.Context) (int, error)
+	AndroidPIMStatus(ctx context.Context) mailengine.AndroidPIMStatus
+	SetAndroidCalendarsEnabled(ctx context.Context, enabled bool) (int, error)
+	SetAndroidContactsEnabled(ctx context.Context, enabled bool) (int, error)
+	SyncAndroidContacts(ctx context.Context) (int, error)
 	ApplyThunderbirdImport(ctx context.Context, profilePath string, opts mailengine.TBImportOptions) (mailengine.TBImportReport, error)
 	ImportSMIMEP12File(path, password string) (smime.CertInfo, error)
 	ImportSMIMECertFile(path string) (smime.CertInfo, error)
@@ -161,7 +165,11 @@ type directUI struct {
 	inlineErr          map[string]string
 
 	// Google Calendar & iCal
-	gcalStatus   mailengine.GoogleCalStatus
+	gcalStatus     mailengine.GoogleCalStatus
+	androidPIM     mailengine.AndroidPIMStatus
+	androidPIMBusy bool
+	androidPIMMsg  string
+	androidPIMErr  bool
 	gcalClientID string
 	gcalSecret   string
 	gcalBusy     bool

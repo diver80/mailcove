@@ -154,6 +154,18 @@ func (e *Engine) SyncCalendarsNow(ctx context.Context) error {
 	if err := e.SyncAllDAV(ctx); err != nil && firstErr == nil {
 		firstErr = err
 	}
+	if e.androidPIM().Supported() {
+		if cfg.Direct.AndroidCalendarsEnabled {
+			if _, err := e.SyncAndroidCalendars(ctx); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+		if cfg.Direct.AndroidContactsEnabled {
+			if _, err := e.SyncAndroidContacts(ctx); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
 	return firstErr
 }
 
