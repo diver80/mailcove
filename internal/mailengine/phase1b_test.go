@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -157,14 +158,43 @@ condition="OR (from,contains,newsletter@shop.de) OR (subject,contains,Rabatt)"
 	// Apply import via Engine and verify idempotency
 	dir := t.TempDir()
 	cfg := config.Default()
+	// The import spawns a background calendar sync that loads (and normalizes) the config while
+	// the test keeps importing. config.Load hands out a fresh copy read from disk; this
+	// in-memory stand-in must do the same, or both goroutines share the account slices.
+	var cfgMu sync.Mutex
+	copyCfg := func(c config.Config) config.Config {
+		raw, err := json.Marshal(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out config.Config
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
 	eng, err := New(Options{
-		DBPath:       filepath.Join(dir, "mailcove.db"),
-		Secrets:      secretstore.NewMemoryStore(),
-		ConfigLoader: func() (config.Config, error) { return cfg, nil },
-		ConfigSaver:  func(next config.Config) error { cfg = next; return nil },
+		DBPath:  filepath.Join(dir, "mailcove.db"),
+		Secrets: secretstore.NewMemoryStore(),
+		ConfigLoader: func() (config.Config, error) {
+			cfgMu.Lock()
+			defer cfgMu.Unlock()
+			return copyCfg(cfg), nil
+		},
+		ConfigSaver: func(next config.Config) error {
+			cfgMu.Lock()
+			defer cfgMu.Unlock()
+			cfg = copyCfg(next)
+			return nil
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	snapCfg := func() config.Config {
+		cfgMu.Lock()
+		defer cfgMu.Unlock()
+		return copyCfg(cfg)
 	}
 	defer func() { _ = eng.Close() }()
 
@@ -182,11 +212,11 @@ condition="OR (from,contains,newsletter@shop.de) OR (subject,contains,Rabatt)"
 	if rep.AccountsAdded != 1 || rep.SignaturesLoaded != 1 || rep.FeedsAdded != 1 || rep.EventsAdded != 1 || rep.ContactsAdded != 1 || rep.FiltersAdded != 1 {
 		t.Fatalf("unexpected first import report: %+v", rep)
 	}
-	if len(cfg.Direct.Accounts) != 1 || cfg.Direct.Accounts[0].Enabled {
-		t.Fatalf("imported account should start disabled until password is set: %+v", cfg.Direct.Accounts)
+	if len(snapCfg().Direct.Accounts) != 1 || snapCfg().Direct.Accounts[0].Enabled {
+		t.Fatalf("imported account should start disabled until password is set: %+v", snapCfg().Direct.Accounts)
 	}
-	if !cfg.Direct.Accounts[0].NeedsPassword {
-		t.Fatalf("imported password account must be marked as needing its password: %+v", cfg.Direct.Accounts[0])
+	if !snapCfg().Direct.Accounts[0].NeedsPassword {
+		t.Fatalf("imported password account must be marked as needing its password: %+v", snapCfg().Direct.Accounts[0])
 	}
 
 	// Second run must skip duplicates cleanly
@@ -202,11 +232,35 @@ condition="OR (from,contains,newsletter@shop.de) OR (subject,contains,Rabatt)"
 func TestRecurringEventCreateUpdateAndExpand(t *testing.T) {
 	dir := t.TempDir()
 	cfg := config.Default()
+	// The import spawns a background calendar sync that loads (and normalizes) the config while
+	// the test keeps importing. config.Load hands out a fresh copy read from disk; this
+	// in-memory stand-in must do the same, or both goroutines share the account slices.
+	var cfgMu sync.Mutex
+	copyCfg := func(c config.Config) config.Config {
+		raw, err := json.Marshal(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out config.Config
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
 	eng, err := New(Options{
-		DBPath:       filepath.Join(dir, "mailcove.db"),
-		Secrets:      secretstore.NewMemoryStore(),
-		ConfigLoader: func() (config.Config, error) { return cfg, nil },
-		ConfigSaver:  func(next config.Config) error { cfg = next; return nil },
+		DBPath:  filepath.Join(dir, "mailcove.db"),
+		Secrets: secretstore.NewMemoryStore(),
+		ConfigLoader: func() (config.Config, error) {
+			cfgMu.Lock()
+			defer cfgMu.Unlock()
+			return copyCfg(cfg), nil
+		},
+		ConfigSaver: func(next config.Config) error {
+			cfgMu.Lock()
+			defer cfgMu.Unlock()
+			cfg = copyCfg(next)
+			return nil
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
