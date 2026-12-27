@@ -183,8 +183,11 @@ func Run(ctx context.Context, opts Options) error {
 	// background wakeups never race with SetHooks or run emitUpdate off the UI thread.
 	s.app.SetHooks(
 		func(fn func()) {
-			wrapped := func() {
+			mygo.RunOnMain(func() {
 				fn()
+				if s.mainWin != nil && !s.mainWin.IsDestroyed() {
+					s.mainWin.Invalidate()
+				}
 				if s.flyoutWin != nil && !s.flyoutWin.IsDestroyed() {
 					s.flyoutWin.Invalidate()
 				}
@@ -195,12 +198,7 @@ func Run(ctx context.Context, opts Options) error {
 					s.eventWin.Invalidate()
 				}
 				s.syncAuxWindows()
-			}
-			if s.mainWin != nil && !s.mainWin.IsDestroyed() {
-				s.mainWin.Update(wrapped)
-			} else {
-				mygo.RunOnMain(wrapped)
-			}
+			})
 		},
 		func() { s.updateTray() },
 		func() { s.showMain() },
