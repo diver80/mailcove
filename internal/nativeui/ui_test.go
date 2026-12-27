@@ -22,6 +22,7 @@ import (
 	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/events"
 	"github.com/diver80/mailcove/internal/jobs"
+	"github.com/diver80/mailcove/internal/mailengine"
 	"github.com/diver80/mailcove/internal/triage"
 )
 
@@ -743,6 +744,11 @@ func TestRenderScreens(t *testing.T) {
 	app.settings.triageOn = true
 	app.settings.job.on = true
 	saveShot("app-settings.png", app.RenderMain, 1380, 860)
+	// Settings → Keyboard with the Gmail preset chosen.
+	app.settings.tab = settingsTabKeyboard
+	app.settings.keyboard = config.Keyboard{Preset: keyPresetGmail}
+	saveShot("mailcove-settings-keys.png", app.RenderMain, 1380, 860)
+	app.settings.keyboard = config.Keyboard{}
 	app.settings.open = false
 	prevAccounts := app.accounts
 	app.accounts = []backend.Account{{ID: "acc1", Name: "Work"}}
@@ -789,6 +795,24 @@ func TestRenderScreens(t *testing.T) {
 	app.readerPlain = true
 	saveShot("mailcove-mail-text-dark.png", app.RenderMain, 1380, 860)
 	app.readerPlain = false
+
+	// Screenshot 3e: the message inspector's delivery path for the open mail.
+	app.selectedMsg = &backend.MessageDetail{MessageHeader: app.messages[0], BodyText: "Hallo Alex,\n\nanbei die finale Kalkulation.\n\nViele Grüße\nAlice"}
+	app.setReaderMode(context.Background(), app.selectedMsg, 2)
+	sent := time.Date(now.Year(), now.Month(), now.Day(), 9, 14, 52, 0, time.Local)
+	app.inspector = messageInspector{tab: 3, msgID: "m1", data: mailengine.MessageInspection{
+		MessageID: "m1", HasRaw: true,
+		AuthResults: "mx.example.org; spf=pass smtp.mailfrom=acme.example; dkim=pass header.d=acme.example; dmarc=pass header.from=acme.example",
+		Hops: []mailengine.MailHop{
+			{Name: "alice-laptop.local", IP: "192.168.10.24", By: "smtp-out.acme.example", With: "ESMTPSA", Time: sent},
+			{Name: "smtp-out.acme.example", Host: "smtp-out.acme.example", IP: "203.0.113.25", By: "mx.example.org", With: "ESMTPS", Time: sent.Add(3 * time.Second), Delay: 3 * time.Second, HasDelay: true, Verified: true},
+			{Name: "mx.example.org", Host: "mx.example.org", IP: "10.0.0.12", By: "imap.example.org", With: "LMTP", Time: sent.Add(4 * time.Second), Delay: time.Second, HasDelay: true, Verified: true},
+		},
+	}}
+	saveShot("mailcove-inspector.png", app.RenderMain, 1380, 860)
+	app.setReaderMode(context.Background(), app.selectedMsg, 0)
+	app.inspector = messageInspector{}
+
 	app.selectedMsg, app.inspectorMode, app.inspectorResult, app.inspectorDraft = prevDetail, prevMode, prevResult, prevDraft
 	app.readerBody = readerBody{}
 

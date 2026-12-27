@@ -132,6 +132,16 @@
       <p align="center"><b>Clean Settings.</b> One Standard AI, Triage presets &amp; 1-click MCP.</p>
     </td>
   </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/app-inspector.png" alt="Message Inspector" />
+      <p align="center"><b>Message Inspector.</b> MIME parts, SPF/DKIM/DMARC &amp; delivery path.</p>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/app-settings-keys.png" alt="Keyboard Settings" />
+      <p align="center"><b>Your Shortcuts.</b> Gmail, Superhuman &amp; Thunderbird presets, any key per action.</p>
+    </td>
+  </tr>
 </table>
 
 ---
