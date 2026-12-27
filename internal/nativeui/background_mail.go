@@ -403,15 +403,19 @@ func (a *App) backgroundMailNotification(ctx context.Context, msgs []mailengine.
 		m := msgs[0]
 		if bc, err := a.client(); err == nil && signin.SubjectRe.MatchString(m.Subject) {
 			if readSignIn(ctx, bc, m.ID).Code != "" {
+				id := alertCodePrefix + m.ID
 				return mygo.NotificationOptions{
-					ID: alertCodePrefix + m.ID, Title: shortSender(m.From),
+					ID: id, Title: shortSender(m.From),
 					Subtitle: a.tr("Anmeldecode", "Sign-in code"), Body: a.signInAlertText(), Group: "mailcove-mail",
+					Actions: a.notificationActions(id),
 				}, true
 			}
 		}
+		id := alertMailPrefix + m.ID
 		return mygo.NotificationOptions{
-			ID: alertMailPrefix + m.ID, Title: shortSender(m.From),
+			ID: id, Title: shortSender(m.From),
 			Subtitle: a.tr("Neue E-Mail", "New Email"), Body: m.Subject, Group: "mailcove-mail",
+			Actions: a.notificationActions(id),
 		}, true
 	}
 	count := fmt.Sprint(len(msgs))
