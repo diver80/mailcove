@@ -539,6 +539,12 @@ func (e *Engine) RespondMessageICS(ctx context.Context, msgID, calendarID, statu
 		res.ReplyError = "Kein SMTP-Passwort hinterlegt (Termin lokal verarbeitet)"
 		return res, nil
 	}
+	release, herr := e.holdForSend(ctx)
+	if herr != nil {
+		res.ReplyError = herr.Error()
+		return res, nil
+	}
+	defer release()
 	if err := SendSMTP(ctx, acc, pass, attendeeEmail, []string{orgEmail}, raw); err != nil {
 		if isTransientNetworkError(err) {
 			obID := "ob-rsvp-" + randomHex(6)

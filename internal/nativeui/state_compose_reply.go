@@ -391,6 +391,11 @@ func (a *App) loadInlineImagesForCompose(msgID, rawHTML, fwdMeta, sigBlock strin
 		defer cancel()
 		imgs, err := a.composePictures(c, dc, msgID)
 		if err != nil {
+			a.emitUpdate(func() {
+				if a.composeOpen && a.composeEditorGen == gen && a.composePicsMissing == msgID {
+					a.toast(a.tr("Die Bilder der Mail lassen sich gerade nicht laden: ", "The pictures of the mail cannot be loaded just now: ")+a.errText(err), "error")
+				}
+			})
 			return
 		}
 		if len(imgs) == 0 {

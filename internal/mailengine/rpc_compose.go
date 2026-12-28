@@ -641,8 +641,11 @@ func (e *Engine) rpcComposeSend(ctx context.Context, params any) (json.RawMessag
 	if err != nil {
 		return nil, err
 	}
-	e.sendMu.RLock()
-	defer e.sendMu.RUnlock()
+	release, err := e.holdForSend(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	sendAct := ActivityEntry{Kind: ActivitySend, AccountID: acc.ID, MessageID: msgID, Subject: req.Subject, Peer: strings.Join(req.To, ", ")}
 	if now := time.Now(); req.SendAt > now.Unix() {
 		req.UndoSeconds = 0 // the outbox is its undo

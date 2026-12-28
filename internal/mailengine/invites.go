@@ -238,6 +238,11 @@ func (e *Engine) sendCalendarMail(ctx context.Context, acc config.DirectAccount,
 	if err != nil || strings.TrimSpace(pass) == "" {
 		return fmt.Errorf("kein Passwort für %s gespeichert", acc.Email)
 	}
+	release, err := e.holdForSend(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
 	if err := SendSMTP(ctx, acc, pass, fromEmail, rcpts, raw); err != nil {
 		if !isTransientNetworkError(err) {
 			return err

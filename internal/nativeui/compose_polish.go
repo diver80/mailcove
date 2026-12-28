@@ -328,6 +328,13 @@ func (a *App) requestComposeSend(ctx context.Context, req backend.ComposeRequest
 	fwdFrom, fwdDate, fwdSubj, fwdSep := a.composeForwardFrom, a.composeForwardDate, a.composeForwardSubj, a.composeForwardSep
 	fwdTitle := a.tr("Weitergeleitete Nachricht", "Forwarded message")
 
+	// The editor still shows the forwarded mail without its pictures: what it holds would go out
+	// without them, so nothing is sent (and no undo countdown starts) until they are there.
+	if usingWYSIWYG && a.composePicturesPending() {
+		a.toast(a.tr("Nicht gesendet: ", "Not sent: ")+a.errText(errPicturesMissing), "error")
+		return
+	}
+
 	if usingWYSIWYG || needFwdImgs {
 		a.composeBusy = true
 		go func() {
@@ -565,6 +572,9 @@ func (a *App) maybeAutoSaveComposeDraft() {
 	snap := a.composeSnapshot()
 	if snap == a.composeBaseline || snap == a.composeAutoSaveSnap {
 		return
+	}
+	if a.composeUsingWYSIWYG() && a.composePicturesPending() {
+		return // a draft saved now would lose the pictures of the forwarded mail
 	}
 	now := clockNow()
 	if !a.composeDirtyAt.IsZero() && now.Sub(a.composeDirtyAt) < 4*time.Second {

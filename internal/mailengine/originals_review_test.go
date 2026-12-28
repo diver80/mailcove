@@ -325,3 +325,58 @@ func TestTrimAndShrinkAfterUpgrade(t *testing.T) {
 		t.Errorf("search finds %d mails, before %d", after, before)
 	}
 }
+
+// Servers hand the Message-ID back in more than one shape; only a mail that names other IDs and
+// not the stored one is another mail.
+func TestRawHasMessageID(t *testing.T) {
+	mailWith := func(headers ...string) []byte {
+		return []byte(strings.Join(headers, "\r\n") + "\r\nSubject: x\r\n\r\nbody\r\n")
+	}
+	for name, tc := range map[string]struct {
+		raw  []byte
+		want string
+		same bool
+	}{
+		"plain":            {mailWith("Message-ID: <a@b>"), "a@b", true},
+		"comment":          {mailWith("Message-ID: <a@b> (added by relay)"), "a@b", true},
+		"comment stored":   {mailWith("Message-ID: <a@b> (added by relay)"), "a@b> (added by relay)", true},
+		"folded":           {mailWith("Message-ID:\r\n <a@b>"), "a@b", true},
+		"second header":    {mailWith("Message-ID: <x@y>", "Message-ID: <a@b>"), "a@b", true},
+		"none in the mail": {mailWith("From: a@b"), "a@b", true},
+		"none stored":      {mailWith("Message-ID: <x@y>"), "", true},
+		"another mail":     {mailWith("Message-ID: <x@y>"), "a@b", false},
+		"longer id":        {mailWith("Message-ID: <xa@b>"), "a@b", false},
+	} {
+		if got := rawHasMessageID(tc.raw, tc.want); got != tc.same {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+}
+
+// A send does not hang on a database that is being shrunk longer than its caller waits.
+func TestHoldForSendGivesUpWithItsContext(t *testing.T) {
+	e := &Engine{}
+	e.sendMu.Lock() // the shrinker
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	if _, err := e.holdForSend(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("want the deadline, got %v", err)
+	}
+	e.sendMu.Unlock()
+	outer, err := e.holdForSend(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inner, err := e.holdForSend(context.Background()) // a send that flushes the outbox
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.sendMu.TryLock() {
+		t.Fatal("shrinking started during a send")
+	}
+	inner()
+	outer()
+	if !e.sendMu.TryLock() {
+		t.Fatal("still held after the send")
+	}
+}

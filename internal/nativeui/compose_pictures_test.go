@@ -104,12 +104,84 @@ func TestLateForwardLeavesANewerComposeAlone(t *testing.T) {
 // settle lets the pictures arrive and what follows from that run.
 func (p *picturesController) settle(t *testing.T, loop *uiLoop) {
 	t.Helper()
+	before := loop.queued.Load()
 	close(p.gate)
-	if !loop.waitUntil(t, 2*time.Second, func() bool { return p.returned.Load() > 0 }) {
+	// The reader hands its result to the UI thread: wait for that update, not for a while.
+	if !loop.waitUntil(t, 2*time.Second, func() bool { return p.returned.Load() > 0 && loop.queued.Load() > before }) {
 		t.Fatal("the pictures were never read")
 	}
-	time.Sleep(30 * time.Millisecond) // the reader hands its result to the UI thread
 	loop.drain()
+}
+
+// A forward whose pictures are not in the editor yet is neither sent nor saved as a draft, whether
+// the undo countdown is on or off; once they are there it goes out.
+func TestForwardWithoutItsPicturesIsNotSent(t *testing.T) {
+	for _, undo := range []int{0, 10} {
+		t.Run(fmt.Sprintf("undo %d", undo), func(t *testing.T) {
+			app, loop, st := keymapApp(t)
+			delay := undo
+			app.cfg.App.UndoSendSeconds = &delay
+			dc := &picturesController{gate: make(chan struct{})}
+			app.opts.Direct = dc
+			m := &backend.MessageDetail{BodyHtml: `<p>x</p><img src="cid:a@b">`, BodyText: "x"}
+			m.ID, m.Subject = "m1", "Old"
+			app.OpenComposeForward(m)
+			if !app.composeOpen || app.composePicsMissing != "m1" {
+				t.Fatalf("open %v, missing %q", app.composeOpen, app.composePicsMissing)
+			}
+			app.composeEditor = &fakeComposeEditorHost{ensured: true, outHTML: "<p>x</p>", outText: "x"}
+			app.composeTo = "bob@example.com"
+			if !app.composeUsingWYSIWYG() {
+				t.Fatal("the test needs the editor")
+			}
+			app.requestComposeSend(context.Background(), app.buildComposeReq(false))
+			loop.drain()
+			if app.composeBusy || !app.composeOpen || !hasToast(app, "Nicht gesendet") && !hasToast(app, "Not sent") {
+				t.Fatalf("busy %v, open %v, toasts %v", app.composeBusy, app.composeOpen, app.toasts)
+			}
+			app.composeDirtyAt, app.composeAutoSaveLast = time.Time{}, time.Time{}
+			app.composeSubject = "Fwd: changed" // something to save
+			app.maybeAutoSaveComposeDraft()
+			time.Sleep(20 * time.Millisecond)
+			loop.drain()
+			if st.rpc.lastParams("compose.send") != nil || st.rpc.lastParams("compose.draft") != nil {
+				t.Fatal("sent or saved without the pictures")
+			}
+
+			dc.settle(t, loop)
+			if app.composePicsMissing != "" {
+				t.Fatalf("still missing: %q", app.composePicsMissing)
+			}
+			app.requestComposeSend(context.Background(), app.buildComposeReq(false))
+			if !loop.waitUntil(t, 3*time.Second, func() bool { return st.rpc.lastParams("compose.send") != nil }) {
+				t.Fatal("not sent although the pictures are there")
+			}
+		})
+	}
+}
+
+// The pictures cannot be fetched: the user is told, and the mail still does not go out.
+func TestForwardWhosePicturesFailStaysBlocked(t *testing.T) {
+	app, loop, st := keymapApp(t)
+	delay := 0
+	app.cfg.App.UndoSendSeconds = &delay
+	dc := &picturesController{gate: make(chan struct{})}
+	dc.fail(errors.New("offline"))
+	app.opts.Direct = dc
+	m := &backend.MessageDetail{BodyHtml: `<p>x</p><img src="cid:a@b">`, BodyText: "x"}
+	m.ID, m.Subject = "m1", "Old"
+	app.OpenComposeForward(m)
+	app.composeEditor = &fakeComposeEditorHost{ensured: true, outHTML: "<p>x</p>", outText: "x"}
+	app.composeTo = "bob@example.com"
+	dc.settle(t, loop)
+	if !hasToast(app, "nicht laden") && !hasToast(app, "cannot be loaded") {
+		t.Fatalf("no word about the pictures: %v", app.toasts)
+	}
+	app.requestComposeSend(context.Background(), app.buildComposeReq(false))
+	loop.drain()
+	if st.rpc.lastParams("compose.send") != nil || !app.composeOpen {
+		t.Fatal("sent without the pictures")
+	}
 }
 
 // The user went on reading another mail while the pictures of the forward load.
@@ -124,6 +196,22 @@ func TestLateForwardDoesNotPopUpOverAnotherMail(t *testing.T) {
 	other := &backend.MessageDetail{}
 	other.ID = "m2"
 	app.selectedMsg = other
+	dc.settle(t, loop)
+	if app.composeOpen {
+		t.Fatal("a forward of the mail left behind opened by itself")
+	}
+}
+
+// The user closed the mail while the pictures of the forward load: nothing opens either.
+func TestLateForwardDoesNotPopUpAfterTheMailWasClosed(t *testing.T) {
+	app, loop, _ := keymapApp(t)
+	dc := &picturesController{gate: make(chan struct{})}
+	app.opts.Direct = dc
+	m := &backend.MessageDetail{BodyHtml: `<img src="cid:a@b">`, OriginalMissing: true}
+	m.ID, m.Subject = "m1", "Old"
+	app.selectedMsg, app.selectedID = m, "m1"
+	app.OpenComposeForward(m)
+	app.selectedMsg, app.selectedID = nil, ""
 	dc.settle(t, loop)
 	if app.composeOpen {
 		t.Fatal("a forward of the mail left behind opened by itself")

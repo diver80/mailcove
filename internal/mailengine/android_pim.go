@@ -200,10 +200,13 @@ func (e *Engine) SyncAndroidCalendars(ctx context.Context) (int, error) {
 	end := now.AddDate(1, 0, 0)
 	snap, err := p.ListCalendarsAndEvents(ctx, start, end)
 	if err != nil {
+		// Taken back in Android's settings: what was copied goes, as with the switch. Only when
+		// Android itself says so, not on a provider that merely failed.
 		if errors.Is(err, androidpim.ErrPermissionDenied) {
-			// Taken back in Android's settings: what was copied goes, as with the switch.
-			if derr := e.store.DeleteCalendarsBySource(ctx, androidCalendarSource); derr == nil {
-				e.emitCalendarChanged()
+			if perm, serr := p.Status(ctx); serr == nil && !perm.Calendars {
+				if derr := e.store.DeleteCalendarsBySource(ctx, androidCalendarSource); derr == nil {
+					e.emitCalendarChanged()
+				}
 			}
 		}
 		return 0, err
@@ -285,9 +288,11 @@ func (e *Engine) SyncAndroidContacts(ctx context.Context) (int, error) {
 	defer cancel()
 	contacts, err := p.ListContacts(ctx)
 	if err != nil {
+		// As for the calendars: gone only when Android itself says the permission is.
 		if errors.Is(err, androidpim.ErrPermissionDenied) {
-			// Taken back in Android's settings: what was copied goes, as with the switch.
-			_ = e.store.DeleteContactsByAddressBook(ctx, AndroidAddressBookID)
+			if perm, serr := p.Status(ctx); serr == nil && !perm.Contacts {
+				_ = e.store.DeleteContactsByAddressBook(ctx, AndroidAddressBookID)
+			}
 		}
 		return 0, err
 	}

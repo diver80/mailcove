@@ -239,13 +239,14 @@ func (s *testStack) newApp() *App {
 
 // uiLoop simulates mygo's single UI thread: closures posted via emitUpdate run here only.
 type uiLoop struct {
-	app   *App
-	queue chan func()
+	app    *App
+	queue  chan func()
+	queued atomic.Int64 // updates handed to the UI thread so far
 }
 
 func attachUILoop(a *App, onNotify func(AlertItem)) *uiLoop {
 	l := &uiLoop{app: a, queue: make(chan func(), 4096)}
-	a.SetHooks(func(fn func()) { l.queue <- fn }, func() { _ = a.TrayTitle() }, nil, nil, onNotify)
+	a.SetHooks(func(fn func()) { l.queued.Add(1); l.queue <- fn }, func() { _ = a.TrayTitle() }, nil, nil, onNotify)
 	return l
 }
 

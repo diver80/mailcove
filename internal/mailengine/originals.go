@@ -476,3 +476,18 @@ func (s *Store) truncateWAL() error {
 	}
 	return nil
 }
+
+// holdForSend keeps the database from being shrunk while a mail is sent and its outcome written
+// down; the returned function lets go. A shrink that is running is waited for, at most as long as
+// ctx allows. Callers may nest (a send that flushes the outbox): the shrinker only ever tries the
+// lock (TryLock) and never waits for it, so a reader inside a reader cannot deadlock.
+func (e *Engine) holdForSend(ctx context.Context) (func(), error) {
+	for !e.sendMu.TryRLock() {
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("die Datenbank wird gerade aufgeräumt – bitte gleich noch einmal senden: %w", ctx.Err())
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return e.sendMu.RUnlock, nil
+}

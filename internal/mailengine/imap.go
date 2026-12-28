@@ -948,7 +948,7 @@ func (e *Engine) fetchMessageBodyIMAP(ctx context.Context, acc config.DirectAcco
 	}
 	// A server that gives a UID to another mail without telling (a restored mailbox) must not put
 	// that mail's attachments under this one's sender and subject.
-	if got, want := rawMessageID(raw), cleanMsgID(m.MessageID); got != "" && want != "" && got != want {
+	if !rawHasMessageID(raw, m.MessageID) {
 		return m, fmt.Errorf("%w: unter UID %d in %q liegt auf dem Server eine andere Mail – bitte zuerst synchronisieren", errUIDValidity, uid, folder)
 	}
 	mergeParsedIntoStored(&m, raw)
@@ -963,13 +963,44 @@ func (e *Engine) fetchMessageBodyIMAP(ctx context.Context, acc config.DirectAcco
 	return m, nil
 }
 
-// rawMessageID reads the Message-ID of a mail without parsing its body ("" if it has none).
-func rawMessageID(raw []byte) string {
+// rawHasMessageID reports whether raw can be the mail stored with the Message-ID want. Servers and
+// parsers differ in how they give the header back (comments after the ID, folding, several
+// headers), so it only says no when the mail names IDs and none of them is the stored one.
+func rawHasMessageID(raw []byte, want string) bool {
+	want = squeezeMsgID(want)
+	if want == "" {
+		return true
+	}
 	msg, err := mail.ReadMessage(bytes.NewReader(raw))
 	if err != nil {
-		return ""
+		return true
 	}
-	return cleanMsgID(msg.Header.Get("Message-Id"))
+	named := false
+	for _, v := range msg.Header["Message-Id"] {
+		got := squeezeMsgID(v)
+		if got == "" {
+			continue
+		}
+		named = true
+		// "<id> (comment)" on one side, the bare ID on the other.
+		if a, b := firstMsgID(got), firstMsgID(want); got == want || a != "" && a == b {
+			return true
+		}
+	}
+	return !named
+}
+
+// squeezeMsgID drops the brackets around a Message-ID and all white space in it.
+func squeezeMsgID(s string) string {
+	return cleanMsgID(strings.Join(strings.Fields(s), ""))
+}
+
+// firstMsgID is what stands before the first ">" of a squeezed Message-ID header.
+func firstMsgID(s string) string {
+	if i := strings.IndexByte(s, '>'); i >= 0 {
+		s = s[:i]
+	}
+	return strings.TrimLeft(s, "<")
 }
 
 func mergeParsedIntoStored(m *StoredMessage, raw []byte) {

@@ -48,6 +48,12 @@ func (a *App) forwardedImages(ctx context.Context, dc DirectController, msgID, h
 	return a.composePictures(ctx, dc, msgID)
 }
 
+// composePicturesPending reports whether the editor shows a forward or draft whose embedded
+// pictures have not arrived in it. UI thread only.
+func (a *App) composePicturesPending() bool {
+	return a.composeForwardMsgID != "" && a.composePicsMissing == a.composeForwardMsgID
+}
+
 // errPicturesMissing stops a mail whose editor never got the pictures of the forwarded mail.
 var errPicturesMissing = errors.New("pictures of the forwarded mail are missing")
 
@@ -73,6 +79,7 @@ func (a *App) withPictures(msg *backend.MessageDetail, open func()) {
 	}
 	a.picturesSeq++
 	seq := a.picturesSeq
+	selID := a.selectedID
 	a.toast(a.tr("Lade die Bilder der E-Mail, dann öffnet sich das Fenster…", "Loading the pictures of the email, then the window opens…"), "info")
 	go func() {
 		defer safe.Recover("ui.composePictures")
@@ -80,7 +87,7 @@ func (a *App) withPictures(msg *backend.MessageDetail, open func()) {
 		defer cancel()
 		_, err := a.composePictures(ctx, dc, msg.ID)
 		a.emitUpdate(func() {
-			if a.picturesSeq != seq || a.selectedMsg != nil && a.selectedMsg.ID != msg.ID {
+			if a.picturesSeq != seq || a.selectedID != selID || a.selectedMsg != nil && a.selectedMsg.ID != msg.ID {
 				return // the user went on to write or read another mail: no window out of nowhere
 			}
 			if err != nil {
