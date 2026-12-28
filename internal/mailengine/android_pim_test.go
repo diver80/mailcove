@@ -19,6 +19,7 @@ type fakeAndroidPIM struct {
 	reqCalls  int
 	snap      androidpim.CalendarSnapshot
 	contacts  []androidpim.Contact
+	listErr   error // the lists fail with it although the permission stands
 }
 
 func (f *fakeAndroidPIM) Supported() bool { return f.supported }
@@ -42,12 +43,18 @@ func (f *fakeAndroidPIM) ListCalendarsAndEvents(context.Context, time.Time, time
 	if !f.perm.Calendars {
 		return androidpim.CalendarSnapshot{}, androidpim.ErrPermissionDenied
 	}
+	if f.listErr != nil {
+		return androidpim.CalendarSnapshot{}, f.listErr
+	}
 	return f.snap, nil
 }
 
 func (f *fakeAndroidPIM) ListContacts(context.Context) ([]androidpim.Contact, error) {
 	if !f.perm.Contacts {
 		return nil, androidpim.ErrPermissionDenied
+	}
+	if f.listErr != nil {
+		return nil, f.listErr
 	}
 	return f.contacts, nil
 }
@@ -202,6 +209,16 @@ func TestAndroidPIMContactsSyncReadOnlyAndPermissionDenied(t *testing.T) {
 	if st := eng.AndroidPIMStatus(ctx); st.ContactCount != 1 {
 		t.Fatalf("expected 1 contact after prune, got %+v", st)
 	}
+
+	// A provider that fails with "denied" while Android still grants the permission loses nothing.
+	fake.listErr = androidpim.ErrPermissionDenied
+	if _, err := eng.SyncAndroidContacts(ctx); !errors.Is(err, androidpim.ErrPermissionDenied) {
+		t.Fatalf("want the provider's error, got %v", err)
+	}
+	if st := eng.AndroidPIMStatus(ctx); st.ContactCount != 1 {
+		t.Fatalf("contacts dropped although the permission stands: %+v", st)
+	}
+	fake.listErr = nil
 
 	// Disabling wipes all cached Android contacts.
 	if _, err := eng.SetAndroidContactsEnabled(ctx, false); err != nil {

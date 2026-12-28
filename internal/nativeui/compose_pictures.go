@@ -69,18 +69,31 @@ func needsPictures(msg *backend.MessageDetail) bool {
 	return msg.OriginalMissing && hasEmbeddedPictures(msg.BodyHtml)
 }
 
+// waitsForPictures reports whether writing from msg has to wait for its embedded pictures: always
+// when it has some that were not read yet, also when they are on this device. Opening first and
+// adding them later left a moment in which typing kept them out of the editor for good.
+func (a *App) waitsForPictures(msg *backend.MessageDetail) bool {
+	if !hasEmbeddedPictures(msg.BodyHtml) || msg.Security.Encrypted && !msg.OriginalMissing {
+		return false
+	}
+	_, loaded := a.loadedPictures(msg.ID)
+	return !loaded
+}
+
 // withPictures runs open once the embedded pictures of msg are on this device: at once, unless they
 // have to be fetched. The compose window then finds them before anyone can type (UI thread).
 func (a *App) withPictures(msg *backend.MessageDetail, open func()) {
 	dc := a.opts.Direct
-	if dc == nil || !needsPictures(msg) {
+	if dc == nil || !a.waitsForPictures(msg) {
 		open()
 		return
 	}
 	a.picturesSeq++
 	seq := a.picturesSeq
 	selID := a.selectedID
-	a.toast(a.tr("Lade die Bilder der E-Mail, dann öffnet sich das Fenster…", "Loading the pictures of the email, then the window opens…"), "info")
+	if msg.OriginalMissing { // from the server: that takes a moment
+		a.toast(a.tr("Lade die Bilder der E-Mail, dann öffnet sich das Fenster…", "Loading the pictures of the email, then the window opens…"), "info")
+	}
 	go func() {
 		defer safe.Recover("ui.composePictures")
 		ctx, cancel := context.WithTimeout(context.Background(), inlineImageLoadTimeout)

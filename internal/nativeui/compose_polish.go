@@ -330,7 +330,7 @@ func (a *App) requestComposeSend(ctx context.Context, req backend.ComposeRequest
 
 	// The editor still shows the forwarded mail without its pictures: what it holds would go out
 	// without them, so nothing is sent (and no undo countdown starts) until they are there.
-	if usingWYSIWYG && a.composePicturesPending() {
+	if a.composePicturesPending() && (usingWYSIWYG || req.BodyHTML != "") {
 		a.toast(a.tr("Nicht gesendet: ", "Not sent: ")+a.errText(errPicturesMissing), "error")
 		return
 	}
@@ -573,9 +573,6 @@ func (a *App) maybeAutoSaveComposeDraft() {
 	if snap == a.composeBaseline || snap == a.composeAutoSaveSnap {
 		return
 	}
-	if a.composeUsingWYSIWYG() && a.composePicturesPending() {
-		return // a draft saved now would lose the pictures of the forwarded mail
-	}
 	now := clockNow()
 	if !a.composeDirtyAt.IsZero() && now.Sub(a.composeDirtyAt) < 4*time.Second {
 		return
@@ -599,6 +596,11 @@ func (a *App) autoSaveDraft(ctx context.Context, snapAtStart string) {
 	a.composeAutoSaveLast = clockNow()
 	ed := a.composeEditor
 	usingWYSIWYG := a.composeUsingWYSIWYG() && ed != nil && ed.Widget() != nil
+	if a.composePicturesPending() && (usingWYSIWYG || req.BodyHTML != "") {
+		// A draft saved now would lose the pictures of the forwarded mail.
+		a.setComposeAutoSaveStatus(false, a.composeAutoSaveSavedAt)
+		return
+	}
 	fwdMsgID := a.composeForwardMsgID
 	fwdHTML := a.composeForwardHTML
 	keepHTML := a.composeKeepHTML

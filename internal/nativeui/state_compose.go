@@ -374,7 +374,7 @@ func (a *App) OpenComposeFromDraft(msg *backend.MessageDetail) {
 	if msg == nil {
 		return
 	}
-	if a.opts.Direct != nil && needsPictures(msg) {
+	if a.opts.Direct != nil && a.waitsForPictures(msg) {
 		draft := *msg
 		a.withPictures(&draft, func() { a.OpenComposeFromDraft(&draft) })
 		return

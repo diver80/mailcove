@@ -34,7 +34,8 @@ func (a *App) SaveDraft(ctx context.Context, req backend.ComposeRequest, success
 	dc := a.opts.Direct
 	ed := a.composeEditor
 	usingWYSIWYG := a.composeUsingWYSIWYG() && ed != nil && ed.Widget() != nil
-	picsMissing := usingWYSIWYG && fwdMsgID != "" && a.composePicsMissing == fwdMsgID
+	// The editor, or in Markdown mode the HTML kept beside the text, lacks the forwarded pictures.
+	picsMissing := a.composePicturesPending() && (usingWYSIWYG || req.BodyHTML != "")
 	sessSeq := a.composeSessionSeq
 	a.composeBusy = true
 	go func() {
@@ -46,10 +47,10 @@ func (a *App) SaveDraft(ctx context.Context, req backend.ComposeRequest, success
 				req.BodyHTML = htmlOut
 				req.Body = textOut
 				req.IsHTML = true
-				if picsMissing {
-					imgErr = errPicturesMissing // what the editor holds lacks them
-				}
 			}
+		}
+		if picsMissing && req.BodyHTML != "" {
+			imgErr = errPicturesMissing
 		}
 		if keepHTML && fwdHTML != "" && req.BodyHTML == "" {
 			var inlineImgs map[string]mailengine.InlineImage
@@ -132,7 +133,8 @@ func (a *App) sendPreparedCompose(ctx context.Context, req backend.ComposeReques
 	dc := a.opts.Direct
 	ed := a.composeEditor
 	usingWYSIWYG := fromSessionSeq != 0 && !req.IsHTML && a.composeUsingWYSIWYG() && ed != nil && ed.Widget() != nil
-	picsMissing := usingWYSIWYG && fwdMsgID != "" && a.composePicsMissing == fwdMsgID
+	// The editor, or in Markdown mode the HTML kept beside the text, lacks the forwarded pictures.
+	picsMissing := a.composePicturesPending() && (usingWYSIWYG || req.BodyHTML != "")
 	if fromSessionSeq != 0 {
 		a.composeBusy = true
 	}
@@ -148,10 +150,10 @@ func (a *App) sendPreparedCompose(ctx context.Context, req backend.ComposeReques
 				req.BodyHTML = htmlOut
 				req.Body = textOut
 				req.IsHTML = true
-				if picsMissing {
-					imgErr = errPicturesMissing // what the editor holds lacks them
-				}
 			}
+		}
+		if picsMissing && req.BodyHTML != "" {
+			imgErr = errPicturesMissing
 		}
 		if keepHTML && fwdHTML != "" && req.BodyHTML == "" {
 			var inlineImgs map[string]mailengine.InlineImage

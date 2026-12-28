@@ -511,7 +511,11 @@ func (e *Engine) flushOutbox(ctx context.Context, force bool, only *OutboxItem) 
 	defer e.outboxMu.Unlock()
 	release, err := e.holdForSend(ctx)
 	if err != nil {
-		return 0, 0
+		// Nothing was sent, but what waits still does: the caller must not report an empty outbox.
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		waiting, _ := e.store.ListOutbox(rctx)
+		return 0, len(waiting)
 	}
 	defer release()
 	items, err := e.store.ListOutbox(ctx)
