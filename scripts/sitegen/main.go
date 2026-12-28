@@ -1,6 +1,7 @@
-// Command sitegen writes the German page of the website, docs/de/index.html, from docs/index.html:
-// the same page with its German texts in place, so that search engines find it without running the
-// script that switches languages.
+// Command sitegen writes the parts of the website that follow from docs/index.html and the texts in
+// scripts/sitegen/topics: the German page docs/de/index.html (the same page with its German texts in
+// place, so that search engines find it without running the script that switches languages), the
+// topic pages in both languages, their stylesheet and the sitemap.
 //
 //	go run ./scripts/sitegen
 package main
@@ -16,17 +17,38 @@ import (
 )
 
 func main() {
-	src, err := os.ReadFile(filepath.Join("docs", "index.html"))
-	if err == nil {
-		var page string
-		if page, err = germanPage(string(src)); err == nil {
-			err = os.WriteFile(filepath.Join("docs", "de", "index.html"), []byte(page), 0o644)
+	files, err := siteFiles(".")
+	for name, content := range files {
+		if err == nil {
+			err = os.MkdirAll(filepath.Dir(name), 0o755)
+		}
+		if err == nil {
+			err = os.WriteFile(name, []byte(content), 0o644)
 		}
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "sitegen:", err)
 		os.Exit(1)
 	}
+}
+
+// siteFiles returns the generated files by their path below root (which is part of the path).
+func siteFiles(root string) (map[string]string, error) {
+	src, err := readText(filepath.Join(root, "docs", "index.html"))
+	if err != nil {
+		return nil, err
+	}
+	de, err := germanPage(src)
+	if err != nil {
+		return nil, err
+	}
+	files := map[string]string{filepath.Join(root, "docs", "de", "index.html"): de}
+	return files, addTopics(files, root, src)
+}
+
+func readText(path string) (string, error) {
+	b, err := os.ReadFile(path)
+	return strings.ReplaceAll(string(b), "\r\n", "\n"), err // a checkout on Windows
 }
 
 var (

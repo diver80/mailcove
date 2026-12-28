@@ -1,0 +1,58 @@
+title: Claude mit E-Mail verbinden: lokaler MCP-Server | MailCove
+short: E-Mail für Claude per MCP
+desc: Claude Code, Claude Desktop oder Cursor per lokalem MCP-Server mit E-Mail und Kalender verbinden. Standardmäßig nur lesend, ohne Senden und Löschen.
+card: Claude Code, Claude Desktop oder Cursor durchsuchen dein Postfach, standardmäßig nur lesend.
+h1: Claude mit deinen E-Mails verbinden, per lokalem MCP-Server
+---
+<p class="lead">MailCove ist ein kostenloses Open-Source-E-Mail-Programm mit eingebautem MCP-Server. Claude Code, Claude Desktop, Cursor und andere MCP-Clients können darüber deine E-Mails, Termine und Kontakte durchsuchen und lesen, bei jedem IMAP-Anbieter und ohne dein Passwort zu kennen.</p>
+
+<h2>In Claude Code einrichten</h2>
+<p><a href="../#install">Installiere MailCove</a>, richte dein Mailkonto ein und führe dann aus:</p>
+<pre><code>claude mcp add mailcove -- mailcove --mcp</code></pre>
+<p>Damit darf Claude nur lesen. Frag zum Beispiel: „Welche Mails von dieser Woche warten noch auf eine Antwort von mir?“</p>
+
+<h2>Claude Desktop, Cursor und Antigravity</h2>
+<p>Öffne in MailCove <em>Einstellungen → Geräte &amp; MCP → Lokaler MCP-Server</em> und klicke auf den Button für dein Programm. MailCove trägt sich dort selbst ein, lässt deine anderen Server unverändert und sichert die Datei vorher. Für alle anderen Programme gilt dieser Eintrag:</p>
+<pre><code>{
+  "mcpServers": {
+    "mailcove": {
+      "command": "mailcove",
+      "args": ["--mcp"]
+    }
+  }
+}</code></pre>
+
+{{shot "app-settings-mcp.png" "MCP-Einstellungen in MailCove: Berechtigungsstufe und erlaubte Mailkonten" 2760 1720}}
+
+<h2>Was ein Agent darf</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Stufe</th><th>Was sie erlaubt</th></tr></thead>
+  <tbody>
+    <tr><td>Nur lesen (Standard)</td><td>E-Mails, Unterhaltungen und Textanhänge suchen und lesen, sichere Anhänge in <code>Downloads/MailCove</code> speichern, Termine und Kontakte nachschlagen</td></tr>
+    <tr><td><code>--allow-drafts</code></td><td>Zusätzlich Entwürfe schreiben. Prüfen und senden musst du selbst</td></tr>
+    <tr><td><code>--allow-writes</code></td><td>Zusätzlich Termine anlegen und E-Mails als gelesen markieren, mit Stern versehen, verschieben oder archivieren</td></tr>
+    <tr><td>Nie</td><td>E-Mails senden, endgültig löschen, verschlüsselte E-Mails öffnen</td></tr>
+  </tbody>
+</table></div>
+
+<h2>So bleibt dein Postfach geschützt</h2>
+<ul>
+  <li><strong>Lokale Verbindung.</strong> Der Server spricht über die Standardein- und -ausgabe mit dem Client. Er öffnet keinen Netzwerk-Port.</li>
+  <li><strong>Passwörter bleiben im Schlüsselbund des Systems.</strong> Der Agent bekommt sie nie.</li>
+  <li><strong>Du wählst die Konten aus.</strong> Ein Agent sieht dann zum Beispiel nur dein Arbeitspostfach. Kalender und Kontakte sind gemeinsam und lassen sich nicht pro Mailkonto einschränken.</li>
+  <li><strong>Anmeldecodes bleiben verborgen.</strong> Mails mit Einmalcodes, Anmeldelinks oder Passwort-Resets bekommt der Agent ohne Betreff und Inhalt.</li>
+  <li><strong>Verschlüsseltes bleibt zu.</strong> S/MIME- und OpenPGP-Mails werden für einen Agenten nie entschlüsselt.</li>
+  <li><strong>Du kannst nachsehen.</strong> Unter Aktivität steht, welche Mails ein Agent gelesen oder geändert hat. Verschobene Mails holst du mit einem Klick zurück.</li>
+</ul>
+
+<h2>Was du vorher wissen solltest</h2>
+<p>Der MCP-Server läuft auf deinem Rechner, das Modell aber vielleicht nicht. Nutzt du Claude, gehen die gelesenen Mails an Anthropic, wie alles andere in der Unterhaltung auch. Kommt das nicht infrage, nimm einen MCP-Client mit lokalem Modell oder die <a href="https://github.com/diver80/mailcove/blob/main/docs/LOCAL_AI.md">lokale KI in MailCove</a>.</p>
+<p>E-Mails können außerdem Text enthalten, der einem Agenten Anweisungen unterschieben soll. MailCove kennzeichnet Mailinhalte als nicht vertrauenswürdig, einen vollständigen Schutz bietet das aber nicht. Fang mit „nur lesen“ an und erlaube erst mehr, wenn du es brauchst.</p>
+
+<h2>Häufige Fragen</h2>
+<h3>Geht das mit Gmail, iCloud, GMX oder einem eigenen Server?</h3>
+<p>Ja, mit jedem Anbieter, der IMAP anbietet. Gmail und iCloud brauchen ein App-Passwort, Microsoft 365 eine eigene App-Registrierung.</p>
+<h3>Muss MailCove dafür geöffnet sein?</h3>
+<p>Nein. Der MCP-Client startet den Server selbst. Er arbeitet mit der lokalen Kopie deiner Mails. Öffne die App deshalb ab und zu, damit sie aktuell bleibt.</p>
+<h3>Wo finde ich alle Werkzeuge?</h3>
+<p>In der <a href="https://github.com/diver80/mailcove/blob/main/docs/MCP.md">MCP-Dokumentation</a> (Englisch).</p>

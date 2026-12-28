@@ -12,28 +12,92 @@ import (
 
 func read(t *testing.T, parts ...string) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(append([]string{"..", ".."}, parts...)...))
+	s, err := readText(filepath.Join(append([]string{"..", ".."}, parts...)...))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return strings.ReplaceAll(string(b), "\r\n", "\n") // a checkout on Windows
+	return s
 }
 
-func TestGermanPageIsCurrent(t *testing.T) {
-	want, err := germanPage(read(t, "docs", "index.html"))
+func TestGeneratedFilesAreCurrent(t *testing.T) {
+	files, err := siteFiles(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if read(t, "docs", "de", "index.html") != want {
-		t.Fatal("docs/de/index.html is out of date: go run ./scripts/sitegen")
+	if want := 3 + 2*len(topics); len(files) != want {
+		t.Errorf("%d files, want %d", len(files), want)
 	}
+	for name, want := range files {
+		if got, err := readText(name); err != nil || got != want {
+			t.Errorf("%s is out of date (%v): go run ./scripts/sitegen", name, err)
+		}
+	}
+}
+
+func TestGermanPageIsGerman(t *testing.T) {
+	page := read(t, "docs", "de", "index.html")
 	en, err := texts(read(t, "docs", "index.html"), "en")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"hero.lead", "faq.title", "meta.title", "tri.sub"} {
-		if visible, _, _ := strings.Cut(want, "const i18n"); en[key] == "" || strings.Contains(visible, html.EscapeString(en[key])) {
+	for _, key := range []string{"hero.lead", "faq.title", "meta.title", "tri.sub", "guide.tb.d"} {
+		if visible, _, _ := strings.Cut(page, "const i18n"); en[key] == "" || strings.Contains(visible, html.EscapeString(en[key])) {
 			t.Errorf("%s is missing or still English", key)
+		}
+	}
+}
+
+// Every topic page has its own title and description that search results show in full, links that
+// lead somewhere, and a link from the start page.
+func TestTopicPages(t *testing.T) {
+	root := filepath.Join("..", "..")
+	local := regexp.MustCompile(`(?:src|href)="([^"#?:]+)(?:#[^"]*)?"`)
+	seen := map[string]string{}
+	for _, lang := range []string{"en", "de"} {
+		dir := filepath.Join(root, "docs")
+		if lang == "de" {
+			dir = filepath.Join(dir, "de")
+		}
+		start, err := readText(filepath.Join(dir, "index.html"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, slug := range topics {
+			name := lang + "/" + slug
+			p, err := loadTopic(root, slug, lang)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := len([]rune(p.Title)); n > 70 {
+				t.Errorf("%s: the title has %d characters, search results cut it", name, n)
+			}
+			if n := len([]rune(p.Desc)); n > 160 {
+				t.Errorf("%s: the description has %d characters, search results cut it", name, n)
+			}
+			for _, s := range []string{p.Title, p.Desc, p.H1} {
+				if seen[s] != "" {
+					t.Errorf("%s and %s share %q", name, seen[s], s)
+				}
+				seen[s] = name
+			}
+			if !strings.Contains(start, `href="`+slug+`/"`) {
+				t.Errorf("%s is not linked from the start page", name)
+			}
+			if !strings.Contains(start, html.EscapeString(p.Card)) || !strings.Contains(start, html.EscapeString(p.Short)) {
+				t.Errorf("%s: the start page describes it differently", name)
+			}
+			page, err := readText(filepath.Join(dir, slug, "index.html"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(page, `<html lang="`+lang+`"`) || !strings.Contains(page, `<link rel="canonical" href="`+p.URL+`" />`) || strings.Count(page, "<h1") != 1 {
+				t.Errorf("%s: language, canonical link or heading is wrong", name)
+			}
+			for _, m := range local.FindAllStringSubmatch(page, -1) {
+				if _, err := os.Stat(filepath.Join(dir, slug, filepath.FromSlash(m[1]))); err != nil {
+					t.Errorf("%s links to a missing file: %s", name, m[1])
+				}
+			}
 		}
 	}
 }

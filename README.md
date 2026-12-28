@@ -214,7 +214,7 @@ git clone --depth=1 https://github.com/diver80/mailcove.git /tmp/mailcove-aur \
   && makepkg -si
 ```
 
-Prebuilt `.deb`, `.rpm`, and `x64`/`arm64` binaries are also attached to every [GitHub Release](https://github.com/diver80/mailcove/releases/latest).
+Prebuilt `x64` and `arm64` binaries are also attached to every [GitHub Release](https://github.com/diver80/mailcove/releases/latest).
 
 </details>
 
@@ -234,7 +234,7 @@ Prebuilt `.deb`, `.rpm`, and `x64`/`arm64` binaries are also attached to every [
 <summary><b>Windows</b></summary>
 <br/>
 
-Download the `x64` or `arm64` installer/binary from [GitHub Releases](https://github.com/diver80/mailcove/releases/latest).
+Download the `x64` or `arm64` program (`.exe`) from [GitHub Releases](https://github.com/diver80/mailcove/releases/latest).
 
 </details>
 
