@@ -363,10 +363,14 @@ func (a *App) openComposeForwardImpl(msg *backend.MessageDetail) {
 		a.composeKeepHTML = true
 		blockRemote := !a.readerRemoteImagesAllowedForMsg(msg)
 		fwdMeta := fmt.Sprintf("%s\n%s %s%s\n%s %s\n%s %s%s", sep, a.tr("Von:", "From:"), msg.From, toLine, a.tr("Datum:", "Date:"), dateStr, a.tr("Betreff:", "Subject:"), msg.Subject, inviteMeta)
-		a.composeBodyHTML = buildComposeEditorInitialHTMLWithSigOpts("", sigBlock, sigBelow, fwdMeta, msg.BodyHtml, nil, "", blockRemote)
+		// Those withPictures fetched are in the editor before anyone can type.
+		imgs, loaded := a.loadedPictures(msg.ID)
+		a.composeBodyHTML = buildComposeEditorInitialHTMLWithSigOpts("", sigBlock, sigBelow, fwdMeta, msg.BodyHtml, imgs, "", blockRemote)
 		a.composeEditorGen++
 		a.composeBaseline = a.composeSnapshot()
-		if strings.Contains(strings.ToLower(msg.BodyHtml), "cid:") {
+		a.composePicsMissing = ""
+		if hasEmbeddedPictures(msg.BodyHtml) && !loaded {
+			a.composePicsMissing = msg.ID
 			a.loadInlineImagesForCompose(msg.ID, msg.BodyHtml, fwdMeta, sigBlock, sigBelow, blockRemote, a.composeEditorGen)
 		}
 		return
@@ -386,7 +390,20 @@ func (a *App) loadInlineImagesForCompose(msgID, rawHTML, fwdMeta, sigBlock strin
 		c, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		defer cancel()
 		imgs, err := a.composePictures(c, dc, msgID)
-		if err != nil || len(imgs) == 0 {
+		if err != nil {
+			a.emitUpdate(func() {
+				if a.composeOpen && a.composeEditorGen == gen && a.composePicsMissing == msgID {
+					a.toast(a.tr("Die Bilder der Mail lassen sich gerade nicht laden: ", "The pictures of the mail cannot be loaded just now: ")+a.errText(err), "error")
+				}
+			})
+			return
+		}
+		if len(imgs) == 0 {
+			a.emitUpdate(func() {
+				if a.composePicsMissing == msgID {
+					a.composePicsMissing = "" // the mail has none after all
+				}
+			})
 			return
 		}
 		var updatedHTML string
@@ -398,6 +415,9 @@ func (a *App) loadInlineImagesForCompose(msgID, rawHTML, fwdMeta, sigBlock strin
 		a.emitUpdate(func() {
 			if !a.composeOpen || a.composeEditorGen != gen || a.composeEditorDirty {
 				return
+			}
+			if a.composePicsMissing == msgID {
+				a.composePicsMissing = ""
 			}
 			a.syncComposeMarkdownSession() // the opener's text first, then keep it
 			// A draft in Markdown mode whose text is still the draft's own: made again from the

@@ -1524,7 +1524,7 @@ func (a *App) ensureMessageSourceLoaded(ctx context.Context, msg *backend.Messag
 			}
 			a.readerSourceBusy = false
 			if err != nil {
-				a.readerSourceErr = err.Error()
+				a.readerSourceErr = a.errText(err)
 				return
 			}
 			a.readerSourceData = src

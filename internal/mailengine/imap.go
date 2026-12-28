@@ -946,13 +946,61 @@ func (e *Engine) fetchMessageBodyIMAP(ctx context.Context, acc config.DirectAcco
 	if len(raw) > maxFetchRawEMLBytes {
 		return m, fmt.Errorf("Nachricht überschreitet das Größenlimit von %d MB", maxFetchRawEMLBytes>>20)
 	}
+	// A server that gives a UID to another mail without telling (a restored mailbox) must not put
+	// that mail's attachments under this one's sender and subject.
+	if !rawHasMessageID(raw, m.MessageID) {
+		return m, fmt.Errorf("%w: unter UID %d in %q liegt auf dem Server eine andere Mail – bitte zuerst synchronisieren", errUIDValidity, uid, folder)
+	}
 	mergeParsedIntoStored(&m, raw)
-	// The mail may have moved or gone while it was fetched: save it where it is now.
-	if now, err := e.store.GetMessageHeader(ctx, m.ID); err == nil {
+	// The mail may have moved or gone while it was fetched: save it where it is now. Also when the
+	// caller gave up waiting meanwhile, or the next one downloads it all again.
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	if now, err := e.store.GetMessageHeader(sctx, m.ID); err == nil {
 		m.ID, m.FolderID, m.FolderPath, m.UID, m.Read, m.Flagged = now.ID, now.FolderID, now.FolderPath, now.UID, now.Read, now.Flagged
-		_ = e.store.UpsertMessage(ctx, m)
+		_ = e.store.UpsertMessage(sctx, m)
 	}
 	return m, nil
+}
+
+// rawHasMessageID reports whether raw can be the mail stored with the Message-ID want. Servers and
+// parsers differ in how they give the header back (comments after the ID, folding, several
+// headers), so it only says no when the mail names IDs and none of them is the stored one.
+func rawHasMessageID(raw []byte, want string) bool {
+	want = squeezeMsgID(want)
+	if want == "" {
+		return true
+	}
+	msg, err := mail.ReadMessage(bytes.NewReader(raw))
+	if err != nil {
+		return true
+	}
+	named := false
+	for _, v := range msg.Header["Message-Id"] {
+		got := squeezeMsgID(v)
+		if got == "" {
+			continue
+		}
+		named = true
+		// "<id> (comment)" on one side, the bare ID on the other.
+		if a, b := firstMsgID(got), firstMsgID(want); got == want || a != "" && a == b {
+			return true
+		}
+	}
+	return !named
+}
+
+// squeezeMsgID drops the brackets around a Message-ID and all white space in it.
+func squeezeMsgID(s string) string {
+	return cleanMsgID(strings.Join(strings.Fields(s), ""))
+}
+
+// firstMsgID is what stands before the first ">" of a squeezed Message-ID header.
+func firstMsgID(s string) string {
+	if i := strings.IndexByte(s, '>'); i >= 0 {
+		s = s[:i]
+	}
+	return strings.TrimLeft(s, "<")
 }
 
 func mergeParsedIntoStored(m *StoredMessage, raw []byte) {

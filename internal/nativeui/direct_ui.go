@@ -168,6 +168,7 @@ type directUI struct {
 	// Google Calendar & iCal
 	gcalStatus     mailengine.GoogleCalStatus
 	androidPIM     mailengine.AndroidPIMStatus
+	storage        mailengine.StorageStatus
 	androidPIMBusy bool
 	androidPIMMsg  string
 	androidPIMErr  bool

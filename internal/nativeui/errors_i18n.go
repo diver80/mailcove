@@ -18,6 +18,10 @@ func errorCode(err error) (code, detail string) {
 	if errors.Is(err, backend.ErrOffline) {
 		return "engine_offline", ""
 	}
+	// Before the causes below: what matters to the user is that the mail's original is missing.
+	if c, d := backend.ParseErrorCode(err.Error()); c == backend.ErrCodeOriginalUnavailable {
+		return c, d
+	}
 	var apiErr *backend.APIError
 	if errors.As(err, &apiErr) && apiErr.Code != "" {
 		return apiErr.Code, apiErr.Detail
@@ -162,6 +166,11 @@ func localizeError(err error, lang string) string {
 			"Schlüsselbund gesperrt oder nicht erreichbar – Passwörter können nicht gelesen werden. Bitte entsperren (unter Linux: libsecret/secret-tool und GNOME Keyring oder KWallet).",
 			"System keyring locked or unavailable – passwords cannot be read. Please unlock it (on Linux: libsecret/secret-tool and GNOME Keyring or KWallet).")
 	}
+	if errors.Is(err, errPicturesMissing) {
+		return trLang(lang,
+			"Die Bilder der weitergeleiteten E-Mail fehlen in diesem Entwurf. Bitte die Weiterleitung neu öffnen und den Text dorthin übernehmen.",
+			"The pictures of the forwarded email are missing in this draft. Please open the forward again and move your text there.")
+	}
 	code, detail := errorCode(err)
 	// Even when a structured code like invalid_argument carries a German mailengine detail,
 	// re-classify known detail strings so English users never see raw German text.
@@ -229,6 +238,13 @@ func localizeError(err error, lang string) string {
 			"Google-Anmeldung abgelaufen oder widerrufen — bitte unter Einstellungen → Konten → Kalender „Mit Google verbinden“ erneut ausführen",
 			"Google sign-in expired or was revoked — reconnect under Settings → Accounts → Calendar (“Connect Google Calendar”)")
 		detail = ""
+	case backend.ErrCodeOriginalUnavailable:
+		base = trLang(lang,
+			"Anhänge und Bilder dieser älteren Mail liegen nur noch auf dem Mailserver und ließen sich gerade nicht laden",
+			"The attachments and pictures of this older email are on the mail server only and could not be loaded just now")
+		if detail != "" {
+			detail = localizeError(errors.New(detail), lang)
+		}
 	case "engine_offline":
 		base = trLang(lang, "Mail-Engine ist nicht verbunden", "Mail engine is not connected")
 		detail = ""

@@ -41,7 +41,12 @@ var knownErrorCodes = map[string]bool{
 	"message_changed": true, "conflict": true, "outcome_unknown": true,
 	"gcal_reauth": true, "mscal_reauth": true, "mscal_notifies": true, "mscal_teams_notes": true,
 	"mscal_signin_unfinished": true, "mscal_import_partial": true,
+	ErrCodeOriginalUnavailable: true,
 }
+
+// ErrCodeOriginalUnavailable: the attachments and pictures of an older mail are on the server only
+// (config.MailboxPolicy.KeepOriginalsDays) and could not be fetched; the detail says why.
+const ErrCodeOriginalUnavailable = "original_unavailable"
 
 // ParseErrorCode splits "code: detail" / "feature_disabled:name" into a known code and its detail.
 // It returns ("", msg) when msg does not start with a known code.

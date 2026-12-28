@@ -326,7 +326,7 @@ func (a *App) CopyReaderImage(ctx context.Context, rawURL string) {
 	go func() {
 		if _, err := a.loadMailImage(rawURL); err != nil {
 			a.emitUpdate(func() {
-				a.toast(a.tr("Bild konnte nicht geladen werden: ", "Could not load image: ")+err.Error(), "error")
+				a.toast(a.tr("Bild konnte nicht geladen werden: ", "Could not load image: ")+a.errText(err), "error")
 			})
 			return
 		}
@@ -366,7 +366,7 @@ func (a *App) CopyAttachmentImage(ctx context.Context, msgID, partName, filename
 		data, err := dc.ReadAttachmentPreview(c, msgID, partName, filename)
 		if err != nil {
 			a.emitUpdate(func() {
-				a.toast(a.tr("Anhang konnte nicht geladen werden: ", "Could not load attachment: ")+err.Error(), "error")
+				a.toast(a.tr("Anhang konnte nicht geladen werden: ", "Could not load attachment: ")+a.errText(err), "error")
 			})
 			return
 		}
@@ -435,7 +435,7 @@ func (a *App) OpenInlineImagePreview(ctx context.Context, rawURL, alt string) {
 			}
 			a.attPreview.loading = false
 			if err != nil {
-				a.attPreview.errMsg = err.Error()
+				a.attPreview.errMsg = a.errText(err)
 				return
 			}
 			a.attPreview.filename = suggested
@@ -467,7 +467,7 @@ func (a *App) SaveReaderImage(ctx context.Context, rawURL, alt string) {
 	go func() {
 		if _, err := a.loadMailImage(rawURL); err != nil {
 			a.emitUpdate(func() {
-				a.toast(a.tr("Bild konnte nicht geladen werden: ", "Could not load image: ")+err.Error(), "error")
+				a.toast(a.tr("Bild konnte nicht geladen werden: ", "Could not load image: ")+a.errText(err), "error")
 			})
 			return
 		}
@@ -502,13 +502,13 @@ func (a *App) SaveImageBytes(filename string, raw []byte) {
 		go func() {
 			tmpDir, err := os.MkdirTemp("", "mailcove-img-*")
 			if err != nil {
-				a.emitUpdate(func() { a.toast(err.Error(), "error") })
+				a.emitUpdate(func() { a.toast(a.errText(err), "error") })
 				return
 			}
 			tmpPath := filepath.Join(tmpDir, name)
 			if err := os.WriteFile(tmpPath, cp, 0o600); err != nil {
 				_ = os.RemoveAll(tmpDir)
-				a.emitUpdate(func() { a.toast(err.Error(), "error") })
+				a.emitUpdate(func() { a.toast(a.errText(err), "error") })
 				return
 			}
 			saved, err := saveCopy(tmpPath, name)
@@ -572,6 +572,9 @@ func (a *App) CopyMessageWithImages(ctx context.Context, msg *backend.MessageDet
 	msgCopy := *msg
 	allowRemote := a.readerRemoteImagesAllowedForMsg(msg)
 	dc := a.opts.Direct
+	if needsPictures(msg) {
+		a.toast(a.tr("Lade die Bilder der E-Mail zum Kopieren…", "Loading the pictures of the email for copying…"), "info")
+	}
 
 	go func() {
 		var inlineImgs map[string]mailengine.InlineImage

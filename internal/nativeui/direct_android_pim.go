@@ -180,7 +180,7 @@ func (a *App) renderAndroidPIMCard() {
 		style.BorderColor(style.Palette.Border), style.Gap(8),
 	).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-			ui.Text(a.tr("Android-Kalender & -Kontakte (nur Lesen)", "Android Device Calendars & Contacts (Read-Only)")).Style(style.FontSize(13), style.FontWeight(style.Bold), style.Grow(1))
+			ui.Text(a.tr("Android-Kalender & -Kontakte (nur Lesen)", "Android Calendars & Contacts (Read-Only)")).Style(style.FontSize(13), style.FontWeight(style.Bold), style.Grow(1))
 			if st.CalendarsEnabled || st.ContactsEnabled {
 				pillBadge(a.tr("Aktiv", "Active"), withAlpha(style.Palette.Success, 0.18), style.Palette.Success)
 			} else {
@@ -191,6 +191,10 @@ func (a *App) renderAndroidPIMCard() {
 			"Liest Kalender und Kontakte direkt vom Android-Gerät (inkl. Google, Exchange, DAVx⁵) ohne erneute Anmeldung. Änderungen sind schreibgeschützt.",
 			"Reads calendars and contacts directly from your Android device (including Google, Exchange, DAVx⁵) without signing in again. Read-only.",
 		)).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
+		ui.Text(a.tr(
+			"Wie deine anderen Termine und Kontakte können sie an die eingestellte KI gehen, wenn du den Assistenten nutzt. Ist ein Konto auch direkt in MailCove verbunden, erscheinen seine Termine doppelt: Blende dann einen der beiden Kalender aus.",
+			"Like your other events and contacts they can reach the configured AI when you use the assistant. If an account is also connected to MailCove directly, its events show twice: hide one of the two calendars then.",
+		)).Key("dir-apim-ai-note").Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 
 		// Android Calendars row
 		ui.Row().Key("dir-apim-cal-row").Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
