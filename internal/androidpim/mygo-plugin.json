@@ -1,0 +1,13 @@
+{
+  "mobile": {
+    "id": "androidpim",
+    "android": {
+      "sources": ["android/*.kt"],
+      "class": "AndroidPIMPlugin",
+      "permissions": [
+        "READ_CONTACTS",
+        "READ_CALENDAR"
+      ]
+    }
+  }
+}

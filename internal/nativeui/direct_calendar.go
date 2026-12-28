@@ -268,6 +268,9 @@ func (a *App) deleteDAVAccount(ctx context.Context, card bool, id, name string) 
 func (a *App) renderDirectCalendarTab() {
 	d := &a.direct
 
+	// Section 0 (Android only): Device calendars & contacts (read-only)
+	a.renderAndroidPIMCard()
+
 	// Section 1: Google Calendar bidirectional OAuth2 PKCE
 	ui.Column().Style(style.Width(style.Fill), style.Padding(12), style.Radius(8), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Gap(8)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {

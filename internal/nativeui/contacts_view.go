@@ -501,6 +501,21 @@ func (a *App) renderContactsWorkspace() {
 					a.syncGoogleContactsNow(context.Background())
 				}
 			})
+			if a.androidContactsOn() {
+				aSyncLbl := a.tr("Android Sync", "Android Sync")
+				if ct.syncBusy {
+					aSyncLbl = a.tr("Sync…", "Syncing…")
+				}
+				aBtn := iconLabelBtn("ct-async", iconRefresh, aSyncLbl, false, a.tr("Android-Gerätekontakte aktualisieren (nur Lesen)", "Refresh Android device contacts (read-only)")).Style(tapStyle()...)
+				if ct.syncBusy {
+					aBtn.Disabled(true)
+				}
+				aBtn.OnClick(func() {
+					if !ct.syncBusy {
+						a.syncAndroidContactsNow(context.Background())
+					}
+				})
+			}
 		})
 
 		// Optional collapsible vCard (.vcf) bar
@@ -641,6 +656,9 @@ func (a *App) renderContactsWorkspace() {
 								if r.AddressBookID == mailengine.GoogleAddressBookID {
 									miniTag("Google", s.Palette.Accent, withAlpha(s.Palette.Accent, 0.14))
 								}
+								if r.AddressBookID == mailengine.AndroidAddressBookID {
+									miniTag("Android", s.Palette.TextMuted, withAlpha(s.Palette.TextMuted, 0.14))
+								}
 							})
 							sub := r.Email
 							if r.Company != "" {
@@ -729,9 +747,32 @@ func (a *App) renderContactDetail() {
 	})
 }
 
+// renderDeviceContact shows the open contact of the Android device: it is changed on the phone.
+func (a *App) renderDeviceContact() {
+	ct := &a.contacts
+	for _, f := range [][2]string{
+		{a.tr("E-Mail", "Email"), strings.Join(nonEmpty(ct.editEmail, ct.editEmail2), "\n")},
+		{a.tr("Telefon / Mobil", "Phone / Mobile"), strings.Join(nonEmpty(ct.editPhone, ct.editMobile), "\n")},
+		{a.tr("Firma / Position", "Company / Role"), strings.Join(nonEmpty(ct.editCompany, ct.editTitle), " · ")},
+		{"Website", ct.editWebsite},
+		{a.tr("Adresse", "Address"), ct.editAddress},
+		{a.tr("Notizen", "Notes"), ct.editNotes},
+	} {
+		if strings.TrimSpace(f[1]) == "" {
+			continue
+		}
+		ui.Column().Key("ct-dev-"+f[0]).Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+			ui.Text(f[0]).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Text(f[1]).Style(s.FontSize(13)).Selectable()
+		})
+	}
+	ui.Text(a.tr("Nur Lesen: Ändern kannst du diesen Kontakt in der Kontakte-App des Handys.", "Read-only: change this contact in the phone's contacts app.")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+}
+
 // renderContactForm is the scrollable contact editor of renderContactDetail.
 func (a *App) renderContactForm() {
 	ct := &a.contacts
+	device := !ct.editingNew && ct.editBookID == mailengine.AndroidAddressBookID // read-only
 	ui.ScrollView().Key("ct-detail-scroll").TrackScroll(ensureScroll(&a.widgets.contactsDetailScroll)).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(18), s.Gap(12)).Children(func() {
 			// The header shows the name, email and company as they are typed: text fields do not bump
@@ -787,6 +828,9 @@ func (a *App) renderContactForm() {
 							if ct.editingNew {
 								eyebrow = a.tr("Neuer Kontakt", "New Contact")
 							}
+							if device {
+								eyebrow = a.tr("Kontakt vom Android-Gerät", "Contact of the Android device")
+							}
 							if eyebrow != heading {
 								ui.Text(eyebrow).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(s.Palette.Accent), s.SingleLine(true))
 							}
@@ -803,7 +847,7 @@ func (a *App) renderContactForm() {
 								a.OpenComposeTo(target)
 							})
 						}
-						if !ct.editingNew && ct.selectedID != "" && strings.TrimSpace(k.email+k.email2) != "" {
+						if !device && !ct.editingNew && ct.selectedID != "" && strings.TrimSpace(k.email+k.email2) != "" {
 							aiBusy := ct.aiBusyID == ct.selectedID
 							lbl := a.tr("Mit KI vervollständigen", "Complete with AI")
 							if aiBusy {
@@ -819,7 +863,7 @@ func (a *App) renderContactForm() {
 								}
 							})
 						}
-						if !ct.editingNew && ct.selectedID != "" {
+						if !device && !ct.editingNew && ct.selectedID != "" {
 							armed := ct.delArmID == ct.selectedID && time.Since(ct.delArmAt) < 5*time.Second
 							if armed {
 								btn := ui.Button(a.tr("Wirklich löschen?", "Confirm delete?")).Key("ct-del-confirm").Style(tapStyle(s.Padding(4, 9))...).Style(s.Background(withAlpha(s.Palette.
@@ -842,6 +886,10 @@ func (a *App) renderContactForm() {
 				})
 			})
 			ui.Divider()
+			if device {
+				a.renderDeviceContact()
+				return
+			}
 
 			// Fields the AI just filled carry a ✦ until the contact is saved or another one opened.
 			mark := func(label string, keys ...string) string {

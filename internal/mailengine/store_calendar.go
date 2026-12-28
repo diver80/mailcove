@@ -16,7 +16,7 @@ func (s *Store) UpsertCalendar(ctx context.Context, c StoredCalendar) error {
 	if c.Color == "" {
 		c.Color = "#7aa2f7"
 	}
-	if c.Source == "ical" {
+	if c.Source == "ical" || c.Source == "android" {
 		c.ReadOnly = true
 	}
 	_, err := s.db.ExecContext(ctx, `

@@ -180,6 +180,8 @@ func localizeError(err error, lang string) string {
 	switch code {
 	case "read_only":
 		base = trLang(lang, "Read-Only-Modus aktiv — Schreibzugriff blockiert", "Read-only mode active — write access blocked")
+	case "device_contact_read_only":
+		base, detail = trLang(lang, "Kontakte des Android-Geräts lassen sich nur in der Kontakte-App des Handys ändern", "Contacts of the Android device can only be changed in the phone's contacts app"), ""
 	case "account_not_enabled":
 		base = trLang(lang, "Konto ist nicht für Änderungen freigegeben", "Account is not enabled for changes")
 	case "feature_disabled":

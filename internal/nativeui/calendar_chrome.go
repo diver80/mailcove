@@ -32,6 +32,8 @@ func (a *App) calendarGroupLabel(calType string) string {
 		return "Microsoft 365"
 	case "caldav":
 		return "CalDAV"
+	case "android":
+		return a.tr("Android-Kalender", "Android Calendars")
 	case "ical":
 		return a.tr("iCal-Abos", "iCal Feeds")
 	default:
@@ -49,10 +51,12 @@ func calendarGroupRank(calType string) int {
 		return 2
 	case "caldav":
 		return 3
-	case "ical":
+	case "android":
 		return 4
-	default:
+	case "ical":
 		return 5
+	default:
+		return 6
 	}
 }
 

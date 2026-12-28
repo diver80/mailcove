@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/oauth2"
 
+	"github.com/diver80/mailcove/internal/androidpim"
 	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/events"
 	"github.com/diver80/mailcove/internal/pgp"
@@ -77,6 +78,10 @@ type Engine struct {
 	oauthTokenMu   sync.Mutex // storing a token against removing its account
 
 	codeArchiveMu sync.Mutex // one ArchiveCopiedCodes at a time
+
+	androidPIMMu   sync.RWMutex
+	androidSyncMu  sync.Mutex // held by a device sync and while its data is removed
+	androidPIMProv androidpim.Provider
 
 	// Test hooks for Google Calendar/Contacts/iCal httptest mocking.
 	gcalAPIBase        string

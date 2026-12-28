@@ -89,6 +89,10 @@ func (d *directFake) SyncNow(context.Context, string) error { return nil }
 
 func (d *directFake) AccountsStatus(context.Context) []mailengine.AccountSyncStatus { return nil }
 
+func (d *directFake) AndroidPIMStatus(context.Context) mailengine.AndroidPIMStatus {
+	return mailengine.AndroidPIMStatus{}
+}
+
 func (d *directFake) GoogleCalStatus(context.Context) mailengine.GoogleCalStatus {
 	return mailengine.GoogleCalStatus{}
 }
