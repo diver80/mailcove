@@ -121,6 +121,9 @@ type Engine struct {
 	started          bool
 	closed           bool
 	workersPaused    bool
+	lastUse          atomic.Int64 // Unix time a mail was last opened or written; shrinking the database waits for a quiet moment
+	originalsMu      sync.Mutex
+	originalLocks    map[string]chan struct{} // mails whose original is being fetched
 }
 
 // New creates an Engine and opens its local SQLite database.
@@ -138,7 +141,11 @@ func New(opts Options) (*Engine, error) {
 		}
 		dbPath = p
 	}
-	st, err := OpenStore(dbPath)
+	busy := storeBusyTimeout
+	if opts.ActivitySource == ActivityByMCP {
+		busy = mcpBusyTimeout // the app may be shrinking the database, and writes wait for that
+	}
+	st, err := openStore(dbPath, busy)
 	if err != nil {
 		return nil, err
 	}
@@ -272,6 +279,9 @@ func (e *Engine) Start(ctx context.Context) {
 	})
 	e.spawn(func(rctx context.Context) {
 		e.runOutboxLoop(rctx)
+	})
+	e.spawn(func(rctx context.Context) {
+		e.runStorageLoop(rctx)
 	})
 }
 

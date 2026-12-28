@@ -1097,6 +1097,9 @@ func (a *App) renderSettingsBody() {
 			note(a.tr("Mails bleiben ungelesen; Verschieben, Löschen und Senden sind gesperrt.", "Emails stay unread; moving, deleting and sending are blocked."), style.Palette.Warning)
 		}
 
+		a.settingsSection(a.tr("Speicherplatz", "Storage"))
+		a.renderKeepOriginals(field, note)
+
 		a.settingsSection(a.tr("Archiv", "Archive"))
 		field("set-arch", a.tr("Archiv-Ordner", "Archive folder"), func() {
 			a.textInput(&s.archiveDir).Key("set-arch-i").Style(style.Grow(1))

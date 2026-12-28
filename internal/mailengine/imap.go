@@ -856,6 +856,7 @@ func (e *Engine) prefetchFolderBodies(ctx context.Context, c *imapclient.Client,
 	if _, err := c.Select(f.Path, nil).Wait(); err != nil {
 		return
 	}
+	keep := e.originalsPolicy(time.Now())
 	bodySec := &imap.FetchItemBodySection{Peek: true}
 	for i := 0; i < len(uids); i += 10 {
 		if ctx.Err() != nil {
@@ -885,6 +886,10 @@ func (e *Engine) prefetchFolderBodies(ctx context.Context, c *imapclient.Client,
 				continue
 			}
 			mergeParsedIntoStored(&existing, raw)
+			if !keep.keeps(existing) {
+				existing.AuthResults = e.trustedAuthResults(existing)
+				existing.RawEML = nil // an old mail is fetched for the search only
+			}
 			_ = e.store.UpsertMessage(ctx, existing)
 		}
 	}

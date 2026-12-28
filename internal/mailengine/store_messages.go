@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"strings"
 )
 
@@ -29,10 +30,7 @@ func (s *Store) UpsertMessage(ctx context.Context, m StoredMessage) error {
 	if m.Attachments == nil {
 		attJSON = []byte("[]")
 	}
-	hdrJSON, _ := json.Marshal(m.Headers)
-	if m.Headers == nil {
-		hdrJSON = []byte("{}")
-	}
+	hdrJSON := headersJSON(m)
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -255,6 +253,25 @@ func (s *Store) GetMessageHeader(ctx context.Context, id string) (StoredMessage,
 	return m, err
 }
 
+// authResultsKey stores StoredMessage.AuthResults in headers_json. No mail can bring it along: a
+// header name has no colon.
+const authResultsKey = "mailcove:auth-results"
+
+func headersJSON(m StoredMessage) []byte {
+	if m.AuthResults != "" {
+		m.Headers = maps.Clone(m.Headers)
+		if m.Headers == nil {
+			m.Headers = map[string]string{}
+		}
+		m.Headers[authResultsKey] = m.AuthResults
+	}
+	if m.Headers == nil {
+		return []byte("{}")
+	}
+	b, _ := json.Marshal(m.Headers)
+	return b
+}
+
 func scanStoredMessage(row interface{ Scan(dest ...any) error }) (StoredMessage, error) {
 	var m StoredMessage
 	var toJSON, ccJSON, attJSON, hdrJSON string
@@ -275,6 +292,8 @@ func scanStoredMessage(row interface{ Scan(dest ...any) error }) (StoredMessage,
 	_ = json.Unmarshal([]byte(ccJSON), &m.CC)
 	_ = json.Unmarshal([]byte(attJSON), &m.Attachments)
 	_ = json.Unmarshal([]byte(hdrJSON), &m.Headers)
+	m.AuthResults = m.Headers[authResultsKey]
+	delete(m.Headers, authResultsKey)
 	return m, nil
 }
 

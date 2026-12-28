@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/diver80/mailcove/internal/backend"
 	"github.com/diver80/mailcove/internal/pgp"
@@ -16,6 +17,9 @@ import (
 // Call implements bridge.RPCClient so bridge.Server can serve every OmaThunder endpoint
 // directly from the in-process IMAP/SMTP + SQLite + iCal + Google Calendar engine.
 func (e *Engine) Call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	if method == "messages.get" || strings.HasPrefix(method, "compose.") {
+		e.lastUse.Store(time.Now().Unix())
+	}
 	switch method {
 	case "accounts.list":
 		return e.rpcAccountsList(ctx)
@@ -432,6 +436,8 @@ func (e *Engine) rpcMessagesGet(ctx context.Context, params any) (json.RawMessag
 		Attachments:   m.Attachments,
 		Security:      backend.MessageSecurity{Decryption: "none"},
 		HasICS:        m.HasICS && strings.TrimSpace(m.ICSBody) != "",
+
+		OriginalMissing: len(m.RawEML) == 0,
 	}
 	detail.Muted = e.mutedMessages(ctx, []StoredMessage{m})[m.ID]
 	detail.SenderBlocked = e.store.SenderBlocked(ctx, m.AccountID, triage.SenderAddress(m.From))

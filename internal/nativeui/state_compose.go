@@ -374,6 +374,11 @@ func (a *App) OpenComposeFromDraft(msg *backend.MessageDetail) {
 	if msg == nil {
 		return
 	}
+	if a.opts.Direct != nil && needsPictures(msg) {
+		draft := *msg
+		a.withPictures(&draft, func() { a.OpenComposeFromDraft(&draft) })
+		return
+	}
 	if a.composeHasUnsavedEdits() {
 		draft := *msg
 		a.guardComposeOpen(func() { a.OpenComposeFromDraft(&draft) })

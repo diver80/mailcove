@@ -575,9 +575,10 @@ func (a *App) CopyMessageWithImages(ctx context.Context, msg *backend.MessageDet
 
 	go func() {
 		var inlineImgs map[string]mailengine.InlineImage
+		var imgErr error
 		if dc != nil && msgCopy.ID != "" && msgCopy.BodyHtml != "" && strings.Contains(strings.ToLower(msgCopy.BodyHtml), "cid:") {
-			c, cancel := context.WithTimeout(ctx, 10*time.Second)
-			inlineImgs, _ = dc.ReadAllInlineImages(c, msgCopy.ID)
+			c, cancel := context.WithTimeout(ctx, inlineImageLoadTimeout)
+			inlineImgs, imgErr = dc.ReadAllInlineImages(c, msgCopy.ID)
 			cancel()
 		}
 		htmlDoc, plainText := BuildCopyEmailHTML(&msgCopy, inlineImgs, allowRemote)
@@ -588,6 +589,10 @@ func (a *App) CopyMessageWithImages(ctx context.Context, msg *backend.MessageDet
 		a.emitUpdate(func() {
 			if err := clipboardWriteDataFn(data); err != nil {
 				a.toast(a.tr("Kopieren fehlgeschlagen: ", "Copy failed: ")+err.Error(), "error")
+				return
+			}
+			if imgErr != nil {
+				a.toast(a.tr("Mail ohne Bilder kopiert, sie ließen sich nicht laden: ", "Email copied without images, they could not be loaded: ")+a.errText(imgErr), "error")
 				return
 			}
 			a.toast(a.tr("Mail inkl. Bildern in Zwischenablage kopiert", "Email copied with images to clipboard"), "success")

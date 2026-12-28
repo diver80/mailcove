@@ -17,7 +17,7 @@ import (
 // header below its own Received lines, but adds one to every mail, so there the topmost is Google's.
 func (e *Engine) trustedAuthResults(m StoredMessage) string {
 	if len(m.RawEML) == 0 {
-		return ""
+		return m.AuthResults
 	}
 	gmail := false
 	if acc, ok := e.findAccount(m.AccountID); ok {

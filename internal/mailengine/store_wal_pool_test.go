@@ -161,7 +161,8 @@ func TestStoreWALReadWriteSplit_SpecialPathCharsAndMemory(t *testing.T) {
 		t.Fatalf("Close special path: %v", err)
 	}
 
-	// In-memory, empty-path, and URI stores share a single connection.
+	// In-memory, empty-path, and URI stores share a single connection and leave no file behind.
+	t.Chdir(t.TempDir())
 	for _, special := range []string{":memory:", "", "file::memory:?cache=shared"} {
 		st, err := OpenStore(special)
 		if err != nil {
@@ -177,6 +178,9 @@ func TestStoreWALReadWriteSplit_SpecialPathCharsAndMemory(t *testing.T) {
 		}
 		if err := st.Close(); err != nil {
 			t.Fatalf("Close(%q): %v", special, err)
+		}
+		if left, err := os.ReadDir("."); err != nil || len(left) > 0 {
+			t.Fatalf("OpenStore(%q) left %v behind (%v)", special, left, err)
 		}
 	}
 }

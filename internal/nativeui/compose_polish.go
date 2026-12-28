@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"context"
+	"encoding/json"
 	"log"
 	"path/filepath"
 	"regexp"
@@ -340,9 +341,11 @@ func (a *App) requestComposeSend(ctx context.Context, req backend.ComposeRequest
 				}
 				cancel()
 			}
+			var imgErr error
 			if needFwdImgs && req.BodyHTML == "" {
-				fctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-				inlineImgs, _ := dc.ReadAllInlineImages(fctx, fwdMsgID)
+				fctx, cancel := context.WithTimeout(ctx, forwardedImagesTimeout)
+				var inlineImgs map[string]mailengine.InlineImage
+				inlineImgs, imgErr = a.forwardedImages(fctx, dc, fwdMsgID, fwdHTML)
 				cancel()
 				req.BodyHTML = BuildForwardHTML(
 					extractUserTopText(req.Body, fwdSep),
@@ -352,6 +355,10 @@ func (a *App) requestComposeSend(ctx context.Context, req backend.ComposeRequest
 			a.emitUpdate(func() {
 				a.composeBusy = false
 				if !a.composeOpen || a.composeSessionSeq != sessSeq {
+					return
+				}
+				if imgErr != nil {
+					a.toast(a.tr("Nicht gesendet: ", "Not sent: ")+a.errText(imgErr), "error")
 					return
 				}
 				a.finalizeComposeSend(ctx, sessSeq, req)
@@ -459,9 +466,9 @@ func (a *App) FlushComposeDraftOnQuit() bool {
 	c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if keepHTML && fwdHTML != "" && req.BodyHTML == "" {
-		var inlineImgs map[string]mailengine.InlineImage
-		if dc != nil && fwdMsgID != "" {
-			inlineImgs, _ = dc.ReadAllInlineImages(c, fwdMsgID)
+		inlineImgs, err := a.forwardedImages(c, dc, fwdMsgID, fwdHTML)
+		if err != nil {
+			return false
 		}
 		req.BodyHTML = BuildForwardHTML(extractUserTopText(req.Body, fwdSep), fwdTitle, fwdFrom, fwdDate, fwdSubj, fwdHTML, inlineImgs)
 	}
@@ -603,14 +610,16 @@ func (a *App) autoSaveDraft(ctx context.Context, snapAtStart string) {
 				req.IsHTML = true
 			}
 		}
+		var imgErr error
 		if keepHTML && fwdHTML != "" && req.BodyHTML == "" {
 			var inlineImgs map[string]mailengine.InlineImage
-			if dc != nil && fwdMsgID != "" {
-				inlineImgs, _ = dc.ReadAllInlineImages(c, fwdMsgID)
-			}
+			inlineImgs, imgErr = a.forwardedImages(c, dc, fwdMsgID, fwdHTML)
 			req.BodyHTML = BuildForwardHTML(extractUserTopText(req.Body, fwdSep), fwdTitle, fwdFrom, fwdDate, fwdSubj, fwdHTML, inlineImgs)
 		}
-		raw, err := bc.ComposeDraft(c, req)
+		raw, err := json.RawMessage(nil), imgErr
+		if err == nil {
+			raw, err = bc.ComposeDraft(c, req)
+		}
 		// Only the status line changes; it is signal-driven, so no full rebuild.
 		a.postUI(func() {
 			a.setComposeAutoSaveStatus(false, a.composeAutoSaveSavedAt)

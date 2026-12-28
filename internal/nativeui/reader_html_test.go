@@ -662,3 +662,26 @@ func TestReaderHTMLStyleCannotBreakOut(t *testing.T) {
 		}
 	}
 }
+
+// Pictures that take long to fetch do not hold back the text.
+func TestReaderHTMLShowsTextBeforeSlowPictures(t *testing.T) {
+	defer func(d time.Duration) { readerPicturesPatience = d }(readerPicturesPatience)
+	readerPicturesPatience = 10 * time.Millisecond
+	app, loop, _ := keymapApp(t)
+	host := &fakeReaderHTMLHost{available: true}
+	app.SetReaderHTMLHost(host)
+	gate := make(chan struct{})
+	app.opts.Direct = &fakeInlineDirectController{gate: gate, imgs: map[string]map[string]mailengine.InlineImage{
+		"m1": {"qr@db": {ContentType: "image/png", Data: []byte{0x89, 'P', 'N', 'G'}}},
+	}}
+	msg := &backend.MessageDetail{MessageHeader: app.messages[0], BodyHtml: `<p>Ticket</p><img src="cid:qr@db">`}
+	app.selectedID, app.selectedMsg = msg.ID, msg
+	app.setReaderMode(context.Background(), msg, 3)
+	if !loop.waitUntil(t, 2*time.Second, func() bool { return host.docCount() == 1 && !app.readerHTMLBusy }) || !strings.Contains(host.lastDoc(), "Ticket") {
+		t.Fatal("the text waits for the pictures")
+	}
+	close(gate)
+	if !loop.waitUntil(t, 2*time.Second, func() bool { return host.docCount() == 2 }) || !strings.Contains(host.lastDoc(), "data:image/png;base64,") {
+		t.Fatal("the pictures did not follow")
+	}
+}

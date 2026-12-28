@@ -230,6 +230,7 @@ func (a *App) matchedRecipientAlias(accountID string, lists ...[]string) string 
 }
 
 func (a *App) initComposeCommon(accountID string) {
+	a.picturesSeq++ // a forward still waiting for its pictures must not replace this window
 	a.selectComposeIdentity(accountID, "")
 	a.composeMD = a.composeMDPref && a.composeWYSIWYGAvailable()
 	a.composeMDPreview, a.composeMDSwitching, a.composeCcOpen = false, false, false

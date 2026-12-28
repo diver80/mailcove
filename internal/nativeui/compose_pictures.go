@@ -1,0 +1,82 @@
+package nativeui
+
+import (
+	"context"
+	"strings"
+
+	"github.com/diver80/mailcove/internal/backend"
+	"github.com/diver80/mailcove/internal/mailengine"
+	"github.com/diver80/mailcove/internal/safe"
+)
+
+// The pictures embedded in an old mail may have to come from the server first (see
+// config.MailboxPolicy.KeepOriginalsDays). A forwarded mail or a draft must not lose them silently.
+
+const forwardedImagesTimeout = inlineImageLoadTimeout
+
+func hasEmbeddedPictures(html string) bool {
+	return strings.Contains(strings.ToLower(html), "cid:")
+}
+
+// forwardPictures are the pictures last loaded for writing. They stay usable when the mail they come
+// from is moved or deleted elsewhere meanwhile.
+type forwardPictures struct {
+	msgID string
+	imgs  map[string]mailengine.InlineImage
+}
+
+// composePictures reads the embedded pictures of a mail for forwarding or editing it (any goroutine).
+func (a *App) composePictures(ctx context.Context, dc DirectController, msgID string) (map[string]mailengine.InlineImage, error) {
+	imgs, err := dc.ReadAllInlineImages(ctx, msgID)
+	if err != nil {
+		if last := a.forwardPics.Load(); last != nil && last.msgID == msgID {
+			return last.imgs, nil
+		}
+		return nil, err
+	}
+	a.forwardPics.Store(&forwardPictures{msgID, imgs})
+	return imgs, nil
+}
+
+// forwardedImages returns the embedded pictures of the forwarded mail, or an error that must stop the
+// mail from being sent or saved without them.
+func (a *App) forwardedImages(ctx context.Context, dc DirectController, msgID, html string) (map[string]mailengine.InlineImage, error) {
+	if dc == nil || msgID == "" || !hasEmbeddedPictures(html) {
+		return nil, nil
+	}
+	return a.composePictures(ctx, dc, msgID)
+}
+
+func needsPictures(msg *backend.MessageDetail) bool {
+	return msg.OriginalMissing && hasEmbeddedPictures(msg.BodyHtml)
+}
+
+// withPictures runs open once the embedded pictures of msg are on this device: at once, unless they
+// have to be fetched. The compose window then finds them before anyone can type (UI thread).
+func (a *App) withPictures(msg *backend.MessageDetail, open func()) {
+	dc := a.opts.Direct
+	if dc == nil || !needsPictures(msg) {
+		open()
+		return
+	}
+	a.picturesSeq++
+	seq := a.picturesSeq
+	a.toast(a.tr("Lade die Bilder der Mail…", "Loading the pictures of the mail…"), "info")
+	go func() {
+		defer safe.Recover("ui.composePictures")
+		ctx, cancel := context.WithTimeout(context.Background(), inlineImageLoadTimeout)
+		defer cancel()
+		_, err := a.composePictures(ctx, dc, msg.ID)
+		a.emitUpdate(func() {
+			if a.picturesSeq != seq {
+				return // another mail was opened for writing since
+			}
+			if err != nil {
+				a.toast(a.tr("Die Bilder der Mail lassen sich gerade nicht laden: ", "The pictures of the mail cannot be loaded just now: ")+a.errText(err), "error")
+				return
+			}
+			msg.OriginalMissing = false
+			open()
+		})
+	}()
+}
