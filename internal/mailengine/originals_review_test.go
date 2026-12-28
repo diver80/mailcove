@@ -380,3 +380,25 @@ func TestHoldForSendGivesUpWithItsContext(t *testing.T) {
 		t.Fatal("still held after the send")
 	}
 }
+
+// An outbox flush that gives up on a running shrink says what still waits, not "all sent".
+func TestFlushOutboxReportsWhatWaitsDuringAShrink(t *testing.T) {
+	eng, err := New(Options{DBPath: filepath.Join(t.TempDir(), "ob.db"), Secrets: secretstore.NewMemoryStore()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+	if err := eng.store.EnqueueOutbox(context.Background(), OutboxItem{
+		ID: "ob-1", AccountID: "acc-1", FromEmail: "me@example.org", Recipients: []string{"bob@example.org"},
+		Subject: "Waiting", Status: "queued", RawEML: []byte("Subject: Waiting\r\n\r\nHi"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	eng.sendMu.Lock() // the shrinker
+	defer eng.sendMu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	if sent, remaining := eng.flushOutbox(ctx, true, nil); sent != 0 || remaining != 1 {
+		t.Fatalf("sent %d, remaining %d", sent, remaining)
+	}
+}

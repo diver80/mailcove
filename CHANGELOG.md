@@ -6,8 +6,8 @@
 - **Attachments of older emails** ([#65](https://github.com/diver80/mailcove/issues/65)), after a review of the storage limit of 0.11.2:
   - Choosing a shorter time in Settings → *General* → *Storage* asks first, as it removes attachments from the device. The setting now says how large the database is and, when it cannot shrink for lack of free disk space, how much is needed.
   - When an attachment, a picture or the source of an older email cannot be fetched, MailCove says that it is on the mail server only and why it could not be loaded, instead of a technical error. Forwarding such an email without a connection no longer fails with a misleading message.
-  - A forward opens with the pictures it waited for already in the editor, is not sent or saved as a draft without them, and no longer pops up when you went on to another email meanwhile.
-  - The database does not shrink while an email is being sent, which could leave a delivered email marked as "outcome unknown". Its space is given back more reliably while the MCP server runs, and with the temporary files on another volume less free space is needed.
+  - A forward, or a draft you continue, opens with its embedded pictures already in the editor, also in Markdown mode, and is not sent or saved without them. A forward no longer pops up when you went on to another email meanwhile.
+  - The database does not shrink while an email, an invitation or a reply to one is being sent, which could leave a delivered email marked as "outcome unknown". Its space is given back more reliably while the MCP server runs, and with the temporary files on another volume less free space is needed.
   - A fetched original is checked to be the same email (Message-ID), and an authentication result of an earlier copy no longer survives.
 
 ### Android

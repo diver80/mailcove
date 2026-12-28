@@ -164,6 +164,60 @@ func TestForwardWithoutItsPicturesIsNotSent(t *testing.T) {
 	}
 }
 
+// The last step before the engine holds too, should a caller ever get past the first one.
+func TestSendComposeItselfRefusesWithoutThePictures(t *testing.T) {
+	app, loop, st := keymapApp(t)
+	app.opts.Direct = &picturesController{}
+	m := &backend.MessageDetail{BodyHtml: `<p>x</p><img src="cid:a@b">`, BodyText: "x"}
+	m.ID, m.Subject = "m1", "Old"
+	app.OpenComposeForward(m)
+	if !loop.waitUntil(t, 2*time.Second, func() bool { return app.composeOpen }) {
+		t.Fatal("did not open")
+	}
+	app.composeEditor = &fakeComposeEditorHost{ensured: true, outHTML: "<p>x</p>", outText: "x"}
+	app.composeTo = "bob@example.com"
+	app.composePicsMissing = "m1"
+	before := loop.queued.Load()
+	app.SendCompose(context.Background(), app.buildComposeReq(false))
+	if !loop.waitUntil(t, 3*time.Second, func() bool { return loop.queued.Load() > before && !app.composeBusy }) {
+		t.Fatal("the send never came back")
+	}
+	if st.rpc.lastParams("compose.send") != nil || st.rpc.lastParams("compose.draft") != nil {
+		t.Fatal("sent or kept as a draft without the pictures")
+	}
+}
+
+// A draft with embedded pictures opens with them as well, and is not saved while they are missing.
+func TestDraftOpensWithItsPictures(t *testing.T) {
+	app, loop, st := keymapApp(t)
+	dc := &picturesController{gate: make(chan struct{})}
+	app.opts.Direct = dc
+	m := &backend.MessageDetail{BodyHtml: `<p>x</p><img src="cid:a@b">`, BodyText: "x"}
+	m.ID, m.Subject = "d1", "Draft"
+	app.OpenComposeFromDraft(m)
+	if app.composeOpen {
+		t.Fatal("opened before the pictures were read")
+	}
+	dc.settle(t, loop)
+	if !app.composeOpen || !strings.Contains(app.composeBodyHTML, "data:image/png") || app.composePicturesPending() {
+		t.Fatalf("open %v, pending %v: %s", app.composeOpen, app.composePicturesPending(), app.composeBodyHTML)
+	}
+	app.composeEditor = &fakeComposeEditorHost{ensured: true, outHTML: "<p>x</p><p>typed</p>", outText: "x typed"}
+	app.composePicsMissing = "d1" // they did not make it into the editor
+	before := loop.queued.Load()
+	app.SaveDraft(context.Background(), app.buildComposeReq(false), "saved")
+	if !loop.waitUntil(t, 3*time.Second, func() bool { return loop.queued.Load() > before && !app.composeBusy }) {
+		t.Fatal("the save never came back")
+	}
+	if st.rpc.lastParams("compose.draft") != nil {
+		t.Fatal("the draft was replaced by one without its pictures")
+	}
+	app.OpenComposeNew()
+	if app.composePicturesPending() {
+		t.Fatal("a new mail inherits the missing pictures of the last one")
+	}
+}
+
 // Also a mail that is complete on this device opens only with its pictures: nobody can type
 // before them, and without them there is no window to send from.
 func TestForwardOfALocalMailWaitsForItsPictures(t *testing.T) {

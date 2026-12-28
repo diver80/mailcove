@@ -134,7 +134,7 @@ func (a *App) sendPreparedCompose(ctx context.Context, req backend.ComposeReques
 	ed := a.composeEditor
 	usingWYSIWYG := fromSessionSeq != 0 && !req.IsHTML && a.composeUsingWYSIWYG() && ed != nil && ed.Widget() != nil
 	// The editor, or in Markdown mode the HTML kept beside the text, lacks the forwarded pictures.
-	picsMissing := a.composePicturesPending() && (usingWYSIWYG || req.BodyHTML != "")
+	picsMissing := fromSessionSeq != 0 && a.composePicturesPending() && (usingWYSIWYG || req.BodyHTML != "")
 	if fromSessionSeq != 0 {
 		a.composeBusy = true
 	}

@@ -153,6 +153,16 @@ func TestAndroidPIMCalendarsSyncAndDisable(t *testing.T) {
 		t.Fatalf("stale calendar not pruned: %+v", st)
 	}
 
+	// A provider that fails with "denied" while Android still grants the permission loses nothing.
+	fake.listErr = androidpim.ErrPermissionDenied
+	if _, err := eng.SyncAndroidCalendars(ctx); !errors.Is(err, androidpim.ErrPermissionDenied) {
+		t.Fatalf("want the provider's error, got %v", err)
+	}
+	if st := eng.AndroidPIMStatus(ctx); st.CalendarCount != 1 {
+		t.Fatalf("calendars dropped although the permission stands: %+v", st)
+	}
+	fake.listErr = nil
+
 	// Disabling removes all Android calendars and events.
 	if _, err := eng.SetAndroidCalendarsEnabled(ctx, false); err != nil {
 		t.Fatalf("disable: %v", err)

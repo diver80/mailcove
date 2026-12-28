@@ -429,8 +429,10 @@ func (a *App) OpenComposeFromDraft(msg *backend.MessageDetail) {
 	}
 	a.composeBody = body
 	blockRemote := !a.readerRemoteImagesAllowedForMsg(msg)
+	// Those withPictures fetched are in the editor before anyone can type.
+	draftPics, picsLoaded := a.loadedPictures(msg.ID)
 	if strings.TrimSpace(msg.BodyHtml) != "" {
-		a.composeBodyHTML = SanitizeEmailHTML(msg.BodyHtml, nil, blockRemote)
+		a.composeBodyHTML = SanitizeEmailHTML(msg.BodyHtml, draftPics, blockRemote)
 		if !a.composeWYSIWYGAvailable() {
 			// Without the HTML editor (phone, Linux without WebKitGTK 6.0) the text area would
 			// save and send BodyText alone, losing formatting and images: an HTML draft opens in
@@ -445,7 +447,8 @@ func (a *App) OpenComposeFromDraft(msg *backend.MessageDetail) {
 	if a.composeMD {
 		a.syncComposeMarkdownSession()
 	}
-	if strings.Contains(strings.ToLower(msg.BodyHtml), "cid:") {
+	if hasEmbeddedPictures(msg.BodyHtml) && !picsLoaded {
+		a.composePicsMissing = msg.ID // not saved or sent until they are in the editor
 		a.loadInlineImagesForCompose(msg.ID, msg.BodyHtml, "", "", false, blockRemote, a.composeEditorGen)
 	}
 }

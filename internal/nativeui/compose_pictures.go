@@ -51,7 +51,7 @@ func (a *App) forwardedImages(ctx context.Context, dc DirectController, msgID, h
 // composePicturesPending reports whether the editor shows a forward or draft whose embedded
 // pictures have not arrived in it. UI thread only.
 func (a *App) composePicturesPending() bool {
-	return a.composeForwardMsgID != "" && a.composePicsMissing == a.composeForwardMsgID
+	return a.composePicsMissing != ""
 }
 
 // errPicturesMissing stops a mail whose editor never got the pictures of the forwarded mail.
