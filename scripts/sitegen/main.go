@@ -32,7 +32,8 @@ func main() {
 var (
 	entryRe = regexp.MustCompile(`"([a-z0-9.\-]+)":\s*("(?:[^"\\]|\\.)*")`)
 	tagRe   = regexp.MustCompile(`<([a-z0-9]+)\b[^>]*\bdata-i18n(-html|-content|-alt)?="([^"]+)"[^>]*>`)
-	assetRe = regexp.MustCompile(`(["'])(screenshots/|video/|icon\.svg)`)
+	assetRe = regexp.MustCompile(`(["'])(screenshots/|video/|walkthroughs/|icon\.svg)`)
+	walkRe  = regexp.MustCompile(`(walkthroughs/[a-z]+)-en\.`)
 	jsonLD  = regexp.MustCompile(`(?s)<script type="application/ld\+json">.*?</script>`)
 )
 
@@ -119,6 +120,7 @@ func germanPage(page string) (string, error) {
 	}
 	out = strings.ReplaceAll(out, "screenshots/app-main-en.png", "screenshots/app-main.png")
 	out = strings.ReplaceAll(out, `currentLang === "de" ? "screenshots/app-main.png" : "screenshots/app-main.png"`, `currentLang === "de" ? "screenshots/app-main.png" : "screenshots/app-main-en.png"`)
+	out = walkRe.ReplaceAllString(out, "$1-de.")
 	out = assetRe.ReplaceAllString(out, "$1../$2")
 	return strings.Replace(out, "<head>\n", "<head>\n  <!-- Written by go run ./scripts/sitegen from docs/index.html: do not edit. -->\n", 1), nil
 }

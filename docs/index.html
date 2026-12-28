@@ -831,6 +831,21 @@
       background: #0d0f15;
     }
     .tour-box video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; }
+    .tour-box video.wt-video { aspect-ratio: 16 / 10; }
+    .wt-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 18px; }
+    .wt-card {
+      display: block;
+      padding: 10px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--surface);
+      color: inherit;
+      text-decoration: none;
+    }
+    .wt-card:hover, .wt-card.active { border-color: var(--accent); }
+    .wt-card img { display: block; width: 100%; height: auto; border-radius: 8px; }
+    .wt-card strong { display: block; margin: 10px 4px 2px; font-size: 15px; }
+    .wt-card span { display: block; margin: 0 4px 4px; font-size: 13px; color: var(--muted); }
 
     /* FAQ Accordion */
     .faq-list { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
@@ -917,6 +932,7 @@
     @media (max-width: 640px) {
       .hero { padding-top: 40px; }
       .nav-dl { display: none; }
+      .wt-cards { grid-template-columns: 1fr; }
       .tl-item { grid-template-columns: 1fr; gap: 4px; }
       .phone-bezel { width: 160px; border-radius: 22px; padding: 6px; }
       .phone-bezel img { border-radius: 16px; }
@@ -1328,6 +1344,37 @@
       </div>
     </section>
 
+    <!-- WALKTHROUGHS (rendered by TestRenderWalkthroughs) -->
+    <section id="walkthroughs">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-kicker" data-i18n="wt.kicker">Step by step</span>
+          <h2 data-i18n="wt.title">Three short walkthroughs</h2>
+          <p data-i18n="wt.sub">The real app with demo data. Every slide says what you see and what it does for you; pause whenever you like.</p>
+        </div>
+        <div class="tour-box">
+          <video class="wt-video" id="wt-video" controls muted preload="none" playsinline poster="walkthroughs/daily-en.png" src="walkthroughs/daily-en.mp4"></video>
+        </div>
+        <div class="wt-cards">
+          <a class="wt-card active" data-wt="daily" href="walkthroughs/daily-en.mp4">
+            <img src="walkthroughs/daily-en.png" alt="" width="1920" height="1200" loading="lazy" />
+            <strong data-i18n="wt.daily.t">A day with MailCove</strong>
+            <span data-i18n="wt.daily.d">Focus, ⌘K, snooze, rules, calendar and phone</span>
+          </a>
+          <a class="wt-card" data-wt="ai" href="walkthroughs/ai-en.mp4">
+            <img src="walkthroughs/ai-en.png" alt="" width="1920" height="1200" loading="lazy" />
+            <strong data-i18n="wt.ai.t">AI on your terms</strong>
+            <span data-i18n="wt.ai.d">Summaries, writing help, triage and agents</span>
+          </a>
+          <a class="wt-card" data-wt="privacy" href="walkthroughs/privacy-en.mp4">
+            <img src="walkthroughs/privacy-en.png" alt="" width="1920" height="1200" loading="lazy" />
+            <strong data-i18n="wt.privacy.t">Private and safe by default</strong>
+            <span data-i18n="wt.privacy.d">Trackers, fake links, sign-in codes, encryption</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
     <!-- EVERYTHING MAILCOVE DOES (Expandable Checklist like Roost) -->
     <section id="all-features">
       <div class="container" style="text-align:center;">
@@ -1666,6 +1713,11 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
         "tour.kicker": "See it in motion", "tour.title": "1-Minute Feature Tour",
         "tour.sub": "Diver themes, calm Focus inbox, right-side AI dock, Snooze & Subscriptions cleanup, scheduled AI triage, Cron calendar, and 1-click MCP setup.",
         "tour.download": "Download MP4 (1080p, 3.3 MB) ↓",
+        "wt.kicker": "Step by step", "wt.title": "Three short walkthroughs",
+        "wt.sub": "The real app with demo data. Every slide says what you see and what it does for you; pause whenever you like.",
+        "wt.daily.t": "A day with MailCove", "wt.daily.d": "Focus, ⌘K, snooze, rules, calendar and phone",
+        "wt.ai.t": "AI on your terms", "wt.ai.d": "Summaries, writing help, triage and agents",
+        "wt.privacy.t": "Private and safe by default", "wt.privacy.d": "Trackers, fake links, sign-in codes, encryption",
         "all.title": "Everything MailCove does",
         "all.sub": "One native binary, zero subscriptions, nothing hidden behind a paid tier.",
         "all.btn": "See full feature list", "all.btn.hide": "Hide feature list",
@@ -1836,6 +1888,11 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
         "tour.kicker": "In Aktion sehen", "tour.title": "1-Minute Feature-Tour",
         "tour.sub": "Diver-Themes, ruhiger Fokus-Posteingang, rechtes KI-Panel, Snooze & Abo-Aufräumer, geplante KI-Triage, Cron-Kalender und 1-Klick-MCP-Setup.",
         "tour.download": "MP4 herunterladen (1080p, 3,3 MB) ↓",
+        "wt.kicker": "Schritt für Schritt", "wt.title": "Drei kurze Rundgänge",
+        "wt.sub": "Die echte App mit Demo-Daten. Jede Folie sagt, was du siehst und was es dir bringt. Anhalten geht jederzeit.",
+        "wt.daily.t": "Ein Tag mit MailCove", "wt.daily.d": "Fokus, ⌘K, Zurückstellen, Regeln, Kalender und Handy",
+        "wt.ai.t": "KI nach deinen Regeln", "wt.ai.d": "Zusammenfassen, Schreibhilfe, Triage und Agenten",
+        "wt.privacy.t": "Privat und sicher ab Werk", "wt.privacy.d": "Tracker, falsche Links, Anmeldecodes, Verschlüsselung",
         "all.title": "Alles, was MailCove kann",
         "all.sub": "Ein natives Binary, kein Abo, nichts hinter einer Bezahlschranke.",
         "all.btn": "Alle Funktionen anzeigen", "all.btn.hide": "Funktionsliste einklappen",
@@ -1941,6 +1998,25 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
       });
     }
 
+    let currentWalk = "daily";
+
+    // The walkthroughs exist once per language.
+    function renderWalkthroughs(play) {
+      const file = (id, ext) => "walkthroughs/" + id + "-" + currentLang + ext;
+      const video = document.getElementById("wt-video");
+      if (video.getAttribute("src") !== file(currentWalk, ".mp4")) {
+        video.poster = file(currentWalk, ".png");
+        video.src = file(currentWalk, ".mp4");
+      }
+      document.querySelectorAll(".wt-card").forEach((card) => {
+        const id = card.getAttribute("data-wt");
+        card.href = file(id, ".mp4");
+        card.querySelector("img").src = file(id, ".png");
+        card.classList.toggle("active", id === currentWalk);
+      });
+      if (play) video.play().catch(() => {});
+    }
+
     function applyLang(lang) {
       currentLang = lang === "de" ? "de" : "en";
       const dict = i18n[currentLang];
@@ -1960,6 +2036,7 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
       document.getElementById("btn-en").classList.toggle("active", currentLang === "en");
       document.getElementById("btn-de").classList.toggle("active", currentLang === "de");
       renderStage();
+      renderWalkthroughs(false);
       updateTriageCounter();
     }
 
@@ -2053,6 +2130,17 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
       });
     });
 
+    // Walkthrough cards
+    document.querySelectorAll(".wt-card").forEach((card) => {
+      card.addEventListener("click", (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+        e.preventDefault();
+        currentWalk = card.getAttribute("data-wt");
+        renderWalkthroughs(true);
+        document.getElementById("wt-video").scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+    });
+
     // Expandable Full Feature List
     document.getElementById("toggle-checklist").addEventListener("click", (e) => {
       const btn = e.currentTarget;
@@ -2113,6 +2201,7 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
 
     const params = new URLSearchParams(location.search);
     const paramLang = params.get("lang");
+    if (document.querySelector(`.wt-card[data-wt="${CSS.escape(params.get("walk") || "")}"]`)) currentWalk = params.get("walk");
     let savedLang = null;
     try { savedLang = localStorage.getItem("mailcove_lang"); } catch (_) {}
     const initLang = pageLang === "de" ? "de" : (paramLang === "de" || paramLang === "en")
