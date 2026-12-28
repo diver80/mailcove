@@ -6,9 +6,36 @@ import (
 	"time"
 
 	"github.com/diver80/mailcove/internal/androidpim"
+	"github.com/diver80/mailcove/internal/mailengine"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+// androidPermissionWait leaves time to answer Android's permission dialog.
+const androidPermissionWait = 5 * time.Minute
+
+func androidPIMStatus(ctx context.Context, dc DirectController) mailengine.AndroidPIMStatus {
+	c, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return dc.AndroidPIMStatus(c)
+}
+
+func (a *App) androidPIMErrText(err error) string {
+	if errors.Is(err, androidpim.ErrPermissionDenied) {
+		return a.tr(
+			"Android hat den Zugriff verweigert. Erlaube ihn in den Android-Einstellungen unter Apps → MailCove → Berechtigungen.",
+			"Android denied access. Allow it in the Android settings under Apps → MailCove → Permissions.")
+	}
+	return a.errText(err)
+}
+
+// androidContactsOn reports whether the device's contacts are shown, also before its status was read.
+func (a *App) androidContactsOn() bool {
+	if a.direct.androidPIM.Supported {
+		return a.direct.androidPIM.ContactsEnabled
+	}
+	return androidpim.Default().Supported() && a.cfg.Direct.AndroidContactsEnabled
+}
 
 func (a *App) toggleAndroidCalendars(ctx context.Context, enabled bool) {
 	dc := a.opts.Direct
@@ -20,23 +47,16 @@ func (a *App) toggleAndroidCalendars(ctx context.Context, enabled bool) {
 	a.direct.androidPIMErr = false
 	a.notifyUI()
 	go func() {
-		c, cancel := context.WithTimeout(ctx, 30*time.Second)
+		c, cancel := context.WithTimeout(ctx, androidPermissionWait)
 		n, err := dc.SetAndroidCalendarsEnabled(c, enabled)
-		st := dc.AndroidPIMStatus(c)
 		cancel()
+		st := androidPIMStatus(ctx, dc)
 		a.emitUpdate(func() {
 			a.direct.androidPIMBusy = false
 			a.direct.androidPIM = st
 			if err != nil {
 				a.direct.androidPIMErr = true
-				if errors.Is(err, androidpim.ErrPermissionDenied) {
-					a.direct.androidPIMMsg = a.tr(
-						"Kalender-Berechtigung verweigert — bitte in den Android-App-Einstellungen für MailCove erlauben.",
-						"Calendar permission denied — please allow it in Android app settings for MailCove.",
-					)
-				} else {
-					a.direct.androidPIMMsg = a.errText(err)
-				}
+				a.direct.androidPIMMsg = a.androidPIMErrText(err)
 				return
 			}
 			a.direct.androidPIMErr = false
@@ -60,23 +80,16 @@ func (a *App) toggleAndroidContacts(ctx context.Context, enabled bool) {
 	a.direct.androidPIMErr = false
 	a.notifyUI()
 	go func() {
-		c, cancel := context.WithTimeout(ctx, 30*time.Second)
+		c, cancel := context.WithTimeout(ctx, androidPermissionWait)
 		n, err := dc.SetAndroidContactsEnabled(c, enabled)
-		st := dc.AndroidPIMStatus(c)
 		cancel()
+		st := androidPIMStatus(ctx, dc)
 		a.emitUpdate(func() {
 			a.direct.androidPIMBusy = false
 			a.direct.androidPIM = st
 			if err != nil {
 				a.direct.androidPIMErr = true
-				if errors.Is(err, androidpim.ErrPermissionDenied) {
-					a.direct.androidPIMMsg = a.tr(
-						"Kontakte-Berechtigung verweigert — bitte in den Android-App-Einstellungen für MailCove erlauben.",
-						"Contacts permission denied — please allow it in Android app settings for MailCove.",
-					)
-				} else {
-					a.direct.androidPIMMsg = a.errText(err)
-				}
+				a.direct.androidPIMMsg = a.androidPIMErrText(err)
 				return
 			}
 			a.direct.androidPIMErr = false
@@ -100,16 +113,19 @@ func (a *App) syncAndroidPIMNow(ctx context.Context) {
 	a.direct.androidPIMErr = false
 	a.notifyUI()
 	go func() {
-		c, cancel := context.WithTimeout(ctx, 30*time.Second)
-		err := dc.SyncCalendarsNow(c)
-		st := dc.AndroidPIMStatus(c)
+		c, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		_, err := dc.SyncAndroidCalendars(c)
+		if _, cerr := dc.SyncAndroidContacts(c); err == nil {
+			err = cerr
+		}
 		cancel()
+		st := androidPIMStatus(ctx, dc)
 		a.emitUpdate(func() {
 			a.direct.androidPIMBusy = false
 			a.direct.androidPIM = st
 			if err != nil {
 				a.direct.androidPIMErr = true
-				a.direct.androidPIMMsg = a.errText(err)
+				a.direct.androidPIMMsg = a.androidPIMErrText(err)
 				return
 			}
 			a.direct.androidPIMErr = false
@@ -131,16 +147,16 @@ func (a *App) syncAndroidContactsNow(ctx context.Context) {
 	ct.statusErr = false
 	a.notifyUI()
 	go func() {
-		c, cancel := context.WithTimeout(ctx, 30*time.Second)
+		c, cancel := context.WithTimeout(ctx, time.Minute)
 		n, err := dc.SyncAndroidContacts(c)
-		st := dc.AndroidPIMStatus(c)
 		cancel()
+		st := androidPIMStatus(ctx, dc)
 		a.emitUpdate(func() {
 			ct.syncBusy = false
 			a.direct.androidPIM = st
 			if err != nil {
 				ct.statusErr = true
-				ct.statusMsg = a.errText(err)
+				ct.statusMsg = a.androidPIMErrText(err)
 				a.toast(ct.statusMsg, "error")
 				return
 			}
@@ -215,6 +231,20 @@ func (a *App) renderAndroidPIMCard() {
 				a.toggleAndroidContacts(context.Background(), !st.ContactsEnabled)
 			})
 		})
+
+		// Android takes permissions back, also by itself from apps that are rarely used.
+		if noCal, noCt := st.CalendarsEnabled && !st.CalendarPermission, st.ContactsEnabled && !st.ContactsPermission; (noCal || noCt) && !d.androidPIMBusy {
+			ui.Row().Key("dir-apim-denied").Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+				ui.Text(a.tr("Android erlaubt den Zugriff nicht mehr. Du siehst den letzten Stand.", "Android no longer allows access. You see the last known state.")).Style(style.FontSize(11.5), style.TextColor(style.Palette.Warning), style.Grow(1), style.MinWidth(0))
+				ui.Button(a.tr("Wieder erlauben", "Allow again")).Key("dir-apim-allow").Style(tapStyle()...).OnClick(func() {
+					if noCal {
+						a.toggleAndroidCalendars(context.Background(), true)
+					} else {
+						a.toggleAndroidContacts(context.Background(), true)
+					}
+				})
+			})
+		}
 
 		if d.androidPIMMsg != "" {
 			clr := style.Palette.Success

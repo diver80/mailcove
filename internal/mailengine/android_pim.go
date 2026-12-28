@@ -2,6 +2,7 @@ package mailengine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -15,9 +16,20 @@ const (
 	androidCalendarSource  = "android"
 	androidCalendarPrefix  = "android-cal-"
 	androidEventPrefix     = "android-ev-"
-	androidContactsBookID  = "android-device"
 	androidContactIDPrefix = "android-contact-"
+
+	// AndroidAddressBookID is the read-only book of the device's contacts.
+	AndroidAddressBookID = "android-device"
+
+	androidSyncTimeout = time.Minute
 )
+
+// errAndroidContactReadOnly: device contacts are changed in the phone's own contacts app.
+var errAndroidContactReadOnly = errors.New("device_contact_read_only: contacts of the Android device are read-only")
+
+func isAndroidContact(id, bookID string) bool {
+	return bookID == AndroidAddressBookID || strings.HasPrefix(id, androidContactIDPrefix)
+}
 
 // AndroidPIMStatus describes the Android device calendar/contacts sync state.
 type AndroidPIMStatus struct {
@@ -72,7 +84,7 @@ func (e *Engine) AndroidPIMStatus(ctx context.Context) AndroidPIMStatus {
 	}
 	if all, err := e.store.ListAllContacts(ctx); err == nil {
 		for _, c := range all {
-			if c.AddressBookID == androidContactsBookID {
+			if c.AddressBookID == AndroidAddressBookID {
 				st.ContactCount++
 			}
 		}
@@ -93,6 +105,9 @@ func (e *Engine) SetAndroidCalendarsEnabled(ctx context.Context, enabled bool) (
 		}); err != nil {
 			return 0, err
 		}
+		// After a sync that is still running: it must not bring the calendars back.
+		e.androidSyncMu.Lock()
+		defer e.androidSyncMu.Unlock()
 		if err := e.store.DeleteCalendarsBySource(ctx, androidCalendarSource); err != nil {
 			return 0, err
 		}
@@ -135,7 +150,9 @@ func (e *Engine) SetAndroidContactsEnabled(ctx context.Context, enabled bool) (i
 		}); err != nil {
 			return 0, err
 		}
-		if err := e.store.DeleteContactsByAddressBook(ctx, androidContactsBookID); err != nil {
+		e.androidSyncMu.Lock()
+		defer e.androidSyncMu.Unlock()
+		if err := e.store.DeleteContactsByAddressBook(ctx, AndroidAddressBookID); err != nil {
 			return 0, err
 		}
 		return 0, nil
@@ -163,16 +180,24 @@ func (e *Engine) SetAndroidContactsEnabled(ctx context.Context, enabled bool) (i
 	return e.SyncAndroidContacts(ctx)
 }
 
-// SyncAndroidCalendars pulls visible Android calendars and expanded event instances (-30d..+180d)
-// into MailCove's local read-only calendar cache.
+// SyncAndroidCalendars pulls visible Android calendars and expanded event instances of
+// the last month and the next year into MailCove's local read-only calendar cache. It does nothing
+// while they are switched off.
 func (e *Engine) SyncAndroidCalendars(ctx context.Context) (int, error) {
 	p := e.androidPIM()
 	if !p.Supported() {
 		return 0, androidpim.ErrUnsupported
 	}
+	e.androidSyncMu.Lock()
+	defer e.androidSyncMu.Unlock()
+	if !e.loadConfig().Direct.AndroidCalendarsEnabled {
+		return 0, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, androidSyncTimeout)
+	defer cancel()
 	now := time.Now()
 	start := now.AddDate(0, -1, 0)
-	end := now.AddDate(0, 6, 0)
+	end := now.AddDate(1, 0, 0)
 	snap, err := p.ListCalendarsAndEvents(ctx, start, end)
 	if err != nil {
 		return 0, err
@@ -238,12 +263,20 @@ func (e *Engine) SyncAndroidCalendars(ctx context.Context) (int, error) {
 	return totalEvents, nil
 }
 
-// SyncAndroidContacts pulls Android device contacts into MailCove's local read-only address book.
+// SyncAndroidContacts pulls Android device contacts into MailCove's local read-only address book. It
+// does nothing while they are switched off.
 func (e *Engine) SyncAndroidContacts(ctx context.Context) (int, error) {
 	p := e.androidPIM()
 	if !p.Supported() {
 		return 0, androidpim.ErrUnsupported
 	}
+	e.androidSyncMu.Lock()
+	defer e.androidSyncMu.Unlock()
+	if !e.loadConfig().Direct.AndroidContactsEnabled {
+		return 0, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, androidSyncTimeout)
+	defer cancel()
 	contacts, err := p.ListContacts(ctx)
 	if err != nil {
 		return 0, err
@@ -256,7 +289,7 @@ func (e *Engine) SyncAndroidContacts(ctx context.Context) (int, error) {
 		}
 		rec := backend.ContactRecord{
 			ID:            androidContactIDPrefix + c.ID,
-			AddressBookID: androidContactsBookID,
+			AddressBookID: AndroidAddressBookID,
 			DisplayName:   strings.TrimSpace(c.DisplayName),
 			FirstName:     strings.TrimSpace(c.FirstName),
 			LastName:      strings.TrimSpace(c.LastName),
@@ -273,13 +306,19 @@ func (e *Engine) SyncAndroidContacts(ctx context.Context) (int, error) {
 		if rec.DisplayName == "" && rec.Email == "" && rec.Phone == "" && rec.Mobile == "" {
 			continue
 		}
+		if rec.DisplayName == "" && rec.Email == "" {
+			rec.DisplayName = rec.Mobile // the store wants a name or an address
+			if rec.DisplayName == "" {
+				rec.DisplayName = rec.Phone
+			}
+		}
 		if _, err := e.store.SaveContactFull(ctx, rec); err != nil {
 			return synced, err
 		}
 		keepIDs[rec.ID] = true
 		synced++
 	}
-	if err := e.store.DeleteMissingAddressBookContacts(ctx, androidContactsBookID, keepIDs); err != nil {
+	if err := e.store.DeleteMissingAddressBookContacts(ctx, AndroidAddressBookID, keepIDs); err != nil {
 		return synced, err
 	}
 	return synced, nil
@@ -314,7 +353,7 @@ func androidEventToStored(calID string, ev androidpim.Event) StoredEvent {
 
 	title := strings.TrimSpace(ev.Title)
 	if title == "" {
-		title = "(Ohne Titel)"
+		title = "—"
 	}
 	status := strings.TrimSpace(ev.Status)
 	if status == "" {
@@ -336,6 +375,7 @@ func androidEventToStored(calID string, ev androidpim.Event) StoredEvent {
 		Description:  strings.TrimSpace(ev.Description),
 		IsRecurring:  ev.Recurring,
 		ReadOnly:     true,
+		ReminderMin:  ReminderNone, // the phone's own calendar app reminds
 		Status:       status,
 		SelfResponse: strings.TrimSpace(ev.SelfResponse),
 		Organizer:    strings.TrimSpace(ev.Organizer),

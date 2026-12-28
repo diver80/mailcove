@@ -1,9 +1,11 @@
 package dev.mygo
 
 import android.Manifest
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.pm.PackageManager
 import android.database.Cursor
+import android.net.Uri
 import android.provider.CalendarContract
 import android.provider.ContactsContract
 import org.json.JSONArray
@@ -89,13 +91,14 @@ class AndroidPIMPlugin : MyGoPlugin {
             CalendarContract.Calendars.CALENDAR_COLOR,
             CalendarContract.Calendars.VISIBLE,
         )
-        resolver.query(
+        query(
+            resolver,
             CalendarContract.Calendars.CONTENT_URI,
             calProjection,
             null,
             null,
             "${CalendarContract.Calendars.CALENDAR_DISPLAY_NAME} ASC",
-        )?.use { c ->
+        ).use { c ->
             val idIdx = c.getColumnIndex(CalendarContract.Calendars._ID)
             val nameIdx = c.getColumnIndex(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME)
             val acctIdx = c.getColumnIndex(CalendarContract.Calendars.ACCOUNT_NAME)
@@ -149,14 +152,15 @@ class AndroidPIMPlugin : MyGoPlugin {
                 CalendarContract.Instances.RRULE,
                 CalendarContract.Instances.ORGANIZER,
             )
-            val maxEvents = 5000
-            resolver.query(
+            val maxEvents = 10000
+            query(
+                resolver,
                 builder.build(),
                 evProjection,
                 null,
                 null,
                 "${CalendarContract.Instances.BEGIN} ASC",
-            )?.use { c ->
+            ).use { c ->
                 val evIdIdx = c.getColumnIndex(CalendarContract.Instances.EVENT_ID)
                 val calIdIdx = c.getColumnIndex(CalendarContract.Instances.CALENDAR_ID)
                 val titleIdx = c.getColumnIndex(CalendarContract.Instances.TITLE)
@@ -190,7 +194,7 @@ class AndroidPIMPlugin : MyGoPlugin {
                         CalendarContract.Attendees.ATTENDEE_STATUS_ACCEPTED -> "accepted"
                         CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED -> "declined"
                         CalendarContract.Attendees.ATTENDEE_STATUS_TENTATIVE -> "tentative"
-                        CalendarContract.Attendees.ATTENDEE_STATUS_INVITED -> "needs-action"
+                        CalendarContract.Attendees.ATTENDEE_STATUS_INVITED -> "needsAction"
                         else -> ""
                     }
                     eventsArr.put(
@@ -237,7 +241,8 @@ class AndroidPIMPlugin : MyGoPlugin {
         val byId = LinkedHashMap<String, ContactAcc>()
         val maxContacts = 10000
 
-        resolver.query(
+        query(
+            resolver,
             ContactsContract.Contacts.CONTENT_URI,
             arrayOf(
                 ContactsContract.Contacts._ID,
@@ -246,7 +251,7 @@ class AndroidPIMPlugin : MyGoPlugin {
             null,
             null,
             "${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} ASC",
-        )?.use { c ->
+        ).use { c ->
             val idIdx = c.getColumnIndex(ContactsContract.Contacts._ID)
             val nameIdx = c.getColumnIndex(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY)
             while (c.moveToNext() && byId.size < maxContacts) {
@@ -267,7 +272,8 @@ class AndroidPIMPlugin : MyGoPlugin {
                 ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE,
             )
             val placeholders = mimeTypes.joinToString(",") { "?" }
-            resolver.query(
+            query(
+                resolver,
                 ContactsContract.Data.CONTENT_URI,
                 arrayOf(
                     ContactsContract.Data.CONTACT_ID,
@@ -280,7 +286,7 @@ class AndroidPIMPlugin : MyGoPlugin {
                 "${ContactsContract.Data.MIMETYPE} IN ($placeholders)",
                 mimeTypes,
                 null,
-            )?.use { c ->
+            ).use { c ->
                 val idIdx = c.getColumnIndex(ContactsContract.Data.CONTACT_ID)
                 val mimeIdx = c.getColumnIndex(ContactsContract.Data.MIMETYPE)
                 val d1Idx = c.getColumnIndex(ContactsContract.Data.DATA1)
@@ -366,6 +372,18 @@ class AndroidPIMPlugin : MyGoPlugin {
         }
         return JSONObject().put("contacts", out)
     }
+
+    // A provider that is gone or crashed answers null. That is an error, not an empty calendar or
+    // address book, which would remove everything MailCove knows.
+    private fun query(
+        resolver: ContentResolver,
+        uri: Uri,
+        columns: Array<String>,
+        where: String?,
+        args: Array<String>?,
+        order: String?,
+    ): Cursor = resolver.query(uri, columns, where, args, order)
+        ?: throw IllegalStateException("no answer from ${uri.authority}")
 
     private fun getString(c: Cursor, idx: Int): String {
         if (idx < 0 || c.isNull(idx)) return ""

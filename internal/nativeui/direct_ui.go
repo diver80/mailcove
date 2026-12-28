@@ -73,6 +73,7 @@ type DirectController interface {
 	AndroidPIMStatus(ctx context.Context) mailengine.AndroidPIMStatus
 	SetAndroidCalendarsEnabled(ctx context.Context, enabled bool) (int, error)
 	SetAndroidContactsEnabled(ctx context.Context, enabled bool) (int, error)
+	SyncAndroidCalendars(ctx context.Context) (int, error)
 	SyncAndroidContacts(ctx context.Context) (int, error)
 	ApplyThunderbirdImport(ctx context.Context, profilePath string, opts mailengine.TBImportOptions) (mailengine.TBImportReport, error)
 	ImportSMIMEP12File(path, password string) (smime.CertInfo, error)
@@ -170,19 +171,19 @@ type directUI struct {
 	androidPIMBusy bool
 	androidPIMMsg  string
 	androidPIMErr  bool
-	gcalClientID string
-	gcalSecret   string
-	gcalBusy     bool
-	gcalMsg      string
-	gcalErr      bool
-	mscal        msCalUI
-	icsFilePath  string
-	icsFeedName  string
-	icsFeedURL   string
-	icsFeeds     []config.ICalFeedConfig
-	icsBusy      bool
-	icsMsg       string
-	icsErr       bool
+	gcalClientID   string
+	gcalSecret     string
+	gcalBusy       bool
+	gcalMsg        string
+	gcalErr        bool
+	mscal          msCalUI
+	icsFilePath    string
+	icsFeedName    string
+	icsFeedURL     string
+	icsFeeds       []config.ICalFeedConfig
+	icsBusy        bool
+	icsMsg         string
+	icsErr         bool
 
 	// CalDAV / CardDAV (Phase 2B)
 	davKind      int // 0 = CalDAV, 1 = CardDAV

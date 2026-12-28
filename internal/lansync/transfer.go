@@ -516,8 +516,8 @@ func MergeBundle(bundle Bundle, curCfg config.Config, secrets secretstore.Store,
 			}
 		}
 	}
-	if len(bundle.App.HiddenCalendars) > 0 && len(merged.App.HiddenCalendars) == 0 {
-		merged.App.HiddenCalendars = bundle.App.HiddenCalendars
+	if hidden := config.PortableCalendarIDs(bundle.App.HiddenCalendars); len(hidden) > 0 && len(merged.App.HiddenCalendars) == 0 {
+		merged.App.HiddenCalendars = hidden
 	}
 	if bundle.Language != "" && (merged.Language == "" || merged.Language == "auto") {
 		merged.Language = bundle.Language

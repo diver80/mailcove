@@ -3,6 +3,7 @@ package nativeui
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/diver80/mailcove/internal/ai"
 	"github.com/diver80/mailcove/internal/backend"
 	"github.com/diver80/mailcove/internal/config"
+	"github.com/diver80/mailcove/internal/mailengine"
 	"github.com/diver80/mailcove/internal/triage"
 )
 
@@ -226,6 +228,17 @@ func buildContactProposals(extracted []ai.ExtractedContact, existing []backend.C
 func buildContactProposalsLang(extracted []ai.ExtractedContact, existing []backend.ContactRecord, lang string) []ContactProposal {
 	byEmail := make(map[string]backend.ContactRecord, len(existing)*2)
 	byName := make(map[string]backend.ContactRecord, len(existing))
+	// Contacts of the Android device are read-only: any other entry of the person comes first.
+	existing = slices.Clone(existing)
+	slices.SortStableFunc(existing, func(x, y backend.ContactRecord) int {
+		rank := func(c backend.ContactRecord) int {
+			if c.AddressBookID == mailengine.AndroidAddressBookID {
+				return 0
+			}
+			return 1
+		}
+		return rank(x) - rank(y)
+	})
 	for _, c := range existing {
 		if em := strings.ToLower(strings.TrimSpace(c.Email)); em != "" {
 			byEmail[em] = c
@@ -265,6 +278,9 @@ func buildContactProposalsLang(extracted []ai.ExtractedContact, existing []backe
 				prop.Status = "enrich"
 			} else {
 				prop.Status = "complete"
+			}
+			if prop.Status == "enrich" && match.AddressBookID == mailengine.AndroidAddressBookID {
+				prop = ContactProposal{Extracted: ex, Status: "new"} // as a contact of its own
 			}
 		}
 		out = append(out, prop)

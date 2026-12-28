@@ -25,6 +25,10 @@ func (designDirectStub) AccountsStatus(context.Context) []mailengine.AccountSync
 	return nil
 }
 
+func (designDirectStub) AndroidPIMStatus(context.Context) mailengine.AndroidPIMStatus {
+	return mailengine.AndroidPIMStatus{}
+}
+
 func (designDirectStub) GoogleCalStatus(context.Context) mailengine.GoogleCalStatus {
 	return mailengine.GoogleCalStatus{}
 }

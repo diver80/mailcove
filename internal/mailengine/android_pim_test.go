@@ -211,3 +211,77 @@ func TestAndroidPIMContactsSyncReadOnlyAndPermissionDenied(t *testing.T) {
 		t.Fatalf("after disable: %+v", st)
 	}
 }
+
+// blockingPIM holds a contact read until release is closed.
+type blockingPIM struct {
+	*fakeAndroidPIM
+	reading, release chan struct{}
+}
+
+func (b *blockingPIM) ListContacts(ctx context.Context) ([]androidpim.Contact, error) {
+	close(b.reading)
+	<-b.release
+	return b.fakeAndroidPIM.ListContacts(ctx)
+}
+
+// Switching the contacts off while a sync runs must not leave them behind, and no later sync may
+// bring them back.
+func TestAndroidContactsStayGoneWhenDisabledDuringSync(t *testing.T) {
+	eng, cfg := newAndroidPIMTestEngine(t)
+	fake := &fakeAndroidPIM{supported: true, perm: androidpim.PermissionStatus{Contacts: true},
+		contacts: []androidpim.Contact{{ID: "10", DisplayName: "Ada Lovelace"}}}
+	b := &blockingPIM{fake, make(chan struct{}), make(chan struct{})}
+	eng.SetAndroidPIMProvider(b)
+	cfg.Direct.AndroidContactsEnabled = true
+	ctx := context.Background()
+
+	synced := make(chan error, 1)
+	go func() { _, err := eng.SyncAndroidContacts(ctx); synced <- err }()
+	<-b.reading
+	disabled := make(chan error, 1)
+	go func() { _, err := eng.SetAndroidContactsEnabled(ctx, false); disabled <- err }()
+	select {
+	case <-disabled:
+		t.Fatal("switched off before the running sync ended")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(b.release)
+	if err := <-synced; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-disabled; err != nil {
+		t.Fatal(err)
+	}
+	eng.SetAndroidPIMProvider(fake)
+	if n, err := eng.SyncAndroidContacts(ctx); n != 0 || err != nil {
+		t.Fatalf("sync while off: n=%d err=%v", n, err)
+	}
+	if st := eng.AndroidPIMStatus(ctx); st.ContactCount != 0 {
+		t.Fatalf("contacts are back: %+v", st)
+	}
+}
+
+func TestAndroidContactsRejectUpsertAndKeepPhoneOnly(t *testing.T) {
+	eng, cfg := newAndroidPIMTestEngine(t)
+	fake := &fakeAndroidPIM{supported: true, perm: androidpim.PermissionStatus{Contacts: true},
+		contacts: []androidpim.Contact{{ID: "7", Mobile: "+491234"}, {ID: "8", DisplayName: "Ada Lovelace", Email: "ada@example.org"}}}
+	eng.SetAndroidPIMProvider(fake)
+	cfg.Direct.AndroidContactsEnabled = true
+	ctx := context.Background()
+	if n, err := eng.SyncAndroidContacts(ctx); n != 2 || err != nil {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+	if _, err := eng.Call(ctx, "contacts.upsert", map[string]any{"contactId": androidContactIDPrefix + "8", "mode": "enrich",
+		"contact": map[string]any{"phone": "+4999"}}); !errors.Is(err, errAndroidContactReadOnly) {
+		t.Fatalf("upsert into a device contact: %v", err)
+	}
+	if c, err := eng.store.GetContact(ctx, androidContactIDPrefix+"8"); err != nil || c.Phone != "" {
+		t.Fatalf("device contact changed: %+v %v", c, err)
+	}
+}
+
+func TestAndroidEventsHaveNoOwnReminder(t *testing.T) {
+	if ev := androidEventToStored("android-cal-1", androidpim.Event{EventID: "1", StartMs: 1000}); ev.ReminderMin != ReminderNone {
+		t.Fatalf("reminder %d: the phone reminds already", ev.ReminderMin)
+	}
+}

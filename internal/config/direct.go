@@ -170,10 +170,10 @@ type DAVAccountConfig struct {
 // DirectConfig configures the Go mail/calendar engine.
 type DirectConfig struct {
 	// Mode is always "direct" (older files may say "thunderbird"; normalizing fixes that).
-	Mode              string                  `json:"mode,omitempty"`
-	Accounts          []DirectAccount         `json:"accounts,omitempty"`
-	GoogleCalendar    GoogleCalendarConfig    `json:"googleCalendar,omitempty"`
-	MicrosoftCalendar MicrosoftCalendarConfig `json:"microsoftCalendar,omitempty"`
+	Mode                    string                  `json:"mode,omitempty"`
+	Accounts                []DirectAccount         `json:"accounts,omitempty"`
+	GoogleCalendar          GoogleCalendarConfig    `json:"googleCalendar,omitempty"`
+	MicrosoftCalendar       MicrosoftCalendarConfig `json:"microsoftCalendar,omitempty"`
 	ICalFeeds               []ICalFeedConfig        `json:"icalFeeds,omitempty"`
 	CalDAVAccounts          []DAVAccountConfig      `json:"caldavAccounts,omitempty"`
 	CardDAVAccounts         []DAVAccountConfig      `json:"carddavAccounts,omitempty"`
@@ -612,6 +612,18 @@ func (c Config) AIForAccount(accountID string) AIConfig {
 				out.CustomInstructions = own
 			}
 			break
+		}
+	}
+	return out
+}
+
+// PortableCalendarIDs are ids without the calendars of an Android device, whose numbers mean other
+// calendars on another device.
+func PortableCalendarIDs(ids []string) []string {
+	var out []string
+	for _, id := range ids {
+		if !strings.HasPrefix(id, "android-cal-") {
+			out = append(out, id)
 		}
 	}
 	return out
