@@ -309,6 +309,12 @@ func (a *App) reloadDirectState(ctx context.Context) {
 		gcal := dc.GoogleCalStatus(c)
 		mscal := dc.MicrosoftCalStatus(c)
 		apim := dc.AndroidPIMStatus(c)
+		var storage mailengine.StorageStatus
+		if sc, ok := dc.(interface {
+			StorageStatus(context.Context) mailengine.StorageStatus
+		}); ok {
+			storage = sc.StorageStatus(c)
+		}
 		cfg, cfgErr := a.opts.ConfigLoader()
 		var rules []triage.NativeFilter
 		if bc != nil {
@@ -324,6 +330,7 @@ func (a *App) reloadDirectState(ctx context.Context) {
 			}
 			a.direct.mscal.load(mscal, cfg)
 			a.direct.androidPIM = apim
+			a.direct.storage = storage
 			a.direct.rules = rules
 			if cfgErr == nil {
 				a.direct.icsFeeds = append([]config.ICalFeedConfig(nil), cfg.Direct.ICalFeeds...)

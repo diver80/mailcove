@@ -228,6 +228,10 @@ func OpenStore(path string) (*Store, error) {
 // storeBusyTimeout is how long a write waits for another process.
 const storeBusyTimeout = 5 * time.Second
 
+// walSizeLimit is what a checkpoint leaves of the WAL file. Without it the file keeps the size of
+// its largest transaction, which after shrinking the database is the whole database.
+const walSizeLimit = 64 << 20
+
 func openStore(path string, busy time.Duration) (*Store, error) {
 	if path == "" {
 		// The driver takes a DSN that starts with "?" as a file name.
@@ -245,7 +249,7 @@ func openStore(path string, busy time.Duration) (*Store, error) {
 	if strings.Contains(path, "?") {
 		sep = "&"
 	}
-	db, err := sql.Open("sqlite", path+sep+fmt.Sprintf("_pragma=busy_timeout(%d)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)", busy.Milliseconds()))
+	db, err := sql.Open("sqlite", path+sep+fmt.Sprintf("_pragma=busy_timeout(%d)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)&_pragma=journal_size_limit(%d)", busy.Milliseconds(), walSizeLimit))
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
 	}

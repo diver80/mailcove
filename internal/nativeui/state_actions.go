@@ -495,6 +495,9 @@ func (a *App) PrintSelectedMessage(ctx context.Context) {
 	allowRemote := a.readerRemoteImagesAllowed(msg.ID)
 	dc := a.opts.Direct
 	onPrint := a.onPrint
+	if needsPictures(msg) {
+		a.toast(a.tr("Lade die Bilder der E-Mail zum Drucken…", "Loading the pictures of the email for printing…"), "info")
+	}
 	go func() {
 		var inlineImgs map[string]mailengine.InlineImage
 		var imgErr error

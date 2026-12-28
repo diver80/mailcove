@@ -82,7 +82,7 @@ func (a *App) ensureInspectionLoaded(ctx context.Context, msg *backend.MessageDe
 			}
 			a.inspector.busy = false
 			if err != nil {
-				a.inspector.err = err.Error()
+				a.inspector.err = a.errText(err)
 				return
 			}
 			a.inspector.data = data

@@ -74,9 +74,11 @@ const (
 )
 
 type settingsUI struct {
-	open      bool
-	tab       int // 0: General, 1: Compose, 2: Folders, 3: Web & Images, 4: AI, 5: Accounts, 6: Devices & MCP, 7: Keyboard
-	providers []string
+	open bool
+	// keepOriginalsAsk is the shorter time for originals the user is asked to confirm.
+	keepOriginalsAsk int
+	tab              int // 0: General, 1: Compose, 2: Folders, 3: Web & Images, 4: AI, 5: Accounts, 6: Devices & MCP, 7: Keyboard
+	providers        []string
 
 	markRead int // 0: at once, 1: after 3 s, 2: never
 

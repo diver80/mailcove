@@ -122,8 +122,11 @@ type Engine struct {
 	closed           bool
 	workersPaused    bool
 	lastUse          atomic.Int64 // Unix time a mail was last opened or written; shrinking the database waits for a quiet moment
-	originalsMu      sync.Mutex
-	originalLocks    map[string]chan struct{} // mails whose original is being fetched
+	// sendMu is held for reading while a mail is sent and its outcome written down; shrinking the
+	// database, which makes every write wait, takes it for writing.
+	sendMu        sync.RWMutex
+	originalsMu   sync.Mutex
+	originalLocks map[string]chan struct{} // mails whose original is being fetched
 }
 
 // New creates an Engine and opens its local SQLite database.

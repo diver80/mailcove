@@ -161,11 +161,12 @@ func (e *Engine) buildComposeRaw(ctx context.Context, acc config.DirectAccount, 
 				return "", "", nil, nil, fmt.Errorf("Quell-Nachricht für Anhang %q nicht gefunden", sa.Name)
 			}
 			if len(m.RawEML) == 0 {
-				if srcAcc, aok := e.findAccount(m.AccountID); aok {
-					if fetched, ferr := e.fetchMessageBodyIMAP(ctx, srcAcc, m); ferr == nil {
-						m = fetched
-					}
+				// Not sent without the attachments the user sees in the window.
+				fetched, ferr := e.getOrFetchStoredMessage(ctx, sa.MessageID)
+				if ferr != nil {
+					return "", "", nil, nil, ferr
 				}
+				m = fetched
 			}
 			srcRaw, srcDecrypted = e.decryptedMessageRawFlag(m)
 			rawCache[sa.MessageID] = srcRaw
@@ -640,6 +641,11 @@ func (e *Engine) rpcComposeSend(ctx context.Context, params any) (json.RawMessag
 	if err != nil {
 		return nil, err
 	}
+	release, err := e.holdForSend(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	sendAct := ActivityEntry{Kind: ActivitySend, AccountID: acc.ID, MessageID: msgID, Subject: req.Subject, Peer: strings.Join(req.To, ", ")}
 	if now := time.Now(); req.SendAt > now.Unix() {
 		req.UndoSeconds = 0 // the outbox is its undo

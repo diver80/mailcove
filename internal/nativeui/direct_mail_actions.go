@@ -51,7 +51,7 @@ func (a *App) DownloadAndOpenAttachment(ctx context.Context, msgID, partName, fi
 		}
 		a.emitUpdate(func() {
 			if err != nil {
-				a.toast(a.tr("Anhang-Fehler: ", "Attachment error: ")+err.Error(), "error")
+				a.toast(a.tr("Anhang-Fehler: ", "Attachment error: ")+a.errText(err), "error")
 				return
 			}
 			if risky {
@@ -92,7 +92,7 @@ func (a *App) SaveAttachmentCopy(ctx context.Context, msgID, partName, filename 
 		defer cancel()
 		savedPath, err := dc.SaveAttachmentToDownloads(c, msgID, partName, filename)
 		if err != nil {
-			a.emitUpdate(func() { a.toast(a.tr("Anhang-Fehler: ", "Attachment error: ")+err.Error(), "error") })
+			a.emitUpdate(func() { a.toast(a.tr("Anhang-Fehler: ", "Attachment error: ")+a.errText(err), "error") })
 			return
 		}
 		dest, serr := saveCopy(savedPath, savedName(filename, savedPath))
@@ -146,7 +146,7 @@ func (a *App) SaveSelectedMessageEML(ctx context.Context) {
 		}
 		a.emitUpdate(func() {
 			if err != nil {
-				a.toast(a.tr("EML-Export fehlgeschlagen: ", "EML export failed: ")+err.Error(), "error")
+				a.toast(a.tr("EML-Export fehlgeschlagen: ", "EML export failed: ")+a.errText(err), "error")
 				return
 			}
 			a.toast(a.trf("Als .eml gespeichert: %s", "Saved as .eml: %s", filepath.Base(savedPath)), "success")
