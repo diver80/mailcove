@@ -52,6 +52,6 @@ func (a *App) renderKeepOriginals(field func(key, label string, body func()), no
 			"All downloaded mails stay on this device with their attachments. That can take many gigabytes."), style.Palette.TextMuted)
 		return
 	}
-	note(a.tr("Bei älteren Mails bleibt der Text zum Lesen und Suchen auf diesem Gerät. Anhänge und Bilder lädt MailCove beim Öffnen wieder vom Server. Verschlüsselte, signierte und markierte (Stern) Mails bleiben vollständig.",
-		"Older mails keep their text on this device for reading and searching. MailCove fetches attachments and pictures from the server again when needed. Encrypted, signed and starred mails stay complete."), style.Palette.TextMuted)
+	note(a.tr("Bei älteren Mails bleibt der Text zum Lesen und Suchen auf diesem Gerät. Anhänge und Bilder lädt MailCove bei Bedarf wieder vom Server. Verschlüsselte und signierte Mails bleiben vollständig, ebenso Mails, die einen Stern haben, bevor sie so alt sind.",
+		"Older mails keep their text on this device for reading and searching. MailCove fetches attachments and pictures from the server again when needed. Encrypted and signed mails stay complete, and so do mails starred before they are that old."), style.Palette.TextMuted)
 }

@@ -25,23 +25,29 @@ type AttachmentPreviewData struct {
 	ParsedEML   *ParsedMessage
 }
 
+// getOrFetchStoredMessage returns a mail with its original, from the server if it is not here.
 func (e *Engine) getOrFetchStoredMessage(ctx context.Context, msgID string) (StoredMessage, error) {
 	m, err := e.store.GetMessage(ctx, msgID)
 	if err != nil {
 		return StoredMessage{}, fmt.Errorf("not_found: Nachricht %q", msgID)
 	}
-	if len(m.RawEML) == 0 {
-		acc, ok := e.findAccount(m.AccountID)
-		if !ok {
-			return StoredMessage{}, fmt.Errorf("Konto nicht gefunden")
-		}
-		fetched, ferr := e.fetchMessageBodyIMAP(ctx, acc, m)
-		if ferr != nil {
-			return StoredMessage{}, ferr
-		}
-		m = fetched
+	if len(m.RawEML) > 0 {
+		return m, nil
 	}
-	return m, nil
+	acc, ok := e.findAccount(m.AccountID)
+	if !ok {
+		return StoredMessage{}, fmt.Errorf("Konto nicht gefunden")
+	}
+	// Every picture of a mail asks for itself: only the first one fetches.
+	unlock, err := e.lockOriginal(ctx, msgID)
+	if err != nil {
+		return StoredMessage{}, err
+	}
+	defer unlock()
+	if now, err := e.store.GetMessage(ctx, msgID); err == nil && len(now.RawEML) > 0 {
+		return now, nil
+	}
+	return e.fetchMessageBodyIMAP(ctx, acc, m)
 }
 
 const (
@@ -530,40 +536,18 @@ func createUniqueFile(dir, name string) (string, *os.File, error) {
 
 // ReadInlineImage returns the content type and bytes of a Content-ID inline image from msgID.
 func (e *Engine) ReadInlineImage(ctx context.Context, msgID, cid string) (string, []byte, error) {
-	m, err := e.store.GetMessage(ctx, msgID)
+	m, err := e.getOrFetchStoredMessage(ctx, msgID)
 	if err != nil {
-		return "", nil, fmt.Errorf("not_found: Nachricht %q", msgID)
-	}
-	if len(m.RawEML) == 0 {
-		acc, ok := e.findAccount(m.AccountID)
-		if !ok {
-			return "", nil, fmt.Errorf("Konto nicht gefunden")
-		}
-		fetched, ferr := e.fetchMessageBodyIMAP(ctx, acc, m)
-		if ferr != nil {
-			return "", nil, ferr
-		}
-		m = fetched
+		return "", nil, err
 	}
 	return ExtractInlineImage(e.decryptedMessageRaw(m), cid)
 }
 
 // ReadAllInlineImages returns all embedded Content-ID inline images of msgID.
 func (e *Engine) ReadAllInlineImages(ctx context.Context, msgID string) (map[string]InlineImage, error) {
-	m, err := e.store.GetMessage(ctx, msgID)
+	m, err := e.getOrFetchStoredMessage(ctx, msgID)
 	if err != nil {
-		return nil, fmt.Errorf("not_found: Nachricht %q", msgID)
-	}
-	if len(m.RawEML) == 0 {
-		acc, ok := e.findAccount(m.AccountID)
-		if !ok {
-			return nil, fmt.Errorf("Konto nicht gefunden")
-		}
-		fetched, ferr := e.fetchMessageBodyIMAP(ctx, acc, m)
-		if ferr != nil {
-			return nil, ferr
-		}
-		m = fetched
+		return nil, err
 	}
 	return ExtractAllInlineImages(e.decryptedMessageRaw(m)), nil
 }

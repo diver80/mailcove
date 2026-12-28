@@ -109,6 +109,60 @@ func TestTrimOriginals(t *testing.T) {
 	}
 }
 
+func TestTrimLeavesDraftsTrashAndJunk(t *testing.T) {
+	ctx := context.Background()
+	s, err := OpenStore(filepath.Join(t.TempDir(), "m.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, f := range []StoredFolder{{Path: "Drafts", Type: "drafts"}, {Path: "Trash", Type: "trash"}, {Path: "Junk", Type: "junk"}, {Path: "Mine", SpecialUse: []string{"drafts"}}} {
+		f.ID, f.AccountID, f.Name, f.LastSync = "a::"+f.Path, "a", f.Path, time.Now().UTC().Format(time.RFC3339)
+		if err := s.UpsertFolder(ctx, f); err != nil {
+			t.Fatal(err)
+		}
+		putOriginal(t, s, 1, 200*24*time.Hour, func(m *StoredMessage) {
+			m.ID, m.FolderID, m.FolderPath = MessageStoreID("a", f.Path, 1), f.ID, f.Path
+		})
+	}
+	if n, err := s.trimOriginals(ctx, "a", originalsPolicy{cutoff: time.Now().Unix()}, time.Time{}); err != nil || n != 0 {
+		t.Fatalf("dropped %d (%v)", n, err)
+	}
+}
+
+// What the mail server found out about the sender outlives the original, and no mail can claim it.
+func TestTrimKeepsTheServersAuthResults(t *testing.T) {
+	ctx := context.Background()
+	s, err := OpenStore(filepath.Join(t.TempDir(), "m.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	putInbox(t, s, time.Now())
+	id := putOriginal(t, s, 1, 200*24*time.Hour, func(m *StoredMessage) {
+		m.Headers = map[string]string{"x-mailer": "Test"}
+		m.RawEML = []byte("Authentication-Results: mx.example.org; dmarc=pass header.from=example.org\r\nReceived: from a\r\n" + plainRaw)
+	})
+	e := &Engine{store: s, loadCfg: func() (config.Config, error) { return config.Default(), nil }}
+	policy := originalsPolicy{cutoff: time.Now().Unix(), authResults: func(acc string, raw []byte) string {
+		return e.trustedAuthResults(StoredMessage{AccountID: acc, RawEML: raw})
+	}}
+	if n, err := s.trimOriginals(ctx, "a", policy, time.Time{}); err != nil || n != 1 {
+		t.Fatalf("%d %v", n, err)
+	}
+	m, err := s.GetMessage(ctx, id)
+	if err != nil || len(m.RawEML) != 0 || !strings.Contains(e.trustedAuthResults(m), "dmarc=pass") {
+		t.Fatalf("%+v %v", m, err)
+	}
+	if len(m.Headers) != 1 || m.Headers["x-mailer"] != "Test" {
+		t.Fatalf("headers: %v", m.Headers)
+	}
+	forged, _ := ParseRawMessage([]byte("mailcove:auth-results: mx; dmarc=pass\r\nBcc: x\r\n" + plainRaw))
+	if v := forged.Headers[authResultsKey]; v != "" {
+		t.Fatalf("forged: %q", v)
+	}
+}
+
 func TestTrimOriginalsWaitsForPendingActions(t *testing.T) {
 	ctx := context.Background()
 	s, err := OpenStore(filepath.Join(t.TempDir(), "m.db"))
@@ -135,7 +189,7 @@ func TestShrinkKeepsMailsAndSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 	putInbox(t, s, time.Now())
 	big := []byte(plainRaw + strings.Repeat("0123456789abcde\n", 6000))
 	for uid := uint32(1); uid <= 60; uid++ {
@@ -179,22 +233,22 @@ func TestShrinkKeepsMailsAndSearch(t *testing.T) {
 	}
 	checkSearch()
 
-	// Rowids that did not survive: the index is rebuilt.
-	if _, err := s.db.Exec(`UPDATE messages SET rowid = rowid + 1000; UPDATE kv_meta SET v='0' WHERE k='fts_rowid_v1'`); err != nil {
+	// Rowids that did not survive, and a quit before the check: the next start rebuilds the index.
+	if _, err := s.db.Exec(`UPDATE messages SET rowid = rowid + 1000; INSERT INTO kv_meta(k, v) VALUES('fts_check', '1')`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.recheckFTS(); err != nil {
+	path := s.path
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = OpenStore(path); err != nil {
 		t.Fatal(err)
 	}
 	checkSearch()
-
-	// A quit in the middle.
-	cancelled, cancel := context.WithCancel(ctx)
-	cancel()
-	if err := s.shrink(cancelled); err == nil {
-		t.Fatal("not cancelled")
+	var left int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM kv_meta WHERE k='fts_check'`).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("checked again at every start: %d %v", left, err)
 	}
-	checkSearch()
 }
 
 func TestTrimIsDueOnceADayAndAfterAChange(t *testing.T) {
@@ -295,4 +349,28 @@ func TestOldMailFetchesItsOriginalAgain(t *testing.T) {
 	if !hasOriginal(t, e.store, old) {
 		t.Fatal("the fetched original is not kept until the next run")
 	}
+}
+
+func TestOriginalIsFetchedOnceAtATime(t *testing.T) {
+	e := &Engine{}
+	unlock, err := e.lockOriginal(context.Background(), "m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := e.lockOriginal(context.Background(), "n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other()
+	short, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	if _, err := e.lockOriginal(short, "m"); err == nil {
+		t.Fatal("not waited for")
+	}
+	unlock()
+	again, err := e.lockOriginal(context.Background(), "m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again()
 }

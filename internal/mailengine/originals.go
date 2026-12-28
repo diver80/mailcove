@@ -3,11 +3,14 @@ package mailengine
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
-	"strings"
+	"runtime"
+	"slices"
 	"time"
 
 	"github.com/diver80/mailcove/internal/pgp"
@@ -23,7 +26,7 @@ const (
 	storageFirstRun  = 3 * time.Minute
 	storageTick      = time.Minute
 	storageEvery     = 24 * time.Hour
-	storageQuiet     = 5 * time.Minute // no mail opened for this long: a moment to shrink the database
+	storageQuiet     = 5 * time.Minute // no mail opened or written for this long: a moment to shrink the database
 	originalsTrimKey = "originals_trim"
 	// originalsSyncedWithin: only folders the server showed us lately are trimmed. An account that no
 	// longer syncs may be the only place its mails are left.
@@ -40,6 +43,8 @@ var (
 // originalsPolicy says which mails keep their original.
 type originalsPolicy struct {
 	cutoff int64 // Unix time; older mails lose it. 0 = none does.
+	// authResults reads what outlives the original (StoredMessage.AuthResults).
+	authResults func(accountID string, raw []byte) string
 }
 
 func (e *Engine) originalsPolicy(now time.Time) originalsPolicy {
@@ -62,7 +67,7 @@ func (p originalsPolicy) keeps(m StoredMessage) bool {
 // from its original. A mail that merely mentions one of the markers keeps it, too.
 func needsOriginal(raw []byte) bool {
 	low := bytes.ToLower(raw)
-	for _, marker := range []string{"multipart/signed", "multipart/encrypted", "pkcs7", "smime.p7", "pgp-encrypted", "-----begin pgp"} {
+	for _, marker := range []string{"multipart/signed", "multipart/encrypted", "pkcs7", "smime.p7", "pgp-encrypted", "pgp-signature", "-----begin pgp"} {
 		if bytes.Contains(low, []byte(marker)) {
 			return true
 		}
@@ -71,10 +76,41 @@ func needsOriginal(raw []byte) bool {
 	return enc || signed
 }
 
+// mcpBusyTimeout is how long a write of the MCP server waits for the app.
+const mcpBusyTimeout = time.Minute
+
+// lockOriginal makes sure that the original of a mail is fetched once at a time.
+func (e *Engine) lockOriginal(ctx context.Context, msgID string) (unlock func(), err error) {
+	for {
+		e.originalsMu.Lock()
+		busy, ok := e.originalLocks[msgID]
+		if !ok {
+			done := make(chan struct{})
+			if e.originalLocks == nil {
+				e.originalLocks = map[string]chan struct{}{}
+			}
+			e.originalLocks[msgID] = done
+			e.originalsMu.Unlock()
+			return func() {
+				e.originalsMu.Lock()
+				delete(e.originalLocks, msgID)
+				e.originalsMu.Unlock()
+				close(done)
+			}, nil
+		}
+		e.originalsMu.Unlock()
+		select {
+		case <-busy:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
 // runStorageLoop drops the originals of old mails once a day (and soon after the setting changed) and
 // shrinks the database file when that left much of it empty.
 func (e *Engine) runStorageLoop(ctx context.Context) {
-	e.lastRead.Store(time.Now().Unix())
+	e.lastUse.Store(time.Now().Unix())
 	timer := time.NewTimer(storageFirstRun)
 	defer timer.Stop()
 	var retryShrink time.Time
@@ -96,7 +132,7 @@ func (e *Engine) runStorageLoop(ctx context.Context) {
 				}
 				return
 			}
-			if now.Before(retryShrink) || now.Unix()-e.lastRead.Load() < int64(storageQuiet/time.Second) || !e.store.worthShrinking(ctx) {
+			if now.Before(retryShrink) || now.Unix()-e.lastUse.Load() < int64(storageQuiet/time.Second) || !e.store.worthShrinking(ctx) {
 				return
 			}
 			retryShrink = now.Add(storageEvery)
@@ -127,6 +163,9 @@ func (e *Engine) trimOriginalsIfDue(ctx context.Context, now time.Time) error {
 		}
 	}
 	policy := originalsPolicy{cutoff: now.AddDate(0, 0, -days).Unix()}
+	policy.authResults = func(accountID string, raw []byte) string {
+		return e.trustedAuthResults(StoredMessage{AccountID: accountID, RawEML: raw})
+	}
 	for _, acc := range cfg.Direct.Accounts {
 		if _, err := e.store.trimOriginals(ctx, acc.ID, policy, now.Add(-originalsSyncedWithin)); err != nil {
 			return err
@@ -149,10 +188,15 @@ func (s *Store) trimOriginals(ctx context.Context, accountID string, policy orig
 	}
 	total := 0
 	for _, f := range folders {
+		// A draft is edited, and saved again with what is here. In trash and junk the sync does not
+		// notice when the server purges an older mail.
+		if slices.Contains(untrimmedFolders, f.Type) || slices.ContainsFunc(f.SpecialUse, func(u string) bool { return slices.Contains(untrimmedFolders, u) }) {
+			continue
+		}
 		if synced, err := time.Parse(time.RFC3339, f.LastSync); err != nil || synced.Before(syncedSince) {
 			continue
 		}
-		n, err := s.trimFolderOriginals(ctx, f.ID, policy)
+		n, err := s.trimFolderOriginals(ctx, accountID, f.ID, policy)
 		total += n
 		if err != nil {
 			return total, err
@@ -161,15 +205,11 @@ func (s *Store) trimOriginals(ctx context.Context, accountID string, policy orig
 	return total, nil
 }
 
-func (s *Store) trimFolderOriginals(ctx context.Context, folderID string, policy originalsPolicy) (int, error) {
+func (s *Store) trimFolderOriginals(ctx context.Context, accountID, folderID string, policy originalsPolicy) (int, error) {
 	total := 0
 	beforeDate, beforeRow := policy.cutoff, int64(0)
 	for {
-		type cand struct {
-			id          string
-			rowid, date int64
-		}
-		var batch []cand
+		var ids []string
 		// Walks idx_messages_folder_date. A mail with a waiting action, or one whose UID is not known
 		// yet, cannot be fetched again just now.
 		rows, err := s.readDB().QueryContext(ctx, `
@@ -184,44 +224,23 @@ func (s *Store) trimFolderOriginals(ctx context.Context, folderID string, policy
 			return total, err
 		}
 		for rows.Next() {
-			var c cand
-			if err := rows.Scan(&c.id, &c.rowid, &c.date); err != nil {
+			var id string
+			if err := rows.Scan(&id, &beforeRow, &beforeDate); err != nil {
 				_ = rows.Close()
 				return total, err
 			}
-			batch = append(batch, c)
+			ids = append(ids, id)
 		}
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 			return total, err
 		}
-		if len(batch) == 0 {
+		if len(ids) == 0 {
 			return total, nil
 		}
-		last := batch[len(batch)-1]
-		beforeDate, beforeRow = last.date, last.rowid
-
-		var drop []any
-		for _, c := range batch {
-			var raw []byte
-			if err := s.readDB().QueryRowContext(ctx, `SELECT raw_eml FROM messages WHERE id=?`, c.id).Scan(&raw); err != nil {
-				if ctx.Err() != nil {
-					return total, ctx.Err()
-				}
-				continue // gone meanwhile
-			}
-			if !needsOriginal(raw) {
-				drop = append(drop, c.id)
-			}
-		}
-		if len(drop) > 0 {
-			// Checked again: the mail may have been starred or moved since.
-			res, err := s.db.ExecContext(ctx, `UPDATE messages SET raw_eml=NULL WHERE flagged=0 AND id NOT IN (SELECT id FROM pending_actions) AND id IN (?`+strings.Repeat(",?", len(drop)-1)+`)`,
-				drop...)
-			if err != nil {
-				return total, err
-			}
-			n, _ := res.RowsAffected()
-			total += int(n)
+		n, err := s.dropOriginals(ctx, accountID, ids, policy)
+		total += n
+		if err != nil {
+			return total, err
 		}
 		// Leave the only writer to the sync and the user in between.
 		select {
@@ -231,6 +250,59 @@ func (s *Store) trimFolderOriginals(ctx context.Context, folderID string, policy
 		}
 	}
 }
+
+// dropOriginals drops the originals of ids, but not of encrypted and signed mails.
+func (s *Store) dropOriginals(ctx context.Context, accountID string, ids []string, policy originalsPolicy) (int, error) {
+	type drop struct {
+		id, headers string
+	}
+	var drops []drop
+	for _, id := range ids {
+		var raw []byte
+		var hdrJSON string
+		if err := s.readDB().QueryRowContext(ctx, `SELECT raw_eml, headers_json FROM messages WHERE id=?`, id).Scan(&raw, &hdrJSON); err != nil {
+			if ctx.Err() != nil {
+				return 0, ctx.Err()
+			}
+			continue // gone meanwhile
+		}
+		if needsOriginal(raw) {
+			continue
+		}
+		m := StoredMessage{}
+		_ = json.Unmarshal([]byte(hdrJSON), &m.Headers)
+		if policy.authResults != nil {
+			m.AuthResults = policy.authResults(accountID, raw)
+		}
+		drops = append(drops, drop{id, string(headersJSON(m))})
+	}
+	if len(drops) == 0 {
+		return 0, nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	// Checked again: the mail may have been starred or moved since.
+	stmt, err := tx.PrepareContext(ctx, `UPDATE messages SET raw_eml=NULL, headers_json=? WHERE id=? AND flagged=0 AND id NOT IN (SELECT id FROM pending_actions)`)
+	if err != nil {
+		return 0, err
+	}
+	defer stmt.Close()
+	total := 0
+	for _, d := range drops {
+		res, err := stmt.ExecContext(ctx, d.headers, d.id)
+		if err != nil {
+			return 0, err
+		}
+		n, _ := res.RowsAffected()
+		total += int(n)
+	}
+	return total, tx.Commit()
+}
+
+var untrimmedFolders = []string{"drafts", "trash", "junk"}
 
 // pageStats returns the size of the database and of its unused pages in bytes.
 func (s *Store) pageStats(ctx context.Context) (total, free int64, err error) {
@@ -258,39 +330,62 @@ func (s *Store) shrink(ctx context.Context) error {
 	}
 	// VACUUM writes the new database into a temporary file and then into the WAL.
 	need := uint64(2*(total-unused)) + 1<<30
-	free, err := diskFreeOf(filepath.Dir(s.path))
-	if err != nil {
-		return err
-	}
-	if free < need {
-		return fmt.Errorf("needs %d MB of free disk space, there are %d MB", need>>20, free>>20)
+	for _, dir := range []string{filepath.Dir(s.path), sqliteTempDir()} {
+		free, err := diskFreeOf(dir)
+		if err != nil {
+			return err
+		}
+		if free < need {
+			return fmt.Errorf("needs %d MB of free disk space in %s, there are %d MB", need>>20, dir, free>>20)
+		}
 	}
 	// SQLite does not promise that rowids survive a VACUUM, and the search index finds its mails by
-	// them. Until that is checked the index counts as outdated, so that even after a crash right here
-	// the next start rebuilds it.
-	const flag = `INSERT INTO kv_meta(k, v) VALUES('fts_rowid_v1', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`
-	if _, err := s.db.ExecContext(ctx, flag, "0"); err != nil {
+	// them. The flag makes the next start check that if this one does not get to it.
+	if _, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO kv_meta(k, v) VALUES(?, '1')`, ftsCheckKey); err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, `VACUUM`); err != nil {
-		_, ferr := s.db.Exec(flag, "1") // nothing changed
-		return errors.Join(err, ferr)
+	_, err = s.db.ExecContext(ctx, `VACUUM`)
+	if ctx.Err() != nil {
+		return errors.Join(ctx.Err(), err) // quitting should not wait for the check
 	}
-	return errors.Join(s.recheckFTS(), s.truncateWAL())
+	// Checked after an error, too: it does not mean that nothing changed.
+	return errors.Join(err, s.recheckFTS(true), s.truncateWAL())
 }
 
-// recheckFTS marks the search index as current when its rows still belong to their mails, else it
-// rebuilds it. Not cancelled when the app quits: that would leave the rebuild to the next start.
-func (s *Store) recheckFTS() error {
+// sqliteTempDir is where SQLite puts the temporary copy of a VACUUM.
+func sqliteTempDir() string {
+	if runtime.GOOS != "windows" && os.Getenv("TMPDIR") == "" {
+		if fi, err := os.Stat("/var/tmp"); err == nil && fi.IsDir() {
+			return "/var/tmp"
+		}
+	}
+	return os.TempDir()
+}
+
+const ftsCheckKey = "fts_check"
+
+// recheckFTS rebuilds the search index if its rows no longer belong to their mails. Unless forced
+// it only looks when a VACUUM left its flag.
+func (s *Store) recheckFTS(force bool) error {
+	if !force {
+		var due int
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM kv_meta WHERE k=?`, ftsCheckKey).Scan(&due); err != nil || due == 0 {
+			return err
+		}
+	}
 	var moved bool
-	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM messages m LEFT JOIN messages_fts f ON f.rowid=m.rowid WHERE f.id IS NOT m.id)`).Scan(&moved)
-	if err != nil {
+	if err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM messages m LEFT JOIN messages_fts f ON f.rowid=m.rowid WHERE f.id IS NOT m.id)`).Scan(&moved); err != nil {
 		return err
 	}
 	if moved {
-		return s.migrateFTS()
+		if _, err := s.db.Exec(`DELETE FROM kv_meta WHERE k='fts_rowid_v1'`); err != nil {
+			return err
+		}
+		if err := s.migrateFTS(); err != nil {
+			return err
+		}
 	}
-	_, err = s.db.Exec(`UPDATE kv_meta SET v='1' WHERE k='fts_rowid_v1'`)
+	_, err := s.db.Exec(`DELETE FROM kv_meta WHERE k=?`, ftsCheckKey)
 	return err
 }
 

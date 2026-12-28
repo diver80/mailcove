@@ -887,6 +887,7 @@ func (e *Engine) prefetchFolderBodies(ctx context.Context, c *imapclient.Client,
 			}
 			mergeParsedIntoStored(&existing, raw)
 			if !keep.keeps(existing) {
+				existing.AuthResults = e.trustedAuthResults(existing)
 				existing.RawEML = nil // an old mail is fetched for the search only
 			}
 			_ = e.store.UpsertMessage(ctx, existing)

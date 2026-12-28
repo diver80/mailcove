@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -121,7 +122,9 @@ type Engine struct {
 	started          bool
 	closed           bool
 	workersPaused    bool
-	lastRead         atomic.Int64 // Unix time a mail was last opened; shrinking the database waits for a quiet moment
+	lastUse          atomic.Int64 // Unix time a mail was last opened or written; shrinking the database waits for a quiet moment
+	originalsMu      sync.Mutex
+	originalLocks    map[string]chan struct{} // mails whose original is being fetched
 }
 
 // New creates an Engine and opens its local SQLite database.
@@ -142,6 +145,13 @@ func New(opts Options) (*Engine, error) {
 	st, err := OpenStore(dbPath)
 	if err != nil {
 		return nil, err
+	}
+	if opts.ActivitySource == ActivityByMCP {
+		// The app may be shrinking the database, and writes wait for that.
+		if _, err := st.db.Exec(fmt.Sprintf(`PRAGMA busy_timeout=%d;`, mcpBusyTimeout.Milliseconds())); err != nil {
+			_ = st.Close()
+			return nil, err
+		}
 	}
 	secrets := opts.Secrets
 	if secrets == nil {

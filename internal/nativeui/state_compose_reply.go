@@ -256,9 +256,12 @@ func (a *App) OpenComposeForward(msg *backend.MessageDetail) {
 		return
 	}
 	msgCopy := *msg
-	a.guardComposeOpen(func() {
-		a.openComposeForwardImpl(&msgCopy)
+	a.withPictures(&msgCopy, func() {
+		a.guardComposeOpen(func() {
+			a.openComposeForwardImpl(&msgCopy)
+		})
 	})
+	a.notifyUI()
 }
 
 func (a *App) openComposeForwardImpl(msg *backend.MessageDetail) {

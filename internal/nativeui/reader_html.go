@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -344,6 +345,10 @@ func (a *App) HandleReaderHTMLLink(rawURL string) bool {
 	return a.openSafeMailLink(rawURL)
 }
 
+// readerPicturesPatience is how long the HTML view waits for embedded pictures before it shows the
+// text without them (a variable for tests).
+var readerPicturesPatience = 1500 * time.Millisecond
+
 // loadReaderHTML builds the open mail's document off the UI thread and shows it (UI thread).
 func (a *App) loadReaderHTML(ctx context.Context, msg *backend.MessageDetail) {
 	if msg == nil || !a.readerHTML || !a.readerHTMLAvailable() {
@@ -356,21 +361,11 @@ func (a *App) loadReaderHTML(ctx context.Context, msg *backend.MessageDetail) {
 	a.readerHTMLMsgID = msgID
 	a.readerHTMLBusy = true
 
-	go func() {
-		defer safe.Recover("ui.readerHTML.load")
-		var inlineImgs map[string]mailengine.InlineImage
-		if dc != nil && strings.Contains(strings.ToLower(htmlRaw), "cid:") {
-			c, cancel := context.WithTimeout(ctx, inlineImageLoadTimeout)
-			inlineImgs, _ = dc.ReadAllInlineImages(c, msgID)
-			cancel()
-		}
-		var remoteImgs map[string]string
-		if allowRemote {
-			remoteImgs = fetchReaderRemoteImages(ctx, htmlRaw)
-		}
-		doc := BuildReaderHTML(htmlRaw, inlineImgs, remoteImgs)
+	var complete atomic.Bool
+	show := func(doc string) {
+		final := complete.Load()
 		a.emitUpdate(func() {
-			if !a.readerHTML || a.readerHTMLSeq != seq || a.selectedMsg == nil || a.selectedMsg.ID != msgID {
+			if !a.readerHTML || a.readerHTMLSeq != seq || a.selectedMsg == nil || a.selectedMsg.ID != msgID || (!final && complete.Load()) {
 				return
 			}
 			a.readerHTMLBusy = false
@@ -379,6 +374,35 @@ func (a *App) loadReaderHTML(ctx context.Context, msg *backend.MessageDetail) {
 				a.toast(a.tr("HTML-Ansicht konnte nicht geladen werden: ", "Could not load HTML view: ")+a.errText(err), "error")
 			}
 		})
+	}
+	go func() {
+		defer safe.Recover("ui.readerHTML.load")
+		var inlineImgs map[string]mailengine.InlineImage
+		if dc != nil && strings.Contains(strings.ToLower(htmlRaw), "cid:") {
+			// Pictures of an old mail come from the server: meanwhile the text is shown without them.
+			early := time.AfterFunc(readerPicturesPatience, func() {
+				defer safe.Recover("ui.readerHTML.early")
+				show(BuildReaderHTML(htmlRaw, nil, nil))
+			})
+			c, cancel := context.WithTimeout(ctx, inlineImageLoadTimeout)
+			var err error
+			inlineImgs, err = dc.ReadAllInlineImages(c, msgID)
+			cancel()
+			early.Stop()
+			if err != nil {
+				a.emitUpdate(func() {
+					if a.readerHTML && a.readerHTMLSeq == seq && a.selectedMsg != nil && a.selectedMsg.ID == msgID {
+						a.toast(a.tr("Bilder der Mail nicht geladen: ", "Pictures of the mail not loaded: ")+a.errText(err), "error")
+					}
+				})
+			}
+		}
+		var remoteImgs map[string]string
+		if allowRemote {
+			remoteImgs = fetchReaderRemoteImages(ctx, htmlRaw)
+		}
+		complete.Store(true)
+		show(BuildReaderHTML(htmlRaw, inlineImgs, remoteImgs))
 	}()
 }
 

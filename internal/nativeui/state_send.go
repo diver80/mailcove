@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 	"strings"
 	"time"
@@ -36,7 +37,7 @@ func (a *App) SaveDraft(ctx context.Context, req backend.ComposeRequest, success
 	sessSeq := a.composeSessionSeq
 	a.composeBusy = true
 	go func() {
-		c, cancel := context.WithTimeout(ctx, 20*time.Second)
+		c, cancel := context.WithTimeout(ctx, 20*time.Second+forwardedImagesTimeout)
 		defer cancel()
 		if usingWYSIWYG {
 			if htmlOut, textOut, ok := ed.ReadContent(c); ok {
@@ -45,14 +46,16 @@ func (a *App) SaveDraft(ctx context.Context, req backend.ComposeRequest, success
 				req.IsHTML = true
 			}
 		}
+		var imgErr error
 		if keepHTML && fwdHTML != "" && req.BodyHTML == "" {
 			var inlineImgs map[string]mailengine.InlineImage
-			if dc != nil && fwdMsgID != "" {
-				inlineImgs, _ = dc.ReadAllInlineImages(c, fwdMsgID)
-			}
+			inlineImgs, imgErr = forwardedImages(c, dc, fwdMsgID, fwdHTML)
 			req.BodyHTML = BuildForwardHTML(extractUserTopText(req.Body, fwdSep), fwdTitle, fwdFrom, fwdDate, fwdSubj, fwdHTML, inlineImgs)
 		}
-		raw, err := bc.ComposeDraft(c, req)
+		raw, err := json.RawMessage(nil), imgErr
+		if err == nil {
+			raw, err = bc.ComposeDraft(c, req)
+		}
 		a.emitUpdate(func() {
 			a.composeBusy = false
 			if err != nil {
@@ -141,11 +144,10 @@ func (a *App) sendPreparedCompose(ctx context.Context, req backend.ComposeReques
 				req.IsHTML = true
 			}
 		}
+		var imgErr error
 		if keepHTML && fwdHTML != "" && req.BodyHTML == "" {
 			var inlineImgs map[string]mailengine.InlineImage
-			if dc != nil && fwdMsgID != "" {
-				inlineImgs, _ = dc.ReadAllInlineImages(c, fwdMsgID)
-			}
+			inlineImgs, imgErr = forwardedImages(c, dc, fwdMsgID, fwdHTML)
 			req.BodyHTML = BuildForwardHTML(extractUserTopText(req.Body, fwdSep), fwdTitle, fwdFrom, fwdDate, fwdSubj, fwdHTML, inlineImgs)
 		}
 		req.IdempotencyKey = backend.ContentIdempotencyKey(composeNonce, "send",
@@ -153,7 +155,10 @@ func (a *App) sendPreparedCompose(ctx context.Context, req backend.ComposeReques
 			strings.Join(req.To, ","), strings.Join(req.CC, ","), strings.Join(req.BCC, ","),
 			req.Subject, req.Body, req.BodyHTML, req.ReplyToMessageID, req.ReplyType, req.Sign,
 			strings.Join(req.Attachments, ","), strings.Join(srcAttKeys, ","), strconv.FormatInt(req.SendAt, 10))
-		raw, err := bc.ComposeSend(c, req)
+		raw, err := json.RawMessage(nil), imgErr
+		if err == nil {
+			raw, err = bc.ComposeSend(c, req)
+		}
 		a.emitUpdate(func() {
 			if fromSessionSeq != 0 {
 				a.composeBusy = false

@@ -236,6 +236,8 @@ type MessageDetail struct {
 	Attachments   []Attachment   `json:"attachments,omitempty"`
 	HasICS        bool           `json:"hasIcs,omitempty"`
 	ICSInvite     *CalendarEvent `json:"icsInvite,omitempty"`
+	// OriginalMissing: attachments and embedded pictures have to be fetched from the server first.
+	OriginalMissing bool `json:"originalMissing,omitempty"`
 }
 
 // MessageSecurity says whether a mail is encrypted and signed. Signatures are not verified:

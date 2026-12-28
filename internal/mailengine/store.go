@@ -67,30 +67,32 @@ type StoredFolder struct {
 
 // StoredMessage represents a cached email header + optional fetched body.
 type StoredMessage struct {
-	ID           string
-	AccountID    string
-	FolderID     string
-	FolderPath   string
-	UID          uint32
-	MessageID    string
-	ThreadID     string
-	InReplyTo    string
-	References   string
-	Subject      string
-	From         string
-	To           []string
-	CC           []string
-	DateISO      string
-	DateUnix     int64
-	Read         bool
-	Flagged      bool
-	Size         int64
-	BodyText     string
-	BodyHTML     string
-	BodyFetched  bool
-	Attachments  []backend.Attachment
-	Headers      map[string]string
-	RawEML       []byte
+	ID          string
+	AccountID   string
+	FolderID    string
+	FolderPath  string
+	UID         uint32
+	MessageID   string
+	ThreadID    string
+	InReplyTo   string
+	References  string
+	Subject     string
+	From        string
+	To          []string
+	CC          []string
+	DateISO     string
+	DateUnix    int64
+	Read        bool
+	Flagged     bool
+	Size        int64
+	BodyText    string
+	BodyHTML    string
+	BodyFetched bool
+	Attachments []backend.Attachment
+	Headers     map[string]string
+	RawEML      []byte
+	// AuthResults is trustedAuthResults of a mail whose original was dropped.
+	AuthResults  string
 	HasICS       bool
 	ICSBody      string
 	SnoozedUntil int64
@@ -572,6 +574,9 @@ func (s *Store) migrate() error {
 	}
 	if err := s.migrateFTS(); err != nil {
 		return fmt.Errorf("migrate fts: %w", err)
+	}
+	if err := s.recheckFTS(false); err != nil { // shrink was interrupted
+		return fmt.Errorf("check fts: %w", err)
 	}
 	// Ensure default local writable calendar always exists.
 	_, err := s.db.Exec(
