@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.2 (2026-12-28)
 
 ### Storage
 - **Much smaller database** ([#61](https://github.com/diver80/mailcove/issues/61)): MailCove keeps the complete original of a mail, with its attachments, for 90 days instead of forever. Older mails keep their text for reading and searching, and their attachments and pictures are fetched from the mail server again when needed, so those need a connection. Encrypted, signed and starred mails stay complete. Settings → *General* → *Storage* offers 30 days, 90 days, 1 year or everything. The database file shrinks once, at a quiet moment and only with enough free disk space.
