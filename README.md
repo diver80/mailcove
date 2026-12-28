@@ -97,7 +97,7 @@
   </a><br/>
   ▶ <a href="https://diver80.github.io/mailcove/#tour"><b>Watch 1-min tour (EN)</b></a> ·
   <a href="https://diver80.github.io/mailcove/de/#tour"><b>Auf Deutsch ansehen</b></a> ·
-  <a href="https://diver80.github.io/mailcove/video/mailcove-tour.mp4">Download MP4 (3.3 MB)</a>
+  <a href="https://diver80.github.io/mailcove/video/mailcove-tour.mp4">Download MP4 (3.7 MB)</a>
 </p>
 
 ### Walkthroughs
@@ -156,6 +156,16 @@ controls, in English or [German](https://diver80.github.io/mailcove/de/#walkthro
     <td width="50%">
       <img src="docs/screenshots/app-settings.png" alt="Unified AI & MCP Settings" />
       <p align="center"><b>Clean Settings.</b> One Standard AI, Triage presets &amp; 1-click MCP.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/app-reading-pane.png" alt="HTML mail in the native reading pane" />
+      <p align="center"><b>Native Reading Pane.</b> HTML mails without a browser engine, remote images blocked.</p>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/app-html-view.png" alt="Mail in the optional HTML view" />
+      <p align="center"><b>Optional HTML View.</b> The original layout, without scripts or direct network access.</p>
     </td>
   </tr>
   <tr>
