@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.11.1 (2026-12-28)
+
+### Android
+- **Calendars and contacts of the phone** ([#56](https://github.com/diver80/mailcove/pull/56)): MailCove can show the calendars and contacts already on the device (Google, Exchange, DAVx⁵ and others) without signing in again. Read-only, off by default, each with its own switch and Android permission in the settings; switching it off removes the copied entries from MailCove. Events cover the last month and the next year. An account that is also connected to MailCove directly shows its events twice; hide one of the two calendars then.
+
+### Fixes & maintenance
+- **Folder names in the sidebar** use its full width and are no longer cut off early ([#58](https://github.com/diver80/mailcove/pull/58)).
+- Built with Go 1.27.5 ([#58](https://github.com/diver80/mailcove/pull/58)).
+
+### Website & README
+- Captioned walkthroughs in English and German ([#57](https://github.com/diver80/mailcove/pull/57)), and a new tour video and screenshots for 0.11 ([#59](https://github.com/diver80/mailcove/pull/59)).
+
 ## 0.11.0 (2026-12-27)
 
 ### Reading
