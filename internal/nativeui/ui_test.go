@@ -521,7 +521,7 @@ func TestRenderScreens(t *testing.T) {
 			Date: today + "T07:20:00+01:00", Unread: true,
 		},
 		{
-			ID: "m4", AccountID: "acc1", Folder: "INBOX",
+			ID: "m4", AccountID: "acc2", Folder: "INBOX",
 			From: "Sarah M\u00fcller <sarah@example.org>", Subject: "Review Notes: MailCove Native UI",
 			Date: now.AddDate(0, 0, -1).Format("2006-01-02") + "T16:45:00+01:00", Unread: false,
 		},
@@ -749,6 +749,20 @@ func TestRenderScreens(t *testing.T) {
 	app.settings.keyboard = config.Keyboard{Preset: keyPresetGmail}
 	saveShot("mailcove-settings-keys.png", app.RenderMain, 1380, 860)
 	app.settings.keyboard = config.Keyboard{}
+	// Settings → Devices & MCP: agents see one of the two accounts.
+	wtMCP(app, func(_, de string) string { return de })
+	app.settings.mcpAccounts = []mcpAccountRow{{id: "acc1", label: "Work (IMAP)", allowed: true}, {id: "acc2", label: "Privat"}}
+	tt := ui.NewTester(app.RenderMain, 1380, 860)
+	tt.SetScale(2)
+	settle(tt)
+	for range 60 {
+		if r, ok := wtFind(tt, "Lokaler MCP-Server"); ok && r.Y < 230 {
+			break
+		}
+		tt.Wheel(pt(690, 430), 0, 40, false, 0)
+		settle(tt)
+	}
+	writePNG(t, filepath.Join(dir, "app-settings-mcp.png"), tt.Image())
 	app.settings.open = false
 	prevAccounts := app.accounts
 	app.accounts = []backend.Account{{ID: "acc1", Name: "Work"}}
