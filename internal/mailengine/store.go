@@ -229,7 +229,11 @@ func OpenStore(path string) (*Store, error) {
 const storeBusyTimeout = 5 * time.Second
 
 func openStore(path string, busy time.Duration) (*Store, error) {
-	isFile := path != "" && path != ":memory:" && !strings.HasPrefix(path, "file:")
+	if path == "" {
+		// The driver takes a DSN that starts with "?" as a file name.
+		path = ":memory:"
+	}
+	isFile := path != ":memory:" && !strings.HasPrefix(path, "file:")
 	if isFile {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			return nil, fmt.Errorf("create db dir: %w", err)
