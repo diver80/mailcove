@@ -100,6 +100,31 @@
   <a href="https://diver80.github.io/mailcove/video/mailcove-tour.mp4">Download MP4 (3.3 MB)</a>
 </p>
 
+### Walkthroughs
+
+Three short, captioned walkthroughs of the real app with demo data. Click one for the video with
+controls, in English or [German](https://diver80.github.io/mailcove/de/#walkthroughs).
+
+**A day with MailCove:** Focus, ⌘K, snooze, rules, calendar and phone.
+
+[![A day with MailCove: walkthrough](docs/walkthroughs/daily-en.gif)](https://diver80.github.io/mailcove/#walkthroughs)
+
+<details>
+<summary><b>AI on your terms:</b> summaries, writing help, triage and agents</summary>
+
+[![AI on your terms: walkthrough](docs/walkthroughs/ai-en.gif)](https://diver80.github.io/mailcove/?walk=ai#walkthroughs)
+
+</details>
+
+<details>
+<summary><b>Private and safe by default:</b> trackers, fake links, sign-in codes, encryption, backup</summary>
+
+[![Private and safe by default: walkthrough](docs/walkthroughs/privacy-en.gif)](https://diver80.github.io/mailcove/?walk=privacy#walkthroughs)
+
+</details>
+
+### Screenshots
+
 <table>
   <tr>
     <td width="50%">
