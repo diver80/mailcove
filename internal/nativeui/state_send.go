@@ -49,7 +49,7 @@ func (a *App) SaveDraft(ctx context.Context, req backend.ComposeRequest, success
 		var imgErr error
 		if keepHTML && fwdHTML != "" && req.BodyHTML == "" {
 			var inlineImgs map[string]mailengine.InlineImage
-			inlineImgs, imgErr = forwardedImages(c, dc, fwdMsgID, fwdHTML)
+			inlineImgs, imgErr = a.forwardedImages(c, dc, fwdMsgID, fwdHTML)
 			req.BodyHTML = BuildForwardHTML(extractUserTopText(req.Body, fwdSep), fwdTitle, fwdFrom, fwdDate, fwdSubj, fwdHTML, inlineImgs)
 		}
 		raw, err := json.RawMessage(nil), imgErr
@@ -147,7 +147,7 @@ func (a *App) sendPreparedCompose(ctx context.Context, req backend.ComposeReques
 		var imgErr error
 		if keepHTML && fwdHTML != "" && req.BodyHTML == "" {
 			var inlineImgs map[string]mailengine.InlineImage
-			inlineImgs, imgErr = forwardedImages(c, dc, fwdMsgID, fwdHTML)
+			inlineImgs, imgErr = a.forwardedImages(c, dc, fwdMsgID, fwdHTML)
 			req.BodyHTML = BuildForwardHTML(extractUserTopText(req.Body, fwdSep), fwdTitle, fwdFrom, fwdDate, fwdSubj, fwdHTML, inlineImgs)
 		}
 		req.IdempotencyKey = backend.ContentIdempotencyKey(composeNonce, "send",

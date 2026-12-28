@@ -362,8 +362,7 @@ func (a *App) loadReaderHTML(ctx context.Context, msg *backend.MessageDetail) {
 	a.readerHTMLBusy = true
 
 	var complete atomic.Bool
-	show := func(doc string) {
-		final := complete.Load()
+	show := func(doc string, final bool) {
 		a.emitUpdate(func() {
 			if !a.readerHTML || a.readerHTMLSeq != seq || a.selectedMsg == nil || a.selectedMsg.ID != msgID || (!final && complete.Load()) {
 				return
@@ -382,7 +381,7 @@ func (a *App) loadReaderHTML(ctx context.Context, msg *backend.MessageDetail) {
 			// Pictures of an old mail come from the server: meanwhile the text is shown without them.
 			early := time.AfterFunc(readerPicturesPatience, func() {
 				defer safe.Recover("ui.readerHTML.early")
-				show(BuildReaderHTML(htmlRaw, nil, nil))
+				show(BuildReaderHTML(htmlRaw, nil, nil), false)
 			})
 			c, cancel := context.WithTimeout(ctx, inlineImageLoadTimeout)
 			var err error
@@ -402,7 +401,7 @@ func (a *App) loadReaderHTML(ctx context.Context, msg *backend.MessageDetail) {
 			remoteImgs = fetchReaderRemoteImages(ctx, htmlRaw)
 		}
 		complete.Store(true)
-		show(BuildReaderHTML(htmlRaw, inlineImgs, remoteImgs))
+		show(BuildReaderHTML(htmlRaw, inlineImgs, remoteImgs), true)
 	}()
 }
 

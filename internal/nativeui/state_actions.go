@@ -497,9 +497,10 @@ func (a *App) PrintSelectedMessage(ctx context.Context) {
 	onPrint := a.onPrint
 	go func() {
 		var inlineImgs map[string]mailengine.InlineImage
-		if dc != nil && msgCopy.ID != "" {
-			c, cancel := context.WithTimeout(ctx, 10*time.Second)
-			inlineImgs, _ = dc.ReadAllInlineImages(c, msgCopy.ID)
+		var imgErr error
+		if dc != nil && msgCopy.ID != "" && hasEmbeddedPictures(msgCopy.BodyHtml) {
+			c, cancel := context.WithTimeout(ctx, inlineImageLoadTimeout)
+			inlineImgs, imgErr = dc.ReadAllInlineImages(c, msgCopy.ID)
 			cancel()
 		}
 		doc := BuildPrintHTML(&msgCopy, lang, inlineImgs, allowRemote, onPrint == nil)
@@ -508,6 +509,9 @@ func (a *App) PrintSelectedMessage(ctx context.Context) {
 			title = "MailCove"
 		}
 		a.emitUpdate(func() {
+			if imgErr != nil {
+				a.toast(a.tr("Druck ohne Bilder, sie ließen sich nicht laden: ", "Printing without images, they could not be loaded: ")+a.errText(imgErr), "error")
+			}
 			if a.onPrint != nil {
 				a.onPrint(title, doc)
 				return

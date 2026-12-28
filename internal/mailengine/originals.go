@@ -373,20 +373,29 @@ func (s *Store) recheckFTS(force bool) error {
 			return err
 		}
 	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// First, as it waits for another process that is just now doing the VACUUM. What is read next is
+	// the database after it.
+	if _, err := tx.Exec(`DELETE FROM kv_meta WHERE k=?`, ftsCheckKey); err != nil {
+		return err
+	}
 	var moved bool
-	if err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM messages m LEFT JOIN messages_fts f ON f.rowid=m.rowid WHERE f.id IS NOT m.id)`).Scan(&moved); err != nil {
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM messages m LEFT JOIN messages_fts f ON f.rowid=m.rowid WHERE f.id IS NOT m.id)`).Scan(&moved); err != nil {
 		return err
 	}
 	if moved {
-		if _, err := s.db.Exec(`DELETE FROM kv_meta WHERE k='fts_rowid_v1'`); err != nil {
-			return err
-		}
-		if err := s.migrateFTS(); err != nil {
+		if _, err := tx.Exec(`DELETE FROM kv_meta WHERE k='fts_rowid_v1'`); err != nil {
 			return err
 		}
 	}
-	_, err := s.db.Exec(`DELETE FROM kv_meta WHERE k=?`, ftsCheckKey)
-	return err
+	if err := tx.Commit(); err != nil || !moved {
+		return err
+	}
+	return s.migrateFTS()
 }
 
 func (s *Store) truncateWAL() error {

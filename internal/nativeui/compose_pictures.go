@@ -18,13 +18,33 @@ func hasEmbeddedPictures(html string) bool {
 	return strings.Contains(strings.ToLower(html), "cid:")
 }
 
+// forwardPictures are the pictures last loaded for writing. They stay usable when the mail they come
+// from is moved or deleted elsewhere meanwhile.
+type forwardPictures struct {
+	msgID string
+	imgs  map[string]mailengine.InlineImage
+}
+
+// composePictures reads the embedded pictures of a mail for forwarding or editing it (any goroutine).
+func (a *App) composePictures(ctx context.Context, dc DirectController, msgID string) (map[string]mailengine.InlineImage, error) {
+	imgs, err := dc.ReadAllInlineImages(ctx, msgID)
+	if err != nil {
+		if last := a.forwardPics.Load(); last != nil && last.msgID == msgID {
+			return last.imgs, nil
+		}
+		return nil, err
+	}
+	a.forwardPics.Store(&forwardPictures{msgID, imgs})
+	return imgs, nil
+}
+
 // forwardedImages returns the embedded pictures of the forwarded mail, or an error that must stop the
 // mail from being sent or saved without them.
-func forwardedImages(ctx context.Context, dc DirectController, msgID, html string) (map[string]mailengine.InlineImage, error) {
+func (a *App) forwardedImages(ctx context.Context, dc DirectController, msgID, html string) (map[string]mailengine.InlineImage, error) {
 	if dc == nil || msgID == "" || !hasEmbeddedPictures(html) {
 		return nil, nil
 	}
-	return dc.ReadAllInlineImages(ctx, msgID)
+	return a.composePictures(ctx, dc, msgID)
 }
 
 func needsPictures(msg *backend.MessageDetail) bool {
@@ -46,7 +66,7 @@ func (a *App) withPictures(msg *backend.MessageDetail, open func()) {
 		defer safe.Recover("ui.composePictures")
 		ctx, cancel := context.WithTimeout(context.Background(), inlineImageLoadTimeout)
 		defer cancel()
-		_, err := dc.ReadAllInlineImages(ctx, msg.ID)
+		_, err := a.composePictures(ctx, dc, msg.ID)
 		a.emitUpdate(func() {
 			if a.picturesSeq != seq {
 				return // another mail was opened for writing since

@@ -197,6 +197,7 @@ type composeState struct {
 	composeEditorLoadedGen   int
 	composeEditorDirty       bool
 	picturesSeq              int // the latest withPictures
+	forwardPics              atomic.Pointer[forwardPictures]
 	composeSyncSeq           uint64
 	composeSessionSeq        uint64
 	composeForwardHTML       string

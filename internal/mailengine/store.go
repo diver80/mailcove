@@ -222,13 +222,26 @@ func sqliteReadDSN(path string) (string, bool, error) {
 
 // OpenStore opens (or creates) the SQLite database at path and initializes the schema.
 func OpenStore(path string) (*Store, error) {
+	return openStore(path, storeBusyTimeout)
+}
+
+// storeBusyTimeout is how long a write waits for another process.
+const storeBusyTimeout = 5 * time.Second
+
+func openStore(path string, busy time.Duration) (*Store, error) {
 	isFile := path != "" && path != ":memory:" && !strings.HasPrefix(path, "file:")
 	if isFile {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			return nil, fmt.Errorf("create db dir: %w", err)
 		}
 	}
-	db, err := sql.Open("sqlite", path)
+	// In the DSN, as they belong to a connection, and database/sql opens a new one when a deadline
+	// interrupted a write.
+	sep := "?"
+	if strings.Contains(path, "?") {
+		sep = "&"
+	}
+	db, err := sql.Open("sqlite", path+sep+fmt.Sprintf("_pragma=busy_timeout(%d)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)", busy.Milliseconds()))
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
 	}
@@ -241,8 +254,6 @@ func OpenStore(path string) (*Store, error) {
 		// which takes seconds on a large mailbox. First, as the others need the database, too.
 		fmt.Sprintf(`PRAGMA busy_timeout=%d;`, migrateBusyTimeout.Milliseconds()),
 		`PRAGMA journal_mode=WAL;`,
-		`PRAGMA synchronous=NORMAL;`,
-		`PRAGMA foreign_keys=ON;`,
 	}
 	for _, p := range pragmas {
 		if _, err := db.Exec(p); err != nil {
@@ -255,7 +266,7 @@ func OpenStore(path string) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
-	if _, err := db.Exec(`PRAGMA busy_timeout=5000;`); err != nil {
+	if _, err := db.Exec(fmt.Sprintf(`PRAGMA busy_timeout=%d;`, busy.Milliseconds())); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("sqlite busy timeout: %w", err)
 	}

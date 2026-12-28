@@ -345,7 +345,7 @@ func (a *App) requestComposeSend(ctx context.Context, req backend.ComposeRequest
 			if needFwdImgs && req.BodyHTML == "" {
 				fctx, cancel := context.WithTimeout(ctx, forwardedImagesTimeout)
 				var inlineImgs map[string]mailengine.InlineImage
-				inlineImgs, imgErr = forwardedImages(fctx, dc, fwdMsgID, fwdHTML)
+				inlineImgs, imgErr = a.forwardedImages(fctx, dc, fwdMsgID, fwdHTML)
 				cancel()
 				req.BodyHTML = BuildForwardHTML(
 					extractUserTopText(req.Body, fwdSep),
@@ -466,7 +466,7 @@ func (a *App) FlushComposeDraftOnQuit() bool {
 	c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if keepHTML && fwdHTML != "" && req.BodyHTML == "" {
-		inlineImgs, err := forwardedImages(c, dc, fwdMsgID, fwdHTML)
+		inlineImgs, err := a.forwardedImages(c, dc, fwdMsgID, fwdHTML)
 		if err != nil {
 			return false
 		}
@@ -613,7 +613,7 @@ func (a *App) autoSaveDraft(ctx context.Context, snapAtStart string) {
 		var imgErr error
 		if keepHTML && fwdHTML != "" && req.BodyHTML == "" {
 			var inlineImgs map[string]mailengine.InlineImage
-			inlineImgs, imgErr = forwardedImages(c, dc, fwdMsgID, fwdHTML)
+			inlineImgs, imgErr = a.forwardedImages(c, dc, fwdMsgID, fwdHTML)
 			req.BodyHTML = BuildForwardHTML(extractUserTopText(req.Body, fwdSep), fwdTitle, fwdFrom, fwdDate, fwdSubj, fwdHTML, inlineImgs)
 		}
 		raw, err := json.RawMessage(nil), imgErr

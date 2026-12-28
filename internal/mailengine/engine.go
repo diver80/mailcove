@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -142,16 +141,13 @@ func New(opts Options) (*Engine, error) {
 		}
 		dbPath = p
 	}
-	st, err := OpenStore(dbPath)
+	busy := storeBusyTimeout
+	if opts.ActivitySource == ActivityByMCP {
+		busy = mcpBusyTimeout // the app may be shrinking the database, and writes wait for that
+	}
+	st, err := openStore(dbPath, busy)
 	if err != nil {
 		return nil, err
-	}
-	if opts.ActivitySource == ActivityByMCP {
-		// The app may be shrinking the database, and writes wait for that.
-		if _, err := st.db.Exec(fmt.Sprintf(`PRAGMA busy_timeout=%d;`, mcpBusyTimeout.Milliseconds())); err != nil {
-			_ = st.Close()
-			return nil, err
-		}
 	}
 	secrets := opts.Secrets
 	if secrets == nil {

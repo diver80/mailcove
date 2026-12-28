@@ -48,10 +48,35 @@ func TestComposeWaitsForPicturesOnTheServer(t *testing.T) {
 			t.Fatalf("%s: did not open", name)
 		}
 	}
-	if _, err := forwardedImages(context.Background(), &picturesController{err: errors.New("offline")}, "m1", `<img src="cid:a@b">`); err == nil {
+	app, _, _ := keymapApp(t)
+	if _, err := app.forwardedImages(context.Background(), &picturesController{err: errors.New("offline")}, "m1", `<img src="cid:a@b">`); err == nil {
 		t.Fatal("a mail would be sent without its pictures")
 	}
-	if _, err := forwardedImages(context.Background(), &picturesController{err: errors.New("offline")}, "m1", `<p>x</p>`); err != nil {
+	if _, err := app.forwardedImages(context.Background(), &picturesController{err: errors.New("offline")}, "m1", `<p>x</p>`); err != nil {
 		t.Fatal(err)
+	}
+
+	// The mail is deleted elsewhere while the user writes.
+	if _, err := app.forwardedImages(context.Background(), &picturesController{}, "m1", `<img src="cid:a@b">`); err != nil {
+		t.Fatal(err)
+	}
+	imgs, err := app.forwardedImages(context.Background(), &picturesController{err: errors.New("not_found")}, "m1", `<img src="cid:a@b">`)
+	if err != nil || len(imgs) != 1 {
+		t.Fatalf("the pictures loaded before are lost: %v %v", imgs, err)
+	}
+}
+
+// A compose window opened while the pictures load is not replaced.
+func TestLateForwardLeavesANewerComposeAlone(t *testing.T) {
+	app, loop, _ := keymapApp(t)
+	app.opts.Direct = &picturesController{}
+	m := &backend.MessageDetail{BodyHtml: `<img src="cid:a@b">`, OriginalMissing: true}
+	m.ID, m.Subject = "m1", "Old"
+	app.OpenComposeForward(m)
+	app.OpenComposeNew()
+	time.Sleep(20 * time.Millisecond)
+	loop.drain()
+	if !app.composeOpen || app.composeReplyType == "forward" {
+		t.Fatalf("replaced by the forward: %q", app.composeReplyType)
 	}
 }

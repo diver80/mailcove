@@ -374,3 +374,20 @@ func TestOriginalIsFetchedOnceAtATime(t *testing.T) {
 	}
 	again()
 }
+
+// A write that a deadline interrupted costs its connection; the next one has the same settings.
+func TestWriterKeepsItsPragmasOnANewConnection(t *testing.T) {
+	s, err := openStore(filepath.Join(t.TempDir(), "m.db"), 7*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.db.SetMaxIdleConns(0) // the next statement gets a new connection
+	s.db.SetMaxIdleConns(1)
+	for pragma, want := range map[string]int{"busy_timeout": 7000, "foreign_keys": 1, "synchronous": 1} {
+		var got int
+		if err := s.db.QueryRow(`PRAGMA ` + pragma).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %d, want %d (%v)", pragma, got, want, err)
+		}
+	}
+}
