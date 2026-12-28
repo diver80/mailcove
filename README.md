@@ -148,8 +148,9 @@ controls, in English or [German](https://diver80.github.io/mailcove/de/#walkthro
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/screenshots/mailcove-phone-list.png" alt="Android Inbox" width="230" />
-      <img src="docs/screenshots/mailcove-phone-mail.png" alt="Android Reader" width="230" />
+      <img src="docs/screenshots/mailcove-phone-mailboxes.png" alt="Android Mailboxes" width="150" />
+      <img src="docs/screenshots/mailcove-phone-list.png" alt="Android Inbox" width="150" />
+      <img src="docs/screenshots/mailcove-phone-mail.png" alt="Android Reader" width="150" />
       <p align="center"><b>Android Parity.</b> Swipes, Snooze, Quick-Reply &amp; LAN QR setup.</p>
     </td>
     <td width="50%">
@@ -165,6 +166,16 @@ controls, in English or [German](https://diver80.github.io/mailcove/de/#walkthro
     <td width="50%">
       <img src="docs/screenshots/app-settings-keys.png" alt="Keyboard Settings" />
       <p align="center"><b>Your Shortcuts.</b> Gmail, Superhuman &amp; Thunderbird presets, any key per action.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/app-settings-mcp.png" alt="MCP access per account" />
+      <p align="center"><b>MCP on Your Terms.</b> Read-only by default, limited to the mail accounts you allow.</p>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/app-contacts-dark.png" alt="Contacts" />
+      <p align="center"><b>Contacts.</b> Local, Google &amp; CardDAV, with duplicate merge.</p>
     </td>
   </tr>
 </table>
