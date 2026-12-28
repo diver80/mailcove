@@ -36,7 +36,7 @@ func (e *APIError) Unwrap() error { return e.Err }
 
 // knownErrorCodes are the codes of the shared RPC contract (§2) plus client-side ones.
 var knownErrorCodes = map[string]bool{
-	"read_only": true, "account_not_enabled": true, "feature_disabled": true, "cross_account_move": true,
+	"read_only": true, "device_contact_read_only": true, "account_not_enabled": true, "feature_disabled": true, "cross_account_move": true,
 	"not_found": true, "invalid_argument": true, "ambiguous": true,
 	"message_changed": true, "conflict": true, "outcome_unknown": true,
 	"gcal_reauth": true, "mscal_reauth": true, "mscal_notifies": true, "mscal_teams_notes": true,

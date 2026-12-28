@@ -747,7 +747,6 @@ func (a *App) renderContactDetail() {
 	})
 }
 
-// renderContactForm is the scrollable contact editor of renderContactDetail.
 // renderDeviceContact shows the open contact of the Android device: it is changed on the phone.
 func (a *App) renderDeviceContact() {
 	ct := &a.contacts
@@ -770,6 +769,7 @@ func (a *App) renderDeviceContact() {
 	ui.Text(a.tr("Nur Lesen: Ändern kannst du diesen Kontakt in der Kontakte-App des Handys.", "Read-only: change this contact in the phone's contacts app.")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 }
 
+// renderContactForm is the scrollable contact editor of renderContactDetail.
 func (a *App) renderContactForm() {
 	ct := &a.contacts
 	device := !ct.editingNew && ct.editBookID == mailengine.AndroidAddressBookID // read-only

@@ -3,7 +3,6 @@ package nativeui
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -226,48 +225,24 @@ func buildContactProposals(extracted []ai.ExtractedContact, existing []backend.C
 }
 
 func buildContactProposalsLang(extracted []ai.ExtractedContact, existing []backend.ContactRecord, lang string) []ContactProposal {
-	byEmail := make(map[string]backend.ContactRecord, len(existing)*2)
-	byName := make(map[string]backend.ContactRecord, len(existing))
-	// Contacts of the Android device are read-only: any other entry of the person comes first.
-	existing = slices.Clone(existing)
-	slices.SortStableFunc(existing, func(x, y backend.ContactRecord) int {
-		rank := func(c backend.ContactRecord) int {
-			if c.AddressBookID == mailengine.AndroidAddressBookID {
-				return 0
-			}
-			return 1
-		}
-		return rank(x) - rank(y)
-	})
+	// Contacts of the Android device are read-only: any other entry of the person comes first, even
+	// if only the name matches.
+	var own, device []backend.ContactRecord
 	for _, c := range existing {
-		if em := strings.ToLower(strings.TrimSpace(c.Email)); em != "" {
-			byEmail[em] = c
-		}
-		if em2 := strings.ToLower(strings.TrimSpace(c.SecondEmail)); em2 != "" {
-			byEmail[em2] = c
-		}
-		if dn := strings.ToLower(strings.TrimSpace(c.DisplayName)); dn != "" {
-			byName[dn] = c
+		if c.AddressBookID == mailengine.AndroidAddressBookID {
+			device = append(device, c)
+		} else {
+			own = append(own, c)
 		}
 	}
+	findOwn, findDevice := contactFinder(own), contactFinder(device)
 
 	out := make([]ContactProposal, 0, len(extracted))
 	for _, ex := range extracted {
 		prop := ContactProposal{Extracted: ex, Status: "new"}
-		var match *backend.ContactRecord
-		if em := strings.ToLower(strings.TrimSpace(ex.Email)); em != "" {
-			if found, ok := byEmail[em]; ok {
-				cp := found
-				match = &cp
-			}
-		}
+		match := findOwn(ex)
 		if match == nil {
-			if dn := strings.ToLower(strings.TrimSpace(ex.DisplayName)); dn != "" {
-				if found, ok := byName[dn]; ok {
-					cp := found
-					match = &cp
-				}
-			}
+			match = findDevice(ex)
 		}
 		if match != nil {
 			prop.Existing = match
@@ -286,6 +261,32 @@ func buildContactProposalsLang(extracted []ai.ExtractedContact, existing []backe
 		out = append(out, prop)
 	}
 	return out
+}
+
+// contactFinder looks a person up in list: by email address, else by display name.
+func contactFinder(list []backend.ContactRecord) func(ai.ExtractedContact) *backend.ContactRecord {
+	norm := func(v string) string { return strings.ToLower(strings.TrimSpace(v)) }
+	byEmail := make(map[string]backend.ContactRecord, len(list)*2)
+	byName := make(map[string]backend.ContactRecord, len(list))
+	for _, c := range list {
+		for _, em := range []string{norm(c.Email), norm(c.SecondEmail)} {
+			if em != "" {
+				byEmail[em] = c
+			}
+		}
+		if dn := norm(c.DisplayName); dn != "" {
+			byName[dn] = c
+		}
+	}
+	return func(ex ai.ExtractedContact) *backend.ContactRecord {
+		if c, ok := byEmail[norm(ex.Email)]; ok {
+			return &c
+		}
+		if c, ok := byName[norm(ex.DisplayName)]; ok {
+			return &c
+		}
+		return nil
+	}
 }
 
 func missingContactFieldPairs(ex ai.ExtractedContact, cur backend.ContactRecord, lang string) (keys, labels []string) {
