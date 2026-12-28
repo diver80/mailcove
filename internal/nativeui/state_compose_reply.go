@@ -256,9 +256,12 @@ func (a *App) OpenComposeForward(msg *backend.MessageDetail) {
 		return
 	}
 	msgCopy := *msg
-	a.guardComposeOpen(func() {
-		a.openComposeForwardImpl(&msgCopy)
+	a.withPictures(&msgCopy, func() {
+		a.guardComposeOpen(func() {
+			a.openComposeForwardImpl(&msgCopy)
+		})
 	})
+	a.notifyUI()
 }
 
 func (a *App) openComposeForwardImpl(msg *backend.MessageDetail) {
@@ -382,7 +385,7 @@ func (a *App) loadInlineImagesForCompose(msgID, rawHTML, fwdMeta, sigBlock strin
 	go func() {
 		c, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		defer cancel()
-		imgs, err := dc.ReadAllInlineImages(c, msgID)
+		imgs, err := a.composePictures(c, dc, msgID)
 		if err != nil || len(imgs) == 0 {
 			return
 		}
