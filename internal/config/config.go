@@ -338,8 +338,25 @@ type MailboxPolicy struct {
 	ScanDays int `json:"scanDays"`
 	// ArchiveDir is the local filesystem root for verified .eml backups.
 	ArchiveDir string `json:"archiveDir,omitempty"`
+	// KeepOriginalsDays is for how many days the original of a mail (with its attachments) stays on
+	// this device; text and HTML always do. 0 = DefaultKeepOriginalsDays, negative = forever.
+	KeepOriginalsDays int `json:"keepOriginalsDays,omitempty"`
 	// TriageJobs are scheduled triage runs that suggest (and, as allowed, apply) inbox actions.
 	TriageJobs []TriageJob `json:"triageJobs,omitempty"`
+}
+
+// DefaultKeepOriginalsDays is how long originals are kept unless the user chose otherwise.
+const DefaultKeepOriginalsDays = 90
+
+// EffectiveKeepOriginalsDays returns the days originals are kept, or -1 for forever.
+func (p MailboxPolicy) EffectiveKeepOriginalsDays() int {
+	switch {
+	case p.KeepOriginalsDays < 0:
+		return -1
+	case p.KeepOriginalsDays == 0:
+		return DefaultKeepOriginalsDays
+	}
+	return p.KeepOriginalsDays
 }
 
 // DefaultArchiveDir returns the default local folder for verified .eml backups.

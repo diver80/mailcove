@@ -121,6 +121,7 @@ type Engine struct {
 	started          bool
 	closed           bool
 	workersPaused    bool
+	lastRead         atomic.Int64 // Unix time a mail was last opened; shrinking the database waits for a quiet moment
 }
 
 // New creates an Engine and opens its local SQLite database.
@@ -272,6 +273,9 @@ func (e *Engine) Start(ctx context.Context) {
 	})
 	e.spawn(func(rctx context.Context) {
 		e.runOutboxLoop(rctx)
+	})
+	e.spawn(func(rctx context.Context) {
+		e.runStorageLoop(rctx)
 	})
 }
 

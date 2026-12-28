@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/diver80/mailcove/internal/backend"
 	"github.com/diver80/mailcove/internal/pgp"
@@ -399,6 +400,7 @@ func (e *Engine) rpcMessagesGet(ctx context.Context, params any) (json.RawMessag
 		Decrypt bool   `json:"decrypt"`
 	}
 	_ = decodeParams(params, &p)
+	e.lastRead.Store(time.Now().Unix())
 	m, err := e.store.GetMessage(ctx, p.ID)
 	if err != nil {
 		return nil, fmt.Errorf("not_found: message %q", p.ID)

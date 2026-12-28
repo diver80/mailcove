@@ -829,7 +829,7 @@ func overviewCard(icon image.Image) *image.RGBA {
 				ui.Image(bmp).Style(style.Width(108), style.Height(108))
 				ui.Column().Style(style.Gap(8), style.Grow(1)).Children(func() {
 					ui.Row().Style(style.Gap(14), style.Align(style.Center)).Children(func() {
-						ui.Text("MailCove " + videoReleaseVersion()).Style(style.FontSize(50), style.FontWeight(style.Bold), style.TextColor(vidWhite))
+						ui.Text("MailCove "+videoReleaseVersion()).Style(style.FontSize(50), style.FontWeight(style.Bold), style.TextColor(vidWhite))
 						badge("macOS · Linux · Windows · Android", blue)
 					})
 					ui.Text("Nativer E-Mail-, Kalender- & Kontakt-Client — mit ruhiger Oberfläche, Cron-Kalender & flexibler KI").
