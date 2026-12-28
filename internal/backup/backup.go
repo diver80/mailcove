@@ -440,6 +440,7 @@ func Merge(c Contents, cfg config.Config, secrets secretstore.Store) (config.Con
 	res.Settings += addSenders(&merged.App, theirApp.AllowedImageSenders)
 	res.Settings += addFolders(&merged.App.ExpandedFolders, theirApp.ExpandedFolders)
 	res.Settings += addFolders(&merged.App.PinnedFolders, theirApp.PinnedFolders)
+	theirApp.HiddenCalendars = config.PortableCalendarIDs(theirApp.HiddenCalendars)
 	res.Settings += addSettings(&merged.App, theirApp)
 	if def := config.Normalize(config.Default()); merged.Theme == def.Theme && c.Theme != def.Theme && c.Theme != (config.ThemeConfig{}) {
 		merged.Theme = c.Theme

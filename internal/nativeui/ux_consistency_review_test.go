@@ -135,6 +135,10 @@ func (f *quickConnectDirect) SyncNow(context.Context, string) error { return f.s
 func (*quickConnectDirect) AccountsStatus(context.Context) []mailengine.AccountSyncStatus {
 	return nil
 }
+func (*quickConnectDirect) AndroidPIMStatus(context.Context) mailengine.AndroidPIMStatus {
+	return mailengine.AndroidPIMStatus{}
+}
+
 func (*quickConnectDirect) GoogleCalStatus(context.Context) mailengine.GoogleCalStatus {
 	return mailengine.GoogleCalStatus{}
 }

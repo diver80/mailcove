@@ -185,6 +185,9 @@ func (e *Engine) AllContacts(ctx context.Context) ([]backend.ContactRecord, erro
 }
 
 func (e *Engine) SaveContact(ctx context.Context, c backend.ContactRecord) (backend.ContactRecord, error) {
+	if isAndroidContact(c.ID, c.AddressBookID) {
+		return c, errAndroidContactReadOnly
+	}
 	// A CardDAV contact lives on the server: in read-only mode it must not change locally
 	// either, or the next sync would push (or silently drop) the edit.
 	if strings.HasPrefix(c.AddressBookID, "carddav:") {
@@ -206,6 +209,9 @@ func (e *Engine) SaveContact(ctx context.Context, c backend.ContactRecord) (back
 
 func (e *Engine) DeleteContact(ctx context.Context, id string) error {
 	existing, gerr := e.store.GetContact(ctx, id)
+	if isAndroidContact(id, existing.AddressBookID) {
+		return errAndroidContactReadOnly
+	}
 	if gerr == nil && strings.HasPrefix(existing.AddressBookID, "carddav:") {
 		if err := e.requireWritable(); err != nil {
 			return err

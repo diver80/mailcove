@@ -70,6 +70,11 @@ type DirectController interface {
 	ImportVCFFile(ctx context.Context, filePath string) (int, error)
 	ExportVCFFile(ctx context.Context, filePath string) (int, error)
 	SyncGoogleContacts(ctx context.Context) (int, error)
+	AndroidPIMStatus(ctx context.Context) mailengine.AndroidPIMStatus
+	SetAndroidCalendarsEnabled(ctx context.Context, enabled bool) (int, error)
+	SetAndroidContactsEnabled(ctx context.Context, enabled bool) (int, error)
+	SyncAndroidCalendars(ctx context.Context) (int, error)
+	SyncAndroidContacts(ctx context.Context) (int, error)
 	ApplyThunderbirdImport(ctx context.Context, profilePath string, opts mailengine.TBImportOptions) (mailengine.TBImportReport, error)
 	ImportSMIMEP12File(path, password string) (smime.CertInfo, error)
 	ImportSMIMECertFile(path string) (smime.CertInfo, error)
@@ -161,20 +166,24 @@ type directUI struct {
 	inlineErr          map[string]string
 
 	// Google Calendar & iCal
-	gcalStatus   mailengine.GoogleCalStatus
-	gcalClientID string
-	gcalSecret   string
-	gcalBusy     bool
-	gcalMsg      string
-	gcalErr      bool
-	mscal        msCalUI
-	icsFilePath  string
-	icsFeedName  string
-	icsFeedURL   string
-	icsFeeds     []config.ICalFeedConfig
-	icsBusy      bool
-	icsMsg       string
-	icsErr       bool
+	gcalStatus     mailengine.GoogleCalStatus
+	androidPIM     mailengine.AndroidPIMStatus
+	androidPIMBusy bool
+	androidPIMMsg  string
+	androidPIMErr  bool
+	gcalClientID   string
+	gcalSecret     string
+	gcalBusy       bool
+	gcalMsg        string
+	gcalErr        bool
+	mscal          msCalUI
+	icsFilePath    string
+	icsFeedName    string
+	icsFeedURL     string
+	icsFeeds       []config.ICalFeedConfig
+	icsBusy        bool
+	icsMsg         string
+	icsErr         bool
 
 	// CalDAV / CardDAV (Phase 2B)
 	davKind      int // 0 = CalDAV, 1 = CardDAV

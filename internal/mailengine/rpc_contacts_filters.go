@@ -54,6 +54,9 @@ func (e *Engine) rpcContactsUpsert(ctx context.Context, params any) (json.RawMes
 	if err := decodeParams(params, &req); err != nil {
 		return nil, err
 	}
+	if isAndroidContact(req.ContactID, req.AddressBookID) || isAndroidContact(req.Contact.ID, req.Contact.AddressBookID) {
+		return nil, errAndroidContactReadOnly
+	}
 	rec, action, err := e.store.UpsertContact(ctx, req)
 	if err != nil {
 		return nil, err

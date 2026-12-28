@@ -272,13 +272,13 @@ func contactName(r backend.ContactRecord) string {
 }
 
 // duplicateContactGroups returns the entries that share a name within one writable address book,
-// in list order; read-only synced books (such as Google Contacts) and cross-book pairs are
+// in list order; read-only synced books (Google Contacts, the Android device) and cross-book pairs are
 // skipped because merging them locally would be reverted on the next sync.
 func duplicateContactGroups(list []backend.ContactRecord) [][]backend.ContactRecord {
 	idx := map[string]int{}
 	var groups [][]backend.ContactRecord
 	for _, r := range list {
-		if r.AddressBookID == mailengine.GoogleAddressBookID {
+		if r.AddressBookID == mailengine.GoogleAddressBookID || r.AddressBookID == mailengine.AndroidAddressBookID {
 			continue
 		}
 		k := contactNameKey(contactName(r))

@@ -68,6 +68,10 @@ func (f *destructiveDirect) DeleteFilter(_ context.Context, accountID, name stri
 func (f *destructiveDirect) AccountsStatus(context.Context) []mailengine.AccountSyncStatus {
 	return nil
 }
+func (f *destructiveDirect) AndroidPIMStatus(context.Context) mailengine.AndroidPIMStatus {
+	return mailengine.AndroidPIMStatus{}
+}
+
 func (f *destructiveDirect) GoogleCalStatus(context.Context) mailengine.GoogleCalStatus {
 	return mailengine.GoogleCalStatus{}
 }

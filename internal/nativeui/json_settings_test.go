@@ -86,6 +86,10 @@ func (f *calendarSourceDirect) UpdateCalendarSource(_ context.Context, kind, id 
 func (f *calendarSourceDirect) AccountsStatus(context.Context) []mailengine.AccountSyncStatus {
 	return nil
 }
+func (f *calendarSourceDirect) AndroidPIMStatus(context.Context) mailengine.AndroidPIMStatus {
+	return mailengine.AndroidPIMStatus{}
+}
+
 func (f *calendarSourceDirect) GoogleCalStatus(context.Context) mailengine.GoogleCalStatus {
 	return mailengine.GoogleCalStatus{}
 }
