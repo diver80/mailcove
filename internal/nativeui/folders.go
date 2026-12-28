@@ -902,7 +902,6 @@ func (a *App) renderFolderRow(row folderRow) {
 		item.OnHover(func(in bool) { hoveredSig.Set(in) })
 	}
 	item.Children(func() {
-		ui.Spacer()
 		if isCustom {
 			ui.Show(func() bool { return isActive || hoveredSig.Get() }, func() {
 				iconBtn("fd-menu-"+f.ID, iconDots, a.tr("Ordner verwalten", "Manage folder"), s.Color{}, false).PopoverMenuButton(func(m *ui.Menu) {
