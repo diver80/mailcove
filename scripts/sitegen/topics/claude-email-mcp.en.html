@@ -1,0 +1,58 @@
+title: Connect Claude to Your Email with a Local MCP Server | MailCove
+short: Email for Claude via MCP
+desc: Give Claude Code, Claude Desktop or Cursor access to your IMAP email and calendar through a local MCP server. Read-only by default; it cannot send or delete.
+card: Let Claude Code, Claude Desktop or Cursor search your mailbox, read-only by default.
+h1: Connect Claude to your email with a local MCP server
+---
+<p class="lead">MailCove is a free, open-source email client with a built-in MCP server. Claude Code, Claude Desktop, Cursor and other MCP clients can search and read your email, calendar and contacts through it, with any IMAP provider and without giving them your password.</p>
+
+<h2>Set it up in Claude Code</h2>
+<p><a href="../#install">Install MailCove</a>, add your email account, then run:</p>
+<pre><code>claude mcp add mailcove -- mailcove --mcp</code></pre>
+<p>That is the read-only default. Now ask something like “Which emails from this week still need an answer from me?”</p>
+
+<h2>Claude Desktop, Cursor and Antigravity</h2>
+<p>Open <em>Settings → Devices &amp; MCP → Local MCP Server</em> in MailCove and click the button of your client. MailCove adds itself to the client's configuration, keeps your other servers and makes a backup of the file first. For any other client, use this entry:</p>
+<pre><code>{
+  "mcpServers": {
+    "mailcove": {
+      "command": "mailcove",
+      "args": ["--mcp"]
+    }
+  }
+}</code></pre>
+
+{{shot "app-settings-mcp.png" "MCP settings in MailCove: permission level and allowed mail accounts" 2760 1720}}
+
+<h2>What an agent may do</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Level</th><th>What it allows</th></tr></thead>
+  <tbody>
+    <tr><td>Read-only (default)</td><td>Search and read emails, conversations and text attachments, save safe attachments to <code>Downloads/MailCove</code>, look up events and contacts</td></tr>
+    <tr><td><code>--allow-drafts</code></td><td>Also write drafts. You check and send them yourself</td></tr>
+    <tr><td><code>--allow-writes</code></td><td>Also create events, mark emails as read, star, move or archive them</td></tr>
+    <tr><td>Never</td><td>Send email, delete permanently, open encrypted email</td></tr>
+  </tbody>
+</table></div>
+
+<h2>How your mailbox stays protected</h2>
+<ul>
+  <li><strong>Local connection.</strong> The server talks to the client over standard input and output. It opens no network port.</li>
+  <li><strong>Passwords stay in the system keychain.</strong> The agent never gets them.</li>
+  <li><strong>You choose the accounts.</strong> Let an agent see only your work mailbox, for example. Calendars and contacts are shared and cannot be limited per mail account.</li>
+  <li><strong>Sign-in codes stay hidden.</strong> Emails with one-time codes, sign-in links or password resets reach the agent without subject and content.</li>
+  <li><strong>Encrypted email stays closed.</strong> S/MIME and OpenPGP messages are never decrypted for an agent.</li>
+  <li><strong>You can look it up.</strong> The activity log shows which emails an agent has read or changed, and moves can be undone.</li>
+</ul>
+
+<h2>What you should know first</h2>
+<p>The MCP server runs on your computer, but the model may not. If you use Claude, the emails it reads are sent to Anthropic, just like anything else you put into the conversation. If that is not an option, use an MCP client with a local model, or the <a href="https://github.com/diver80/mailcove/blob/main/docs/LOCAL_AI.md">local AI built into MailCove</a>.</p>
+<p>Emails can also contain text that tries to give an agent instructions. MailCove marks email content as untrusted, but no marking is a complete protection. Start read-only and only allow more when you need it.</p>
+
+<h2>Questions</h2>
+<h3>Does it work with Gmail, iCloud, GMX or my own server?</h3>
+<p>Yes, with any provider that offers IMAP. Gmail and iCloud need an app password. Microsoft 365 needs your own app registration.</p>
+<h3>Does MailCove have to be open?</h3>
+<p>No. The MCP client starts the server itself. It works on MailCove's local copy of your mail, so open the app now and then to bring that up to date.</p>
+<h3>Where is the full list of tools?</h3>
+<p>In the <a href="https://github.com/diver80/mailcove/blob/main/docs/MCP.md">MCP documentation</a>.</p>

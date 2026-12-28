@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Thunderbird-Alternative mit lokaler KI und Kalender | MailCove</title>
+  <meta name="description" content="MailCove ist eine kostenlose Open-Source-Alternative zu Thunderbird mit lokaler KI, Kalender und Kontakten. Was der Import übernimmt und was nicht." />
+  <link rel="canonical" href="https://diver80.github.io/mailcove/de/thunderbird-alternative/" />
+  <link rel="alternate" hreflang="en" href="https://diver80.github.io/mailcove/thunderbird-alternative/" />
+  <link rel="alternate" hreflang="de" href="https://diver80.github.io/mailcove/de/thunderbird-alternative/" />
+  <link rel="alternate" hreflang="x-default" href="https://diver80.github.io/mailcove/thunderbird-alternative/" />
+  <meta name="color-scheme" content="dark light" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="MailCove" />
+  <meta property="og:url" content="https://diver80.github.io/mailcove/de/thunderbird-alternative/" />
+  <meta property="og:title" content="Thunderbird-Alternative mit lokaler KI und Kalender | MailCove" />
+  <meta property="og:description" content="MailCove ist eine kostenlose Open-Source-Alternative zu Thunderbird mit lokaler KI, Kalender und Kontakten. Was der Import übernimmt und was nicht." />
+  <meta property="og:image" content="https://diver80.github.io/mailcove/screenshots/app-main.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/svg+xml" href="../../icon.svg" />
+  <link rel="stylesheet" href="../../topics.css" />
+  <script>
+    try { if (localStorage.getItem("mailcove_theme") === "light") document.documentElement.setAttribute("data-theme", "light"); } catch (_) {}
+  </script>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="../">
+        <img src="../../icon.svg" alt="" />
+        <span>MailCove</span>
+      </a>
+      <div class="nav-controls">
+        <div class="pill-switch" role="group" aria-label="Language">
+          <a href="../../thunderbird-alternative/" hreflang="en" lang="en" title="English">EN</a>
+          <a class="active" href="./" hreflang="de" lang="de" title="Deutsch">DE</a>
+        </div>
+        <a class="nav-dl" href="https://github.com/diver80/mailcove/releases/latest">Download</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container topic">
+    <div class="crumbs"><a href="../">MailCove</a> › Anleitung</div>
+    <article>
+      <h1>Eine Thunderbird-Alternative mit lokaler KI</h1>
+<p class="lead">MailCove ist ein kostenloses Open-Source-E-Mail-Programm mit Kalender und Kontakten für macOS, Linux, Windows und Android. Es liest dein Thunderbird-Profil, übernimmt Konten und Filterregeln und kann seine KI-Funktionen komplett auf deinem eigenen Rechner ausführen.</p>
+
+<figure><img src="../../screenshots/app-main.png" alt="MailCove mit Mailliste, geöffneter E-Mail und der KI-Leiste rechts" width="2760" height="1720" loading="lazy" /></figure>
+
+<h2>Was ist anders?</h2>
+<ul>
+  <li><strong>KI, die auf deinem Rechner bleiben kann.</strong> Zusammenfassungen, Antwortvorschläge, Übersetzung und das Sortieren des Posteingangs funktionieren mit Ollama, llama.cpp, LM Studio oder MTPLX. Cloud-Anbieter sind freiwillig und brauchen deine ausdrückliche Zustimmung.</li>
+  <li><strong>Mail, Kalender und Kontakte in einem Fenster.</strong> CalDAV, CardDAV, Google- und Microsoft-365-Kalender, Einladungen mit Konfliktprüfung und eine Wochenansicht neben deinen Mails.</li>
+  <li><strong>Für die Tastatur gemacht.</strong> Eine Befehlspalette und fertige Tastenbelegungen für alle, die von Thunderbird, Gmail oder Superhuman kommen.</li>
+  <li><strong>Dieselbe App auf Android.</strong> Deine Konten überträgst du per QR-Code im eigenen WLAN vom Computer aufs Handy.</li>
+  <li><strong>Kein Konto und kein Server dazwischen.</strong> MailCove spricht direkt mit deinem Mailanbieter und sendet keine Nutzungsdaten.</li>
+</ul>
+
+<h2>Was der Import aus Thunderbird übernimmt</h2>
+<p>Der Import liest dein Profil nur und verändert es nie. Du kannst Thunderbird also weiter parallel nutzen. Bevor etwas übernommen wird, siehst du, was gefunden wurde.</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>In Thunderbird</th><th>In MailCove</th></tr></thead>
+  <tbody>
+    <tr><td>Mailkonten und Servereinstellungen</td><td>Werden übernommen. Das Passwort gibst du danach je Konto einmal ein</td></tr>
+    <tr><td>Signaturen</td><td>Werden übernommen</td></tr>
+    <tr><td>Adressbücher</td><td>Werden übernommen, vorhandene Kontakte übersprungen</td></tr>
+    <tr><td>Lokale Kalender und iCal-Abos</td><td>Werden übernommen</td></tr>
+    <tr><td>Filterregeln</td><td>Werden übernommen</td></tr>
+    <tr><td>E-Mails auf dem Server (IMAP)</td><td>Kommen direkt vom Mailanbieter, nicht aus dem Profil</td></tr>
+    <tr><td>Gespeicherte Passwörter</td><td>Werden bewusst nicht übernommen</td></tr>
+    <tr><td>E-Mails in „Lokale Ordner“</td><td>Werden nicht übernommen. Verschiebe sie vorher in einen IMAP-Ordner</td></tr>
+    <tr><td>Add-ons, S/MIME- und OpenPGP-Schlüssel</td><td>Werden nicht übernommen. Schlüssel lassen sich als Datei hinzufügen</td></tr>
+  </tbody>
+</table></div>
+
+<h2>So wechselst du</h2>
+<ol>
+  <li><a href="../#install">Installiere MailCove</a> auf dem Rechner, auf dem dein Thunderbird-Profil liegt.</li>
+  <li>Öffne <em>Einstellungen → Konten → Thunderbird-Import</em>. MailCove sucht das Profil selbst, unter Linux auch bei Installationen per Flatpak und Snap.</li>
+  <li>Sieh dir die Vorschau an, wähle aus und importiere.</li>
+  <li>Gib im Tab <em>E-Mail</em> bei jedem Konto das Passwort ein. Der Abruf startet sofort.</li>
+</ol>
+
+<h2>Wann Thunderbird die bessere Wahl ist</h2>
+<ul>
+  <li>Du nutzt <strong>POP3</strong>, Newsgroups oder Feeds. MailCove kann nur IMAP.</li>
+  <li>Du bist auf <strong>Add-ons</strong> angewiesen. Die gibt es in MailCove nicht.</li>
+  <li>Du nutzt <strong>Microsoft-365-Mail</strong> und kannst keine App registrieren. MailCove braucht dafür eine eigene App-Registrierung, die in Firmen oft nur die IT anlegen darf.</li>
+  <li>Du möchtest ein Projekt mit vielen Jahren Erfahrung. MailCove gibt es erst seit November 2026. Auf macOS und Android ist es täglich im Einsatz, unter Linux und Windows bisher seltener.</li>
+</ul>
+
+<h2>Häufige Fragen</h2>
+<h3>Ist MailCove wirklich kostenlos?</h3>
+<p>Ja. MailCove ist Open Source unter der MIT-Lizenz, mit allen Funktionen auf allen Plattformen.</p>
+<h3>Sieht die KI alle meine E-Mails?</h3>
+<p>Nur wenn du sie einrichtest, und mit einem lokalen Modell verlässt nichts deinen Rechner. Verschlüsselte E-Mails gehen nie an eine KI, auch nicht an eine lokale.</p>
+<h3>Kann ich beide Programme gleichzeitig nutzen?</h3>
+<p>Ja. Beide arbeiten mit demselben IMAP-Postfach. Gelesen-Markierungen, verschobene und gesendete Mails erscheinen deshalb in beiden.</p>
+    </article>
+
+    <div class="cta-banner">
+      <div>
+        <h3>MailCove ausprobieren</h3>
+        <p>Kostenlos und Open Source für macOS, Linux, Windows und Android. Ohne Konto.</p>
+      </div>
+      <div class="cta-row" style="margin:0;">
+        <a class="btn primary" href="https://github.com/diver80/mailcove/releases/latest">Kostenlos laden (MIT)</a>
+        <a class="btn" href="https://github.com/diver80/mailcove">Quellcode auf GitHub</a>
+      </div>
+    </div>
+
+    <h2>Weitere Anleitungen</h2>
+    <ul class="more">
+      <li><a href="../claude-email-mcp/">E-Mail für Claude per MCP</a><span>Claude Code, Claude Desktop oder Cursor durchsuchen dein Postfach, standardmäßig nur lesend.</span></li>
+      <li><a href="../smime-linux/">S/MIME unter Linux</a><span>Zertifikat importieren, Empfänger-Zertifikate holen und die üblichen Fehler lösen.</span></li>
+      <li><a href="https://github.com/diver80/mailcove/blob/main/docs/SETUP.md">Einrichtung (Englisch)</a></li>
+    </ul>
+  </main>
+
+  <footer>
+    <div class="container foot-row">
+      <span>© 2026 MailCove · MIT</span>
+      <div class="foot-links">
+        <a href="../">MailCove</a>
+        <a href="https://github.com/diver80/mailcove">GitHub</a>
+        <a href="https://github.com/diver80/mailcove/releases">Releases</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

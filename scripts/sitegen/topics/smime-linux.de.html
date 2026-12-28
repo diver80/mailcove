@@ -1,0 +1,56 @@
+title: S/MIME unter Linux: E-Mails signieren & verschlüsseln | MailCove
+short: S/MIME unter Linux
+desc: E-Mails unter Linux mit S/MIME signieren und verschlüsseln: Zertifikat (.p12, .pfx) importieren, Empfänger-Zertifikate holen und häufige Fehler lösen.
+card: Zertifikat importieren, Empfänger-Zertifikate holen und die üblichen Fehler lösen.
+h1: S/MIME unter Linux: E-Mails signieren und verschlüsseln
+---
+<p class="lead">Viele Firmen und Behörden verlangen signierte oder verschlüsselte E-Mails mit S/MIME. Unter Linux brauchst du dafür ein passendes E-Mail-Programm und dein Zertifikat als Datei. Diese Anleitung zeigt die Schritte mit MailCove, einem kostenlosen Open-Source-Programm, das keine zusätzlichen Verschlüsselungswerkzeuge braucht.</p>
+
+<h2>Was du brauchst</h2>
+<ul>
+  <li><strong>Dein Zertifikat mit privatem Schlüssel</strong> als <code>.p12</code>- oder <code>.pfx</code>-Datei und das Passwort dieser Datei. Du bekommst sie von deiner IT oder einer Zertifizierungsstelle.</li>
+  <li><strong>Zum Verschlüsseln auch das Zertifikat des Empfängers.</strong> Es enthält nichts Geheimes und kommt meist mit der ersten signierten Mail.</li>
+</ul>
+<p>Du hast Schlüssel und Zertifikat als getrennte Dateien bekommen? OpenSSL fügt sie zusammen:</p>
+<pre><code>openssl pkcs12 -export -inkey key.pem -in cert.pem -certfile chain.pem -out mail.p12</code></pre>
+
+<h2>Zertifikat importieren</h2>
+<ol>
+  <li><a href="../#install">Installiere MailCove</a> und richte dein Mailkonto ein.</li>
+  <li>Öffne <em>Einstellungen → Konten → S/MIME &amp; PGP</em>.</li>
+  <li>Wähle die <code>.p12</code>- oder <code>.pfx</code>-Datei aus und gib ihr Passwort ein.</li>
+</ol>
+<p>MailCove speichert den privaten Schlüssel verschlüsselt. Der Schlüssel dafür liegt über <code>secret-tool</code> (libsecret) im Schlüsselbund deines Desktops. Ohne Schlüsselbund weicht MailCove auf einen Schlüssel aus, der aus Rechner und Benutzer abgeleitet wird. Das schützt weniger, ein laufender Schlüsselbund wie GNOME Keyring lohnt sich also.</p>
+
+<h2>E-Mail signieren</h2>
+<p>Gibt es zu deiner Absenderadresse ein Zertifikat, signiert die Einstellung <em>Auto</em> neue Mails von selbst. Im Schreibfenster kannst du auch <em>Signieren</em> oder <em>Ohne</em> wählen. Empfänger sehen dann, dass die Mail von dir kommt und unterwegs nicht verändert wurde.</p>
+
+<h2>E-Mail verschlüsseln</h2>
+<p>Setze im Schreibfenster den Haken bei <em>Verschlüsseln</em>. MailCove braucht für jeden Empfänger ein gültiges Zertifikat und sendet nicht, wenn eines fehlt. So kommst du daran:</p>
+<ul>
+  <li><strong>Aus einer signierten Mail.</strong> Ist die Signatur gültig und vertrauenswürdig, merkt sich MailCove das Zertifikat des Absenders.</li>
+  <li><strong>Aus Dateien.</strong> Importiere einzelne Zertifikate (<code>.cer</code>, <code>.crt</code>, <code>.pem</code>), Bündel (<code>.p7b</code>), einen ganzen Ordner oder eine <code>.zip</code>-Datei, praktisch für ein Team.</li>
+</ul>
+
+<h2>Häufige Probleme</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Problem</th><th>Was hilft</th></tr></thead>
+  <tbody>
+    <tr><td>Die Signatur gilt als nicht vertrauenswürdig</td><td>Die Zertifizierungsstelle fehlt in deinem System, das Zertifikat ist abgelaufen oder nicht für E-Mail gedacht. Firmeneigene Stellen musst du oft erst zu den Zertifikaten des Systems hinzufügen</td></tr>
+    <tr><td>Absender und Zertifikat passen nicht zusammen</td><td>Das Zertifikat gilt für eine andere Adresse als die im Feld „Von“. Das passiert auch bei Alias-Adressen</td></tr>
+    <tr><td>Alte verschlüsselte Mails lassen sich nicht öffnen</td><td>Sie wurden für ein früheres Zertifikat verschlüsselt, und MailCove speichert pro Adresse nur eines: Ein neuer Import ersetzt das alte. Behalte jede alte <code>.p12</code>-Datei, auch wenn das Zertifikat abgelaufen ist</td></tr>
+    <tr><td>Verschlüsseln wird abgelehnt</td><td>Für mindestens einen Empfänger fehlt ein gültiges Zertifikat. Bitte um eine signierte Mail</td></tr>
+    <tr><td>Dein Schlüssel liegt auf einer Smartcard oder einem USB-Token</td><td>Das unterstützt MailCove nicht. Es braucht den Schlüssel als Datei</td></tr>
+  </tbody>
+</table></div>
+
+<h2>S/MIME oder OpenPGP?</h2>
+<p>Nimm das, was dein Gegenüber nutzt. S/MIME ist in Firmen und Behörden üblich, die Zertifikate stellt eine zentrale Stelle aus. OpenPGP kommt ohne solche Stelle aus und ist eher privat und bei Open-Source-Projekten verbreitet. MailCove kann beides, OpenPGP auch ohne installiertes <code>gpg</code>.</p>
+
+<h2>Häufige Fragen</h2>
+<h3>Geht das auch unter macOS, Windows und Android?</h3>
+<p>Signieren, Verschlüsseln und Lesen funktionieren auf allen vier Plattformen.</p>
+<h3>Wird auch der Betreff verschlüsselt?</h3>
+<p>Nein. S/MIME schützt Inhalt und Anhänge. Betreff, Absender und Empfänger bleiben unterwegs lesbar.</p>
+<h3>Liest die KI in MailCove verschlüsselte Mails?</h3>
+<p>Nein. Verschlüsselte Mails gehen nie an eine KI oder einen MCP-Client, auch nicht, nachdem du sie geöffnet hast.</p>

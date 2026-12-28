@@ -1,0 +1,59 @@
+title: Thunderbird Alternative with Local AI, Calendar and Android | MailCove
+short: Thunderbird alternative
+desc: MailCove is a free, open-source Thunderbird alternative with local AI, calendar and contacts. Import your profile read-only; see what moves and what does not.
+card: What moves over from your profile, what does not, and when Thunderbird is the better choice.
+h1: A Thunderbird alternative with local AI
+---
+<p class="lead">MailCove is a free, open-source email client with calendar and contacts for macOS, Linux, Windows and Android. It reads your Thunderbird profile, takes over your accounts and rules, and can run its AI features entirely on your own computer.</p>
+
+{{shot "app-main-en.png" "MailCove with mail list, open email and the AI panel on the right" 2760 1720}}
+
+<h2>What is different</h2>
+<ul>
+  <li><strong>AI that can stay on your computer.</strong> Summaries, reply suggestions, translation and inbox sorting work with Ollama, llama.cpp, LM Studio or MTPLX. Cloud providers are optional and need your explicit consent.</li>
+  <li><strong>Mail, calendar and contacts in one window.</strong> CalDAV, CardDAV, Google and Microsoft 365 calendars, invitations with a conflict check, and a week view next to your mail.</li>
+  <li><strong>Made for the keyboard.</strong> A command palette, and shortcut presets for people coming from Thunderbird, Gmail or Superhuman.</li>
+  <li><strong>The same app on Android.</strong> Transfer your accounts from the computer by QR code over your own Wi-Fi.</li>
+  <li><strong>No account and no server in between.</strong> MailCove talks directly to your mail provider and sends no usage data.</li>
+</ul>
+
+<h2>What moves over from Thunderbird</h2>
+<p>The import only reads your profile and never changes it, so you can keep using Thunderbird next to MailCove. You see what was found before anything is imported.</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>In Thunderbird</th><th>In MailCove</th></tr></thead>
+  <tbody>
+    <tr><td>Mail accounts and server settings</td><td>Imported. Enter each password once afterwards</td></tr>
+    <tr><td>Signatures</td><td>Imported</td></tr>
+    <tr><td>Address books</td><td>Imported, existing contacts are skipped</td></tr>
+    <tr><td>Local calendars and iCal subscriptions</td><td>Imported</td></tr>
+    <tr><td>Filter rules</td><td>Imported</td></tr>
+    <tr><td>Emails on the server (IMAP)</td><td>Synced from your provider, not copied from the profile</td></tr>
+    <tr><td>Saved passwords</td><td>Not imported, on purpose</td></tr>
+    <tr><td>Emails in “Local Folders”</td><td>Not imported. Move them to an IMAP folder first</td></tr>
+    <tr><td>Add-ons, S/MIME and OpenPGP keys</td><td>Not imported. Keys can be added as files</td></tr>
+  </tbody>
+</table></div>
+
+<h2>How to switch</h2>
+<ol>
+  <li><a href="../#install">Install MailCove</a> on the computer that has your Thunderbird profile.</li>
+  <li>Open <em>Settings → Accounts → Thunderbird Import</em>. MailCove looks for the profile, including Flatpak and Snap installations on Linux.</li>
+  <li>Check the preview, choose what you want and import it.</li>
+  <li>Enter the password of each account in the <em>Email</em> tab. Syncing starts right away.</li>
+</ol>
+
+<h2>When Thunderbird is the better choice</h2>
+<ul>
+  <li>You use <strong>POP3</strong>, newsgroups or feeds. MailCove supports IMAP only.</li>
+  <li>You depend on <strong>add-ons</strong>. MailCove has none.</li>
+  <li>You use <strong>Microsoft 365 mail</strong> and cannot register an app. MailCove needs your own app registration for it, which companies often leave to IT.</li>
+  <li>You want a project with many years behind it. MailCove only started in November 2026. It is used daily on macOS and Android; Linux and Windows have had less use so far.</li>
+</ul>
+
+<h2>Questions</h2>
+<h3>Is MailCove really free?</h3>
+<p>Yes. It is open source under the MIT license, with every feature on every platform.</p>
+<h3>Does the AI see all my email?</h3>
+<p>Only if you set it up, and with a local model nothing leaves your computer. Encrypted emails are never passed to any AI, local or not.</p>
+<h3>Can I use both at the same time?</h3>
+<p>Yes. Both work on the same IMAP mailbox, so read marks, moves and sent mail show up in both.</p>

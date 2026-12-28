@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>S/MIME Email on Linux: Sign and Encrypt with a .p12 | MailCove</title>
+  <meta name="description" content="How to sign and encrypt email with S/MIME on Linux: import a .p12 or .pfx certificate, get your recipients&#39; certificates and fix common problems." />
+  <link rel="canonical" href="https://diver80.github.io/mailcove/smime-linux/" />
+  <link rel="alternate" hreflang="en" href="https://diver80.github.io/mailcove/smime-linux/" />
+  <link rel="alternate" hreflang="de" href="https://diver80.github.io/mailcove/de/smime-linux/" />
+  <link rel="alternate" hreflang="x-default" href="https://diver80.github.io/mailcove/smime-linux/" />
+  <meta name="color-scheme" content="dark light" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="MailCove" />
+  <meta property="og:url" content="https://diver80.github.io/mailcove/smime-linux/" />
+  <meta property="og:title" content="S/MIME Email on Linux: Sign and Encrypt with a .p12 | MailCove" />
+  <meta property="og:description" content="How to sign and encrypt email with S/MIME on Linux: import a .p12 or .pfx certificate, get your recipients&#39; certificates and fix common problems." />
+  <meta property="og:image" content="https://diver80.github.io/mailcove/screenshots/app-main-en.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/svg+xml" href="../icon.svg" />
+  <link rel="stylesheet" href="../topics.css" />
+  <script>
+    try { if (localStorage.getItem("mailcove_theme") === "light") document.documentElement.setAttribute("data-theme", "light"); } catch (_) {}
+  </script>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="../">
+        <img src="../icon.svg" alt="" />
+        <span>MailCove</span>
+      </a>
+      <div class="nav-controls">
+        <div class="pill-switch" role="group" aria-label="Language">
+          <a class="active" href="./" hreflang="en" lang="en" title="English">EN</a>
+          <a href="../de/smime-linux/" hreflang="de" lang="de" title="Deutsch">DE</a>
+        </div>
+        <a class="nav-dl" href="https://github.com/diver80/mailcove/releases/latest">Download</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container topic">
+    <div class="crumbs"><a href="../">MailCove</a> › Guide</div>
+    <article>
+      <h1>S/MIME email on Linux: sign and encrypt</h1>
+<p class="lead">Many companies and public offices ask for signed or encrypted email with S/MIME. On Linux you need an email client that supports it and your certificate as a file. This guide shows the steps with MailCove, a free, open-source client that needs no extra crypto tools.</p>
+
+<h2>What you need</h2>
+<ul>
+  <li><strong>Your certificate with its private key</strong>, as a <code>.p12</code> or <code>.pfx</code> file, and the password of that file. You get it from your IT department or a certificate authority.</li>
+  <li><strong>For encryption, also the certificate of the recipient.</strong> It contains no secret and usually arrives with the first signed email.</li>
+</ul>
+<p>Did you receive separate files for key and certificate? OpenSSL combines them:</p>
+<pre><code>openssl pkcs12 -export -inkey key.pem -in cert.pem -certfile chain.pem -out mail.p12</code></pre>
+
+<h2>Import your certificate</h2>
+<ol>
+  <li><a href="../#install">Install MailCove</a> and add your email account.</li>
+  <li>Open <em>Settings → Accounts → S/MIME &amp; PGP</em>.</li>
+  <li>Choose the <code>.p12</code> or <code>.pfx</code> file and enter its password.</li>
+</ol>
+<p>MailCove stores the private key encrypted. The key for that is kept in your desktop keyring through <code>secret-tool</code> (libsecret). Without a keyring MailCove falls back to a key derived from machine and user, which protects less, so a running keyring such as GNOME Keyring is worth having.</p>
+
+<h2>Sign an email</h2>
+<p>With a certificate for your sender address, the setting <em>Auto</em> signs new emails by itself. In the compose window you can also choose <em>Sign</em> or <em>Off</em>. Recipients then see that the email comes from you and was not changed on the way.</p>
+
+<h2>Encrypt an email</h2>
+<p>Tick <em>Encrypt</em> in the compose window. MailCove needs a valid certificate for every recipient and does not send if one is missing. There are two ways to get them:</p>
+<ul>
+  <li><strong>From a signed email.</strong> If its signature is valid and trusted, MailCove remembers the sender's certificate.</li>
+  <li><strong>From files.</strong> Import single certificates (<code>.cer</code>, <code>.crt</code>, <code>.pem</code>), bundles (<code>.p7b</code>), a whole folder or a <code>.zip</code>, handy for a team.</li>
+</ul>
+
+<h2>Common problems</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Problem</th><th>What helps</th></tr></thead>
+  <tbody>
+    <tr><td>The signature is shown as not trusted</td><td>The certificate authority is missing on your system, the certificate has expired or it is not meant for email. Company authorities often have to be added to the system's certificates first</td></tr>
+    <tr><td>Sender and certificate do not match</td><td>The certificate was issued for a different address than the one in “From”. This also happens with aliases</td></tr>
+    <tr><td>Old encrypted emails do not open</td><td>They were encrypted for an earlier certificate, and MailCove keeps one certificate per address: importing another one replaces it. Keep every old <code>.p12</code> file, even after it has expired</td></tr>
+    <tr><td>Encryption is refused</td><td>There is no valid certificate for at least one recipient. Ask for a signed email</td></tr>
+    <tr><td>Your key is on a smart card or USB token</td><td>MailCove does not support that. It needs the key as a file</td></tr>
+  </tbody>
+</table></div>
+
+<h2>S/MIME or OpenPGP?</h2>
+<p>Use what the other side uses. S/MIME is common in companies and public offices, where an authority issues the certificates. OpenPGP needs no authority and is more common among private users and in open source. MailCove supports both, OpenPGP without an installed <code>gpg</code>.</p>
+
+<h2>Questions</h2>
+<h3>Does this also work on macOS, Windows and Android?</h3>
+<p>Signing, encrypting and reading work on all four platforms.</p>
+<h3>Is the subject encrypted too?</h3>
+<p>No. S/MIME protects the content and attachments. Subject, sender and recipients stay readable on the way.</p>
+<h3>Does the AI in MailCove read encrypted emails?</h3>
+<p>No. Encrypted emails are never passed to an AI or an MCP client, not even after you have opened them.</p>
+    </article>
+
+    <div class="cta-banner">
+      <div>
+        <h3>Try MailCove</h3>
+        <p>Free and open source for macOS, Linux, Windows and Android. No account needed.</p>
+      </div>
+      <div class="cta-row" style="margin:0;">
+        <a class="btn primary" href="https://github.com/diver80/mailcove/releases/latest">Download free (MIT)</a>
+        <a class="btn" href="https://github.com/diver80/mailcove">Source code on GitHub</a>
+      </div>
+    </div>
+
+    <h2>More guides</h2>
+    <ul class="more">
+      <li><a href="../thunderbird-alternative/">Thunderbird alternative</a><span>What moves over from your profile, what does not, and when Thunderbird is the better choice.</span></li>
+      <li><a href="../claude-email-mcp/">Email for Claude via MCP</a><span>Let Claude Code, Claude Desktop or Cursor search your mailbox, read-only by default.</span></li>
+      <li><a href="https://github.com/diver80/mailcove/blob/main/docs/SETUP.md">Setup guide</a></li>
+    </ul>
+  </main>
+
+  <footer>
+    <div class="container foot-row">
+      <span>© 2026 MailCove · MIT</span>
+      <div class="foot-links">
+        <a href="../">MailCove</a>
+        <a href="https://github.com/diver80/mailcove">GitHub</a>
+        <a href="https://github.com/diver80/mailcove/releases">Releases</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
