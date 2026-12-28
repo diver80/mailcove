@@ -106,6 +106,9 @@ func (a *App) refreshReplyAutoEncrypt(encrypted, isPGP bool) {
 			}
 		}
 		for _, ci := range a.opts.Direct.ListSMIMEIdentities() {
+			if ci.Previous {
+				continue // only reads older mail
+			}
 			if em := strings.ToLower(strings.TrimSpace(ci.Email)); em != "" {
 				known[em] = true
 			}

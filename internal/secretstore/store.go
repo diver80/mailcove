@@ -366,7 +366,13 @@ func parseKeychainChunkManifest(s string) (count int, shaHex string, ok bool) {
 	return n, sum, true
 }
 
-func runSecurityCmd(stdin string, args ...string) ([]byte, error) {
+// The two calls of /usr/bin/security, replaced in tests.
+var (
+	runSecurityCmd  = runSecurity
+	findKeychainRaw = findKeychain
+)
+
+func runSecurity(stdin string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), keychainTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "/usr/bin/security", args...)
@@ -388,7 +394,7 @@ type keychainStore struct {
 	mu              sync.Mutex
 }
 
-func findKeychainRaw(service, key string) (string, error) {
+func findKeychain(service, key string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), keychainTimeout)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "/usr/bin/security", "find-generic-password", "-s", service, "-a", key, "-w").Output()
@@ -478,18 +484,38 @@ func (k *keychainStore) setKeychainLocked(key, value string) bool {
 	return ok && got == value
 }
 
-func (k *keychainStore) deleteKeychainChunksLocked(service, key string) {
+// keychainMissing reports whether security says that there is no such item (errSecItemNotFound),
+// and not that it could not look: a locked keychain, no permission, a timeout.
+func keychainMissing(err error) bool {
+	var ee *exec.ExitError
+	return errors.As(err, &ee) && ee.ExitCode() == 44
+}
+
+// deleteKeychainChunksLocked removes a secret. The entry that says how many parts there are goes
+// last, and only when all parts are gone: without it the next attempt would not find the rest.
+func (k *keychainStore) deleteKeychainChunksLocked(service, key string) error {
 	if service == "" || !validKeychainKey(key) {
-		return
+		return nil
 	}
-	if raw, err := findKeychainRaw(service, key); err == nil {
-		if n, _, ok := parseKeychainChunkManifest(raw); ok {
-			for i := 0; i < n; i++ {
-				_, _ = runSecurityCmd("", "delete-generic-password", "-s", service, "-a", fmt.Sprintf("%s#%d", key, i))
-			}
+	raw, err := findKeychainRaw(service, key)
+	if keychainMissing(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("macOS keychain: %w", err)
+	}
+	n, _, _ := parseKeychainChunkManifest(raw)
+	var accounts []string
+	for i := 0; i < n; i++ {
+		accounts = append(accounts, fmt.Sprintf("%s#%d", key, i))
+	}
+	for _, account := range append(accounts, key) {
+		_, err := runSecurityCmd("", "delete-generic-password", "-s", service, "-a", account)
+		if err != nil && !keychainMissing(err) {
+			return fmt.Errorf("macOS keychain: %w", err)
 		}
 	}
-	_, _ = runSecurityCmd("", "delete-generic-password", "-s", service, "-a", key)
+	return nil
 }
 
 func (k *keychainStore) Get(key string) (string, error) {
@@ -561,12 +587,12 @@ func (k *keychainStore) Delete(key string) error {
 	if key == "" {
 		return nil
 	}
-	k.deleteKeychainChunksLocked(k.service, key)
+	err := k.deleteKeychainChunksLocked(k.service, key)
 	for _, ls := range k.legacyServices {
-		k.deleteKeychainChunksLocked(ls, key)
+		err = errors.Join(err, k.deleteKeychainChunksLocked(ls, key))
 	}
 	if len(k.legacyServices) == 0 && k.legacyService != "" {
-		k.deleteKeychainChunksLocked(k.legacyService, key)
+		err = errors.Join(err, k.deleteKeychainChunksLocked(k.legacyService, key))
 	}
 	for _, lfb := range k.legacyFallbacks {
 		if lfb != nil {
@@ -577,7 +603,7 @@ func (k *keychainStore) Delete(key string) error {
 		_ = k.legacyFallback.Delete(key)
 	}
 	if k.fallback != nil {
-		return k.fallback.Delete(key)
+		err = errors.Join(err, k.fallback.Delete(key))
 	}
-	return nil
+	return err
 }

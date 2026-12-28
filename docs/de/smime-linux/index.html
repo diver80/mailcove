@@ -78,7 +78,7 @@
   <tbody>
     <tr><td>Die Signatur gilt als nicht vertrauenswürdig</td><td>Die Zertifizierungsstelle fehlt in deinem System, das Zertifikat ist abgelaufen oder nicht für E-Mail gedacht. Firmeneigene Stellen musst du oft erst zu den Zertifikaten des Systems hinzufügen</td></tr>
     <tr><td>Absender und Zertifikat passen nicht zusammen</td><td>Das Zertifikat gilt für eine andere Adresse als die im Feld „Von“. Das passiert auch bei Alias-Adressen</td></tr>
-    <tr><td>Alte verschlüsselte Mails lassen sich nicht öffnen</td><td>Sie wurden für ein früheres Zertifikat verschlüsselt, und MailCove speichert pro Adresse nur eines: Ein neuer Import ersetzt das alte. Behalte jede alte <code>.p12</code>-Datei, auch wenn das Zertifikat abgelaufen ist</td></tr>
+    <tr><td>Alte verschlüsselte Mails lassen sich nicht öffnen</td><td>Sie wurden für ein früheres Zertifikat verschlüsselt. Importiere auch dessen <code>.p12</code>-Datei: Ab Version 0.11.4 behält MailCove sie neben dem aktuellen Zertifikat und nutzt sie nur zum Lesen. Ältere Versionen ersetzen das aktuelle, aktualisiere also vorher. Hebe deine <code>.p12</code>-Dateien trotzdem auf, denn MailCove kann Schlüssel nicht exportieren</td></tr>
     <tr><td>Verschlüsseln wird abgelehnt</td><td>Für mindestens einen Empfänger fehlt ein gültiges Zertifikat. Bitte um eine signierte Mail</td></tr>
     <tr><td>Dein Schlüssel liegt auf einer Smartcard oder einem USB-Token</td><td>Das unterstützt MailCove nicht. Es braucht den Schlüssel als Datei</td></tr>
   </tbody>

@@ -1,12 +1,15 @@
 package smime
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +21,7 @@ import (
 	"github.com/smallstep/pkcs7"
 	pkcs12 "software.sslmate.com/src/go-pkcs12"
 
+	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/secretstore"
 )
 
@@ -33,6 +37,12 @@ type CertInfo struct {
 	NotAfter      string   `json:"notAfter"`
 	HasPrivateKey bool     `json:"hasPrivateKey"`
 	AddedAt       string   `json:"addedAt"`
+	// Previous marks an own certificate that its address does not sign with (now), because it has a
+	// better one: it reads the mail encrypted for it. Worked out for each list, never stored.
+	Previous bool `json:"previous,omitempty"`
+	// Encrypts marks a Previous one that is current for encryption: some authorities issue one
+	// certificate for signing and another one for encryption. Worked out like Previous.
+	Encrypts bool `json:"encrypts,omitempty"`
 }
 
 // Identity holds a loaded personal S/MIME certificate, CA chain, and private key.
@@ -49,8 +59,14 @@ type storedCertRecord struct {
 }
 
 type certsDiskState struct {
+	// Identities are own certificates imported before 0.11.4, one per address, with the key under
+	// secretKeyForIdentity. Nothing is written there any more: a second import replaced the key.
 	Identities map[string]storedCertRecord `json:"identities"`
-	Contacts   map[string]storedCertRecord `json:"contacts"`
+	// OwnCerts are the own certificates by ownCertID; each has its key under a name of its own.
+	// They have their own file, own-certs.json: older versions drop what they do not know when they
+	// save certs.json.
+	OwnCerts map[string]storedCertRecord `json:"-"`
+	Contacts map[string]storedCertRecord `json:"contacts"`
 }
 
 type secretIdentityBundle struct {
@@ -62,10 +78,12 @@ type secretIdentityBundle struct {
 // Manager stores S/MIME personal identities (private keys in OS Keychain / secretstore)
 // and contact public certificates (on disk in certs.json).
 type Manager struct {
-	mu      sync.RWMutex
+	ownMu   sync.Mutex   // one import or deletion of own certificates at a time; taken before mu
+	mu      sync.RWMutex // guards state; not held while the keychain is asked, which can take seconds
 	dir     string
 	secrets secretstore.Store
 	state   certsDiskState
+	loadErr error // a file is there but could not be read: it must not be written over
 }
 
 // NewManager creates an S/MIME certificate manager backed by dir and secretstore.
@@ -78,6 +96,7 @@ func NewManager(dir string, secrets secretstore.Store) *Manager {
 		secrets: secrets,
 		state: certsDiskState{
 			Identities: make(map[string]storedCertRecord),
+			OwnCerts:   make(map[string]storedCertRecord),
 			Contacts:   make(map[string]storedCertRecord),
 		},
 	}
@@ -92,49 +111,262 @@ func (m *Manager) diskPath() string {
 	return filepath.Join(m.dir, "certs.json")
 }
 
+func (m *Manager) ownPath() string {
+	if m.dir == "" {
+		return ""
+	}
+	return filepath.Join(m.dir, "own-certs.json")
+}
+
+// loadDisk takes over what the files say. What is missing or damaged there stays as it is.
 func (m *Manager) loadDisk() {
-	p := m.diskPath()
+	m.loadErr = nil
+	orEmpty := func(recs map[string]storedCertRecord) map[string]storedCertRecord {
+		if recs == nil {
+			return make(map[string]storedCertRecord)
+		}
+		return recs
+	}
+	var st certsDiskState
+	if m.readFile(m.diskPath(), &st) {
+		m.state.Identities, m.state.Contacts = orEmpty(st.Identities), orEmpty(st.Contacts)
+	}
+	var own map[string]storedCertRecord
+	if m.readFile(m.ownPath(), &own) {
+		m.state.OwnCerts = orEmpty(own)
+	}
+}
+
+func (m *Manager) readFile(p string, v any) bool {
 	if p == "" {
-		return
+		return false
 	}
 	raw, err := os.ReadFile(p)
 	if err != nil {
-		return
+		if !errors.Is(err, os.ErrNotExist) {
+			m.loadErr = err
+		}
+		return false
 	}
-	var st certsDiskState
-	if err := json.Unmarshal(raw, &st); err != nil {
-		return
+	if json.Unmarshal(raw, v) != nil {
+		// Keep the damaged file: the next save would write over it.
+		if err := os.Rename(p, p+".damaged-"+time.Now().UTC().Format("20060102T150405")); err != nil {
+			m.loadErr = err
+		}
+		return false
 	}
-	if st.Identities == nil {
-		st.Identities = make(map[string]storedCertRecord)
-	}
-	if st.Contacts == nil {
-		st.Contacts = make(map[string]storedCertRecord)
-	}
-	m.state = st
+	return true
 }
 
-func (m *Manager) saveDiskLocked() error {
-	p := m.diskPath()
-	if p == "" {
+// update changes the state and saves it, or changes nothing. The MCP server is another process
+// with the same files, so the change is made to what they say now, not to what was read at start.
+func (m *Manager) update(change func()) error {
+	if m.dir == "" {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		change()
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+	return config.WithFileLock(m.diskPath(), func() error {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.loadDisk()
+		if m.loadErr != nil {
+			return fmt.Errorf("Zertifikatsliste ist nicht lesbar: %w", m.loadErr)
+		}
+		before := certsDiskState{
+			Identities: maps.Clone(m.state.Identities),
+			OwnCerts:   maps.Clone(m.state.OwnCerts),
+			Contacts:   maps.Clone(m.state.Contacts),
+		}
+		change()
+		// Both are written out before one of them counts, or a full disk could leave half a change.
+		own, err := stageFile(m.ownPath(), m.state.OwnCerts)
+		var rest func() error
+		if err == nil {
+			rest, err = stageFile(m.diskPath(), m.state)
+		}
+		if err == nil {
+			err = own()
+		}
+		if err == nil {
+			err = rest()
+		}
+		if err != nil {
+			m.state = before
+		}
 		return err
-	}
-	raw, err := json.MarshalIndent(m.state, "", "  ")
+	})
+}
+
+// stageFile writes v next to the file p; commit puts it in place. A file that says v already is
+// left alone.
+func stageFile(p string, v any) (commit func() error, err error) {
+	raw, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
-		return err
+		return nil, err
+	}
+	if old, err := os.ReadFile(p); err == nil && bytes.Equal(old, raw) {
+		return func() error { return nil }, nil
 	}
 	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return err
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return nil, err
 	}
-	return os.Rename(tmp, p)
+	_, err = f.Write(raw)
+	if err == nil {
+		err = f.Sync() // or a power loss leaves an empty file under the final name
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return nil, err
+	}
+	return func() error { return os.Rename(tmp, p) }, nil
 }
 
 func secretKeyForIdentity(email string) string {
 	return "smime:id:" + strings.ToLower(strings.TrimSpace(email))
+}
+
+// ownCertID names an own certificate of an address in the state and, with its prefix, in the
+// secret store.
+func ownCertID(email, fingerprint string) string {
+	return normEmail(email) + ":" + strings.ReplaceAll(fingerprint, ":", "")
+}
+
+func secretKeyForOwnCert(id string) string {
+	return "smime:cert:" + id
+}
+
+func normEmail(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
+}
+
+// ownCert is an own certificate and the name its key is stored under.
+type ownCert struct {
+	storedCertRecord
+	secret          string
+	signs, encrypts bool // what the certificate may be used for
+}
+
+func newOwn(rec storedCertRecord, secret string) ownCert {
+	c := ownCert{storedCertRecord: rec, secret: secret, signs: true, encrypts: true}
+	if b, _ := pem.Decode([]byte(rec.CertPEM)); b != nil {
+		if cert, err := x509.ParseCertificate(b.Bytes); err == nil && cert.KeyUsage != 0 {
+			c.signs = cert.KeyUsage&(x509.KeyUsageDigitalSignature|x509.KeyUsageContentCommitment) != 0
+			c.encrypts = cert.KeyUsage&(x509.KeyUsageKeyEncipherment|x509.KeyUsageKeyAgreement) != 0
+		}
+	}
+	return c
+}
+
+// encryptionOrder returns the certificates the address can be encrypted to, the best one first.
+func encryptionOrder(own []ownCert, now time.Time) []ownCert {
+	out := slices.DeleteFunc(slices.Clone(own), func(c ownCert) bool { return !c.encrypts })
+	sort.Slice(out, func(i, j int) bool { return signsRather(out[i].Info, out[j].Info, now) })
+	return out
+}
+
+// ownCertsLocked returns the certificates of an own address, the one it signs with first.
+func (m *Manager) ownCertsLocked(email string) []ownCert {
+	em := normEmail(email)
+	var out []ownCert
+	for id, rec := range m.state.OwnCerts {
+		if rec.Info.Email == em {
+			out = append(out, newOwn(rec, secretKeyForOwnCert(id)))
+		}
+	}
+	if rec, ok := m.state.Identities[em]; ok {
+		if _, again := m.state.OwnCerts[ownCertID(em, rec.Info.Fingerprint)]; !again {
+			rec.Info.Email = em
+			out = append(out, newOwn(rec, secretKeyForIdentity(em)))
+		}
+	}
+	now := time.Now()
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].signs != out[j].signs {
+			return out[i].signs
+		}
+		return signsRather(out[i].Info, out[j].Info, now)
+	})
+	enc := ""
+	if order := encryptionOrder(out, now); len(order) > 0 && firstValidCert([]string{order[0].CertPEM}, now) != nil {
+		enc = order[0].secret
+	}
+	for i := range out {
+		out[i].Info.Previous = i > 0
+		out[i].Info.Encrypts = i > 0 && enc != "" && enc == out[i].secret
+	}
+	return out
+}
+
+func (m *Manager) ownEmailsLocked() []string {
+	var out []string
+	for em := range m.state.Identities {
+		out = append(out, em)
+	}
+	for _, rec := range m.state.OwnCerts {
+		out = append(out, rec.Info.Email)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// signsRather reports whether an address signs with certificate a rather than b: a valid one
+// before an expired one before one that is not valid yet, then the one issued later.
+func signsRather(a, b CertInfo, now time.Time) bool {
+	rank := func(c CertInfo) int {
+		from, _ := time.Parse(time.RFC3339, c.NotBefore)
+		to, _ := time.Parse(time.RFC3339, c.NotAfter)
+		switch {
+		case now.Before(from):
+			return 0
+		case now.After(to):
+			return 1
+		}
+		return 2
+	}
+	switch ra, rb := rank(a), rank(b); {
+	case ra != rb:
+		return ra > rb
+	case a.NotBefore != b.NotBefore: // RFC 3339 in UTC: sorts by time
+		return a.NotBefore > b.NotBefore
+	case a.AddedAt != b.AddedAt:
+		return a.AddedAt > b.AddedAt
+	}
+	return a.Fingerprint < b.Fingerprint
+}
+
+// lostIdentity finds a key imported before 0.11.4 whose metadata got lost with certs.json.
+func (m *Manager) lostIdentity(em string) (rec storedCertRecord, found bool) {
+	m.mu.RLock()
+	_, known := m.state.Identities[em]
+	m.mu.RUnlock()
+	if known {
+		return rec, false
+	}
+	raw, err := m.secrets.Get(secretKeyForIdentity(em))
+	if err != nil {
+		return rec, false
+	}
+	var b secretIdentityBundle
+	if json.Unmarshal([]byte(raw), &b) != nil {
+		return rec, false
+	}
+	block, _ := pem.Decode([]byte(b.CertPEM))
+	if block == nil {
+		return rec, false
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return rec, false
+	}
+	info := buildCertInfo(cert, true)
+	info.Email = em
+	return storedCertRecord{Info: info, CertPEM: b.CertPEM}, true
 }
 
 func certEmails(cert *x509.Certificate) []string {
@@ -203,7 +435,9 @@ func encodeCertPEM(cert *x509.Certificate) string {
 }
 
 // ImportPKCS12 decodes a .p12/.pfx bundle, stores the private key + certificate chain in
-// secretstore (OS Keychain), and persists public metadata in certs.json.
+// secretstore (OS Keychain), and persists public metadata in certs.json. It never replaces another
+// certificate: an address keeps all it ever had, signs with the best one and reads with all of
+// them. Previous in the result says that the address signs with another one.
 func (m *Manager) ImportPKCS12(p12Data []byte, password string) (CertInfo, error) {
 	if len(p12Data) == 0 {
 		return CertInfo{}, fmt.Errorf("leere PKCS#12-Datei")
@@ -236,21 +470,43 @@ func (m *Manager) ImportPKCS12(p12Data []byte, password string) (CertInfo, error
 	}
 	info := buildCertInfo(cert, true)
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, em := range emails {
-		if err := m.secrets.Set(secretKeyForIdentity(em), string(bundleRaw)); err != nil {
+	m.ownMu.Lock()
+	defer m.ownMu.Unlock()
+	for i, em := range emails {
+		em = normEmail(em)
+		lost, found := m.lostIdentity(em)
+		id := ownCertID(em, info.Fingerprint)
+		if err := m.secrets.Set(secretKeyForOwnCert(id), string(bundleRaw)); err != nil {
 			return CertInfo{}, fmt.Errorf("Schlüsselbund-Fehler: %w", err)
 		}
-		recInfo := info
-		recInfo.Email = em
-		m.state.Identities[em] = storedCertRecord{
-			Info:    recInfo,
-			CertPEM: bundle.CertPEM,
+		rec := storedCertRecord{Info: info, CertPEM: bundle.CertPEM}
+		rec.Info.Email, rec.Info.Previous, rec.Info.Encrypts = em, false, false
+		had := false
+		err := m.update(func() {
+			if _, known := m.state.Identities[em]; found && !known {
+				m.state.Identities[em] = lost
+			}
+			_, had = m.state.OwnCerts[id]
+			m.state.OwnCerts[id] = rec
+		})
+		if err != nil {
+			m.mu.RLock()
+			_, listed := m.state.OwnCerts[id]
+			m.mu.RUnlock()
+			if !had && !listed {
+				_ = m.secrets.Delete(secretKeyForOwnCert(id)) // nothing would ever find it again
+			}
+			return CertInfo{}, err
 		}
-	}
-	if err := m.saveDiskLocked(); err != nil {
-		return CertInfo{}, err
+		if i == 0 {
+			m.mu.RLock()
+			for _, c := range m.ownCertsLocked(em) {
+				if c.Info.Fingerprint == info.Fingerprint {
+					info.Previous, info.Encrypts = c.Info.Previous, c.Info.Encrypts
+				}
+			}
+			m.mu.RUnlock()
+		}
 	}
 	return info, nil
 }
@@ -305,8 +561,7 @@ func (m *Manager) ImportPublicCerts(data []byte) ([]CertInfo, error) {
 		return nil, fmt.Errorf("keine gültigen Zertifikate in Datei gefunden")
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	found := make(map[string]storedCertRecord)
 	var imported []CertInfo
 	for _, cert := range parsed {
 		if cert == nil {
@@ -322,7 +577,7 @@ func (m *Manager) ImportPublicCerts(data []byte) ([]CertInfo, error) {
 		for _, em := range emails {
 			recInfo := info
 			recInfo.Email = em
-			m.state.Contacts[em] = storedCertRecord{
+			found[em] = storedCertRecord{
 				Info:    recInfo,
 				CertPEM: certPEM,
 			}
@@ -332,7 +587,7 @@ func (m *Manager) ImportPublicCerts(data []byte) ([]CertInfo, error) {
 	if len(imported) == 0 {
 		return nil, fmt.Errorf("Zertifikat enthält keine E-Mail-Adresse (SAN/CN)")
 	}
-	if err := m.saveDiskLocked(); err != nil {
+	if err := m.update(func() { maps.Copy(m.state.Contacts, found) }); err != nil {
 		return nil, err
 	}
 	return imported, nil
@@ -377,39 +632,43 @@ func (m *Manager) CacheContactCertFor(cert *x509.Certificate, fromAddr string) {
 	info := buildCertInfo(cert, false)
 	certPEM := encodeCertPEM(cert)
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	changed := false
-	for _, em := range targets {
-		if existing, ok := m.state.Contacts[em]; ok && existing.Info.Fingerprint != "" && existing.Info.Fingerprint != info.Fingerprint {
-			// Never silently replace an existing contact cert with a different key.
-			continue
-		}
-		recInfo := info
-		recInfo.Email = em
-		m.state.Contacts[em] = storedCertRecord{
-			Info:    recInfo,
-			CertPEM: certPEM,
-		}
-		changed = true
+	// Never silently replace an existing contact cert with a different key, and leave the file alone
+	// for one that is known: this runs for each signed mail that is opened.
+	unknown := func(em string) bool {
+		existing, ok := m.state.Contacts[em]
+		return !ok || existing.Info.Fingerprint == ""
 	}
-	if changed {
-		_ = m.saveDiskLocked()
+	m.mu.RLock()
+	targets = slices.DeleteFunc(targets, func(em string) bool { return !unknown(em) })
+	m.mu.RUnlock()
+	if len(targets) == 0 {
+		return
 	}
+	_ = m.update(func() {
+		for _, em := range targets {
+			if unknown(em) {
+				recInfo := info
+				recInfo.Email = em
+				m.state.Contacts[em] = storedCertRecord{Info: recInfo, CertPEM: certPEM}
+			}
+		}
+	})
 }
 
-// ListIdentities returns all imported personal S/MIME identities sorted by email.
+// ListIdentities returns all imported personal S/MIME identities sorted by email: for each address
+// the one it signs with, then the others (Previous).
 func (m *Manager) ListIdentities() []CertInfo {
 	if m == nil {
 		return nil
 	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	out := make([]CertInfo, 0, len(m.state.Identities))
-	for _, rec := range m.state.Identities {
-		out = append(out, rec.Info)
+	var out []CertInfo
+	for _, em := range m.ownEmailsLocked() {
+		for _, c := range m.ownCertsLocked(em) {
+			out = append(out, c.Info)
+		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Email < out[j].Email })
 	return out
 }
 
@@ -428,17 +687,69 @@ func (m *Manager) ListContactCerts() []CertInfo {
 	return out
 }
 
-// DeleteIdentity removes a personal S/MIME identity from secretstore and metadata.
+// DeleteIdentity removes the S/MIME certificates of an own address with their keys.
 func (m *Manager) DeleteIdentity(email string) error {
-	em := strings.ToLower(strings.TrimSpace(email))
+	return m.deleteOwn(email, "")
+}
+
+// DeleteIdentityCert removes one certificate of an own address with its key.
+func (m *Manager) DeleteIdentityCert(email, fingerprint string) error {
+	if fingerprint == "" {
+		return nil
+	}
+	return m.deleteOwn(email, fingerprint)
+}
+
+// deleteOwn removes the certificate with the fingerprint, or all of the address without one.
+func (m *Manager) deleteOwn(email, fingerprint string) error {
+	em := normEmail(email)
 	if em == "" {
 		return nil
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	_ = m.secrets.Delete(secretKeyForIdentity(em))
-	delete(m.state.Identities, em)
-	return m.saveDiskLocked()
+	m.ownMu.Lock()
+	defer m.ownMu.Unlock()
+	matches := func(rec storedCertRecord) bool { return fingerprint == "" || rec.Info.Fingerprint == fingerprint }
+
+	m.mu.RLock()
+	var ids []string
+	for id, rec := range m.state.OwnCerts {
+		if rec.Info.Email == em && matches(rec) {
+			ids = append(ids, id)
+		}
+	}
+	old, hasOld := m.state.Identities[em]
+	m.mu.RUnlock()
+	hasOld = hasOld && matches(old)
+
+	// What the keychain does not let go stays listed, so that it can be tried again.
+	var firstErr error
+	gone := func(name string) bool {
+		err := m.secrets.Delete(name)
+		if err != nil && !errors.Is(err, secretstore.ErrNotFound) {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("Schlüsselbund-Fehler: %w", err)
+			}
+			return false
+		}
+		return true
+	}
+	ids = slices.DeleteFunc(ids, func(id string) bool { return !gone(secretKeyForOwnCert(id)) })
+	if hasOld || fingerprint == "" {
+		hasOld = gone(secretKeyForIdentity(em))
+	}
+
+	err := m.update(func() {
+		for _, id := range ids {
+			delete(m.state.OwnCerts, id)
+		}
+		if hasOld {
+			delete(m.state.Identities, em)
+		}
+	})
+	if err != nil && firstErr == nil {
+		firstErr = err
+	}
+	return firstErr
 }
 
 // DeleteContactCert removes a contact's public certificate.
@@ -447,10 +758,7 @@ func (m *Manager) DeleteContactCert(email string) error {
 	if em == "" {
 		return nil
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	delete(m.state.Contacts, em)
-	return m.saveDiskLocked()
+	return m.update(func() { delete(m.state.Contacts, em) })
 }
 
 // HasIdentity reports whether a personal S/MIME identity exists for email.
@@ -458,11 +766,9 @@ func (m *Manager) HasIdentity(email string) bool {
 	if m == nil {
 		return false
 	}
-	em := strings.ToLower(strings.TrimSpace(email))
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	_, ok := m.state.Identities[em]
-	return ok
+	return len(m.ownCertsLocked(email)) > 0
 }
 
 // HasContactCert reports whether a public X.509 certificate exists for email (contact or own identity).
@@ -476,23 +782,26 @@ func (m *Manager) HasContactCert(email string) bool {
 	if _, ok := m.state.Contacts[em]; ok {
 		return true
 	}
-	_, ok := m.state.Identities[em]
-	return ok
+	return len(m.ownCertsLocked(em)) > 0
 }
 
-// LoadIdentity loads the private key + leaf cert + chain for email from secretstore.
+// LoadIdentity loads what email signs with from secretstore: private key, leaf cert and chain.
 func (m *Manager) LoadIdentity(email string) (*Identity, error) {
 	if m == nil {
 		return nil, fmt.Errorf("S/MIME nicht initialisiert")
 	}
-	em := strings.ToLower(strings.TrimSpace(email))
 	m.mu.RLock()
-	rec, ok := m.state.Identities[em]
+	certs := m.ownCertsLocked(email)
 	m.mu.RUnlock()
-	if !ok {
-		return nil, fmt.Errorf("kein S/MIME-Zertifikat für %s installiert", em)
+	if len(certs) == 0 {
+		return nil, fmt.Errorf("kein S/MIME-Zertifikat für %s installiert", normEmail(email))
 	}
-	raw, err := m.secrets.Get(secretKeyForIdentity(em))
+	return m.loadOwn(certs[0])
+}
+
+func (m *Manager) loadOwn(rec ownCert) (*Identity, error) {
+	em := rec.Info.Email
+	raw, err := m.secrets.Get(rec.secret)
 	if err != nil {
 		return nil, fmt.Errorf("S/MIME-Schlüssel für %s nicht im Schlüsselbund gefunden: %w", em, err)
 	}
@@ -532,7 +841,7 @@ func (m *Manager) LoadIdentity(email string) (*Identity, error) {
 	}, nil
 }
 
-// AllIdentities loads all installed personal S/MIME identities (used for decrypting incoming mail).
+// AllIdentities loads all own certificates, those that sign first (used for decrypting incoming mail).
 func (m *Manager) AllIdentities() []*Identity {
 	ids, _ := m.AllIdentitiesWithErr()
 	return ids
@@ -544,11 +853,18 @@ func (m *Manager) AllIdentitiesWithErr() ([]*Identity, error) {
 	if m == nil {
 		return nil, nil
 	}
-	infos := m.ListIdentities()
-	out := make([]*Identity, 0, len(infos))
+	var certs, previous []ownCert
+	m.mu.RLock()
+	for _, em := range m.ownEmailsLocked() {
+		own := m.ownCertsLocked(em)
+		certs, previous = append(certs, own[0]), append(previous, own[1:]...)
+	}
+	m.mu.RUnlock()
+	certs = append(certs, previous...)
+	out := make([]*Identity, 0, len(certs))
 	var lastErr error
-	for _, inf := range infos {
-		id, err := m.LoadIdentity(inf.Email)
+	for _, c := range certs {
+		id, err := m.loadOwn(c)
 		if err == nil {
 			out = append(out, id)
 		} else {
@@ -561,45 +877,54 @@ func (m *Manager) AllIdentitiesWithErr() ([]*Identity, error) {
 	return out, nil
 }
 
-// LookupRecipientCerts resolves X.509 certificates for each recipient email (searching
-// contact certs and personal identities) and returns any emails missing a certificate.
+// LookupRecipientCerts resolves X.509 certificates for each recipient email and returns any emails
+// missing a certificate. An own address uses its own current certificate: the one collected from an
+// own mail may be of a key that was replaced or deleted since.
 func (m *Manager) LookupRecipientCerts(emails []string) ([]*x509.Certificate, []string) {
 	if m == nil {
 		return nil, emails
 	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+	now := time.Now()
 	seen := make(map[string]bool)
 	var certs []*x509.Certificate
 	var missing []string
 	for _, raw := range emails {
-		em := strings.ToLower(strings.TrimSpace(raw))
+		em := normEmail(raw)
 		if em == "" || seen[em] {
 			continue
 		}
 		seen[em] = true
-		var certPEM string
+		var candidates []string
+		own := m.ownCertsLocked(em)
+		for _, c := range encryptionOrder(own, now) {
+			candidates = append(candidates, c.CertPEM)
+		}
 		if rec, ok := m.state.Contacts[em]; ok {
-			certPEM = rec.CertPEM
-		} else if rec, ok := m.state.Identities[em]; ok {
-			certPEM = rec.CertPEM
+			candidates = append(candidates, rec.CertPEM)
 		}
-		if certPEM == "" {
+		for _, c := range own {
+			candidates = append(candidates, c.CertPEM)
+		}
+		if c := firstValidCert(candidates, now); c != nil {
+			certs = append(certs, c)
+		} else {
 			missing = append(missing, em)
-			continue
 		}
-		if b, _ := pem.Decode([]byte(certPEM)); b != nil {
-			if c, err := x509.ParseCertificate(b.Bytes); err == nil {
-				now := time.Now()
-				if !now.Before(c.NotBefore) && !now.After(c.NotAfter) {
-					certs = append(certs, c)
-					continue
-				}
-			}
-		}
-		missing = append(missing, em)
 	}
 	return certs, missing
+}
+
+func firstValidCert(pems []string, now time.Time) *x509.Certificate {
+	for _, p := range pems {
+		if b, _ := pem.Decode([]byte(p)); b != nil {
+			if c, err := x509.ParseCertificate(b.Bytes); err == nil && !now.Before(c.NotBefore) && !now.After(c.NotAfter) {
+				return c
+			}
+		}
+	}
+	return nil
 }
 
 // signingChain puts the certificates of a .p12 in the order a signature needs them: the issuer of
