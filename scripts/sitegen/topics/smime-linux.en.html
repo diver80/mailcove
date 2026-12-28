@@ -1,0 +1,56 @@
+title: S/MIME Email on Linux: Sign and Encrypt with a .p12 | MailCove
+short: S/MIME on Linux
+desc: How to sign and encrypt email with S/MIME on Linux: import a .p12 or .pfx certificate, get your recipients' certificates and fix common problems.
+card: Import your certificate, get those of your recipients and fix the usual problems.
+h1: S/MIME email on Linux: sign and encrypt
+---
+<p class="lead">Many companies and public offices ask for signed or encrypted email with S/MIME. On Linux you need an email client that supports it and your certificate as a file. This guide shows the steps with MailCove, a free, open-source client that needs no extra crypto tools.</p>
+
+<h2>What you need</h2>
+<ul>
+  <li><strong>Your certificate with its private key</strong>, as a <code>.p12</code> or <code>.pfx</code> file, and the password of that file. You get it from your IT department or a certificate authority.</li>
+  <li><strong>For encryption, also the certificate of the recipient.</strong> It contains no secret and usually arrives with the first signed email.</li>
+</ul>
+<p>Did you receive separate files for key and certificate? OpenSSL combines them:</p>
+<pre><code>openssl pkcs12 -export -inkey key.pem -in cert.pem -certfile chain.pem -out mail.p12</code></pre>
+
+<h2>Import your certificate</h2>
+<ol>
+  <li><a href="../#install">Install MailCove</a> and add your email account.</li>
+  <li>Open <em>Settings → Accounts → S/MIME &amp; PGP</em>.</li>
+  <li>Choose the <code>.p12</code> or <code>.pfx</code> file and enter its password.</li>
+</ol>
+<p>MailCove stores the private key encrypted. The key for that is kept in your desktop keyring through <code>secret-tool</code> (libsecret). Without a keyring MailCove falls back to a key derived from machine and user, which protects less, so a running keyring such as GNOME Keyring is worth having.</p>
+
+<h2>Sign an email</h2>
+<p>With a certificate for your sender address, the setting <em>Auto</em> signs new emails by itself. In the compose window you can also choose <em>Sign</em> or <em>Off</em>. Recipients then see that the email comes from you and was not changed on the way.</p>
+
+<h2>Encrypt an email</h2>
+<p>Tick <em>Encrypt</em> in the compose window. MailCove needs a valid certificate for every recipient and does not send if one is missing. There are two ways to get them:</p>
+<ul>
+  <li><strong>From a signed email.</strong> If its signature is valid and trusted, MailCove remembers the sender's certificate.</li>
+  <li><strong>From files.</strong> Import single certificates (<code>.cer</code>, <code>.crt</code>, <code>.pem</code>), bundles (<code>.p7b</code>), a whole folder or a <code>.zip</code>, handy for a team.</li>
+</ul>
+
+<h2>Common problems</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Problem</th><th>What helps</th></tr></thead>
+  <tbody>
+    <tr><td>The signature is shown as not trusted</td><td>The certificate authority is missing on your system, the certificate has expired or it is not meant for email. Company authorities often have to be added to the system's certificates first</td></tr>
+    <tr><td>Sender and certificate do not match</td><td>The certificate was issued for a different address than the one in “From”. This also happens with aliases</td></tr>
+    <tr><td>Old encrypted emails do not open</td><td>They were encrypted for an earlier certificate, and MailCove keeps one certificate per address: importing another one replaces it. Keep every old <code>.p12</code> file, even after it has expired</td></tr>
+    <tr><td>Encryption is refused</td><td>There is no valid certificate for at least one recipient. Ask for a signed email</td></tr>
+    <tr><td>Your key is on a smart card or USB token</td><td>MailCove does not support that. It needs the key as a file</td></tr>
+  </tbody>
+</table></div>
+
+<h2>S/MIME or OpenPGP?</h2>
+<p>Use what the other side uses. S/MIME is common in companies and public offices, where an authority issues the certificates. OpenPGP needs no authority and is more common among private users and in open source. MailCove supports both, OpenPGP without an installed <code>gpg</code>.</p>
+
+<h2>Questions</h2>
+<h3>Does this also work on macOS, Windows and Android?</h3>
+<p>Signing, encrypting and reading work on all four platforms.</p>
+<h3>Is the subject encrypted too?</h3>
+<p>No. S/MIME protects the content and attachments. Subject, sender and recipients stay readable on the way.</p>
+<h3>Does the AI in MailCove read encrypted emails?</h3>
+<p>No. Encrypted emails are never passed to an AI or an MCP client, not even after you have opened them.</p>

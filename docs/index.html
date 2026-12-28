@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title data-i18n="meta.title">MailCove: Open-Source Email Client with Local AI and Calendar</title>
   <meta name="description" data-i18n-content="meta.desc" content="Free, native email client with calendar and contacts for macOS, Linux, Windows and Android. Local or cloud AI, S/MIME, OpenPGP, no middleman server." />
+  <meta name="google-site-verification" content="QXeXxkEsuB1VmNJ27wkwxd_Sc5hu9A9VaMc7qvH9FL8" />
   <link rel="canonical" href="https://diver80.github.io/mailcove/" />
   <link rel="alternate" hreflang="en" href="https://diver80.github.io/mailcove/" />
   <link rel="alternate" hreflang="de" href="https://diver80.github.io/mailcove/de/" />
@@ -1494,7 +1495,7 @@ git clone --depth=1 https://github.com/diver80/mailcove.git /tmp/mailcove-aur \
   &amp;&amp; cd /tmp/mailcove-aur/packaging/aur/mailcove-bin &amp;&amp; makepkg -si</code></pre>
               <button type="button" class="copy-btn" data-copy-target="code-linux" data-i18n="btn.copy">Copy</button>
             </div>
-            <p style="margin:12px 0 0;font-size:13.5px;" data-i18n="inst.linux.note">Zero-CGO native Wayland/X11 builds (x64 &amp; arm64) with live Omarchy theme sync. Prebuilt .deb, .rpm &amp; binaries are attached to Releases.</p>
+            <p style="margin:12px 0 0;font-size:13.5px;" data-i18n="inst.linux.note">Zero-CGO native Wayland/X11 builds (x64 &amp; arm64) with live Omarchy theme sync. Prebuilt binaries are attached to Releases.</p>
           </div>
 
           <div class="install-panel" data-inst-panel="android">
@@ -1506,7 +1507,7 @@ git clone --depth=1 https://github.com/diver80/mailcove.git /tmp/mailcove-aur \
           </div>
 
           <div class="install-panel" data-inst-panel="win">
-            <p style="margin:0 0 12px;font-size:14px;" data-i18n="inst.win.note">Download the Windows x64 or arm64 installer / binary directly from the latest GitHub Release.</p>
+            <p style="margin:0 0 12px;font-size:14px;" data-i18n="inst.win.note">Download the Windows x64 or arm64 program (.exe) directly from the latest GitHub Release.</p>
             <a class="btn primary" href="https://github.com/diver80/mailcove/releases/latest" target="_blank" rel="noopener" data-i18n="hero.download">Download free (MIT)</a>
           </div>
 
@@ -1517,6 +1518,30 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
               <button type="button" class="copy-btn" data-copy-target="code-src" data-i18n="btn.copy">Copy</button>
             </div>
             <p style="margin:12px 0 0;font-size:13.5px;" data-i18n="inst.src.note">Requires Go 1.27+. Use ./build.sh --packages for .dmg/.deb/.rpm or ./build.sh --android for the APK.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- GUIDES -->
+    <section id="guides">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-kicker" data-i18n="guide.kicker">Guides</span>
+          <h2 data-i18n="guide.title">Step by step</h2>
+        </div>
+        <div class="wt-cards">
+          <div class="story-card">
+            <h3><a href="thunderbird-alternative/" data-i18n="guide.tb.t">Thunderbird alternative</a></h3>
+            <p style="margin:0;" data-i18n="guide.tb.d">What moves over from your profile, what does not, and when Thunderbird is the better choice.</p>
+          </div>
+          <div class="story-card">
+            <h3><a href="claude-email-mcp/" data-i18n="guide.mcp.t">Email for Claude via MCP</a></h3>
+            <p style="margin:0;" data-i18n="guide.mcp.d">Let Claude Code, Claude Desktop or Cursor search your mailbox, read-only by default.</p>
+          </div>
+          <div class="story-card">
+            <h3><a href="smime-linux/" data-i18n="guide.smime.t">S/MIME on Linux</a></h3>
+            <p style="margin:0;" data-i18n="guide.smime.d">Import your certificate, get those of your recipients and fix the usual problems.</p>
           </div>
         </div>
       </div>
@@ -1632,6 +1657,10 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
   <script>
     const i18n = {
       en: {
+        "guide.kicker": "Guides", "guide.title": "Step by step",
+        "guide.tb.t": "Thunderbird alternative", "guide.tb.d": "What moves over from your profile, what does not, and when Thunderbird is the better choice.",
+        "guide.mcp.t": "Email for Claude via MCP", "guide.mcp.d": "Let Claude Code, Claude Desktop or Cursor search your mailbox, read-only by default.",
+        "guide.smime.t": "S/MIME on Linux", "guide.smime.d": "Import your certificate, get those of your recipients and fix the usual problems.",
         "meta.title": "MailCove: Open-Source Email Client with Local AI and Calendar",
         "meta.desc": "Free, native email client with calendar and contacts for macOS, Linux, Windows and Android. Local or cloud AI, S/MIME, OpenPGP, no middleman server.",
         "nav.triage": "AI Triage", "nav.mcp": "MCP & AI", "nav.privacy": "Privacy", "nav.mobile": "Android",
@@ -1775,9 +1804,9 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
         "inst.sub": "Prebuilt binaries for macOS, Linux, Windows, and signed Android APKs attach to every GitHub Release.",
         "inst.tab.src": "From Source",
         "inst.mac.note": "Installs the Universal MailCove.app (Apple Silicon & Intel) plus the mailcove CLI for MCP. Universal .dmg downloads are also on GitHub Releases.",
-        "inst.linux.note": "Zero-CGO native Wayland/X11 builds (x64 & arm64) with live Omarchy theme sync. Prebuilt .deb, .rpm & binaries are attached to Releases.",
+        "inst.linux.note": "Zero-CGO native Wayland/X11 builds (x64 & arm64) with live Omarchy theme sync. Prebuilt binaries are attached to Releases.",
         "inst.android.note": "Add the URL above in <a href=\"https://github.com/ImranR98/Obtainium/releases\" target=\"_blank\" rel=\"noopener\">Obtainium</a> to install the signed APK directly from GitHub Releases and receive automatic updates. Then transfer accounts from desktop via Settings → Devices &amp; MCP → QR Code.",
-        "inst.win.note": "Download the Windows x64 or arm64 installer / binary directly from the latest GitHub Release.",
+        "inst.win.note": "Download the Windows x64 or arm64 program (.exe) directly from the latest GitHub Release.",
         "inst.src.note": "Requires Go 1.27+. Use ./build.sh --packages for .dmg/.deb/.rpm or ./build.sh --android for the APK.",
         "faq.title": "Straight answers",
         "faq.q1": "Does my mail go through a MailCove server?",
@@ -1809,6 +1838,10 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
         "foot.mit": "MIT Licensed Open Source", "foot.localai": "Local AI", "foot.arch": "Architecture", "foot.setup": "Setup", "foot.history": "History"
       },
       de: {
+        "guide.kicker": "Anleitungen", "guide.title": "Schritt für Schritt",
+        "guide.tb.t": "Thunderbird-Alternative", "guide.tb.d": "Was aus deinem Profil mitkommt, was nicht, und wann Thunderbird die bessere Wahl ist.",
+        "guide.mcp.t": "E-Mail für Claude per MCP", "guide.mcp.d": "Claude Code, Claude Desktop oder Cursor durchsuchen dein Postfach, standardmäßig nur lesend.",
+        "guide.smime.t": "S/MIME unter Linux", "guide.smime.d": "Zertifikat importieren, Empfänger-Zertifikate holen und die üblichen Fehler lösen.",
         "meta.title": "MailCove: Open-Source-E-Mail-Client mit lokaler KI und Kalender",
         "meta.desc": "Kostenloser E-Mail-Client mit Kalender und Kontakten für macOS, Linux, Windows und Android. Lokale KI, S/MIME, OpenPGP, kein Zwischenserver.",
         "nav.triage": "KI-Triage", "nav.mcp": "MCP & KI", "nav.privacy": "Datenschutz", "nav.mobile": "Android",
@@ -1952,9 +1985,9 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
         "inst.sub": "Fertige Binaries für macOS, Linux, Windows und signierte Android-APKs hängen an jedem GitHub Release.",
         "inst.tab.src": "Aus Quellen",
         "inst.mac.note": "Installiert die Universal MailCove.app (Apple Silicon & Intel) plus das mailcove-CLI für MCP. Universal-.dmg hängt auch an den GitHub Releases.",
-        "inst.linux.note": "Zero-CGO native Wayland/X11-Builds (x64 & arm64) mit Omarchy-Live-Theme. Fertige .deb, .rpm & Binaries hängen an den Releases.",
+        "inst.linux.note": "Zero-CGO native Wayland/X11-Builds (x64 & arm64) mit Omarchy-Live-Theme. Fertige Programme hängen an den Releases.",
         "inst.android.note": "URL oben in <a href=\"https://github.com/ImranR98/Obtainium/releases\" target=\"_blank\" rel=\"noopener\">Obtainium</a> eintragen, um die signierte APK direkt aus den GitHub Releases zu laden und automatisch aktuell zu halten. Konten danach am Desktop per Einstellungen → Geräte &amp; MCP → QR-Code übertragen.",
-        "inst.win.note": "Windows-x64- oder ARM64-Installer bzw. Binary direkt vom neuesten GitHub Release laden.",
+        "inst.win.note": "Das Windows-Programm (.exe, x64 oder ARM64) direkt vom neuesten GitHub Release laden.",
         "inst.src.note": "Benötigt Go 1.27+. Mit ./build.sh --packages für .dmg/.deb/.rpm oder ./build.sh --android für die APK.",
         "faq.title": "Klare Antworten",
         "faq.q1": "Laufen meine Mails über einen MailCove-Server?",
