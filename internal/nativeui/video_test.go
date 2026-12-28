@@ -237,16 +237,22 @@ func TestRenderVideo(t *testing.T) {
 	v.hold(1.0)
 	v.click("Arbeit")
 	v.hold(0.9)
-	v.click("Tag")
+	// A real click would refresh from the engine, which the demo does not have.
+	v.clickVisual("Tag", func() {
+		app.calViewMode, app.calDayScrolledKey = 2, ""
+		app.NotifyUI()
+	})
 	v.hold(2.0)
 
-	// Scene 6: 1-Click MCP Client Setup & Diver Light Theme
+	// Scene 6: MCP access per account, 1-click client setup & Diver Light Theme
 	v.scene(win,
-		"1-Klick-MCP-Setup & Diver Light Design",
-		"Claude Desktop, Cursor & Antigravity per Klick verbinden — hell oder dunkel nach Wahl",
+		"MCP: du wählst, welche Mailkonten Agenten sehen",
+		"Claude Desktop, Cursor & Antigravity per Klick verbinden, standardmäßig nur lesend",
 	)
 	v.key(ui.Cmd, ui.KeyComma)
-	app.settings.tab = settingsTabAI
+	app.settings.tab = settingsTabIntegrations
+	app.settings.mcpRestrictAccounts = true
+	app.settings.mcpAccounts = []mcpAccountRow{{id: "acc1", label: "Work (IMAP)", allowed: true}, {id: "acc2", label: "Privat"}}
 	app.settings.mcpProbed = true
 	app.settings.mcpCmd = "/Applications/MailCove.app/Contents/MacOS/MailCove"
 	app.settings.mcpTargets = []mcpClientTarget{
@@ -257,7 +263,7 @@ func TestRenderVideo(t *testing.T) {
 	app.settings.mcpInstalled = map[string]bool{"claude-desktop": true}
 	app.NotifyUI()
 	v.active.tt.Frame()
-	// Smoothly scroll Settings AI tab down so 1-Click MCP client setup buttons sit clearly in the viewport.
+	// Smoothly scroll the Devices & MCP tab down so 1-Click MCP client setup buttons sit clearly in the viewport.
 	v.active.tt.MoveTo(pt(float32(winLW)/2, float32(winLH)/2))
 	for range 12 {
 		if r, ok := v.active.tt.Find("Cursor"); ok && r.Y >= 240 && r.Y <= 580 {
@@ -276,6 +282,7 @@ func TestRenderVideo(t *testing.T) {
 	app.settings.open = false
 	app.NotifyUI()
 	v.active.tt.Frame()
+	v.scene(win, "Hell oder dunkel, wie du magst", "Diver Light und 24 eingebaute Themes")
 	v.switchTheme(app, "Diver Light (diver-light)", false)
 	app.calViewMode = 1
 	app.NotifyUI()
@@ -292,6 +299,9 @@ func TestRenderVideo(t *testing.T) {
 	))
 	v.hold(3.8)
 
+	if !app.engineReady || app.lastError != "" {
+		t.Errorf("the tour shows a start failure: %q", app.lastError)
+	}
 	v.finish()
 	t.Logf("rendered video: %d frames (%.1f s)", v.nframes, float64(v.nframes)/vidFPS)
 }
@@ -306,6 +316,8 @@ func sampleVideoApp(t *testing.T) (*App, chan func()) {
 	cfg.Theme.Preset = "diver"
 
 	app := NewApp(Options{
+		Version:      videoReleaseVersion(),
+		Direct:       wtDirect{},
 		ConfigLoader: func() (config.Config, error) { return cfg, nil },
 		ConfigSaver:  func(next config.Config) error { cfg = next; return nil },
 		Store:        store,
@@ -360,7 +372,7 @@ func sampleVideoApp(t *testing.T) (*App, chan func()) {
 			Date:    today + "T07:20:00+01:00", Unread: true,
 		},
 		{
-			ID: "m4", AccountID: "acc1", Folder: "INBOX",
+			ID: "m4", AccountID: "acc2", Folder: "INBOX",
 			From:    "Sarah M\u00fcller <sarah@example.org>",
 			Subject: "Review Notes: MailCove Native UI",
 			Date:    now.AddDate(0, 0, -1).Format("2006-01-02") + "T16:45:00+01:00", Read: true,
@@ -386,8 +398,8 @@ func sampleVideoApp(t *testing.T) (*App, chan func()) {
 		{ID: "c2", Name: "Privat", Type: "local", Color: "#10b981"},
 		{ID: "c3", Name: "Feiertage", Type: "ical", Color: "#f59e0b"},
 	}
-	app.calLoadedStart = now.AddDate(0, 0, -7)
-	app.calLoadedEnd = now.AddDate(0, 0, 14)
+	app.calLoadedStart = now.AddDate(0, -2, 0) // no scene needs to load more
+	app.calLoadedEnd = now.AddDate(0, 2, 0)
 	app.events = []backend.CalendarEvent{
 		{ID: "e0", CalendarID: "c1", Calendar: "Arbeit", Title: "Q4 Architecture Review", Start: now.Add(4 * time.Minute).Format(time.RFC3339), End: now.Add(34 * time.Minute).Format(time.RFC3339), Location: "https://zoom.us/j/123456"},
 		{ID: "e1", CalendarID: "c1", Calendar: "Arbeit", Title: "Daily Engineering Sync", Start: today + "T10:00:00+01:00", End: today + "T10:30:00+01:00", Location: "Meet"},
@@ -817,7 +829,7 @@ func overviewCard(icon image.Image) *image.RGBA {
 				ui.Image(bmp).Style(style.Width(108), style.Height(108))
 				ui.Column().Style(style.Gap(8), style.Grow(1)).Children(func() {
 					ui.Row().Style(style.Gap(14), style.Align(style.Center)).Children(func() {
-						ui.Text("MailCove 0.8.0").Style(style.FontSize(50), style.FontWeight(style.Bold), style.TextColor(vidWhite))
+						ui.Text("MailCove " + videoReleaseVersion()).Style(style.FontSize(50), style.FontWeight(style.Bold), style.TextColor(vidWhite))
 						badge("macOS · Linux · Windows · Android", blue)
 					})
 					ui.Text("Nativer E-Mail-, Kalender- & Kontakt-Client — mit ruhiger Oberfläche, Cron-Kalender & flexibler KI").
@@ -867,7 +879,7 @@ func overviewCard(icon image.Image) *image.RGBA {
 						ui.Text("Datenschutz, Crypto & MCP").Style(style.FontSize(23), style.FontWeight(style.Bold), style.TextColor(vidWhite))
 					})
 					ui.Divider()
-					bullet(green, "S/MIME & natives OpenPGP", "Verschlüsselte & entschlüsselte Mails werden niemals an KI-Anbieter gesendet")
+					bullet(green, "S/MIME & natives OpenPGP", "Der Inhalt verschlüsselter Mails geht nie an eine KI")
 					bullet(amber, "Tracker-Zähler & Bild-Blocker", "Externe Tracking-Pixel gezählt & blockiert, SSRF-geschütztes Unsubscribe")
 					bullet(blue, "1-Klick-MCP & Android-Parität", "Claude Desktop, Cursor & Antigravity per Klick verbinden — auch mobil")
 					bullet(purple, "0-Token-Filterregeln & LAN-QR", "Schnellregeln aus Headern & verschlüsselter Konto-Umzug per QR")

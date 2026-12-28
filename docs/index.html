@@ -934,8 +934,9 @@
       .nav-dl { display: none; }
       .wt-cards { grid-template-columns: 1fr; }
       .tl-item { grid-template-columns: 1fr; gap: 4px; }
-      .phone-bezel { width: 160px; border-radius: 22px; padding: 6px; }
+      .phone-bezel { flex: 0 1 160px; min-width: 0; border-radius: 22px; padding: 6px; }
       .phone-bezel img { border-radius: 16px; }
+      .phone-stage { gap: 10px; min-width: 0; }
       .priv-flow { grid-template-columns: 1fr; }
     }
   </style>
@@ -1151,11 +1152,11 @@
             </div>
           </div>
 
-          <figure class="shot-card" data-full="screenshots/app-compose-ai.png">
-            <img src="screenshots/app-compose-ai.png" alt="Compose window with right-side AI Assist dock" loading="lazy" />
+          <figure class="shot-card" data-full="screenshots/app-settings-mcp.png">
+            <img src="screenshots/app-settings-mcp.png" alt="Settings with MCP access for one of two mail accounts" loading="lazy" />
             <figcaption class="shot-cap">
-              <strong data-i18n="mcp.shot.t">Consistent right-side AI dock in main &amp; compose windows</strong>
-              <span data-i18n="mcp.shot.d">MTPLX (Apple Silicon), Ollama, llama.cpp, llamafile, Claude, Gemini, OpenAI &amp; sandboxed CLIs.</span>
+              <strong data-i18n="mcp.shot.t">Agents see only the mail accounts you allow</strong>
+              <span data-i18n="mcp.shot.d">Settings → Devices &amp; MCP: permission level, allowed accounts and one-click setup.</span>
             </figcaption>
           </figure>
         </div>
@@ -1300,6 +1301,9 @@
         </div>
         <div class="story-grid">
           <div class="phone-stage">
+            <div class="phone-bezel tilted" data-full="screenshots/mailcove-phone-mailboxes.png">
+              <img src="screenshots/mailcove-phone-mailboxes.png" alt="MailCove Android mailboxes" loading="lazy" />
+            </div>
             <div class="phone-bezel" data-full="screenshots/mailcove-phone-list.png">
               <img src="screenshots/mailcove-phone-list.png" alt="MailCove Android inbox list" loading="lazy" />
             </div>
@@ -1667,8 +1671,8 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
         "mcp.m.ro": "Read-only (default)", "mcp.m.drafts": "+ Save Drafts", "mcp.m.writes": "+ Calendar & Triage",
         "mcp.p.read": "Search & read mail, attachments, calendar", "mcp.p.drafts": "Save drafts",
         "mcp.p.org": "Events, star, move, read", "mcp.p.never": "Send, delete, decrypt crypto", "mcp.p.blocked": "Never",
-        "mcp.shot.t": "Consistent right-side AI dock in main & compose windows",
-        "mcp.shot.d": "MTPLX (Apple Silicon), Ollama, llama.cpp, llamafile, Claude, Gemini, OpenAI & sandboxed CLIs.",
+        "mcp.shot.t": "Agents see only the mail accounts you allow",
+        "mcp.shot.d": "Settings → Devices & MCP: permission level, allowed accounts and one-click setup.",
         "btn.copy": "Copy", "btn.copied": "Copied ✓",
         "priv.kicker": "Privacy & Cryptography",
         "priv.title": "Your mail stays on <em>your devices.</em>",
@@ -1842,8 +1846,8 @@ cd mailcove &amp;&amp; ./build.sh &amp;&amp; ./install.sh</code></pre>
         "mcp.m.ro": "Nur lesen (Standard)", "mcp.m.drafts": "+ Entwürfe speichern", "mcp.m.writes": "+ Kalender & Triage",
         "mcp.p.read": "Mails, Anhänge & Kalender suchen/lesen", "mcp.p.drafts": "Entwürfe speichern",
         "mcp.p.org": "Termine, Stern, Verschieben, Lesen", "mcp.p.never": "Senden, Löschen, Krypto entschlüsseln", "mcp.p.blocked": "Niemals",
-        "mcp.shot.t": "Konsistentes KI-Panel rechts im Haupt- & Antwortfenster",
-        "mcp.shot.d": "MTPLX (Apple Silicon), Ollama, llama.cpp, llamafile, Claude, Gemini, OpenAI & CLI-Sandbox.",
+        "mcp.shot.t": "Agenten sehen nur die Mailkonten, die du erlaubst",
+        "mcp.shot.d": "Einstellungen → Geräte & MCP: Rechte, erlaubte Konten und Einrichtung per Klick.",
         "btn.copy": "Kopieren", "btn.copied": "Kopiert ✓",
         "priv.kicker": "Datenschutz & Kryptografie",
         "priv.title": "Deine Mails bleiben auf <em>deinen Geräten.</em>",
