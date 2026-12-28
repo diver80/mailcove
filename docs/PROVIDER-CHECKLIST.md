@@ -24,7 +24,8 @@ For each provider:
 6. **New mail notification:** with MailCove open and idle for a few minutes, send a mail from outside → it appears within seconds and a notification shows (desktop and Android). Repeat after the machine slept / the phone was in Doze.
 7. **Offline:** disconnect the network, send a mail → it lands in the Outbox; reconnect → it goes out exactly once.
 8. **Read-only:** switch *Settings → read-only* on. Read, star, move, delete, send, save draft, empty trash, folder create/rename/delete are refused; nothing changes in the web mail. Switch it off again.
-9. **Crypto (one provider is enough):** S/MIME and OpenPGP signed and signed+encrypted mail to a second test account: verifies (valid badge), decrypts, attachments intact.
+9. **Old mail:** open a mail older than the limit in *Settings → General → Storage* that has an attachment and an embedded picture: both load from the server, also in a forward. Offline, opening the attachment says that it is on the mail server only.
+10. **Crypto (one provider is enough):** S/MIME and OpenPGP signed and signed+encrypted mail to a second test account: verifies (valid badge), decrypts, attachments intact.
 
 ## Calendar and contacts
 

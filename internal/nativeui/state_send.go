@@ -34,19 +34,23 @@ func (a *App) SaveDraft(ctx context.Context, req backend.ComposeRequest, success
 	dc := a.opts.Direct
 	ed := a.composeEditor
 	usingWYSIWYG := a.composeUsingWYSIWYG() && ed != nil && ed.Widget() != nil
+	picsMissing := usingWYSIWYG && fwdMsgID != "" && a.composePicsMissing == fwdMsgID
 	sessSeq := a.composeSessionSeq
 	a.composeBusy = true
 	go func() {
 		c, cancel := context.WithTimeout(ctx, 20*time.Second+forwardedImagesTimeout)
 		defer cancel()
+		var imgErr error
 		if usingWYSIWYG {
 			if htmlOut, textOut, ok := ed.ReadContent(c); ok {
 				req.BodyHTML = htmlOut
 				req.Body = textOut
 				req.IsHTML = true
+				if picsMissing {
+					imgErr = errPicturesMissing // what the editor holds lacks them
+				}
 			}
 		}
-		var imgErr error
 		if keepHTML && fwdHTML != "" && req.BodyHTML == "" {
 			var inlineImgs map[string]mailengine.InlineImage
 			inlineImgs, imgErr = a.forwardedImages(c, dc, fwdMsgID, fwdHTML)
@@ -128,6 +132,7 @@ func (a *App) sendPreparedCompose(ctx context.Context, req backend.ComposeReques
 	dc := a.opts.Direct
 	ed := a.composeEditor
 	usingWYSIWYG := fromSessionSeq != 0 && !req.IsHTML && a.composeUsingWYSIWYG() && ed != nil && ed.Widget() != nil
+	picsMissing := usingWYSIWYG && fwdMsgID != "" && a.composePicsMissing == fwdMsgID
 	if fromSessionSeq != 0 {
 		a.composeBusy = true
 	}
@@ -137,14 +142,17 @@ func (a *App) sendPreparedCompose(ctx context.Context, req backend.ComposeReques
 		defer safe.Recover("ui.composeSend")
 		c, cancel := context.WithTimeout(ctx, backend.ComposeSendTimeout)
 		defer cancel()
+		var imgErr error
 		if usingWYSIWYG {
 			if htmlOut, textOut, ok := ed.ReadContent(c); ok {
 				req.BodyHTML = htmlOut
 				req.Body = textOut
 				req.IsHTML = true
+				if picsMissing {
+					imgErr = errPicturesMissing // what the editor holds lacks them
+				}
 			}
 		}
-		var imgErr error
 		if keepHTML && fwdHTML != "" && req.BodyHTML == "" {
 			var inlineImgs map[string]mailengine.InlineImage
 			inlineImgs, imgErr = a.forwardedImages(c, dc, fwdMsgID, fwdHTML)
@@ -186,6 +194,9 @@ func (a *App) sendPreparedCompose(ctx context.Context, req backend.ComposeReques
 					} else if req.Encrypt || restoreOnErr.HasDecrypted {
 						// Never upload an encrypted mail or decrypted reply as an unencrypted IMAP draft.
 						a.toast(a.tr("Verschlüsseltes Senden fehlgeschlagen (nicht unverschlüsselt als Entwurf gespeichert): ", "Encrypted send failed (not saved unencrypted as draft): ")+a.errText(err), "error")
+					} else if imgErr != nil {
+						// Not as a draft either: it would lack the pictures of the forwarded mail.
+						a.toast(a.tr("Nicht gesendet und nicht als Entwurf gesichert: ", "Not sent and not saved as a draft: ")+a.errText(err), "error")
 					} else {
 						// Another compose window is currently open; save failed email as Draft so nothing is lost.
 						draftReq := req

@@ -14,10 +14,23 @@ import (
 	"github.com/diver80/mailcove/internal/triage"
 )
 
+// usesTheMailbox reports whether a call shows that someone is reading or changing things just now,
+// which is no moment to make every write wait (Engine.lastUse). Lists and counts are also asked
+// for by the app itself.
+func usesTheMailbox(method string) bool {
+	switch method {
+	case "messages.get", "messages.attachment", "messages.actions", "messages.batchActions", "messages.markAllRead", "messages.undoMove",
+		"messages.snooze", "messages.mute", "senders.block", "calendar.create", "calendar.update", "calendar.delete", "contacts.upsert",
+		"filters.upsert", "filters.run", "folders.create", "folders.rename", "folders.delete":
+		return true
+	}
+	return strings.HasPrefix(method, "compose.") || strings.HasPrefix(method, "outbox.") && method != "outbox.list"
+}
+
 // Call implements bridge.RPCClient so bridge.Server can serve every OmaThunder endpoint
 // directly from the in-process IMAP/SMTP + SQLite + iCal + Google Calendar engine.
 func (e *Engine) Call(ctx context.Context, method string, params any) (json.RawMessage, error) {
-	if method == "messages.get" || strings.HasPrefix(method, "compose.") {
+	if usesTheMailbox(method) {
 		e.lastUse.Store(time.Now().Unix())
 	}
 	switch method {

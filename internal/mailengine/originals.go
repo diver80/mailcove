@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -38,6 +39,7 @@ var (
 	originalsBatch       = 50
 	shrinkMinFree  int64 = 512 << 20
 	diskFreeOf           = diskFree
+	sameVolumeOf         = sameVolume
 )
 
 // originalsPolicy says which mails keep their original.
@@ -135,12 +137,25 @@ func (e *Engine) runStorageLoop(ctx context.Context) {
 			if now.Before(retryShrink) || now.Unix()-e.lastUse.Load() < int64(storageQuiet/time.Second) || !e.store.worthShrinking(ctx) {
 				return
 			}
-			retryShrink = now.Add(storageEvery)
-			if err := e.store.shrink(ctx); err != nil && ctx.Err() == nil {
-				log.Printf("storage: shrinking the database: %v", err)
+			if ran, err := e.shrinkBetweenSends(ctx); ran {
+				retryShrink = now.Add(storageEvery)
+				if err != nil && ctx.Err() == nil {
+					log.Printf("storage: shrinking the database: %v", err)
+				}
 			}
 		})
 	}
+}
+
+// shrinkBetweenSends shrinks the database unless a mail is being sent (ran false: try again soon).
+// Every write waits meanwhile. A mail on its way out would arrive and then fail to say so: it goes
+// first, and the next one waits for this.
+func (e *Engine) shrinkBetweenSends(ctx context.Context) (ran bool, err error) {
+	if !e.sendMu.TryLock() {
+		return false, nil
+	}
+	defer e.sendMu.Unlock()
+	return true, e.store.shrink(ctx)
 }
 
 // trimOriginalsIfDue runs trimOriginals unless it finished within a day with the same setting.
@@ -255,6 +270,7 @@ func (s *Store) trimFolderOriginals(ctx context.Context, accountID, folderID str
 func (s *Store) dropOriginals(ctx context.Context, accountID string, ids []string, policy originalsPolicy) (int, error) {
 	type drop struct {
 		id, headers string
+		size        int
 	}
 	var drops []drop
 	for _, id := range ids {
@@ -271,10 +287,11 @@ func (s *Store) dropOriginals(ctx context.Context, accountID string, ids []strin
 		}
 		m := StoredMessage{}
 		_ = json.Unmarshal([]byte(hdrJSON), &m.Headers)
+		delete(m.Headers, authResultsKey) // of an earlier original; this one is judged anew
 		if policy.authResults != nil {
 			m.AuthResults = policy.authResults(accountID, raw)
 		}
-		drops = append(drops, drop{id, string(headersJSON(m))})
+		drops = append(drops, drop{id, string(headersJSON(m)), len(raw)})
 	}
 	if len(drops) == 0 {
 		return 0, nil
@@ -284,15 +301,15 @@ func (s *Store) dropOriginals(ctx context.Context, accountID string, ids []strin
 		return 0, err
 	}
 	defer tx.Rollback()
-	// Checked again: the mail may have been starred or moved since.
-	stmt, err := tx.PrepareContext(ctx, `UPDATE messages SET raw_eml=NULL, headers_json=? WHERE id=? AND flagged=0 AND id NOT IN (SELECT id FROM pending_actions)`)
+	// Checked again: the mail may have been starred, moved or replaced by another one since.
+	stmt, err := tx.PrepareContext(ctx, `UPDATE messages SET raw_eml=NULL, headers_json=? WHERE id=? AND length(raw_eml)=? AND flagged=0 AND id NOT IN (SELECT id FROM pending_actions)`)
 	if err != nil {
 		return 0, err
 	}
 	defer stmt.Close()
 	total := 0
 	for _, d := range drops {
-		res, err := stmt.ExecContext(ctx, d.headers, d.id)
+		res, err := stmt.ExecContext(ctx, d.headers, d.id, d.size)
 		if err != nil {
 			return 0, err
 		}
@@ -328,16 +345,10 @@ func (s *Store) shrink(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// VACUUM writes the new database into a temporary file and then into the WAL.
-	need := uint64(2*(total-unused)) + 1<<30
-	for _, dir := range []string{filepath.Dir(s.path), sqliteTempDir()} {
-		free, err := diskFreeOf(dir)
-		if err != nil {
-			return err
-		}
-		if free < need {
-			return fmt.Errorf("needs %d MB of free disk space in %s, there are %d MB", need>>20, dir, free>>20)
-		}
+	if need, free, dir, err := s.shrinkSpace(total - unused); err != nil {
+		return err
+	} else if free < need {
+		return fmt.Errorf("needs %d MB of free disk space in %s, there are %d MB", need>>20, dir, free>>20)
 	}
 	// SQLite does not promise that rowids survive a VACUUM, and the search index finds its mails by
 	// them. The flag makes the next start check that if this one does not get to it.
@@ -350,6 +361,60 @@ func (s *Store) shrink(ctx context.Context) error {
 	}
 	// Checked after an error, too: it does not mean that nothing changed.
 	return errors.Join(err, s.recheckFTS(true), s.truncateWAL())
+}
+
+// shrinkSpace returns the free disk space shrinking a database with live bytes in use needs, and
+// what there is, for the directory that is shortest of it. VACUUM writes the new database into a
+// temporary file and then into the WAL next to the database.
+func (s *Store) shrinkSpace(live int64) (need, free uint64, dir string, err error) {
+	const spare = 1 << 30
+	dbDir, tmpDir := filepath.Dir(s.path), sqliteTempDir()
+	needs := map[string]uint64{dbDir: uint64(live) + spare, tmpDir: uint64(live) + spare}
+	if dbDir == tmpDir || sameVolumeOf(dbDir, tmpDir) {
+		needs = map[string]uint64{dbDir: 2*uint64(live) + spare}
+	}
+	short := int64(math.MinInt64)
+	for d, n := range needs {
+		f, err := diskFreeOf(d)
+		if err != nil {
+			return 0, 0, "", err
+		}
+		if miss := int64(n) - int64(f); miss > short {
+			short, need, free, dir = miss, n, f, d
+		}
+	}
+	return need, free, dir, nil
+}
+
+// StorageStatus is what Settings → Storage shows of the database file.
+type StorageStatus struct {
+	Bytes  int64 // size of the database file
+	Unused int64 // of it not in use, which shrinking gives back
+	// Shrinks says that the file gets smaller at the next quiet moment. If it does not although
+	// much is unused, NeedFree and Free say how much free disk space that takes and how much
+	// there is.
+	Shrinks        bool
+	NeedFree, Free uint64
+}
+
+// StorageStatus reports the size of the database and whether it can shrink.
+func (e *Engine) StorageStatus(ctx context.Context) StorageStatus {
+	total, unused, err := e.store.pageStats(ctx)
+	if err != nil {
+		return StorageStatus{}
+	}
+	st := StorageStatus{Bytes: total, Unused: unused}
+	if !e.store.worthShrinking(ctx) {
+		return st
+	}
+	need, free, _, err := e.store.shrinkSpace(total - unused)
+	if err != nil {
+		return st
+	}
+	if st.Shrinks = free >= need; !st.Shrinks {
+		st.NeedFree, st.Free = need, free
+	}
+	return st
 }
 
 // sqliteTempDir is where SQLite puts the temporary copy of a VACUUM.
@@ -398,7 +463,16 @@ func (s *Store) recheckFTS(force bool) error {
 	return s.migrateFTS()
 }
 
+// truncateWAL moves the WAL, which holds the whole database after a VACUUM, into the file. While
+// another process still reads the old state that waits; the writer's journal_size_limit then cuts
+// the WAL down at a later checkpoint.
 func (s *Store) truncateWAL() error {
-	_, err := s.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
-	return err
+	var busy, log, done int
+	if err := s.db.QueryRow(`PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &log, &done); err != nil {
+		return err
+	}
+	if busy != 0 {
+		return errors.New("another process reads the database: its space is given back later")
+	}
+	return nil
 }

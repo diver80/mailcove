@@ -1,6 +1,11 @@
 package mailengine
 
-import "golang.org/x/sys/windows"
+import (
+	"path/filepath"
+	"strings"
+
+	"golang.org/x/sys/windows"
+)
 
 // diskFree returns the bytes this user can still write to the volume of dir.
 func diskFree(dir string) (uint64, error) {
@@ -13,4 +18,11 @@ func diskFree(dir string) (uint64, error) {
 		return 0, err
 	}
 	return free, nil
+}
+
+// sameVolume reports whether two directories are on one volume, so that what is written to both
+// comes out of the same free space.
+func sameVolume(a, b string) bool {
+	va, vb := filepath.VolumeName(a), filepath.VolumeName(b)
+	return va != "" && strings.EqualFold(va, vb)
 }

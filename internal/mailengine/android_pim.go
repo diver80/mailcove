@@ -200,6 +200,12 @@ func (e *Engine) SyncAndroidCalendars(ctx context.Context) (int, error) {
 	end := now.AddDate(1, 0, 0)
 	snap, err := p.ListCalendarsAndEvents(ctx, start, end)
 	if err != nil {
+		if errors.Is(err, androidpim.ErrPermissionDenied) {
+			// Taken back in Android's settings: what was copied goes, as with the switch.
+			if derr := e.store.DeleteCalendarsBySource(ctx, androidCalendarSource); derr == nil {
+				e.emitCalendarChanged()
+			}
+		}
 		return 0, err
 	}
 
@@ -279,6 +285,10 @@ func (e *Engine) SyncAndroidContacts(ctx context.Context) (int, error) {
 	defer cancel()
 	contacts, err := p.ListContacts(ctx)
 	if err != nil {
+		if errors.Is(err, androidpim.ErrPermissionDenied) {
+			// Taken back in Android's settings: what was copied goes, as with the switch.
+			_ = e.store.DeleteContactsByAddressBook(ctx, AndroidAddressBookID)
+		}
 		return 0, err
 	}
 	keepIDs := make(map[string]bool, len(contacts))

@@ -47,7 +47,11 @@ func (e *Engine) getOrFetchStoredMessage(ctx context.Context, msgID string) (Sto
 	if now, err := e.store.GetMessage(ctx, msgID); err == nil && len(now.RawEML) > 0 {
 		return now, nil
 	}
-	return e.fetchMessageBodyIMAP(ctx, acc, m)
+	fetched, err := e.fetchMessageBodyIMAP(ctx, acc, m)
+	if err != nil {
+		return fetched, fmt.Errorf("%s: %w", backend.ErrCodeOriginalUnavailable, err)
+	}
+	return fetched, nil
 }
 
 const (

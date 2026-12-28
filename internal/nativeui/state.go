@@ -198,6 +198,9 @@ type composeState struct {
 	composeEditorDirty       bool
 	picturesSeq              int // the latest withPictures
 	forwardPics              atomic.Pointer[forwardPictures]
+	// composePicsMissing is the mail whose embedded pictures the editor shows the forward or draft
+	// without, "" for none (UI thread).
+	composePicsMissing       string
 	composeSyncSeq           uint64
 	composeSessionSeq        uint64
 	composeForwardHTML       string

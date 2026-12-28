@@ -235,7 +235,7 @@ func (a *App) openPreview(ctx context.Context, msgID, partName, filename string,
 			}
 			a.attPreview.loading = false
 			if err != nil {
-				a.attPreview.errMsg = err.Error()
+				a.attPreview.errMsg = a.errText(err)
 				return
 			}
 			a.attPreview.filename = data.Name

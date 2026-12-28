@@ -946,13 +946,30 @@ func (e *Engine) fetchMessageBodyIMAP(ctx context.Context, acc config.DirectAcco
 	if len(raw) > maxFetchRawEMLBytes {
 		return m, fmt.Errorf("Nachricht überschreitet das Größenlimit von %d MB", maxFetchRawEMLBytes>>20)
 	}
+	// A server that gives a UID to another mail without telling (a restored mailbox) must not put
+	// that mail's attachments under this one's sender and subject.
+	if got, want := rawMessageID(raw), cleanMsgID(m.MessageID); got != "" && want != "" && got != want {
+		return m, fmt.Errorf("%w: unter UID %d in %q liegt auf dem Server eine andere Mail – bitte zuerst synchronisieren", errUIDValidity, uid, folder)
+	}
 	mergeParsedIntoStored(&m, raw)
-	// The mail may have moved or gone while it was fetched: save it where it is now.
-	if now, err := e.store.GetMessageHeader(ctx, m.ID); err == nil {
+	// The mail may have moved or gone while it was fetched: save it where it is now. Also when the
+	// caller gave up waiting meanwhile, or the next one downloads it all again.
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	if now, err := e.store.GetMessageHeader(sctx, m.ID); err == nil {
 		m.ID, m.FolderID, m.FolderPath, m.UID, m.Read, m.Flagged = now.ID, now.FolderID, now.FolderPath, now.UID, now.Read, now.Flagged
-		_ = e.store.UpsertMessage(ctx, m)
+		_ = e.store.UpsertMessage(sctx, m)
 	}
 	return m, nil
+}
+
+// rawMessageID reads the Message-ID of a mail without parsing its body ("" if it has none).
+func rawMessageID(raw []byte) string {
+	msg, err := mail.ReadMessage(bytes.NewReader(raw))
+	if err != nil {
+		return ""
+	}
+	return cleanMsgID(msg.Header.Get("Message-Id"))
 }
 
 func mergeParsedIntoStored(m *StoredMessage, raw []byte) {

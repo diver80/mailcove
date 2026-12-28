@@ -64,7 +64,12 @@ git worktree add --detach "$src" "$tag" >/dev/null
 
 module="$(awk '/^module /{print $2; exit}' "$src/go.mod")"
 sed "s#github.com/diver80/mailcove/#${module}/#g" "$gen" >"$src/internal/mailengine/zz_fixturegen_test.go"
-sed "s#github.com/diver80/mailcove/#${module}/#g" "$helpers" >"$src/internal/mailengine/zz_fixture_helpers_test.go"
+# A tag that already has the helpers gets today's in their place: twice would not compile.
+helpers_dst="$src/internal/mailengine/zz_fixture_helpers_test.go"
+if [[ -f "$src/internal/mailengine/upgrade_fixture_helpers_test.go" ]]; then
+	helpers_dst="$src/internal/mailengine/upgrade_fixture_helpers_test.go"
+fi
+sed "s#github.com/diver80/mailcove/#${module}/#g" "$helpers" >"$helpers_dst"
 
 # Keep the Go caches, sandbox everything else the old code could look at.
 gomodcache="$(go env GOMODCACHE)"

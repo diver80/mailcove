@@ -285,3 +285,35 @@ func TestAndroidEventsHaveNoOwnReminder(t *testing.T) {
 		t.Fatalf("reminder %d: the phone reminds already", ev.ReminderMin)
 	}
 }
+
+// The permission is taken back in Android's settings: what was copied does not stay behind.
+func TestAndroidDataGoesWhenThePermissionIsRevoked(t *testing.T) {
+	eng, _ := newAndroidPIMTestEngine(t)
+	fake := &fakeAndroidPIM{
+		supported: true,
+		grantOnRq: androidpim.PermissionStatus{Calendars: true, Contacts: true},
+		snap:      androidpim.CalendarSnapshot{Calendars: []androidpim.Calendar{{ID: "1", Name: "Work"}}},
+		contacts:  []androidpim.Contact{{ID: "1", DisplayName: "Ada Lovelace", Email: "ada@example.org"}},
+	}
+	eng.SetAndroidPIMProvider(fake)
+	ctx := context.Background()
+	if _, err := eng.SetAndroidCalendarsEnabled(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.SetAndroidContactsEnabled(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if st := eng.AndroidPIMStatus(ctx); st.CalendarCount != 1 || st.ContactCount != 1 {
+		t.Fatalf("before: %+v", st)
+	}
+	fake.perm = androidpim.PermissionStatus{}
+	if _, err := eng.SyncAndroidCalendars(ctx); !errors.Is(err, androidpim.ErrPermissionDenied) {
+		t.Fatalf("calendars: %v", err)
+	}
+	if _, err := eng.SyncAndroidContacts(ctx); !errors.Is(err, androidpim.ErrPermissionDenied) {
+		t.Fatalf("contacts: %v", err)
+	}
+	if st := eng.AndroidPIMStatus(ctx); st.CalendarCount != 0 || st.ContactCount != 0 {
+		t.Fatalf("copies stayed after the permission was gone: %+v", st)
+	}
+}

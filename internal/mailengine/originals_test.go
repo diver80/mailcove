@@ -384,7 +384,7 @@ func TestWriterKeepsItsPragmasOnANewConnection(t *testing.T) {
 	defer s.Close()
 	s.db.SetMaxIdleConns(0) // the next statement gets a new connection
 	s.db.SetMaxIdleConns(1)
-	for pragma, want := range map[string]int{"busy_timeout": 7000, "foreign_keys": 1, "synchronous": 1} {
+	for pragma, want := range map[string]int{"busy_timeout": 7000, "foreign_keys": 1, "synchronous": 1, "journal_size_limit": walSizeLimit} {
 		var got int
 		if err := s.db.QueryRow(`PRAGMA ` + pragma).Scan(&got); err != nil || got != want {
 			t.Errorf("%s = %d, want %d (%v)", pragma, got, want, err)

@@ -509,6 +509,8 @@ func (e *Engine) DeleteOutbox(ctx context.Context, id string) error {
 func (e *Engine) flushOutbox(ctx context.Context, force bool, only *OutboxItem) (sent int, remaining int) {
 	e.outboxMu.Lock()
 	defer e.outboxMu.Unlock()
+	e.sendMu.RLock()
+	defer e.sendMu.RUnlock()
 	items, err := e.store.ListOutbox(ctx)
 	if err != nil || len(items) == 0 {
 		return 0, 0
