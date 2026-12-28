@@ -810,6 +810,19 @@ func TestRenderScreens(t *testing.T) {
 	saveShot("mailcove-mail-text-dark.png", app.RenderMain, 1380, 860)
 	app.readerPlain = false
 
+	// Screenshot 3d2: a mail in its own layout (HTML view), drawn by the system's web view.
+	prevHeader := app.messages[0]
+	app.messages[0], app.selectedMsg = demoNewsletter(prevHeader)
+	app.readerBody = readerBody{}
+	htmlTT := ui.NewTester(app.RenderMain, 1380, 860)
+	htmlTT.SetScale(2)
+	showHTMLPicture(t, app, htmlTT, 1380, 860)
+	settle(htmlTT)
+	writePNG(t, filepath.Join(dir, "app-html-view.png"), htmlTT.Image())
+	app.readerHTML = false
+	app.SetReaderHTMLHost(nil)
+	app.messages[0] = prevHeader
+
 	// Screenshot 3e: the message inspector's delivery path for the open mail.
 	app.selectedMsg = &backend.MessageDetail{MessageHeader: app.messages[0], BodyText: "Hallo Alex,\n\nanbei die finale Kalkulation.\n\nViele Grüße\nAlice"}
 	app.setReaderMode(context.Background(), app.selectedMsg, 2)

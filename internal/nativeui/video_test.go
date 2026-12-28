@@ -79,6 +79,26 @@ func TestRenderVideo(t *testing.T) {
 	v.hold(0.8)
 	v.hover("1 Tracker blockiert", 1.1)
 
+	// Scene 1b: a mail in its own layout (HTML view)
+	v.scene(win,
+		"Mails im Original-Layout, wenn du willst",
+		"HTML-Ansicht ohne Skripte und ohne direkten Netzwerkzugriff, Tracking-Pixel bleiben blockiert",
+	)
+	prevHeader, prevDetail := app.messages[0], app.selectedMsg
+	app.messages[0], app.selectedMsg = demoNewsletter(prevHeader)
+	app.readerBody = readerBody{}
+	app.NotifyUI()
+	v.active.tt.Frame()
+	v.hold(1.4)
+	v.clickVisual("Weitere Aktionen", func() { showHTMLPicture(t, app, win.tt, winLW, winLH) })
+	v.hold(2.8)
+	app.readerHTML = false
+	app.SetReaderHTMLHost(nil)
+	app.messages[0], app.selectedMsg = prevHeader, prevDetail
+	app.readerBody = readerBody{}
+	app.NotifyUI()
+	v.active.tt.Frame()
+
 	// Scene 2: Consistent Right-Side AI Dock in Main Workspace
 	v.scene(win,
 		"Einheitliches KI-Panel rechts",
