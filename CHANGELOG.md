@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.3 (2026-12-28)
 
 ### Storage
 - **Attachments of older emails** ([#65](https://github.com/diver80/mailcove/issues/65)), after a review of the storage limit of 0.11.2:
