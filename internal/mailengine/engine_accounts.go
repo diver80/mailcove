@@ -442,7 +442,7 @@ func (e *Engine) DeleteAccount(ctx context.Context, accountID string) error {
 	if e.pgp != nil {
 		for _, em := range removedEmails {
 			if !keptEmails[em] {
-				_ = e.pgp.DeleteIdentity(em)
+				_ = e.pgp.DeleteIdentity(em, keptEmails)
 			}
 		}
 	}

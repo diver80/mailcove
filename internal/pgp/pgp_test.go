@@ -109,11 +109,11 @@ func TestPassphraseProtectedIdentityAndFetchOnlineSSRFGuards(t *testing.T) {
 		t.Fatalf("expected HasPrivateKey=true")
 	}
 	// Stored armor must actually be encrypted at rest.
-	rawStored, err := sec.Get(secretKeyForIdentity("sec@example.org"))
-	if err != nil || rawStored == "" {
+	stored, err := mgr.secretOf(mgr.ownKeysLocked("sec@example.org")[0])
+	if err != nil || stored.Armor == "" {
 		t.Fatalf("expected stored private key armor: %v", err)
 	}
-	el, err := openpgp.ReadArmoredKeyRing(strings.NewReader(rawStored))
+	el, err := openpgp.ReadArmoredKeyRing(strings.NewReader(stored.Armor))
 	if err != nil || len(el) == 0 || !el[0].PrivateKey.Encrypted {
 		t.Fatalf("expected private key stored in secretstore to be passphrase-encrypted")
 	}

@@ -73,3 +73,4 @@ version range under “Polish & fixes”. Every detail is in the [CHANGELOG](../
 | 0.11.1 | Dec 28 | *Android device data*: read-only calendars and contacts of the phone, off by default; full-width folder names in the sidebar, Go 1.27.5, walkthroughs and a new tour video on the website |
 | 0.11.2 | Dec 28 | *Smaller database*: originals with attachments are kept for 90 days (30 days to forever) and fetched again when needed, the database file shrinks once |
 | 0.11.3 | Dec 28 | *Storage follow-up*: confirmation before keeping less, database size in the settings, clear messages for attachments that are on the server only, forwards and drafts always open with their embedded pictures |
+| 0.11.4 | Dec 29 | *Keys are kept*: a new S/MIME certificate or OpenPGP key no longer deletes the earlier one, which keeps opening older mail; separate signing and encryption certificates |

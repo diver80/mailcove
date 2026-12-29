@@ -369,29 +369,39 @@ func (a *App) renderDirectPGPTab() {
 		if len(d.pgpIdentities) == 0 {
 			ui.Text(a.tr("Noch kein eigener OpenPGP-Privatschlüssel vorhanden.", "No personal OpenPGP secret key yet.")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		} else {
-			for i, id := range d.pgpIdentities {
+			for _, id := range d.pgpIdentities {
 				idCopy := id
-				ui.Row().Key(fmt.Sprintf("pgp-id-%d", i)).Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(6), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(8), s.Align(s.Center)).Children(func() {
-					ui.Icon(iconLock).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.Success))
+				key := id.Email + "/" + id.Fingerprint
+				clr := s.Palette.Success
+				if id.Previous {
+					clr = s.Palette.TextMuted
+				}
+				ui.Row().Key("pgp-id-"+key).Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(6), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Icon(iconLock).Style(s.Width(14), s.Height(14), s.TextColor(clr))
 					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 						ui.Text(idCopy.Email+" · "+idCopy.UserID).Style(s.FontSize(12.5), s.FontWeight(s.Bold), s.SingleLine(true))
 						ui.Textf("%s · KeyID %s · %s", idCopy.Algorithm, idCopy.KeyID, truncateText(idCopy.Fingerprint, 20)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
-					})
-					ui.Button(a.tr("Public Key kopieren", "Copy Public Key")).Key(fmt.Sprintf("pgp-id-pub-%d", i)).Style(s.Padding(3, 8)).OnClick(func() {
-						defer a.notifyUI()
-						if arm, err := a.opts.Direct.ExportPGPPublicKey(idCopy.Email); err == nil {
-							mygo.Clipboard.WriteText(arm)
-							a.toast(a.tr("OpenPGP Public Key in Zwischenablage kopiert", "OpenPGP Public Key copied to clipboard"), "success")
+						if idCopy.Previous {
+							ui.Text(a.tr("Früherer Schlüssel: nur noch zum Lesen älterer Mails", "Earlier key: only for reading older mail")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 						}
 					})
-					iconBtn(fmt.Sprintf("pgp-id-del-%d", i), iconTrash, a.tr("Schlüssel entfernen", "Remove key"), s.Palette.Danger, false).OnClick(func() {
-						a.armDestructive("pgp-id", idCopy.Email)
+					if !idCopy.Previous { // others are to use the current one
+						ui.Button(a.tr("Public Key kopieren", "Copy Public Key")).Key("pgp-id-pub-" + key).Style(s.Padding(3, 8)).OnClick(func() {
+							defer a.notifyUI()
+							if arm, err := a.opts.Direct.ExportPGPPublicKey(idCopy.Email); err == nil {
+								mygo.Clipboard.WriteText(arm)
+								a.toast(a.tr("OpenPGP Public Key in Zwischenablage kopiert", "OpenPGP Public Key copied to clipboard"), "success")
+							}
+						})
+					}
+					iconBtn("pgp-id-del-"+key, iconTrash, a.tr("Schlüssel entfernen", "Remove key"), s.Palette.Danger, false).OnClick(func() {
+						a.armDestructive("pgp-id", key)
 						a.notifyUI()
 					})
 				})
-				if a.destructiveArmed("pgp-id", idCopy.Email) {
-					a.renderDestructiveConfirm(fmt.Sprintf("pgp-id-confirm-%d", i), a.pgpIdentityDeleteWarning(idCopy), a.tr("Geheimen Schlüssel löschen", "Delete secret key"), func() {
-						a.deletePGPIdentity(idCopy.Email)
+				if a.destructiveArmed("pgp-id", key) {
+					a.renderDestructiveConfirm("pgp-id-confirm-"+key, a.pgpIdentityDeleteWarning(idCopy), a.tr("Geheimen Schlüssel löschen", "Delete secret key"), func() {
+						a.deletePGPIdentity(idCopy.Email, idCopy.Fingerprint)
 					})
 				}
 			}
@@ -426,9 +436,9 @@ func (a *App) renderDirectPGPTab() {
 							return
 						}
 						d.pgpGenPass = ""
-						d.pgpMsg = a.trf("Schlüssel für %s erzeugt (KeyID %s)", "Generated key for %s (KeyID %s)", info.Email, info.KeyID)
-						d.pgpErr = false
 						a.reloadPGPKeys()
+						d.pgpMsg = a.trf("Schlüssel für %s erzeugt (KeyID %s)", "Generated key for %s (KeyID %s)", info.Email, info.KeyID) + a.pgpKeptText(info)
+						d.pgpErr = false
 					})
 				}()
 			})
@@ -468,15 +478,16 @@ func (a *App) renderDirectPGPTab() {
 					a.emitUpdate(func() {
 						d.pgpBusy = false
 						if err != nil {
+							a.reloadPGPKeys() // of several keys some may be there
 							d.pgpMsg = err.Error()
 							d.pgpErr = true
 							return
 						}
 						d.pgpImpPath = ""
 						d.pgpImpPass = ""
-						d.pgpMsg = a.trf("%d OpenPGP-Schlüssel importiert", "Imported %d OpenPGP key(s)", len(infos))
-						d.pgpErr = false
 						a.reloadPGPKeys()
+						d.pgpMsg = a.trf("%d OpenPGP-Schlüssel importiert", "Imported %d OpenPGP key(s)", len(infos)) + a.pgpKeptText(infos...)
+						d.pgpErr = false
 					})
 				}()
 			})
@@ -499,15 +510,16 @@ func (a *App) renderDirectPGPTab() {
 					a.emitUpdate(func() {
 						d.pgpBusy = false
 						if err != nil {
+							a.reloadPGPKeys() // of several keys some may be there
 							d.pgpMsg = err.Error()
 							d.pgpErr = true
 							return
 						}
 						d.pgpPasteArmor = ""
 						d.pgpImpPass = ""
-						d.pgpMsg = a.trf("%d OpenPGP-Schlüssel importiert", "Imported %d OpenPGP key(s)", len(infos))
-						d.pgpErr = false
 						a.reloadPGPKeys()
+						d.pgpMsg = a.trf("%d OpenPGP-Schlüssel importiert", "Imported %d OpenPGP key(s)", len(infos)) + a.pgpKeptText(infos...)
+						d.pgpErr = false
 					})
 				}()
 			})
@@ -562,12 +574,7 @@ func (a *App) renderDirectPGPTab() {
 						ui.Textf("%s · KeyID %s · %s", ctCopy.Algorithm, ctCopy.KeyID, truncateText(ctCopy.Fingerprint, 20)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 					})
 					iconBtn("pgp-ct-del-"+ctCopy.Email, iconTrash, a.tr("Schlüssel entfernen", "Remove key"), s.Palette.Danger, false).OnClick(func() {
-						defer a.notifyUI()
-						if err := a.opts.Direct.DeletePGPContact(ctCopy.Email); err != nil {
-							d.pgpMsg = a.trf("Schlüssel für %s konnte nicht entfernt werden: %s", "Could not remove the key for %s: %s", ctCopy.Email, a.errText(err))
-							d.pgpErr = true
-						}
-						a.reloadPGPKeys()
+						a.deletePGPContact(ctCopy.Email)
 					})
 				})
 			}
@@ -637,14 +644,46 @@ func (a *App) deleteSMIMEIdentity(email, fingerprint string) {
 	}()
 }
 
-// deletePGPIdentity removes an own OpenPGP identity off the UI thread and reports the real outcome.
-func (a *App) deletePGPIdentity(email string) {
+// pgpKeptText says after a new own key that the one before it is still there. The lists must be
+// loaded again already.
+func (a *App) pgpKeptText(infos ...pgp.KeyInfo) string {
+	for _, info := range infos {
+		for _, id := range a.direct.pgpIdentities {
+			if info.HasPrivateKey && !info.Previous && id.Previous && id.Email == info.Email {
+				return a.tr(". Der bisherige Schlüssel bleibt zum Lesen älterer Mails erhalten.", ". The previous key stays for reading older mail.")
+			}
+		}
+	}
+	return ""
+}
+
+// deletePGPContact removes a recipient's key off the UI thread: the file may be locked by the MCP
+// server.
+func (a *App) deletePGPContact(email string) {
 	dc := a.opts.Direct
 	if dc == nil || email == "" {
 		return
 	}
 	go func() {
-		err := dc.DeletePGPIdentity(email)
+		err := dc.DeletePGPContact(email)
+		a.emitUpdate(func() {
+			a.reloadPGPKeys()
+			if err != nil {
+				a.direct.pgpMsg = a.trf("Schlüssel für %s konnte nicht entfernt werden: %s", "Could not remove the key for %s: %s", email, a.errText(err))
+				a.direct.pgpErr = true
+			}
+		})
+	}()
+}
+
+// deletePGPIdentity removes an own OpenPGP identity off the UI thread and reports the real outcome.
+func (a *App) deletePGPIdentity(email, fingerprint string) {
+	dc := a.opts.Direct
+	if dc == nil || email == "" {
+		return
+	}
+	go func() {
+		err := dc.DeletePGPIdentity(email, fingerprint)
 		a.emitUpdate(func() {
 			d := &a.direct
 			a.reloadPGPKeys()
