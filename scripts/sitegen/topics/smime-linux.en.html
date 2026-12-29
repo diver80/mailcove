@@ -38,7 +38,7 @@ h1: S/MIME email on Linux: sign and encrypt
   <tbody>
     <tr><td>The signature is shown as not trusted</td><td>The certificate authority is missing on your system, the certificate has expired or it is not meant for email. Company authorities often have to be added to the system's certificates first</td></tr>
     <tr><td>Sender and certificate do not match</td><td>The certificate was issued for a different address than the one in “From”. This also happens with aliases</td></tr>
-    <tr><td>Old encrypted emails do not open</td><td>They were encrypted for an earlier certificate, and MailCove keeps one certificate per address: importing another one replaces it. Keep every old <code>.p12</code> file, even after it has expired</td></tr>
+    <tr><td>Old encrypted emails do not open</td><td>They were encrypted for an earlier certificate. Import that <code>.p12</code> as well: from version 0.11.4 on, MailCove keeps it next to the current one and uses it for reading only. Older versions replace the current one, so update first. Keep your <code>.p12</code> files in any case, because MailCove cannot export keys</td></tr>
     <tr><td>Encryption is refused</td><td>There is no valid certificate for at least one recipient. Ask for a signed email</td></tr>
     <tr><td>Your key is on a smart card or USB token</td><td>MailCove does not support that. It needs the key as a file</td></tr>
   </tbody>

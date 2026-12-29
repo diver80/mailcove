@@ -554,7 +554,8 @@ func MergeBundle(bundle Bundle, curCfg config.Config, secrets secretstore.Store,
 }
 
 // isAllowedImportSecretKey reports whether secret key k belongs to an account or DAV entry
-// newly added by this LAN bundle. Unknown keys and keys for pre-existing accounts are rejected.
+// newly added by this LAN bundle. S/MIME keys are never part of one (BuildBundle), so one that
+// comes along is not of the user's making. Unknown keys and keys for pre-existing accounts are rejected.
 func isAllowedImportSecretKey(k string, addedAccIDs, addedAccEmails, addedDAVIDs map[string]bool) bool {
 	switch {
 	case strings.HasPrefix(k, "account:"):
@@ -565,10 +566,6 @@ func isAllowedImportSecretKey(k string, addedAccIDs, addedAccEmails, addedDAVIDs
 		return addedAccIDs[strings.TrimPrefix(k, "oauth:mail_secret:")]
 	case strings.HasPrefix(k, "dav:"):
 		return addedDAVIDs[strings.TrimPrefix(k, "dav:")]
-	case strings.HasPrefix(k, "smime:id:"):
-		return addedAccEmails[strings.ToLower(strings.TrimSpace(strings.TrimPrefix(k, "smime:id:")))]
-	case strings.HasPrefix(k, "smime:pass:"):
-		return addedAccEmails[strings.ToLower(strings.TrimSpace(strings.TrimPrefix(k, "smime:pass:")))]
 	case strings.HasPrefix(k, "pgp:id:"):
 		return addedAccEmails[strings.ToLower(strings.TrimSpace(strings.TrimPrefix(k, "pgp:id:")))]
 	case strings.HasPrefix(k, "pgp:pass:"):

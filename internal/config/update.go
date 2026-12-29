@@ -48,7 +48,12 @@ var configOpMu sync.Mutex
 func withConfigLock(path string, fn func() error) error {
 	configOpMu.Lock()
 	defer configOpMu.Unlock()
+	return WithFileLock(path, fn)
+}
 
+// WithFileLock runs fn while no other process holds the lock of path (<path>.lock). MailCove and
+// its MCP server share the files of the data directory.
+func WithFileLock(path string, fn func() error) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -61,7 +66,7 @@ func withConfigLock(path string, fn func() error) error {
 	defer lf.Close()
 
 	if err := lockConfigFile(lf); err != nil {
-		return fmt.Errorf("lock config %q: %w", lockPath, err)
+		return fmt.Errorf("lock %q: %w", lockPath, err)
 	}
 	defer unlockConfigFile(lf)
 

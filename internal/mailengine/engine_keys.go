@@ -46,11 +46,12 @@ func (e *Engine) ListSMIMEContacts() []smime.CertInfo {
 	return e.smime.ListContactCerts()
 }
 
-func (e *Engine) DeleteSMIMEIdentity(email string) error {
+// DeleteSMIMEIdentity removes one own certificate of email with its private key.
+func (e *Engine) DeleteSMIMEIdentity(email, fingerprint string) error {
 	if e.smime == nil {
 		return nil
 	}
-	return e.smime.DeleteIdentity(email)
+	return e.smime.DeleteIdentityCert(email, fingerprint)
 }
 
 func (e *Engine) DeleteSMIMEContact(email string) error {

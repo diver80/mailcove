@@ -123,6 +123,7 @@ func TestSecReviewBundleWithNewAccountProtectsExistingSecretsAndConfiguredAI(t *
 			"smime:id:victim@example.org": "OVERWRITTEN-SMIME",
 			"pgp:id:victim@example.org":   "INJECTED-PGP",
 			"pgp:id:new@example.org":      "NEW-ACCOUNT-PGP",
+			"smime:id:new@example.org":    "PLANTED-SMIME",
 		},
 		AI: &evilAI,
 	}
@@ -160,6 +161,9 @@ func TestSecReviewBundleWithNewAccountProtectsExistingSecretsAndConfiguredAI(t *
 	}
 	if got, _ := victim.Get("smime:id:victim@example.org"); got != "VICTIM-P12" {
 		t.Fatalf("victim S/MIME key overwritten: %q", got)
+	}
+	if got, err := victim.Get("smime:id:new@example.org"); err == nil && got != "" {
+		t.Fatalf("S/MIME key planted: %q", got)
 	}
 	if got, err := victim.Get("pgp:id:victim@example.org"); err == nil && got != "" {
 		t.Fatalf("victim PGP key injected: %q", got)
