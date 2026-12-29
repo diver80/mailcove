@@ -5,17 +5,20 @@ import (
 	"context"
 	"crypto"
 	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/mail"
 	"net/netip"
 	"net/url"
-	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -26,6 +29,7 @@ import (
 	"github.com/ProtonMail/go-crypto/openpgp/packet"
 
 	"github.com/diver80/mailcove/internal/secretstore"
+	"github.com/diver80/mailcove/internal/statefile"
 )
 
 const (
@@ -44,24 +48,38 @@ type KeyInfo struct {
 	CreatedAt     string   `json:"createdAt"`
 	HasPrivateKey bool     `json:"hasPrivateKey"`
 	AddedAt       string   `json:"addedAt"`
+	// Previous marks an own key that its address does not sign with (now), because it has a better
+	// one: it reads the mail encrypted to it. Worked out for each list, never stored.
+	Previous bool `json:"previous,omitempty"`
 }
 
 type storedKeyRecord struct {
 	Info        KeyInfo `json:"info"`
 	PublicArmor string  `json:"publicArmor"`
+	// SecretParts are the fingerprints of the primary key and subkeys whose secret is there: an
+	// export of the subkeys only lacks the primary one. Empty for keys stored before 0.11.4.
+	SecretParts []string `json:"secretParts,omitempty"`
 }
 
 type pgpDiskState struct {
+	// Identities are own keys stored before 0.11.4, one per address, with the secret key under
+	// secretKeyForIdentity. Nothing is written there any more: a second key replaced the first.
 	Identities map[string]storedKeyRecord `json:"identities"`
-	Contacts   map[string]storedKeyRecord `json:"contacts"`
+	// OwnKeys are the own keys by ownKeyID; each has its secret under a name of its own. They have
+	// their own file, own-keys.json: older versions drop what they do not know when they save
+	// pgp-keys.json.
+	OwnKeys  map[string]storedKeyRecord `json:"-"`
+	Contacts map[string]storedKeyRecord `json:"contacts"`
 }
 
 // Manager stores OpenPGP secret identities in OS keychain / secretstore and contact public keys on disk.
 type Manager struct {
-	mu      sync.RWMutex
+	ownMu   sync.Mutex   // one import or deletion of own keys at a time; taken before mu
+	mu      sync.RWMutex // guards state; not held while the keychain is asked, which can take seconds
 	dir     string
 	secrets secretstore.Store
 	state   pgpDiskState
+	loadErr error // a file is there but could not be read: it must not be written over
 }
 
 // NewManager creates an OpenPGP keyring manager backed by dir and secretstore.
@@ -74,6 +92,7 @@ func NewManager(dir string, secrets secretstore.Store) *Manager {
 		secrets: secrets,
 		state: pgpDiskState{
 			Identities: make(map[string]storedKeyRecord),
+			OwnKeys:    make(map[string]storedKeyRecord),
 			Contacts:   make(map[string]storedKeyRecord),
 		},
 	}
@@ -88,45 +107,66 @@ func (m *Manager) diskPath() string {
 	return filepath.Join(m.dir, "pgp-keys.json")
 }
 
-func (m *Manager) loadDisk() {
-	p := m.diskPath()
-	if p == "" {
-		return
+func (m *Manager) ownPath() string {
+	if m.dir == "" {
+		return ""
 	}
-	raw, err := os.ReadFile(p)
-	if err != nil {
-		return
-	}
-	var st pgpDiskState
-	if err := json.Unmarshal(raw, &st); err != nil {
-		return
-	}
-	if st.Identities == nil {
-		st.Identities = make(map[string]storedKeyRecord)
-	}
-	if st.Contacts == nil {
-		st.Contacts = make(map[string]storedKeyRecord)
-	}
-	m.state = st
+	return filepath.Join(m.dir, "own-keys.json")
 }
 
-func (m *Manager) saveDiskLocked() error {
-	p := m.diskPath()
-	if p == "" {
+// loadDisk takes over what the files say. What is missing or damaged there stays as it is.
+func (m *Manager) loadDisk() {
+	m.loadErr = nil
+	if m.dir == "" {
+		return
+	}
+	orEmpty := func(recs map[string]storedKeyRecord) map[string]storedKeyRecord {
+		if recs == nil {
+			return make(map[string]storedKeyRecord)
+		}
+		return recs
+	}
+	var st pgpDiskState
+	ok, err := statefile.Read(m.diskPath(), &st)
+	if ok {
+		m.state.Identities, m.state.Contacts = orEmpty(st.Identities), orEmpty(st.Contacts)
+	}
+	var own map[string]storedKeyRecord
+	ok, ownErr := statefile.ReadBackup(m.ownPath(), &own)
+	if ok {
+		m.state.OwnKeys = orEmpty(own)
+	}
+	m.loadErr = errors.Join(err, ownErr)
+}
+
+// update changes the state and saves it, or changes nothing. The MCP server is another process
+// with the same files, so the change is made to what they say now, not to what was read at start.
+func (m *Manager) update(change func()) error {
+	if m.dir == "" {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		change()
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+	return statefile.Locked(m.diskPath(), func() error {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.loadDisk()
+		if m.loadErr != nil {
+			return fmt.Errorf("Schlüsselliste ist nicht lesbar: %w", m.loadErr)
+		}
+		before := pgpDiskState{
+			Identities: maps.Clone(m.state.Identities),
+			OwnKeys:    maps.Clone(m.state.OwnKeys),
+			Contacts:   maps.Clone(m.state.Contacts),
+		}
+		change()
+		err := statefile.Write(statefile.File{Path: m.ownPath(), Value: m.state.OwnKeys, Backup: true}, statefile.File{Path: m.diskPath(), Value: m.state})
+		if err != nil {
+			m.state = before
+		}
 		return err
-	}
-	raw, err := json.MarshalIndent(m.state, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p)
+	})
 }
 
 func secretKeyForIdentity(email string) string {
@@ -135,6 +175,346 @@ func secretKeyForIdentity(email string) string {
 
 func secretPassForIdentity(email string) string {
 	return "pgp:pass:" + strings.ToLower(strings.TrimSpace(email))
+}
+
+// secretParts returns the fingerprints of the primary key and subkeys whose secret is there.
+func secretParts(ent *openpgp.Entity) []string {
+	var parts []string
+	add := func(pub *packet.PublicKey, priv *packet.PrivateKey) {
+		if priv != nil && !priv.Dummy() {
+			parts = append(parts, hex.EncodeToString(pub.Fingerprint))
+		}
+	}
+	add(ent.PrimaryKey, ent.PrivateKey)
+	for _, sub := range ent.Subkeys {
+		add(sub.PublicKey, sub.PrivateKey)
+	}
+	sort.Strings(parts)
+	return parts
+}
+
+// ownKeyID names an own key in the state and, with its prefix, in the secret store: its fingerprint
+// and which secret parts it has. The same key with other parts, such as an export of the subkeys
+// only or one without an old encryption subkey, does not replace it.
+func ownKeyID(ent *openpgp.Entity) string {
+	sum := sha256.Sum256([]byte(strings.Join(secretParts(ent), ",")))
+	return strings.ToUpper(hex.EncodeToString(ent.PrimaryKey.Fingerprint)) + "-" + hex.EncodeToString(sum[:8])
+}
+
+// lastSigned returns when the owner changed the key last: extended it, added a subkey, revoked it.
+func lastSigned(ent *openpgp.Entity) time.Time {
+	var last time.Time
+	if ent == nil {
+		return last
+	}
+	add := func(sigs ...*packet.Signature) {
+		for _, s := range sigs {
+			if s != nil && s.CreationTime.After(last) {
+				last = s.CreationTime
+			}
+		}
+	}
+	add(ent.SelfSignature)
+	add(ent.Revocations...)
+	for _, id := range ent.Identities {
+		add(id.SelfSignature)
+		add(id.Revocations...)
+	}
+	for _, sub := range ent.Subkeys {
+		add(sub.Sig)
+		add(sub.Revocations...)
+	}
+	return last
+}
+
+// changedAfter reports whether a says more recently than b until when the key is valid. A later
+// subkey does not count: it may have been added to a copy that was not extended.
+func changedAfter(a, b *openpgp.Entity) bool {
+	at := func(e *openpgp.Entity) time.Time {
+		if sig, _ := e.PrimarySelfSignature(); sig != nil {
+			return sig.CreationTime
+		}
+		return time.Time{}
+	}
+	if ta, tb := at(a), at(b); !ta.Equal(tb) {
+		return ta.After(tb)
+	}
+	return lastSigned(a).After(lastSigned(b))
+}
+
+// unrevokes reports whether the record is of a revoked key and ent is a copy from before that.
+func (rec storedKeyRecord) unrevokes(ent *openpgp.Entity) bool {
+	now := time.Now()
+	before := publicEntity(rec.PublicArmor)
+	return before != nil && before.Revoked(now) && !ent.Revoked(now)
+}
+
+func secretKeyForOwnKey(id string) string {
+	return "pgp:key:" + id
+}
+
+// ownKeySecret is a secret key with the passphrase that protects it, stored as one entry so that
+// they always belong together.
+type ownKeySecret struct {
+	Armor      string `json:"armor"`
+	Passphrase string `json:"passphrase,omitempty"`
+}
+
+func normEmail(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
+}
+
+// ownKey is an own key of an address and where its secret is.
+type ownKey struct {
+	storedKeyRecord
+	id     string // ownKeyID, or empty for one stored before 0.11.4 under its address
+	ent    *openpgp.Entity
+	signed time.Time // lastSigned
+	bad    string    // why the address cannot sign with it now, or empty
+}
+
+// has reports whether the secret of a part of the key is there.
+func (k ownKey) has(part *packet.PublicKey) bool {
+	return len(k.SecretParts) == 0 || slices.Contains(k.SecretParts, hex.EncodeToString(part.Fingerprint))
+}
+
+// keyProblem says why a key must not be used any more, or nothing. There can be several copies of
+// it, own ones and one among the contacts: a revocation in any of them counts, and the copy changed
+// last says when it expires.
+func (m *Manager) keyProblemLocked(fingerprint string, now time.Time) string {
+	var newest *openpgp.Entity
+	problem := ""
+	for _, recs := range []map[string]storedKeyRecord{m.state.OwnKeys, m.state.Identities, m.state.Contacts} {
+		for _, rec := range recs {
+			if rec.Info.Fingerprint != fingerprint {
+				continue
+			}
+			ent := publicEntity(rec.PublicArmor)
+			if ent == nil {
+				continue
+			}
+			if ent.Revoked(now) {
+				_, problem = isEntityRevokedOrExpired(ent, now)
+			}
+			if newest == nil || changedAfter(ent, newest) {
+				newest = ent
+			}
+		}
+	}
+	if problem == "" {
+		_, problem = isEntityRevokedOrExpired(newest, now)
+	}
+	return problem
+}
+
+// ownCopiesLocked returns the keys of an own address, the one it signs with first. The same key
+// can be there more than once, with other secret parts.
+func (m *Manager) ownCopiesLocked(email string) []ownKey {
+	em := normEmail(email)
+	now := time.Now()
+	problems := map[string]string{}
+	var out []ownKey
+	add := func(rec storedKeyRecord, id string) {
+		rec.Info.Email = em
+		k := ownKey{storedKeyRecord: rec, id: id, ent: publicEntity(rec.PublicArmor)}
+		k.signed = lastSigned(k.ent)
+		problem, known := problems[rec.Info.Fingerprint]
+		if !known {
+			problem = m.keyProblemLocked(rec.Info.Fingerprint, now)
+			problems[rec.Info.Fingerprint] = problem
+		}
+		if problem == "" {
+			_, problem = isEntityRevokedOrExpired(k.ent, now)
+		}
+		if problem == "" {
+			if sk, ok := k.ent.SigningKey(now); !ok || !k.has(sk.PublicKey) {
+				problem = "OpenPGP-Schlüssel kann nicht signieren"
+			}
+		}
+		k.bad = problem
+		out = append(out, k)
+	}
+	for id, rec := range m.state.OwnKeys {
+		if slices.Contains(ownEmails(rec.Info), em) {
+			add(rec, id)
+		}
+	}
+	if rec, ok := m.state.Identities[em]; ok {
+		add(rec, "")
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].signsRather(out[j]) })
+	return out
+}
+
+// ownKeysLocked is ownCopiesLocked with each key once.
+func (m *Manager) ownKeysLocked(email string) []ownKey {
+	seen := map[string]bool{}
+	out := slices.DeleteFunc(m.ownCopiesLocked(email), func(k ownKey) bool {
+		again := seen[k.Info.Fingerprint]
+		seen[k.Info.Fingerprint] = true
+		return again
+	})
+	for i := range out {
+		out[i].Info.Previous = i > 0
+	}
+	return out
+}
+
+// signsRather reports whether an address signs with key a rather than b: one that can, then the one
+// created later; of two copies the one changed last, then the one with more secret parts.
+func (a ownKey) signsRather(b ownKey) bool {
+	switch {
+	case (a.bad == "") != (b.bad == ""):
+		return a.bad == ""
+	case a.Info.CreatedAt != b.Info.CreatedAt: // RFC 3339 in UTC: sorts by time
+		return a.Info.CreatedAt > b.Info.CreatedAt
+	case a.Info.Fingerprint != b.Info.Fingerprint:
+		return a.Info.Fingerprint < b.Info.Fingerprint
+	case !a.signed.Equal(b.signed):
+		return a.signed.After(b.signed)
+	case len(a.SecretParts) != len(b.SecretParts):
+		return len(a.SecretParts) > len(b.SecretParts)
+	}
+	return a.id > b.id
+}
+
+// ownEmails returns the addresses of a key, or its key ID if it has none.
+func ownEmails(info KeyInfo) []string {
+	if len(info.Emails) == 0 {
+		return []string{normEmail(info.Email)}
+	}
+	return info.Emails
+}
+
+func (m *Manager) ownAddressesLocked() []string {
+	var out []string
+	for em := range m.state.Identities {
+		out = append(out, em)
+	}
+	for _, rec := range m.state.OwnKeys {
+		out = append(out, ownEmails(rec.Info)...)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func publicEntity(armored string) *openpgp.Entity {
+	el, err := openpgp.ReadArmoredKeyRing(strings.NewReader(armored))
+	if err != nil || len(el) == 0 {
+		return nil
+	}
+	return el[0]
+}
+
+// storeOwn saves a key with its secret parts next to all others.
+func (m *Manager) storeOwn(ent *openpgp.Entity, passphrase string) (KeyInfo, error) {
+	pubArmor, err := serializeEntityPublicArmor(ent)
+	if err != nil {
+		return KeyInfo{}, fmt.Errorf("Public Key serialisieren: %w", err)
+	}
+	info := buildKeyInfo(ent, true)
+	id := ownKeyID(ent)
+	parts := secretParts(ent)
+	signed := lastSigned(ent)
+	privArmor, err := serializeEntityPrivateArmor(ent, passphrase)
+	if err != nil {
+		return KeyInfo{}, fmt.Errorf("Privatschlüssel serialisieren: %w", err)
+	}
+	secret, err := json.Marshal(ownKeySecret{Armor: privArmor, Passphrase: passphrase})
+	if err != nil {
+		return KeyInfo{}, err
+	}
+
+	m.ownMu.Lock()
+	defer m.ownMu.Unlock()
+	m.mu.RLock()
+	before, known := m.state.OwnKeys[id]
+	m.mu.RUnlock()
+	if known && (before.unrevokes(ent) || lastSigned(publicEntity(before.PublicArmor)).After(signed)) {
+		// An old backup must not undo an extension or a revocation.
+		if s, err := m.secretOf(ownKey{storedKeyRecord: before, id: id}); err == nil && s.Armor != "" {
+			return m.withPrevious(before.Info), nil
+		}
+	}
+	lost := map[string]storedKeyRecord{}
+	for _, em := range ownEmails(info) {
+		if rec, ok := m.lostIdentity(em); ok {
+			lost[em] = rec
+		}
+	}
+	if err := m.secrets.Set(secretKeyForOwnKey(id), string(secret)); err != nil {
+		return KeyInfo{}, fmt.Errorf("Keychain speichern: %w", err)
+	}
+	ran, had := false, false
+	err = m.update(func() {
+		ran = true
+		for em, rec := range lost {
+			if _, known := m.state.Identities[em]; !known {
+				m.state.Identities[em] = rec
+			}
+		}
+		var there storedKeyRecord
+		there, had = m.state.OwnKeys[id]
+		if had && there.unrevokes(ent) {
+			return // the secret is back, the revocation stays
+		}
+		m.state.OwnKeys[id] = storedKeyRecord{Info: info, PublicArmor: pubArmor, SecretParts: parts}
+	})
+	if err != nil {
+		if ran && !had && !m.listedOnDisk(id) {
+			_ = m.secrets.Delete(secretKeyForOwnKey(id)) // nothing would ever find it again
+		}
+		return KeyInfo{}, err
+	}
+	return m.withPrevious(info), nil
+}
+
+// withPrevious says whether the first address of the key signs with another one.
+func (m *Manager) withPrevious(info KeyInfo) KeyInfo {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, k := range m.ownKeysLocked(ownEmails(info)[0]) {
+		if k.Info.Fingerprint == info.Fingerprint {
+			info.Previous = k.Info.Previous
+		}
+	}
+	return info
+}
+
+// listedOnDisk reports whether an own key is in the file, or may be.
+func (m *Manager) listedOnDisk(id string) bool {
+	if m.dir == "" {
+		return false
+	}
+	var own map[string]storedKeyRecord
+	_, err := statefile.ReadBackup(m.ownPath(), &own)
+	_, listed := own[id]
+	return listed || err != nil
+}
+
+// lostIdentity finds a key stored before 0.11.4 whose metadata got lost with pgp-keys.json.
+func (m *Manager) lostIdentity(em string) (rec storedKeyRecord, found bool) {
+	m.mu.RLock()
+	_, known := m.state.Identities[em]
+	m.mu.RUnlock()
+	if known {
+		return rec, false
+	}
+	raw, err := m.secrets.Get(secretKeyForIdentity(em))
+	if err != nil {
+		return rec, false
+	}
+	ent := publicEntity(raw) // the public parts can be read without the passphrase
+	if ent == nil || ent.PrivateKey == nil {
+		return rec, false
+	}
+	pubArmor, err := serializeEntityPublicArmor(ent)
+	if err != nil {
+		return rec, false
+	}
+	info := buildKeyInfo(ent, true)
+	info.Email = em
+	return storedKeyRecord{Info: info, PublicArmor: pubArmor}, true
 }
 
 func isEntityExpired(ent *openpgp.Entity, now time.Time) bool {
@@ -286,12 +666,8 @@ func serializeEntityPrivateArmor(ent *openpgp.Entity, passphrase string) (string
 	if err != nil {
 		return "", err
 	}
-	var serr error
-	if passphrase != "" {
-		serr = ent.SerializePrivateWithoutSigning(w, nil)
-	} else {
-		serr = ent.SerializePrivate(w, nil)
-	}
+	// Signing again is not needed, and not possible for an export without the primary secret key.
+	serr := ent.SerializePrivateWithoutSigning(w, nil)
 	if serr != nil {
 		_ = w.Close()
 		return "", serr
@@ -347,7 +723,8 @@ func parseKeyRingAny(raw []byte) (openpgp.EntityList, error) {
 }
 
 // ImportKeys imports one or more ASCII-armored or binary OpenPGP public or private keys.
-// Private keys are validated with passphrase (if encrypted) and saved into secretstore.
+// Private keys are validated with passphrase (if encrypted) and saved into secretstore next to the
+// ones there are: an address signs with the best one and reads with all of them.
 func (m *Manager) ImportKeys(raw []byte, passphrase string) ([]KeyInfo, error) {
 	entities, err := parseKeyRingAny(raw)
 	if err != nil {
@@ -362,44 +739,9 @@ func (m *Manager) ImportKeys(raw []byte, passphrase string) ([]KeyInfo, error) {
 			if err := decryptEntityPrivateKeys(ent, passphrase); err != nil {
 				return nil, err
 			}
-			pubArmor, err := serializeEntityPublicArmor(ent)
+			info, err := m.storeOwn(ent, passphrase)
 			if err != nil {
-				return nil, fmt.Errorf("Public Key serialisieren: %w", err)
-			}
-			info := buildKeyInfo(ent, true)
-			privArmor, err := serializeEntityPrivateArmor(ent, passphrase)
-			if err != nil {
-				return nil, fmt.Errorf("Privatschlüssel serialisieren: %w", err)
-			}
-			keys := info.Emails
-			if len(keys) == 0 {
-				keys = []string{strings.ToLower(info.Email)}
-			}
-			m.mu.Lock()
-			var setErr error
-			for _, em := range keys {
-				if err := m.secrets.Set(secretKeyForIdentity(em), privArmor); err != nil {
-					setErr = fmt.Errorf("Keychain speichern (%s): %w", em, err)
-					break
-				}
-				if passphrase != "" {
-					if err := m.secrets.Set(secretPassForIdentity(em), passphrase); err != nil {
-						setErr = fmt.Errorf("Passwort speichern (%s): %w", em, err)
-						break
-					}
-				} else {
-					_ = m.secrets.Delete(secretPassForIdentity(em))
-				}
-				rec := info
-				rec.Email = em
-				m.state.Identities[em] = storedKeyRecord{Info: rec, PublicArmor: pubArmor}
-			}
-			if setErr == nil {
-				setErr = m.saveDiskLocked()
-			}
-			m.mu.Unlock()
-			if setErr != nil {
-				return nil, setErr
+				return nil, err
 			}
 			imported = append(imported, info)
 			continue
@@ -410,17 +752,26 @@ func (m *Manager) ImportKeys(raw []byte, passphrase string) ([]KeyInfo, error) {
 			return nil, fmt.Errorf("Public Key serialisieren: %w", err)
 		}
 		info := buildKeyInfo(ent, false)
-		m.mu.Lock()
-		for _, em := range info.Emails {
-			rec := info
-			rec.Email = em
-			m.state.Contacts[em] = storedKeyRecord{Info: rec, PublicArmor: pubArmor}
-		}
-		if len(info.Emails) == 0 {
-			m.state.Contacts[strings.ToLower(info.KeyID)] = storedKeyRecord{Info: info, PublicArmor: pubArmor}
-		}
-		err = m.saveDiskLocked()
-		m.mu.Unlock()
+		err = m.update(func() {
+			if ent.Revoked(time.Now()) { // the own key must know it even without this contact
+				for _, own := range []map[string]storedKeyRecord{m.state.OwnKeys, m.state.Identities} {
+					for k, rec := range own {
+						if rec.Info.Fingerprint == info.Fingerprint {
+							rec.PublicArmor = pubArmor
+							own[k] = rec
+						}
+					}
+				}
+			}
+			for _, em := range info.Emails {
+				rec := info
+				rec.Email = em
+				m.state.Contacts[em] = storedKeyRecord{Info: rec, PublicArmor: pubArmor}
+			}
+			if len(info.Emails) == 0 {
+				m.state.Contacts[strings.ToLower(info.KeyID)] = storedKeyRecord{Info: info, PublicArmor: pubArmor}
+			}
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -430,6 +781,7 @@ func (m *Manager) ImportKeys(raw []byte, passphrase string) ([]KeyInfo, error) {
 }
 
 // GenerateIdentity creates a new 3072-bit RSA OpenPGP keypair for name/email and stores it in secretstore.
+// Earlier keys of the address stay.
 func (m *Manager) GenerateIdentity(name, email, passphrase string) (KeyInfo, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	name = strings.TrimSpace(name)
@@ -452,35 +804,7 @@ func (m *Manager) GenerateIdentity(name, email, passphrase string) (KeyInfo, err
 	if err != nil {
 		return KeyInfo{}, fmt.Errorf("OpenPGP-Schlüssel erzeugen: %w", err)
 	}
-	pubArmor, err := serializeEntityPublicArmor(ent)
-	if err != nil {
-		return KeyInfo{}, err
-	}
-	info := buildKeyInfo(ent, true)
-	privArmor, err := serializeEntityPrivateArmor(ent, passphrase)
-	if err != nil {
-		return KeyInfo{}, err
-	}
-	m.mu.Lock()
-	if err := m.secrets.Set(secretKeyForIdentity(email), privArmor); err != nil {
-		m.mu.Unlock()
-		return KeyInfo{}, fmt.Errorf("Keychain speichern: %w", err)
-	}
-	if passphrase != "" {
-		if err := m.secrets.Set(secretPassForIdentity(email), passphrase); err != nil {
-			m.mu.Unlock()
-			return KeyInfo{}, fmt.Errorf("Passwort speichern: %w", err)
-		}
-	} else {
-		_ = m.secrets.Delete(secretPassForIdentity(email))
-	}
-	m.state.Identities[email] = storedKeyRecord{Info: info, PublicArmor: pubArmor}
-	err = m.saveDiskLocked()
-	m.mu.Unlock()
-	if err != nil {
-		return KeyInfo{}, err
-	}
-	return info, nil
+	return m.storeOwn(ent, passphrase)
 }
 
 // ExportPublicKeyArmor returns the ASCII-armored public key block for a stored identity or contact email.
@@ -488,8 +812,8 @@ func (m *Manager) ExportPublicKeyArmor(email string) (string, error) {
 	em := strings.ToLower(strings.TrimSpace(email))
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	if rec, ok := m.state.Identities[em]; ok && rec.PublicArmor != "" {
-		return rec.PublicArmor, nil
+	if own := m.ownCopiesLocked(em); len(own) > 0 && own[0].PublicArmor != "" {
+		return own[0].PublicArmor, nil
 	}
 	if rec, ok := m.state.Contacts[em]; ok && rec.PublicArmor != "" {
 		return rec.PublicArmor, nil
@@ -497,14 +821,17 @@ func (m *Manager) ExportPublicKeyArmor(email string) (string, error) {
 	return "", fmt.Errorf("kein OpenPGP Public Key für %s vorhanden", em)
 }
 
+// ListIdentities returns the own keys sorted by email: for each address the one it signs with, then
+// the others (Previous).
 func (m *Manager) ListIdentities() []KeyInfo {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	out := make([]KeyInfo, 0, len(m.state.Identities))
-	for _, rec := range m.state.Identities {
-		out = append(out, rec.Info)
+	var out []KeyInfo
+	for _, em := range m.ownAddressesLocked() {
+		for _, k := range m.ownKeysLocked(em) {
+			out = append(out, k.Info)
+		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Email < out[j].Email })
 	return out
 }
 
@@ -519,98 +846,203 @@ func (m *Manager) ListContacts() []KeyInfo {
 	return out
 }
 
-func (m *Manager) DeleteIdentity(email string) error {
-	em := strings.ToLower(strings.TrimSpace(email))
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	toRemove := map[string]bool{em: true}
-	if rec, ok := m.state.Identities[em]; ok {
-		fp := rec.Info.Fingerprint
-		for _, alias := range rec.Info.Emails {
-			toRemove[strings.ToLower(strings.TrimSpace(alias))] = true
+// DeleteIdentity removes the own keys of an address, except those that are also for an address in
+// keep.
+func (m *Manager) DeleteIdentity(email string, keep map[string]bool) error {
+	return m.deleteOwn(email, "", keep)
+}
+
+// DeleteIdentityKey removes one own key, also for the other addresses it is for.
+func (m *Manager) DeleteIdentityKey(email, fingerprint string) error {
+	if fingerprint == "" {
+		return nil
+	}
+	return m.deleteOwn(email, fingerprint, nil)
+}
+
+// deleteOwn removes the key with the fingerprint, or all of the address without one.
+func (m *Manager) deleteOwn(email, fingerprint string, keep map[string]bool) error {
+	em := normEmail(email)
+	if em == "" {
+		return nil
+	}
+	m.ownMu.Lock()
+	defer m.ownMu.Unlock()
+
+	m.mu.RLock()
+	fps := map[string]bool{}
+	if fingerprint != "" {
+		fps[fingerprint] = true
+	} else {
+		for _, k := range m.ownKeysLocked(em) {
+			fps[k.Info.Fingerprint] = true
 		}
-		if fp != "" {
-			for k, other := range m.state.Identities {
-				if other.Info.Fingerprint == fp {
-					toRemove[k] = true
-				}
+	}
+	var ids, addresses, others []string
+	kept := func(rec storedKeyRecord) bool {
+		return slices.ContainsFunc(ownEmails(rec.Info), func(a string) bool { return keep[a] })
+	}
+	for _, recs := range []map[string]storedKeyRecord{m.state.OwnKeys, m.state.Identities} {
+		for _, rec := range recs {
+			if kept(rec) {
+				delete(fps, rec.Info.Fingerprint)
 			}
 		}
 	}
-	for k := range toRemove {
-		_ = m.secrets.Delete(secretKeyForIdentity(k))
-		_ = m.secrets.Delete(secretPassForIdentity(k))
-		delete(m.state.Identities, k)
+	for id, rec := range m.state.OwnKeys {
+		if fps[rec.Info.Fingerprint] {
+			ids = append(ids, id)
+			others = append(others, ownEmails(rec.Info)...)
+		}
 	}
-	return m.saveDiskLocked()
+	for addr, rec := range m.state.Identities {
+		if fps[rec.Info.Fingerprint] {
+			addresses = append(addresses, addr)
+		}
+	}
+	_, hasMeta := m.state.Identities[em]
+	m.mu.RUnlock()
+	// Secrets of older versions whose metadata got lost.
+	for _, addr := range slices.Compact(slices.Sorted(slices.Values(append(others, em)))) {
+		rec, ok := m.lostIdentity(addr)
+		all := fingerprint == "" && addr == em && !hasMeta && !(ok && kept(rec)) // whatever is there
+		if all || ok && fps[rec.Info.Fingerprint] {
+			addresses = append(addresses, addr)
+		}
+	}
+
+	// What the keychain does not let go stays listed, so that it can be tried again.
+	var firstErr error
+	gone := func(names ...string) bool {
+		for _, name := range names {
+			if err := m.secrets.Delete(name); err != nil && !errors.Is(err, secretstore.ErrNotFound) {
+				if firstErr == nil {
+					firstErr = fmt.Errorf("Schlüsselbund-Fehler: %w", err)
+				}
+				return false
+			}
+		}
+		return true
+	}
+	ids = slices.DeleteFunc(ids, func(id string) bool { return !gone(secretKeyForOwnKey(id)) })
+	addresses = slices.DeleteFunc(addresses, func(a string) bool {
+		return !gone(secretKeyForIdentity(a), secretPassForIdentity(a))
+	})
+	err := m.update(func() {
+		for _, id := range ids {
+			delete(m.state.OwnKeys, id)
+		}
+		for _, a := range addresses {
+			delete(m.state.Identities, a)
+		}
+	})
+	if firstErr == nil {
+		firstErr = err
+	}
+	return firstErr
 }
 
 func (m *Manager) DeleteContact(email string) error {
-	em := strings.ToLower(strings.TrimSpace(email))
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	delete(m.state.Contacts, em)
-	return m.saveDiskLocked()
+	return m.update(func() { delete(m.state.Contacts, normEmail(email)) })
 }
 
+// HasIdentity reports whether there is an own key for email whose secret can be read.
 func (m *Manager) HasIdentity(email string) bool {
-	em := strings.ToLower(strings.TrimSpace(email))
 	m.mu.RLock()
-	_, ok := m.state.Identities[em]
-	if !ok {
-		m.mu.RUnlock()
-		return false
-	}
-	raw, err := m.secrets.Get(secretKeyForIdentity(em))
+	own := m.ownCopiesLocked(email)
 	m.mu.RUnlock()
-	return err == nil && strings.TrimSpace(raw) != ""
+	return slices.ContainsFunc(own, func(k ownKey) bool {
+		secret, err := m.secretOf(k)
+		return err == nil && strings.TrimSpace(secret.Armor) != ""
+	})
 }
 
+func (m *Manager) secretOf(k ownKey) (ownKeySecret, error) {
+	if k.id != "" {
+		var s ownKeySecret
+		raw, err := m.secrets.Get(secretKeyForOwnKey(k.id))
+		if err == nil {
+			err = json.Unmarshal([]byte(raw), &s)
+		}
+		return s, err
+	}
+	armored, err := m.secrets.Get(secretKeyForIdentity(k.Info.Email))
+	pass, _ := m.secrets.Get(secretPassForIdentity(k.Info.Email))
+	return ownKeySecret{Armor: armored, Passphrase: pass}, err
+}
+
+// LoadIdentity loads the key that email signs with.
 func (m *Manager) LoadIdentity(email string) (*openpgp.Entity, error) {
-	em := strings.ToLower(strings.TrimSpace(email))
+	em := normEmail(email)
 	m.mu.RLock()
-	raw, err := m.secrets.Get(secretKeyForIdentity(em))
-	pass, _ := m.secrets.Get(secretPassForIdentity(em))
+	own := m.ownCopiesLocked(em)
 	m.mu.RUnlock()
-	if err != nil || strings.TrimSpace(raw) == "" {
+	if len(own) == 0 {
 		return nil, fmt.Errorf("kein OpenPGP-Privatschlüssel für %s gespeichert", em)
 	}
-	el, err := openpgp.ReadArmoredKeyRing(strings.NewReader(raw))
-	if err != nil || len(el) == 0 {
-		return nil, fmt.Errorf("OpenPGP-Identität %s nicht lesbar: %w", em, err)
+	var firstErr error
+	for _, k := range own {
+		err := fmt.Errorf("OpenPGP-Identität %s ungültig: %s", em, k.bad)
+		if k.bad == "" {
+			var ent *openpgp.Entity
+			if ent, err = m.loadOwn(k); err == nil {
+				// Keys of older versions do not say which secret parts they lack.
+				if sk, ok := ent.SigningKey(time.Now()); ok && sk.PrivateKey != nil && !sk.PrivateKey.Dummy() {
+					return ent, nil
+				}
+				err = fmt.Errorf("OpenPGP-Identität %s ungültig: OpenPGP-Schlüssel kann nicht signieren", em)
+			}
+		}
+		if firstErr == nil {
+			firstErr = err
+		}
 	}
-	ent := el[0]
-	if ent.PrivateKey == nil {
-		return nil, fmt.Errorf("OpenPGP-Schlüssel für %s enthält keinen Privatschlüssel", em)
-	}
-	if err := decryptEntityPrivateKeys(ent, pass); err != nil {
-		return nil, err
-	}
-	if bad, reason := isEntityRevokedOrExpired(ent, time.Now()); bad {
-		return nil, fmt.Errorf("OpenPGP-Identität %s ungültig: %s", em, reason)
-	}
-	return ent, nil
+	return nil, firstErr
 }
 
-// AllIdentities returns all unlocked personal OpenPGP entities from secretstore.
+func (m *Manager) loadOwn(k ownKey) (*openpgp.Entity, error) {
+	em := k.Info.Email
+	secret, err := m.secretOf(k)
+	if err != nil || strings.TrimSpace(secret.Armor) == "" {
+		return nil, fmt.Errorf("kein OpenPGP-Privatschlüssel für %s gespeichert", em)
+	}
+	el, err := openpgp.ReadArmoredKeyRing(strings.NewReader(secret.Armor))
+	if err != nil {
+		return nil, fmt.Errorf("OpenPGP-Identität %s nicht lesbar: %w", em, err)
+	}
+	if len(el) == 0 || el[0].PrivateKey == nil {
+		return nil, fmt.Errorf("OpenPGP-Schlüssel für %s enthält keinen Privatschlüssel", em)
+	}
+	if err := decryptEntityPrivateKeys(el[0], secret.Passphrase); err != nil {
+		return nil, err
+	}
+	return el[0], nil
+}
+
+// AllIdentities returns all own keys from secretstore for reading mail, expired and revoked ones
+// too: what was encrypted to them must stay readable.
 func (m *Manager) AllIdentities() []*openpgp.Entity {
 	m.mu.RLock()
-	emails := make([]string, 0, len(m.state.Identities))
-	for em := range m.state.Identities {
-		emails = append(emails, em)
+	var keys []ownKey
+	for id, rec := range m.state.OwnKeys {
+		keys = append(keys, ownKey{storedKeyRecord: rec, id: id})
+	}
+	for em, rec := range m.state.Identities {
+		rec.Info.Email = em
+		keys = append(keys, ownKey{storedKeyRecord: rec})
 	}
 	m.mu.RUnlock()
 
-	seenFP := map[string]bool{}
+	seen := map[string]bool{}
 	var out []*openpgp.Entity
-	for _, em := range emails {
-		ent, err := m.LoadIdentity(em)
+	for _, k := range keys {
+		ent, err := m.loadOwn(k)
 		if err != nil {
 			continue
 		}
-		fp := hex.EncodeToString(ent.PrimaryKey.Fingerprint[:])
-		if !seenFP[fp] {
-			seenFP[fp] = true
+		// Copies that differ in when they expire are both needed, see AllEntities.
+		if id := ownKeyID(ent) + lastSigned(ent).String(); !seen[id] {
+			seen[id] = true
 			out = append(out, ent)
 		}
 	}
@@ -618,16 +1050,10 @@ func (m *Manager) AllIdentities() []*openpgp.Entity {
 }
 
 // AllEntities returns every personal secret entity plus every known contact public key for verification & decryption.
+// A signature is checked with the first copy of a key that fits it, so a revoked one comes first,
+// then the one changed last: an older one would say that the key is expired.
 func (m *Manager) AllEntities() openpgp.EntityList {
-	var all openpgp.EntityList
-	seenFP := map[string]bool{}
-	for _, ent := range m.AllIdentities() {
-		fp := hex.EncodeToString(ent.PrimaryKey.Fingerprint[:])
-		if !seenFP[fp] {
-			seenFP[fp] = true
-			all = append(all, ent)
-		}
-	}
+	all := openpgp.EntityList(m.AllIdentities())
 	m.mu.RLock()
 	armors := make([]string, 0, len(m.state.Contacts))
 	for _, rec := range m.state.Contacts {
@@ -636,24 +1062,25 @@ func (m *Manager) AllEntities() openpgp.EntityList {
 		}
 	}
 	m.mu.RUnlock()
-	for _, arm := range armors {
-		el, err := openpgp.ReadArmoredKeyRing(strings.NewReader(arm))
-		if err != nil {
-			continue
-		}
-		for _, ent := range el {
-			fp := hex.EncodeToString(ent.PrimaryKey.Fingerprint[:])
-			if !seenFP[fp] {
-				seenFP[fp] = true
-				all = append(all, ent)
-			}
+	slices.Sort(armors)
+	for _, arm := range slices.Compact(armors) { // a key with several addresses is there for each
+		if el, err := openpgp.ReadArmoredKeyRing(strings.NewReader(arm)); err == nil {
+			all = append(all, el...)
 		}
 	}
+	now := time.Now()
+	sort.SliceStable(all, func(i, j int) bool {
+		if a, b := all[i].Revoked(now), all[j].Revoked(now); a != b {
+			return a
+		}
+		return changedAfter(all[i], all[j])
+	})
 	return all
 }
 
 // LookupRecipientKeys finds valid, non-expired, non-revoked encryption-capable public OpenPGP entities
-// for all recipient emails and lists missing or unusable ones.
+// for all recipient emails and lists missing or unusable ones. An own address uses its own current
+// key: a collected public key may be of one that was replaced or deleted since.
 func (m *Manager) LookupRecipientKeys(emails []string) (keys []*openpgp.Entity, missing []string) {
 	seenFP := map[string]bool{}
 	now := time.Now()
@@ -664,27 +1091,26 @@ func (m *Manager) LookupRecipientKeys(emails []string) (keys []*openpgp.Entity, 
 		if em == "" {
 			continue
 		}
-		var pubArmor string
-		if rec, ok := m.state.Contacts[em]; ok && rec.PublicArmor != "" {
-			pubArmor = rec.PublicArmor
-		} else if rec, ok := m.state.Identities[em]; ok && rec.PublicArmor != "" {
-			pubArmor = rec.PublicArmor
+		var ent *openpgp.Entity
+		usable := func(e *openpgp.Entity, has func(*packet.PublicKey) bool) bool {
+			if bad, _ := isEntityRevokedOrExpired(e, now); bad {
+				return false
+			}
+			ek, canEnc := e.EncryptionKey(now)
+			return canEnc && (has == nil || has(ek.PublicKey))
 		}
-		if pubArmor == "" {
-			missing = append(missing, em)
-			continue
+		for _, k := range m.ownCopiesLocked(em) {
+			if m.keyProblemLocked(k.Info.Fingerprint, now) == "" && usable(k.ent, k.has) {
+				ent = k.ent
+				break
+			}
 		}
-		el, err := openpgp.ReadArmoredKeyRing(strings.NewReader(pubArmor))
-		if err != nil || len(el) == 0 {
-			missing = append(missing, em)
-			continue
+		if rec, ok := m.state.Contacts[em]; ok && ent == nil && m.keyProblemLocked(rec.Info.Fingerprint, now) == "" {
+			if e := publicEntity(rec.PublicArmor); usable(e, nil) {
+				ent = e
+			}
 		}
-		ent := el[0]
-		if bad, _ := isEntityRevokedOrExpired(ent, now); bad {
-			missing = append(missing, em)
-			continue
-		}
-		if _, canEnc := ent.EncryptionKey(now); !canEnc {
+		if ent == nil {
 			missing = append(missing, em)
 			continue
 		}
@@ -837,10 +1263,9 @@ func (m *Manager) importValidatedOnlinePublicKey(raw []byte, expectedEmail strin
 		info := buildKeyInfo(ent, false)
 		info.Email = expectedEmail
 		info.Emails = []string{expectedEmail}
-		m.mu.Lock()
-		m.state.Contacts[expectedEmail] = storedKeyRecord{Info: info, PublicArmor: pubArmor}
-		err = m.saveDiskLocked()
-		m.mu.Unlock()
+		err = m.update(func() {
+			m.state.Contacts[expectedEmail] = storedKeyRecord{Info: info, PublicArmor: pubArmor}
+		})
 		if err != nil {
 			return nil, err
 		}

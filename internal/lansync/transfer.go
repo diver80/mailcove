@@ -402,7 +402,6 @@ func MergeBundle(bundle Bundle, curCfg config.Config, secrets secretstore.Store,
 		}
 	}
 	addedAccIDs := make(map[string]bool)
-	addedAccEmails := make(map[string]bool)
 	added := 0
 	for _, a := range bundle.Accounts {
 		em := strings.ToLower(strings.TrimSpace(a.Email))
@@ -414,7 +413,6 @@ func MergeBundle(bundle Bundle, curCfg config.Config, secrets secretstore.Store,
 		existingAccEmails[em] = true
 		existingAccIDs[id] = true
 		addedAccIDs[id] = true
-		addedAccEmails[em] = true
 		added++
 		// As an account added in the accounts dialog: MailCove may act on it.
 		if !merged.Mailbox.AccountEnabled(a.ID) {
@@ -486,7 +484,7 @@ func MergeBundle(bundle Bundle, curCfg config.Config, secrets secretstore.Store,
 			if k == "" || v == "" {
 				continue
 			}
-			if !isAllowedImportSecretKey(k, addedAccIDs, addedAccEmails, addedDAVIDs) {
+			if !isAllowedImportSecretKey(k, addedAccIDs, addedDAVIDs) {
 				continue
 			}
 			if existing, err := secrets.Get(k); err == nil && existing != "" {
@@ -554,9 +552,9 @@ func MergeBundle(bundle Bundle, curCfg config.Config, secrets secretstore.Store,
 }
 
 // isAllowedImportSecretKey reports whether secret key k belongs to an account or DAV entry
-// newly added by this LAN bundle. S/MIME keys are never part of one (BuildBundle), so one that
+// newly added by this LAN bundle. S/MIME and OpenPGP keys are never part of one (BuildBundle), so one that
 // comes along is not of the user's making. Unknown keys and keys for pre-existing accounts are rejected.
-func isAllowedImportSecretKey(k string, addedAccIDs, addedAccEmails, addedDAVIDs map[string]bool) bool {
+func isAllowedImportSecretKey(k string, addedAccIDs, addedDAVIDs map[string]bool) bool {
 	switch {
 	case strings.HasPrefix(k, "account:"):
 		return addedAccIDs[strings.TrimPrefix(k, "account:")]
@@ -566,10 +564,6 @@ func isAllowedImportSecretKey(k string, addedAccIDs, addedAccEmails, addedDAVIDs
 		return addedAccIDs[strings.TrimPrefix(k, "oauth:mail_secret:")]
 	case strings.HasPrefix(k, "dav:"):
 		return addedDAVIDs[strings.TrimPrefix(k, "dav:")]
-	case strings.HasPrefix(k, "pgp:id:"):
-		return addedAccEmails[strings.ToLower(strings.TrimSpace(strings.TrimPrefix(k, "pgp:id:")))]
-	case strings.HasPrefix(k, "pgp:pass:"):
-		return addedAccEmails[strings.ToLower(strings.TrimSpace(strings.TrimPrefix(k, "pgp:pass:")))]
 	default:
 		return false
 	}

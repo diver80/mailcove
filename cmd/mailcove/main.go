@@ -22,7 +22,7 @@ import (
 	"github.com/diver80/mailcove/internal/triage"
 )
 
-var version = "0.11.3-dev"
+var version = "0.11.4-dev"
 
 // updateCheck is the build-time switch for the daily GitHub release check. Package-manager
 // builds that update MailCove themselves turn it off with

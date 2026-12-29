@@ -114,11 +114,12 @@ func (e *Engine) ListPGPContacts() []pgp.KeyInfo {
 	return e.pgp.ListContacts()
 }
 
-func (e *Engine) DeletePGPIdentity(email string) error {
+// DeletePGPIdentity removes one own key of email with its secret parts.
+func (e *Engine) DeletePGPIdentity(email, fingerprint string) error {
 	if e.pgp == nil {
 		return nil
 	}
-	return e.pgp.DeleteIdentity(email)
+	return e.pgp.DeleteIdentityKey(email, fingerprint)
 }
 
 func (e *Engine) DeletePGPContact(email string) error {

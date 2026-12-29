@@ -435,3 +435,15 @@ func TestFailedImportLeavesNoKey(t *testing.T) {
 		}
 	}
 }
+
+// The list of own certificates is damaged: its copy steps in.
+func TestDamagedOwnListIsRestored(t *testing.T) {
+	dir, secrets := t.TempDir(), secretstore.NewMemoryStore()
+	m := NewManager(dir, secrets)
+	p12, cert := newOwnCert(t, -1, 365, "me@example.org")
+	mustImport(t, m, p12)
+	if err := os.WriteFile(m.ownPath(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	signsWith(t, NewManager(dir, secrets), "me@example.org", cert, 1)
+}

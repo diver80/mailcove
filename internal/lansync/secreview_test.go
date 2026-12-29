@@ -168,8 +168,8 @@ func TestSecReviewBundleWithNewAccountProtectsExistingSecretsAndConfiguredAI(t *
 	if got, err := victim.Get("pgp:id:victim@example.org"); err == nil && got != "" {
 		t.Fatalf("victim PGP key injected: %q", got)
 	}
-	if got, _ := victim.Get("pgp:id:new@example.org"); got != "NEW-ACCOUNT-PGP" {
-		t.Fatalf("expected newly added account PGP identity imported, got %q", got)
+	if got, err := victim.Get("pgp:id:new@example.org"); err == nil && got != "" {
+		t.Fatalf("OpenPGP key planted: %q", got)
 	}
 	// Local configured AI must be completely preserved.
 	if merged.AI.AllowUnrestrictedCLI {

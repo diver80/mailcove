@@ -90,7 +90,7 @@ type DirectController interface {
 	FetchPGPKeyOnline(ctx context.Context, email string) ([]pgp.KeyInfo, error)
 	ListPGPIdentities() []pgp.KeyInfo
 	ListPGPContacts() []pgp.KeyInfo
-	DeletePGPIdentity(email string) error
+	DeletePGPIdentity(email, fingerprint string) error
 	DeletePGPContact(email string) error
 	AddCalDAVAccount(ctx context.Context, name, rawURL, username, password string) (int, error)
 	AddCardDAVAccount(ctx context.Context, name, rawURL, username, password string) (int, error)
