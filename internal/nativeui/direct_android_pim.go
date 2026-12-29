@@ -37,6 +37,23 @@ func (a *App) androidContactsOn() bool {
 	return androidpim.Default().Supported() && a.cfg.Direct.AndroidContactsEnabled
 }
 
+// readAndroidPIMStatus reads whether Android still allows the access. Nothing else does before the
+// settings are opened, and the contacts view would not notice a permission that was taken back.
+func (a *App) readAndroidPIMStatus(ctx context.Context) {
+	dc := a.opts.Direct
+	if dc == nil || a.direct.androidPIMBusy {
+		return
+	}
+	go func() {
+		st := androidPIMStatus(ctx, dc)
+		a.emitUpdate(func() {
+			if !a.direct.androidPIMBusy {
+				a.direct.androidPIM = st
+			}
+		})
+	}()
+}
+
 // androidContactsNeedSetup reports whether the device has contacts that MailCove does not show: switched
 // off, or Android took the permission back.
 func (a *App) androidContactsNeedSetup() bool {
@@ -114,10 +131,10 @@ func (a *App) androidAccessReturned(ctx context.Context) {
 			d.androidCtDenied = d.androidCtDenied && !st.ContactsPermission
 			d.androidPIMErr = err != nil
 			if err != nil {
-				d.androidPIMMsg = a.androidPIMErrText(err)
-				return
+				d.androidPIMMsg = a.androidPIMErrText(err) // the other one may have worked: still shown below
+			} else {
+				d.androidPIMMsg = a.tr("Synchronisiert.", "Synced.")
 			}
-			d.androidPIMMsg = a.tr("Synchronisiert.", "Synced.")
 			if wantCal {
 				a.RefreshAll(context.Background())
 			}
@@ -217,8 +234,10 @@ func (a *App) syncAndroidPIMNow(ctx context.Context) {
 			a.direct.androidPIMBusy = false
 			a.direct.androidPIM = st
 			denied := errors.Is(err, androidpim.ErrPermissionDenied)
-			a.direct.androidCalDenied = denied && st.CalendarsEnabled && !st.CalendarPermission
-			a.direct.androidCtDenied = denied && st.ContactsEnabled && !st.ContactsPermission
+			// One that waits for its permission keeps waiting, also when the other one synced.
+			d := &a.direct
+			d.androidCalDenied = !st.CalendarPermission && (d.androidCalDenied || (denied && st.CalendarsEnabled))
+			d.androidCtDenied = !st.ContactsPermission && (d.androidCtDenied || (denied && st.ContactsEnabled))
 			if err != nil {
 				a.direct.androidPIMErr = true
 				a.direct.androidPIMMsg = a.androidPIMErrText(err)

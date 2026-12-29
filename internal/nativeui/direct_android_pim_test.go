@@ -75,6 +75,9 @@ func (d *androidPIMDirect) OpenAndroidAppSettings(context.Context) error {
 	return nil
 }
 
+func (d *androidPIMDirect) SyncAndroidCalendars(context.Context) (int, error) { return 1, nil }
+func (d *androidPIMDirect) SyncAndroidContacts(context.Context) (int, error)  { return 0, nil }
+
 func (d *androidPIMDirect) AllContacts(context.Context) ([]backend.ContactRecord, error) {
 	return nil, nil
 }
@@ -137,6 +140,34 @@ func TestAndroidContactsDeniedThenAllowedInSettings(t *testing.T) {
 	app.androidAccessReturned(context.Background())
 	if app.direct.androidPIMBusy {
 		t.Error("nothing is left to do, but it started again")
+	}
+}
+
+// What waits for its permission is not forgotten by a sync of the other one, and the contacts view learns
+// after a restart that the permission was taken back.
+func TestAndroidPIMStatusKeepsWhatIsOpen(t *testing.T) {
+	dc := &androidPIMDirect{st: mailengine.AndroidPIMStatus{Supported: true, CalendarsEnabled: true, CalendarPermission: true}}
+	app := newAuditApp(t, dc)
+	app.direct.androidPIM = dc.st
+	app.direct.androidCtDenied = true
+	app.syncAndroidPIMNow(context.Background())
+	for i := 0; i < 500 && app.direct.androidPIMBusy; i++ {
+		time.Sleep(5 * time.Millisecond)
+		app.drain()
+	}
+	if app.direct.androidPIMBusy || !app.direct.androidCtDenied {
+		t.Error("the sync of the calendars dropped the contacts that wait for their permission")
+	}
+
+	dc = &androidPIMDirect{st: mailengine.AndroidPIMStatus{Supported: true, ContactsEnabled: true}}
+	app = newAuditApp(t, dc)
+	app.readAndroidPIMStatus(context.Background())
+	for i := 0; i < 500 && !app.androidContactsNeedSetup(); i++ {
+		time.Sleep(5 * time.Millisecond)
+		app.drain()
+	}
+	if !app.androidContactsNeedSetup() {
+		t.Error("a permission taken back before the start is not noticed")
 	}
 }
 

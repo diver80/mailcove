@@ -8,6 +8,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/diver80/mailcove/internal/androidpim"
 	"github.com/diver80/mailcove/internal/backend"
 	"github.com/diver80/mailcove/internal/mailengine"
 )
@@ -84,6 +85,9 @@ func (a *App) LoadContacts(ctx context.Context) {
 	a.contacts.lastQuery = q
 	a.contacts.loading = true
 	a.contacts.searchSeq++
+	if androidpim.Default().Supported() && !a.direct.androidPIM.Supported {
+		a.readAndroidPIMStatus(ctx)
+	}
 	seq := a.contacts.searchSeq
 	go func() {
 		c, cancel := context.WithTimeout(ctx, 10*time.Second)
