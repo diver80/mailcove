@@ -49,6 +49,10 @@ func (androidProvider) ListContacts(ctx context.Context) ([]Contact, error) {
 	return res.Contacts, mapNativeErr(err)
 }
 
+func (androidProvider) OpenSettings(ctx context.Context) error {
+	return mapNativeErr(mygo.Native(pluginID).Call(ctx, "openSettings", nil, nil))
+}
+
 func mapNativeErr(err error) error {
 	if err == nil {
 		return nil

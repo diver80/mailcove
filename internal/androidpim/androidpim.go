@@ -74,4 +74,7 @@ type Provider interface {
 	RequestPermissions(ctx context.Context, contacts, calendars bool) (PermissionStatus, error)
 	ListCalendarsAndEvents(ctx context.Context, start, end time.Time) (CalendarSnapshot, error)
 	ListContacts(ctx context.Context) ([]Contact, error)
+	// OpenSettings shows the app's page in Android's settings. After a repeated denial Android no longer
+	// asks, and the permission can only be given there.
+	OpenSettings(ctx context.Context) error
 }

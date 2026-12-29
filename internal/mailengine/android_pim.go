@@ -92,6 +92,11 @@ func (e *Engine) AndroidPIMStatus(ctx context.Context) AndroidPIMStatus {
 	return st
 }
 
+// OpenAndroidAppSettings shows MailCove's page in Android's settings, where a denied permission is given.
+func (e *Engine) OpenAndroidAppSettings(ctx context.Context) error {
+	return e.androidPIM().OpenSettings(ctx)
+}
+
 // SetAndroidCalendarsEnabled enables or disables read-only sync of Android device calendars.
 func (e *Engine) SetAndroidCalendarsEnabled(ctx context.Context, enabled bool) (int, error) {
 	p := e.androidPIM()
