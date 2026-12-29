@@ -50,8 +50,8 @@ func (f *destructiveDirect) ListSMIMEIdentities() []smime.CertInfo { return f.sm
 func (f *destructiveDirect) ListSMIMEContacts() []smime.CertInfo   { return nil }
 func (f *destructiveDirect) ListPGPIdentities() []pgp.KeyInfo      { return f.pgpIDs }
 func (f *destructiveDirect) ListPGPContacts() []pgp.KeyInfo        { return nil }
-func (f *destructiveDirect) DeleteSMIMEIdentity(email string) error {
-	return f.record("smime-id:" + email)
+func (f *destructiveDirect) DeleteSMIMEIdentity(email, fingerprint string) error {
+	return f.record("smime-id:" + email + "/" + fingerprint)
 }
 func (f *destructiveDirect) DeletePGPIdentity(email string) error {
 	return f.record("pgp-id:" + email)
@@ -80,7 +80,7 @@ func (f *destructiveDirect) GoogleCalStatus(context.Context) mailengine.GoogleCa
 // confirm, and a failing delete is reported instead of "removed".
 func TestOwnSMIMEIdentityDeleteAsksFirstAndReportsError(t *testing.T) {
 	fd := &destructiveDirect{
-		smimeIDs:  []smime.CertInfo{{Email: "me@example.org", Subject: "CN=Me"}},
+		smimeIDs:  []smime.CertInfo{{Email: "me@example.org", Subject: "CN=Me", Fingerprint: "FP"}},
 		deleteErr: errors.New("keychain locked"),
 	}
 	app := newAuditApp(t, fd)
@@ -105,9 +105,45 @@ func TestOwnSMIMEIdentityDeleteAsksFirstAndReportsError(t *testing.T) {
 	if err := tt.Click("Zertifikat und privaten Schlüssel löschen"); err != nil {
 		t.Fatalf("confirm: %v (%v)", err, tt.Texts())
 	}
-	app.waitFor(t, "delete call + error report", func() bool { return fd.count("smime-id:me@example.org") == 1 && app.direct.smimeErr })
+	app.waitFor(t, "delete call + error report", func() bool { return fd.count("smime-id:me@example.org/FP") == 1 && app.direct.smimeErr })
 	if !strings.Contains(app.direct.smimeMsg, "konnte nicht entfernt werden") {
 		t.Fatalf("error must be reported, got %q", app.direct.smimeMsg)
+	}
+}
+
+// An address with an earlier certificate: the list says which one only reads, and only the chosen
+// one is deleted.
+func TestEarlierSMIMECertificateIsListedAndDeletedAlone(t *testing.T) {
+	fd := &destructiveDirect{smimeIDs: []smime.CertInfo{
+		{Email: "me@example.org", Subject: "CN=Me", Fingerprint: "NEW"},
+		{Email: "me@example.org", Subject: "CN=Me", Fingerprint: "OLD", Previous: true},
+	}}
+	app := newAuditApp(t, fd)
+	app.reloadSMIMECerts()
+	if msg := app.smimeImportedText(fd.smimeIDs[0]); !strings.Contains(msg, "bisherige Zertifikat bleibt") {
+		t.Errorf("after a renewal: %q", msg)
+	}
+	if msg := app.smimeImportedText(fd.smimeIDs[1]); !strings.Contains(msg, "signiert weiter mit dem aktuellen") {
+		t.Errorf("after importing an earlier one: %q", msg)
+	}
+	key := "me@example.org/OLD"
+	app.armDestructive("smime-id", key)
+	tt := ui.NewTester(func() {
+		rerenderOnRev(app.App, func() {
+			app.winW, app.winH = 1000, 900
+			app.renderDirectSMIMESection()
+		})
+	}, 1000, 900)
+	tt.Frame()
+	if !hasTextContaining(tt, "nur noch zum Lesen älterer Mails") {
+		t.Fatalf("the earlier one is not marked: %v", tt.Texts())
+	}
+	if err := tt.Click("Zertifikat und privaten Schlüssel löschen"); err != nil {
+		t.Fatal(err)
+	}
+	app.waitFor(t, "delete call", func() bool { return fd.count("smime-id:") == 1 })
+	if fd.count("smime-id:"+key) != 1 {
+		t.Fatalf("deleted the wrong one: %v", fd.calls)
 	}
 }
 

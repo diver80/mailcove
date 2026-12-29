@@ -81,7 +81,7 @@ type DirectController interface {
 	ImportSMIMECertPaths(paths []string) (mailengine.SMIMEBulkImportResult, error)
 	ListSMIMEIdentities() []smime.CertInfo
 	ListSMIMEContacts() []smime.CertInfo
-	DeleteSMIMEIdentity(email string) error
+	DeleteSMIMEIdentity(email, fingerprint string) error
 	DeleteSMIMEContact(email string) error
 	ImportPGPKeyFile(path, passphrase string) ([]pgp.KeyInfo, error)
 	ImportPGPArmor(armored, passphrase string) ([]pgp.KeyInfo, error)

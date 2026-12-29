@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Encryption
+- **A renewed S/MIME certificate no longer replaces the old key:** importing a new `.p12`/`.pfx` for an address deleted the private key of the one before, and mail encrypted for it could not be opened any more. MailCove now keeps earlier certificates for reading and signs with the valid one issued last. If you lost an old key this way, import its `.p12` file again. Settings → *Accounts* → *S/MIME & PGP* lists all of them and deletes them one by one. A certificate that is not valid yet takes over on its first day, and the copy of an encrypted mail for yourself always uses the current one.
+- If your certificate authority issues one certificate for signing and another one for encryption, MailCove uses each for its purpose.
+- On macOS, a certificate whose key the keychain does not release for deletion stays listed instead of being reported as removed.
+- Pairing with another device no longer accepts S/MIME keys. MailCove never sends any, so they could only come from a manipulated transfer.
+
 ## 0.11.3 (2026-12-28)
 
 ### Storage

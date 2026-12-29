@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/diver80/mailcove/internal/pgp"
+	"github.com/diver80/mailcove/internal/smime"
 )
 
 func (a *App) reloadSMIMECerts() {
@@ -33,6 +34,76 @@ func (a *App) reloadPGPKeys() {
 		a.direct.pgpGenEmail = a.cfg.Direct.Accounts[0].Email
 		a.direct.pgpGenName = a.cfg.Direct.Accounts[0].DisplayName
 	}
+}
+
+// renderOwnSMIMECert is the row of an own certificate, with its deletion that asks first.
+func (a *App) renderOwnSMIMECert(id smime.CertInfo) {
+	key := id.Email + "/" + id.Fingerprint
+	ui.Row().Key("sm-id-"+key).Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(6), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(8), s.Align(s.Center)).Children(func() {
+		clr := s.Palette.Success
+		if id.Previous {
+			clr = s.Palette.TextMuted
+		}
+		ui.Icon(iconLock).Style(s.Width(14), s.Height(14), s.TextColor(clr), s.NoShrink(true))
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Text(id.Email+" · "+id.Subject).Style(s.FontSize(12.5), s.FontWeight(s.Bold), s.SingleLine(true))
+			ui.Text(a.trf("Aussteller: %s · Gültig bis: %s", "Issuer: %s · Valid until: %s", id.Issuer, truncateText(id.NotAfter, 10))).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+			if id.Previous {
+				ui.Text(a.smimeSpareText(id, time.Now())).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+			}
+		})
+		iconBtn("sm-id-del-"+key, iconTrash, a.tr("Zertifikat entfernen", "Remove certificate"), s.Palette.Danger, false).OnClick(func() {
+			a.armDestructive("smime-id", key)
+			a.notifyUI()
+		})
+	})
+	if !a.destructiveArmed("smime-id", key) {
+		return
+	}
+	text := a.trf(
+		"Eigenes S/MIME-Zertifikat für %s samt privatem Schlüssel von diesem Gerät löschen? Danach kann MailCove E-Mails, die für dieses Zertifikat verschlüsselt wurden, hier nicht mehr lesen und nicht mehr damit signieren. MailCove kann private Schlüssel nicht exportieren: Bewahre die ursprüngliche .p12/.pfx-Datei auf, wenn du das Zertifikat noch brauchst.",
+		"Delete your own S/MIME certificate for %s, including its private key, from this device? MailCove will then no longer be able to read emails encrypted for this certificate here, or sign with it. MailCove cannot export private keys: keep the original .p12/.pfx file if you still need the certificate.",
+		id.Email,
+	)
+	a.renderDestructiveConfirm("sm-id-confirm-"+key, text, a.tr("Zertifikat und privaten Schlüssel löschen", "Delete certificate and private key"), func() {
+		a.deleteSMIMEIdentity(id.Email, id.Fingerprint)
+	})
+}
+
+// smimeSpareText says what an own certificate is for that its address does not sign with now.
+func (a *App) smimeSpareText(id smime.CertInfo, now time.Time) string {
+	if from, err := time.Parse(time.RFC3339, id.NotBefore); err == nil && now.Before(from) {
+		return a.trf("Gilt erst ab %s und wird ab dann verwendet", "Valid from %s and used from then on", from.Local().Format("2006-01-02"))
+	}
+	if id.Encrypts {
+		return a.tr("Zum Verschlüsseln, signiert wird mit dem anderen Zertifikat", "For encryption; the other certificate signs")
+	}
+	return a.tr("Früheres Zertifikat: nur noch zum Lesen älterer Mails", "Earlier certificate: only for reading older mail")
+}
+
+// smimeImportedText says what an imported own certificate is used for, and that the one before it
+// is still there. The lists must be loaded again already.
+func (a *App) smimeImportedText(info smime.CertInfo) string {
+	if from, err := time.Parse(time.RFC3339, info.NotBefore); info.Previous && err == nil && time.Now().Before(from) {
+		return a.trf("S/MIME-Zertifikat für %s importiert. Es gilt ab %s, bis dahin signiert MailCove mit dem aktuellen.",
+			"Imported S/MIME certificate for %s. It is valid from %s; until then MailCove signs with the current one.", info.Email, from.Local().Format("2006-01-02"))
+	}
+	if info.Encrypts {
+		return a.trf("S/MIME-Zertifikat zum Verschlüsseln für %s importiert. Signiert wird weiter mit dem anderen.",
+			"Imported S/MIME certificate for encryption for %s. The other one keeps signing.", info.Email)
+	}
+	if info.Previous {
+		return a.trf("Früheres S/MIME-Zertifikat für %s importiert. MailCove liest damit ältere Mails und signiert weiter mit dem aktuellen.",
+			"Imported an earlier S/MIME certificate for %s. MailCove reads older mail with it and keeps signing with the current one.", info.Email)
+	}
+	msg := a.trf("S/MIME-Identität für %s importiert", "Imported S/MIME identity for %s", info.Email)
+	for _, id := range a.direct.smimeIdentities {
+		from, _ := time.Parse(time.RFC3339, id.NotBefore)
+		if id.Previous && !id.Encrypts && !time.Now().Before(from) && strings.EqualFold(id.Email, info.Email) {
+			return msg + a.tr(". Das bisherige Zertifikat bleibt zum Lesen älterer Mails erhalten.", ". The previous certificate stays for reading older mail.")
+		}
+	}
+	return msg
 }
 
 func (a *App) renderDirectSMIMETab() {
@@ -78,28 +149,8 @@ func (a *App) renderDirectSMIMESection() {
 		if len(d.smimeIdentities) == 0 {
 			ui.Text(a.tr("Noch kein eigenes S/MIME-Zertifikat importiert.", "No personal S/MIME certificate imported yet.")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		} else {
-			for i, id := range d.smimeIdentities {
-				idCopy := id
-				ui.Row().Key(fmt.Sprintf("sm-id-%d", i)).Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(6), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(8), s.Align(s.Center)).Children(func() {
-					ui.Icon(iconLock).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.Success))
-					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-						ui.Text(idCopy.Email+" · "+idCopy.Subject).Style(s.FontSize(12.5), s.FontWeight(s.Bold), s.SingleLine(true))
-						ui.Text(a.trf("Aussteller: %s · Gültig bis: %s", "Issuer: %s · Valid until: %s", idCopy.Issuer, truncateText(idCopy.NotAfter, 10))).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
-					})
-					iconBtn(fmt.Sprintf("sm-id-del-%d", i), iconTrash, a.tr("Zertifikat entfernen", "Remove certificate"), s.Palette.Danger, false).OnClick(func() {
-						a.armDestructive("smime-id", idCopy.Email)
-						a.notifyUI()
-					})
-				})
-				if a.destructiveArmed("smime-id", idCopy.Email) {
-					a.renderDestructiveConfirm(fmt.Sprintf("sm-id-confirm-%d", i), a.trf(
-						"Eigenes S/MIME-Zertifikat für %s samt privatem Schlüssel von diesem Gerät löschen? Danach kann MailCove an diese Adresse verschlüsselte E-Mails hier nicht mehr lesen und nicht mehr mit diesem Zertifikat signieren. MailCove kann private Schlüssel nicht exportieren: Bewahre die ursprüngliche .p12/.pfx-Datei auf, wenn du das Zertifikat noch brauchst.",
-						"Delete your own S/MIME certificate for %s, including its private key, from this device? MailCove will then no longer be able to read encrypted emails sent to this address here, or sign with this certificate. MailCove cannot export private keys: keep the original .p12/.pfx file if you still need the certificate.",
-						idCopy.Email,
-					), a.tr("Zertifikat und privaten Schlüssel löschen", "Delete certificate and private key"), func() {
-						a.deleteSMIMEIdentity(idCopy.Email)
-					})
-				}
+			for _, id := range d.smimeIdentities {
+				a.renderOwnSMIMECert(id)
 			}
 		}
 
@@ -133,15 +184,16 @@ func (a *App) renderDirectSMIMESection() {
 					a.emitUpdate(func() {
 						d.smimeBusy = false
 						if err != nil {
+							a.reloadSMIMECerts() // of several addresses some may have it
 							d.smimeMsg = err.Error()
 							d.smimeErr = true
 							return
 						}
 						d.smimeP12Path = ""
 						d.smimeP12Pass = ""
-						d.smimeMsg = a.trf("S/MIME-Identität für %s importiert", "Imported S/MIME identity for %s", info.Email)
-						d.smimeErr = false
 						a.reloadSMIMECerts()
+						d.smimeMsg = a.smimeImportedText(info)
+						d.smimeErr = false
 					})
 				}()
 			})
@@ -227,12 +279,7 @@ func (a *App) renderDirectSMIMESection() {
 								ui.Text(a.trf("Aussteller: %s · Gültig bis: %s", "Issuer: %s · Valid until: %s", ctCopy.Issuer, truncateText(ctCopy.NotAfter, 10))).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 							})
 							iconBtn(fmt.Sprintf("sm-ct-del-%d", i), iconTrash, a.tr("Zertifikat entfernen", "Remove certificate"), s.Palette.Danger, false).OnClick(func() {
-								if err := a.opts.Direct.DeleteSMIMEContact(ctCopy.Email); err != nil {
-									d.smimeMsg = a.trf("Zertifikat für %s konnte nicht entfernt werden: %s", "Could not remove the certificate for %s: %s", ctCopy.Email, a.errText(err))
-									d.smimeErr = true
-								}
-								a.reloadSMIMECerts()
-								a.notifyUI()
+								a.deleteSMIMEContact(ctCopy.Email)
 							})
 						})
 					}
@@ -548,15 +595,34 @@ func (a *App) pgpIdentityDeleteWarning(id pgp.KeyInfo) string {
 	return msg
 }
 
-// deleteSMIMEIdentity removes an own S/MIME identity off the UI thread (the keychain may block)
-// and reports the real outcome.
-func (a *App) deleteSMIMEIdentity(email string) {
+// deleteSMIMEContact removes a recipient's certificate off the UI thread: the file may be locked by
+// the MCP server.
+func (a *App) deleteSMIMEContact(email string) {
 	dc := a.opts.Direct
 	if dc == nil || email == "" {
 		return
 	}
 	go func() {
-		err := dc.DeleteSMIMEIdentity(email)
+		err := dc.DeleteSMIMEContact(email)
+		a.emitUpdate(func() {
+			a.reloadSMIMECerts()
+			if err != nil {
+				a.direct.smimeMsg = a.trf("Zertifikat für %s konnte nicht entfernt werden: %s", "Could not remove the certificate for %s: %s", email, a.errText(err))
+				a.direct.smimeErr = true
+			}
+		})
+	}()
+}
+
+// deleteSMIMEIdentity removes an own S/MIME identity off the UI thread (the keychain may block)
+// and reports the real outcome.
+func (a *App) deleteSMIMEIdentity(email, fingerprint string) {
+	dc := a.opts.Direct
+	if dc == nil || email == "" {
+		return
+	}
+	go func() {
+		err := dc.DeleteSMIMEIdentity(email, fingerprint)
 		a.emitUpdate(func() {
 			d := &a.direct
 			a.reloadSMIMECerts()
