@@ -172,19 +172,22 @@ type directUI struct {
 	androidPIMBusy bool
 	androidPIMMsg  string
 	androidPIMErr  bool
-	gcalClientID   string
-	gcalSecret     string
-	gcalBusy       bool
-	gcalMsg        string
-	gcalErr        bool
-	mscal          msCalUI
-	icsFilePath    string
-	icsFeedName    string
-	icsFeedURL     string
-	icsFeeds       []config.ICalFeedConfig
-	icsBusy        bool
-	icsMsg         string
-	icsErr         bool
+	// Denied by Android when the user switched them on: finished once the permission is there.
+	androidCalDenied bool
+	androidCtDenied  bool
+	gcalClientID     string
+	gcalSecret       string
+	gcalBusy         bool
+	gcalMsg          string
+	gcalErr          bool
+	mscal            msCalUI
+	icsFilePath      string
+	icsFeedName      string
+	icsFeedURL       string
+	icsFeeds         []config.ICalFeedConfig
+	icsBusy          bool
+	icsMsg           string
+	icsErr           bool
 
 	// CalDAV / CardDAV (Phase 2B)
 	davKind      int // 0 = CalDAV, 1 = CardDAV
@@ -406,6 +409,7 @@ func (a *App) renderDirectContent() {
 	if isMobileOS() {
 		views = []int{0, 1, 2, 4}
 		labels = append(labels[:3:3], labels[4])
+		labels[1] = a.tr("Kalender & Kontakte", "Calendar & Contacts") // the device's contacts are here too
 	}
 	sel := 0
 	for i, v := range views {

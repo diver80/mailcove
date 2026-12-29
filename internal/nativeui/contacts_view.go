@@ -8,6 +8,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/diver80/mailcove/internal/androidpim"
 	"github.com/diver80/mailcove/internal/backend"
 	"github.com/diver80/mailcove/internal/mailengine"
 )
@@ -84,6 +85,9 @@ func (a *App) LoadContacts(ctx context.Context) {
 	a.contacts.lastQuery = q
 	a.contacts.loading = true
 	a.contacts.searchSeq++
+	if androidpim.Default().Supported() && !a.direct.androidPIM.Supported {
+		a.readAndroidPIMStatus(ctx)
+	}
 	seq := a.contacts.searchSeq
 	go func() {
 		c, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -501,7 +505,12 @@ func (a *App) renderContactsWorkspace() {
 					a.syncGoogleContactsNow(context.Background())
 				}
 			})
-			if a.androidContactsOn() {
+			if a.androidContactsNeedSetup() {
+				iconLabelBtn("ct-asetup", iconUsers, a.tr("Android-Kontakte", "Android contacts"), false, a.tr("Kontakte dieses Geräts anzeigen (nur Lesen)", "Show the contacts of this device (read-only)")).Style(tapStyle()...).OnClick(func() {
+					defer a.notifyUI()
+					a.openAndroidContactsSetup()
+				})
+			} else if a.androidContactsOn() {
 				aSyncLbl := a.tr("Android Sync", "Android Sync")
 				if ct.syncBusy {
 					aSyncLbl = a.tr("Sync…", "Syncing…")
@@ -607,10 +616,19 @@ func (a *App) renderContactsWorkspace() {
 				})
 
 				if len(ct.list) == 0 {
+					var extra func()
+					if a.androidContactsNeedSetup() && strings.TrimSpace(ct.query) == "" {
+						extra = func() {
+							ui.Button(a.tr("Kontakte dieses Geräts anzeigen", "Show this device's contacts")).Key("ct-empty-asetup").Style(tapStyle()...).OnClick(func() {
+								defer a.notifyUI()
+								a.openAndroidContactsSetup()
+							})
+						}
+					}
 					emptyStateView(iconUsers,
 						a.tr("Keine Kontakte gefunden", "No contacts found"),
 						a.tr("Lege einen Kontakt an, importiere eine .vcf-Datei oder synchronisiere Google Kontakte.", "Create a contact, import a .vcf file, or sync Google Contacts."),
-						nil,
+						extra,
 					)
 					return
 				}

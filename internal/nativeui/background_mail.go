@@ -168,6 +168,9 @@ func (s *desktopShell) setupBackgroundMail(ctx context.Context, opts Options) {
 		if seen != nil {
 			seen()
 		}
+		if mobile {
+			s.app.emitUpdate(func() { s.app.androidAccessReturned(context.Background()) })
+		}
 		settle := 250 * time.Millisecond
 		if mobile {
 			// Give Android netd / eBPF UID firewall a moment to restore network after onResume.

@@ -29,3 +29,5 @@ func (noopProvider) ListCalendarsAndEvents(context.Context, time.Time, time.Time
 func (noopProvider) ListContacts(context.Context) ([]Contact, error) {
 	return nil, ErrUnsupported
 }
+
+func (noopProvider) OpenSettings(context.Context) error { return ErrUnsupported }

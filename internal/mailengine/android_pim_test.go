@@ -59,6 +59,8 @@ func (f *fakeAndroidPIM) ListContacts(context.Context) ([]androidpim.Contact, er
 	return f.contacts, nil
 }
 
+func (f *fakeAndroidPIM) OpenSettings(context.Context) error { return nil }
+
 func newAndroidPIMTestEngine(t *testing.T) (*Engine, *config.Config) {
 	t.Helper()
 	cfg := config.Default()

@@ -9,6 +9,9 @@
 - On macOS, a certificate or key that the keychain does not release for deletion stays listed instead of being reported as removed.
 - Pairing with another device no longer accepts S/MIME and OpenPGP keys. MailCove never sends any, so they could only come from a manipulated transfer.
 
+### Android
+- **Contacts and calendars of the device are easier to switch on:** the contacts view now has a button for them, and the settings page is called *Calendar & Contacts*. Once Android had been told not to allow the access it no longer asked, and *Enable* led nowhere. MailCove now opens the right page in Android's settings and continues by itself when you come back.
+
 ## 0.11.3 (2026-12-28)
 
 ### Storage

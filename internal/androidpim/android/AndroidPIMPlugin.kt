@@ -3,11 +3,13 @@ package dev.mygo
 import android.Manifest
 import android.content.ContentResolver
 import android.content.ContentUris
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
 import android.provider.CalendarContract
 import android.provider.ContactsContract
+import android.provider.Settings
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -64,6 +66,20 @@ class AndroidPIMPlugin : MyGoPlugin {
                         reply.failure(PluginFailure("QueryFailed", e.message ?: e.javaClass.simpleName))
                     }
                 }, "mailcove-android-contacts").start()
+            }
+            "openSettings" -> {
+                try {
+                    val ctx = PluginHost.context
+                    ctx.startActivity(
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", ctx.packageName, null),
+                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                    reply.success(JSONObject())
+                } catch (e: Exception) {
+                    reply.failure(PluginFailure("OpenFailed", e.message ?: e.javaClass.simpleName))
+                }
             }
             else -> reply.failure(PluginFailure("UnknownMethod", method))
         }
