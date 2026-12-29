@@ -1,7 +1,6 @@
 package smime
 
 import (
-	"bytes"
 	"crypto"
 	"crypto/sha256"
 	"crypto/x509"
@@ -10,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -21,8 +19,8 @@ import (
 	"github.com/smallstep/pkcs7"
 	pkcs12 "software.sslmate.com/src/go-pkcs12"
 
-	"github.com/diver80/mailcove/internal/config"
 	"github.com/diver80/mailcove/internal/secretstore"
+	"github.com/diver80/mailcove/internal/statefile"
 )
 
 // CertInfo is non-secret metadata for an S/MIME personal identity or contact public certificate.
@@ -141,21 +139,15 @@ func (m *Manager) readFile(p string, v any) bool {
 	if p == "" {
 		return false
 	}
-	raw, err := os.ReadFile(p)
+	read := statefile.Read
+	if p == m.ownPath() {
+		read = statefile.ReadBackup
+	}
+	ok, err := read(p, v)
 	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			m.loadErr = err
-		}
-		return false
+		m.loadErr = err
 	}
-	if json.Unmarshal(raw, v) != nil {
-		// Keep the damaged file: the next save would write over it.
-		if err := os.Rename(p, p+".damaged-"+time.Now().UTC().Format("20060102T150405")); err != nil {
-			m.loadErr = err
-		}
-		return false
-	}
-	return true
+	return ok
 }
 
 // update changes the state and saves it, or changes nothing. The MCP server is another process
@@ -167,7 +159,7 @@ func (m *Manager) update(change func()) error {
 		change()
 		return nil
 	}
-	return config.WithFileLock(m.diskPath(), func() error {
+	return statefile.Locked(m.diskPath(), func() error {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		m.loadDisk()
@@ -180,51 +172,12 @@ func (m *Manager) update(change func()) error {
 			Contacts:   maps.Clone(m.state.Contacts),
 		}
 		change()
-		// Both are written out before one of them counts, or a full disk could leave half a change.
-		own, err := stageFile(m.ownPath(), m.state.OwnCerts)
-		var rest func() error
-		if err == nil {
-			rest, err = stageFile(m.diskPath(), m.state)
-		}
-		if err == nil {
-			err = own()
-		}
-		if err == nil {
-			err = rest()
-		}
+		err := statefile.Write(statefile.File{Path: m.ownPath(), Value: m.state.OwnCerts, Backup: true}, statefile.File{Path: m.diskPath(), Value: m.state})
 		if err != nil {
 			m.state = before
 		}
 		return err
 	})
-}
-
-// stageFile writes v next to the file p; commit puts it in place. A file that says v already is
-// left alone.
-func stageFile(p string, v any) (commit func() error, err error) {
-	raw, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	if old, err := os.ReadFile(p); err == nil && bytes.Equal(old, raw) {
-		return func() error { return nil }, nil
-	}
-	tmp := p + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	_, err = f.Write(raw)
-	if err == nil {
-		err = f.Sync() // or a power loss leaves an empty file under the final name
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return nil, err
-	}
-	return func() error { return os.Rename(tmp, p) }, nil
 }
 
 func secretKeyForIdentity(email string) string {
@@ -338,6 +291,17 @@ func signsRather(a, b CertInfo, now time.Time) bool {
 		return a.AddedAt > b.AddedAt
 	}
 	return a.Fingerprint < b.Fingerprint
+}
+
+// listedOnDisk reports whether an own certificate is in the file, or may be.
+func (m *Manager) listedOnDisk(id string) bool {
+	if m.dir == "" {
+		return false
+	}
+	var own map[string]storedCertRecord
+	_, err := statefile.ReadBackup(m.ownPath(), &own)
+	_, listed := own[id]
+	return listed || err != nil
 }
 
 // lostIdentity finds a key imported before 0.11.4 whose metadata got lost with certs.json.
@@ -481,19 +445,17 @@ func (m *Manager) ImportPKCS12(p12Data []byte, password string) (CertInfo, error
 		}
 		rec := storedCertRecord{Info: info, CertPEM: bundle.CertPEM}
 		rec.Info.Email, rec.Info.Previous, rec.Info.Encrypts = em, false, false
-		had := false
+		ran, had := false, false
 		err := m.update(func() {
 			if _, known := m.state.Identities[em]; found && !known {
 				m.state.Identities[em] = lost
 			}
+			ran = true
 			_, had = m.state.OwnCerts[id]
 			m.state.OwnCerts[id] = rec
 		})
 		if err != nil {
-			m.mu.RLock()
-			_, listed := m.state.OwnCerts[id]
-			m.mu.RUnlock()
-			if !had && !listed {
+			if ran && !had && !m.listedOnDisk(id) {
 				_ = m.secrets.Delete(secretKeyForOwnCert(id)) // nothing would ever find it again
 			}
 			return CertInfo{}, err
@@ -720,6 +682,9 @@ func (m *Manager) deleteOwn(email, fingerprint string) error {
 	old, hasOld := m.state.Identities[em]
 	m.mu.RUnlock()
 	hasOld = hasOld && matches(old)
+	if lost, found := m.lostIdentity(em); found && matches(lost) {
+		hasOld = true
+	}
 
 	// What the keychain does not let go stays listed, so that it can be tried again.
 	var firstErr error

@@ -53,8 +53,8 @@ func (f *destructiveDirect) ListPGPContacts() []pgp.KeyInfo        { return nil 
 func (f *destructiveDirect) DeleteSMIMEIdentity(email, fingerprint string) error {
 	return f.record("smime-id:" + email + "/" + fingerprint)
 }
-func (f *destructiveDirect) DeletePGPIdentity(email string) error {
-	return f.record("pgp-id:" + email)
+func (f *destructiveDirect) DeletePGPIdentity(email, fingerprint string) error {
+	return f.record("pgp-id:" + email + "/" + fingerprint)
 }
 func (f *destructiveDirect) DeleteCardDAVAccount(_ context.Context, id string) error {
 	return f.record("carddav:" + id)
@@ -184,7 +184,7 @@ func TestOwnPGPKeyDeleteAsksFirstNamesSharedAddresses(t *testing.T) {
 	if err := tt.Click("Geheimen Schlüssel löschen"); err != nil {
 		t.Fatalf("confirm: %v (%v)", err, tt.Texts())
 	}
-	app.waitFor(t, "pgp delete", func() bool { return fd.count("pgp-id:me@example.org") == 1 && app.direct.pgpMsg != "" })
+	app.waitFor(t, "pgp delete", func() bool { return fd.count("pgp-id:me@example.org/FP1") == 1 && app.direct.pgpMsg != "" })
 	if app.direct.pgpErr || !strings.Contains(app.direct.pgpMsg, "entfernt") {
 		t.Fatalf("success message expected, got %q (err=%v)", app.direct.pgpMsg, app.direct.pgpErr)
 	}
@@ -344,3 +344,36 @@ func (f *destructiveDirect) StartMicrosoftCalAuth(context.Context, string, strin
 }
 
 func (f *destructiveDirect) DisconnectMicrosoftCal(context.Context) error { return nil }
+
+// An earlier OpenPGP key is listed as such and deleted alone.
+func TestEarlierPGPKeyIsListedAndDeletedAlone(t *testing.T) {
+	fd := &destructiveDirect{pgpIDs: []pgp.KeyInfo{
+		{Email: "me@example.org", UserID: "Me", KeyID: "NEW", Fingerprint: "FP2"},
+		{Email: "me@example.org", UserID: "Me", KeyID: "OLD", Fingerprint: "FP1", Previous: true},
+	}}
+	app := newAuditApp(t, fd)
+	app.reloadPGPKeys()
+	tt := ui.NewTester(func() {
+		rerenderOnRev(app.App, func() {
+			app.winW, app.winH = 1000, 1200
+			app.renderDirectPGPTab()
+		})
+	}, 1000, 1200)
+	tt.Frame()
+	if !hasTextContaining(tt, "Früherer Schlüssel") {
+		t.Fatalf("not listed as an earlier key: %v", tt.Texts())
+	}
+	app.armDestructive("pgp-id", "me@example.org/FP1")
+	app.notifyUI()
+	tt.Frame()
+	if !hasTextContaining(tt, "KeyID OLD") {
+		t.Fatalf("asks about the wrong key: %v", tt.Texts())
+	}
+	if err := tt.Click("Geheimen Schlüssel löschen"); err != nil {
+		t.Fatal(err)
+	}
+	app.waitFor(t, "delete call", func() bool { return fd.count("pgp-id:") == 1 })
+	if fd.count("pgp-id:me@example.org/FP1") != 1 {
+		t.Fatalf("deleted the wrong one: %v", fd.calls)
+	}
+}
