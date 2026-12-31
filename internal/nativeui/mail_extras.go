@@ -74,6 +74,15 @@ func cleanHeaderFieldValue(s string) string {
 	return strings.TrimSpace(s)
 }
 
+// mailtoUnescape decodes a part of a mailto: link, or keeps it as it is when it was never encoded
+// ("100% sure").
+func mailtoUnescape(s string, unescape func(string) (string, error)) string {
+	if v, err := unescape(s); err == nil {
+		return v
+	}
+	return s
+}
+
 // ParseMailtoURL parses RFC 6068 mailto: URIs into compose fields,
 // stripping header-injection control bytes (CR/LF/NUL) from header fields.
 func ParseMailtoURL(raw string) (MailtoFields, bool) {
@@ -81,24 +90,16 @@ func ParseMailtoURL(raw string) (MailtoFields, bool) {
 	if len(raw) < 7 || !strings.EqualFold(raw[:7], "mailto:") {
 		return MailtoFields{}, false
 	}
-	u, err := url.Parse(raw)
-	if err != nil || !strings.EqualFold(u.Scheme, "mailto") {
-		return MailtoFields{}, false
-	}
+	// Taken apart by hand: links built without encoding, with line breaks or a "#" in the text, are no
+	// valid URLs, but what they mean is clear.
+	addrs, rawQ, _ := strings.Cut(strings.TrimPrefix(raw[len("mailto:"):], "//"), "?")
 	var toParts, ccParts, bccParts []string
-	if opaque, err := url.PathUnescape(strings.TrimSpace(u.Opaque)); err == nil && opaque != "" {
-		if c := cleanHeaderFieldValue(opaque); c != "" {
-			toParts = append(toParts, c)
-		}
-	} else if u.Opaque != "" {
-		if c := cleanHeaderFieldValue(u.Opaque); c != "" {
-			toParts = append(toParts, c)
-		}
+	if c := cleanHeaderFieldValue(mailtoUnescape(addrs, url.PathUnescape)); c != "" {
+		toParts = append(toParts, c)
 	}
 
 	var subject, body string
 	// Walk raw query in deterministic order so repeated keys preserve order.
-	rawQ := u.RawQuery
 	for rawQ != "" {
 		var part string
 		if idx := strings.IndexByte(rawQ, '&'); idx >= 0 {
@@ -116,11 +117,14 @@ func ParseMailtoURL(raw string) (MailtoFields, bool) {
 		if err != nil {
 			continue
 		}
-		v, err := url.QueryUnescape(vRaw)
-		if err != nil {
-			continue
+		v := mailtoUnescape(vRaw, url.QueryUnescape)
+		k = strings.ToLower(strings.TrimSpace(k))
+		if k == "to" || k == "cc" || k == "bcc" {
+			// A "+" stands for itself in mailto: (RFC 6068), as in name+tag@example.org. Subjects and
+			// texts keep the lenient reading: some websites write spaces that way.
+			v = mailtoUnescape(vRaw, url.PathUnescape)
 		}
-		switch strings.ToLower(strings.TrimSpace(k)) {
+		switch k {
 		case "to":
 			if c := cleanHeaderFieldValue(v); c != "" {
 				toParts = append(toParts, c)

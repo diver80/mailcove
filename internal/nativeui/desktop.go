@@ -285,6 +285,14 @@ func (s *desktopShell) ready(opts Options) {
 	if !isMobile && len(s.appIcon) > 0 {
 		_ = s.mainWin.SetIcon(s.appIcon)
 	}
+	s.mainWin.OnFocus(func() {
+		// Back from the system's settings: they may have changed the default mail app.
+		s.app.emitUpdate(func() {
+			if s.app.settings.open {
+				s.app.refreshMailHandler(time.Second)
+			}
+		})
+	})
 	s.mainWin.OnClose(func(e *mygo.CloseEvent) {
 		if !s.quitting && !opts.DisableTray && s.tray != nil {
 			e.PreventDefault()
@@ -311,6 +319,7 @@ func (s *desktopShell) ready(opts Options) {
 		s.app.SetSystemNotifyProbe(androidNotifyStatus, openAndroidNotifySettings)
 		s.app.askSystemNotifyPermissionAtStart()
 	}
+	s.app.SetMailHandler(systemMailHandler())
 	if !isMobile {
 		s.app.SetAuxWindowHook(func() {
 			// The prewarmed window becomes the compose window at once, but shows only once the
