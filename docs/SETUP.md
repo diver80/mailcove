@@ -148,6 +148,18 @@ screen until dismissed (banners disappear after a few seconds). While a **Focus*
 shows notifications of the apps that Focus allows. **Settings → General → Notifications** in
 MailCove warns when macOS hides its notifications and opens both settings.
 
+## Default mail app (email links in the browser)
+
+Browsers hand a clicked email address to the default mail app of the system.
+
+- **macOS and Linux:** Settings → General → *Default mail app* → “Use MailCove”. On macOS this needs
+  MailCove.app, not the plain command line binary.
+- **Windows:** the same button registers MailCove and opens the Windows settings. Choose MailCove for
+  *MAILTO* there.
+- **Android:** tap an email address and choose MailCove, with “Always” to keep it.
+
+If Chrome still opens Gmail, remove its entry for email under `chrome://settings/handlers`.
+
 ## Moving from Thunderbird & to more devices
 
 - **Thunderbird import** (Settings → Accounts → TB Import): takes over accounts, signatures,

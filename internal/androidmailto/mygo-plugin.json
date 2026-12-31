@@ -1,0 +1,12 @@
+{
+  "mobile": {
+    "id": "androidmailto",
+    "android": {
+      "sources": ["android/*.kt"],
+      "class": "AndroidMailtoPlugin",
+      "application": [
+        "        <activity android:name=\"dev.mygo.MailtoActivity\" android:exported=\"true\" android:excludeFromRecents=\"true\" android:noHistory=\"true\" android:taskAffinity=\"\" android:theme=\"@android:style/Theme.NoDisplay\">\n            <intent-filter>\n                <action android:name=\"android.intent.action.SENDTO\" />\n                <category android:name=\"android.intent.category.DEFAULT\" />\n                <data android:scheme=\"mailto\" />\n            </intent-filter>\n            <intent-filter>\n                <action android:name=\"android.intent.action.VIEW\" />\n                <category android:name=\"android.intent.category.DEFAULT\" />\n                <category android:name=\"android.intent.category.BROWSABLE\" />\n                <data android:scheme=\"mailto\" />\n            </intent-filter>\n        </activity>"
+      ]
+    }
+  }
+}

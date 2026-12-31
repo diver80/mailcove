@@ -189,6 +189,7 @@ type mcpAccountRow struct {
 }
 
 func (a *App) OpenSettings() {
+	a.mailHandlerHint = "" // of an earlier visit
 	cfg := a.cfg
 	if a.opts.ConfigLoader != nil {
 		if loaded, err := a.opts.ConfigLoader(); err == nil {
@@ -1033,6 +1034,8 @@ func (a *App) renderSettingsBody() {
 				a.notifyUI()
 			})
 		})
+
+		a.renderMailHandlerSettings(field, note)
 
 		a.settingsSection(a.tr("Benachrichtigungen", "Notifications"))
 		field("set-notify", a.tr("Neue Mails & Termine", "New mail & events"), func() {

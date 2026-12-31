@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Email links from the browser
+- **MailCove as the default mail app:** Settings → *General* → *Default mail app* shows which app opens email addresses you click in Chrome, Safari, Firefox and other apps, and makes it MailCove with one click (macOS, Linux). On Windows MailCove registers as a mail app and opens the Windows settings, where you confirm it. MailCove never changes this by itself.
+- **Android:** MailCove is offered when you tap an email address in another app, and takes over recipients, subject and text.
+- An address with a plus sign (`name+shop@example.org`) in the `to`, `cc` or `bcc` part of such a link keeps it.
+
 ## 0.11.4 (2026-12-29)
 
 ### Encryption
