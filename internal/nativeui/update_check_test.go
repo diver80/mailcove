@@ -48,7 +48,7 @@ func updateTestApp(t *testing.T) (*App, *uiLoop, *testStack) {
 }
 
 // The automatic check finds a newer release: the hint shows on the desktop above the list and
-// on the phone's home screen, "What's new" renders the notes, and the check time is persisted.
+// above the phone's list, "What's new" renders the notes, and the check time is persisted.
 func TestUpdateHintAppearsAfterCheck(t *testing.T) {
 	_, hits := releaseServer(t, http.StatusOK, releaseJSON)
 	app, loop, st := updateTestApp(t)

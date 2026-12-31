@@ -845,10 +845,11 @@ func TestRenderScreens(t *testing.T) {
 
 	// Phone layout (Android, or a narrow window): mailboxes, a folder's mails, one mail, compose.
 	prevNav := app.navID
-	app.phone.router = ui.NewRouter(phoneRouteMailboxes)
-	saveShot("mailcove-phone-mailboxes.png", app.RenderMain, 390, 844)
 	app.navID = "focus"
 	app.phone.router = ui.NewRouter(phoneRouteList)
+	app.phone.drawer = true
+	saveShot("mailcove-phone-mailboxes.png", app.RenderMain, 390, 844)
+	app.phone.drawer = false
 	saveShot("mailcove-phone-list.png", app.RenderMain, 390, 844)
 	app.phone.router = ui.NewRouter(phoneRouteMail)
 	saveShot("mailcove-phone-mail.png", app.RenderMain, 390, 844)

@@ -104,7 +104,7 @@ func TestMinuteTickRebuildsOnlyOnVisibleChange(t *testing.T) {
 func TestModalOpenCoversAllDialogs(t *testing.T) {
 	app, _, _ := keymapApp(t)
 	drawOnce(app, 1380, 1000)
-	drawOnce(app, 360, 740) // the phone home screen has the rename dialog
+	drawOnce(app, 360, 740) // the phone layout has the rename dialog
 	for name, set := range map[string]func(bool){
 		"composeQuitAsk":     func(v bool) { app.composeQuitAsk = v },
 		"sendQuitAsk":        func(v bool) { app.sendQuitAsk = v },

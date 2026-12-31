@@ -14,8 +14,9 @@ import (
 	"github.com/diver80/mailcove/internal/backend"
 )
 
-// The phone layout: one screen at a time, as mail apps on phones show it – mailboxes, then the
-// mails of one, then one mail – with the system's back gesture going up again. It is used on
+// The phone layout: one screen at a time, as mail apps on phones show it – the mails of a view,
+// starting with Focus, then one mail – with the system's back gesture going up again. The other
+// views, folders and tools are in a drawer behind the ☰ button. It is used on
 // Android and in any window narrower than phoneMaxWidth (a desktop window dragged narrow, the
 // render tests). Compose fills the screen; the dialogs (settings, accounts, …) shrink to it.
 
@@ -23,16 +24,32 @@ const phoneMaxWidth = 640
 
 // Routes of the phone layout.
 const (
-	phoneRouteMailboxes = "/"
-	phoneRouteList      = "/list"
+	phoneRouteList      = "/list" // the bottom of the history
 	phoneRouteMail      = "/list/mail"
 	phoneRouteAssistant = "/assistant"
 )
 
-// phoneDetailQuery marks, on the list's route, a state inside the list screen that back must
-// leave before the screen: "?detail=contact" (a contact open) or "?detail=select" (mails
-// checked). The same path with a query is the same page to the router, keeping its state.
-const phoneDetailQuery = "detail"
+// Queries on the list's route. The same path with a query is the same page to the router,
+// keeping its state, but an entry of its own in the history, which back takes away.
+const (
+	// phoneViewQuery marks that another view than Focus is shown: back leads to Focus.
+	phoneViewQuery = "view"
+	// phoneDetailQuery marks a state inside the list screen that back must leave before the view:
+	// "contact" (a contact open), "select" (mails checked) or "search" (the search field open).
+	phoneDetailQuery = "detail"
+)
+
+// phoneListLocation is the list's route for another view than Focus and a detail ("" for none).
+func phoneListLocation(view bool, detail string) string {
+	loc, sep := phoneRouteList, "?"
+	if view {
+		loc, sep = loc+sep+phoneViewQuery+"=1", "&"
+	}
+	if detail != "" {
+		loc += sep + phoneDetailQuery + "=" + detail
+	}
+	return loc
+}
 
 type phoneRefreshState struct {
 	Refreshing bool
@@ -56,11 +73,14 @@ type phoneUI struct {
 	swipes  phoneSwipes // mail rows slid aside
 	more    bool        // the open mail's sheet of further actions
 	search  bool        // the search field above the list
+	drawer  bool        // the drawer with the views, folders and tools
 
 	// stepAfter is the mail whose next one opens once the list's next page arrived (the next
 	// button at the end of what is loaded).
 	stepAfter string
-	// detail is the list state (phoneDetailQuery) the router's history was last given.
+	// view and detail are the list states (phoneViewQuery, phoneDetailQuery) the router's history
+	// was last given.
+	view   bool
 	detail string
 
 	// A folder long-pressed: its sheet of actions, the rename dialog and the delete confirmation.
@@ -171,7 +191,7 @@ func (a *App) modal(open *bool, fn func(), onClose ...func()) {
 
 func (a *App) phoneRouter() *ui.Router {
 	if a.phone.router == nil {
-		a.phone.router = ui.NewRouter(phoneRouteMailboxes)
+		a.phone.router = ui.NewRouter(phoneRouteList)
 	}
 	return a.phone.router
 }
@@ -245,17 +265,14 @@ func (a *App) renderPhoneStack() {
 					a.syncSignals()
 					a.renderPhoneMail()
 				})
-			case rt.Match(phoneRouteList):
-				rt.Title(a.currentViewTitle())
+			default:
+				rt.Title(func() string { // the page stays while the view changes
+					a.revSignal().Get()
+					return a.currentViewTitle()
+				})
 				ui.DynamicOn(func() uint64 { return a.revSignal().Get() }, func(_ uint64) {
 					a.syncSignals()
 					a.renderPhoneList()
-				})
-			default:
-				rt.Title("MailCove")
-				ui.DynamicOn(func() uint64 { return a.revSignal().Get() }, func(_ uint64) {
-					a.syncSignals()
-					a.renderPhoneMailboxes()
 				})
 			}
 		}).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
@@ -265,6 +282,56 @@ func (a *App) renderPhoneStack() {
 			a.renderPhoneUndoBars()
 		})
 	})
+	a.renderPhoneDrawer()
+	ui.DynamicOn(func() uint64 { return a.revSignal().Get() }, func(uint64) {
+		a.renderPhoneFolderSheets()
+	})
+}
+
+// renderPhoneDrawer is the sheet from the left edge with the views, folders and tools. It is made
+// once, outside the views that run again on every revision, so that it slides in only as it opens.
+func (a *App) renderPhoneDrawer() {
+	open := &a.phone.drawer
+	a.trackDialog(open)
+	ui.OnCleanup(func() {
+		if !a.isPhone() || a.composeOpen {
+			*open = false // or it would count as an open dialog there
+		}
+	})
+	c := ui.Current()
+	sig := a.boolSig(open)
+	sig.Set(*open)
+	watchChange(sig, func(v bool) {
+		if !v && *open { // back, or a tap beside it
+			*open = false
+			a.notifyUI()
+		}
+	})
+	ui.DialogBase(sig, func(back, panel ui.Element) {
+		slide := ui.Animate(&ui.Transition{Opacity: true, Pose: true, Animation: ui.Animation{Duration: 180 * time.Millisecond}})
+		back.Style(s.Background(s.RGBA(0, 0, 0, 0.4)), s.Align(s.Start), s.Justify(s.Start),
+			slide, s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)))
+		safe, size := c.SafeArea(), c.Size()
+		panel.Key("ph-drawer").Label(a.tr("Ansichten und Ordner", "Views and folders")).Style(s.Dynamic(func() s.Attr {
+			sa, sz := safe.Get(), size.Get()
+			// A strip of the list stays visible and closes the drawer when tapped.
+			return s.Of(
+				s.Width(min(sz.Width-56, 340+sa.Left)), s.Height(sz.Height),
+				s.Padding(sa.Top, 0, sa.Bottom, sa.Left), s.Background(s.Palette.Surface),
+			)
+		}), slide, s.Enter(s.TranslatePercent(-100, 0)), s.Exit(s.TranslatePercent(-100, 0)))
+		ui.DynamicOn(func() uint64 { return a.revSignal().Get() }, func(uint64) {
+			a.syncSignals()
+			a.renderPhoneMailboxes()
+		})
+	})
+}
+
+// phoneFromDrawer closes the drawer and runs what was chosen in it.
+func (a *App) phoneFromDrawer(run func()) {
+	a.phone.drawer = false
+	run()
+	a.notifyUI()
 }
 
 // renderPhoneUndoBars shows the undo-send countdowns and the undo of the last move/archive.
@@ -287,14 +354,28 @@ func (a *App) renderPhoneUndoBars() {
 	}
 }
 
-// phoneBar is the bar on top of a phone screen: back (when there is a screen to go back to), the
-// title and actions.
-func (a *App) phoneBar(title string, back bool, trailing func()) {
+// What a phone screen's bar starts with.
+type phoneBarLead int
+
+const (
+	phoneBarNone phoneBarLead = iota
+	phoneBarBack
+	phoneBarMenu // ☰, which opens the drawer
+)
+
+// phoneBar is the bar on top of a phone screen: back or the drawer's button, the title and actions.
+func (a *App) phoneBar(title string, lead phoneBarLead, trailing func()) {
 	mobile.TopBar(mobile.TopBarOptions{
 		Title:      title,
 		Background: s.Palette.Surface,
 		Leading: func() {
-			if back {
+			switch lead {
+			case phoneBarMenu:
+				phoneIconButton(iconMenu, a.tr("Menü", "Menu"), s.Color{}).Key("ph-menu").OnClick(func() {
+					a.phone.drawer = true
+					a.notifyUI()
+				})
+			case phoneBarBack:
 				b := ui.ButtonBase().Key("ph-back").Style(s.MinWidth(44), s.MinHeight(44), s.Padding(10), s.Radius(22), s.Align(s.Center), s.Justify(s.Center)).Label(a.tr("Zurück", "Back"))
 				b.Children(func() { ui.Icon(iconChevronLt).Style(s.Width(22), s.Height(22)) })
 				b.OnClick(func() {
@@ -320,8 +401,14 @@ func phoneIconButton(svg *ui.SVG, label string, fg s.Color) ui.Element {
 	return b
 }
 
-// phoneOpenView shows the mails of a view or folder.
+// phoneOpenView shows a view or folder; back leads from it to Focus.
 func (a *App) phoneOpenView(nav string) {
+	a.phoneShowView(nav)
+	a.phoneShowRoutes()
+}
+
+// phoneShowView makes nav the view of the list screen and loads it, leaving the history alone.
+func (a *App) phoneShowView(nav string) {
 	a.clearSearch()
 	a.phone.search = false
 	a.selectedID, a.selectedMsg = "", nil
@@ -339,7 +426,16 @@ func (a *App) phoneOpenView(nav string) {
 	default:
 		a.LoadMessages(context.Background())
 	}
-	a.phoneRouter().Push(phoneRouteList)
+}
+
+// phoneCloseSearch hides the search field and shows the view's mails again.
+func (a *App) phoneCloseSearch() {
+	a.phone.search = false
+	searched := a.lastSearchQuery != ""
+	a.clearSearch()
+	if searched {
+		a.LoadMessages(context.Background())
+	}
 }
 
 // phoneListDetail is the state of the list screen back has to leave first ("" for none).
@@ -354,24 +450,24 @@ func (a *App) phoneListDetail() string {
 		if len(a.CheckedMessageIDs()) > 0 {
 			return "select"
 		}
+		if a.phone.search || strings.TrimSpace(a.searchQuery) != "" {
+			return "search"
+		}
 	}
 	return ""
 }
 
-// phoneSyncDetailRoute keeps the list's history entry in step with phoneListDetail, so the
-// system's back (key, gesture or button) first closes an open contact or clears the checked
-// mails, and only then leaves the list: an entry "/list?detail=…" is pushed as the state
-// starts, the state is cleared when back took the entry away, and the entry is dropped when the
-// screen's own buttons cleared the state.
+// phoneSyncDetailRoute keeps the list's history in step with the view shown and phoneListDetail,
+// so the system's back (key, gesture or button) first closes an open contact or the search or
+// clears the checked mails, then goes to Focus, and only from there leaves the app: an entry is
+// pushed as such a state starts, the state is left when back took its entry away, and the entry is
+// dropped when the screen's own buttons ended the state.
 func (a *App) phoneSyncDetailRoute() {
 	r := a.phoneRouter()
 	if r.Path() != phoneRouteList {
-		if r.Path() == phoneRouteMailboxes {
-			a.phone.detail = ""
-		}
 		return
 	}
-	cur := r.Query(phoneDetailQuery)
+	hasView, cur := r.Query(phoneViewQuery) != "", r.Query(phoneDetailQuery)
 	if a.phone.detail != "" && cur == "" {
 		// Back left the state's entry: leave the state too.
 		switch a.phone.detail {
@@ -381,34 +477,49 @@ func (a *App) phoneSyncDetailRoute() {
 			a.closeContactDetail()
 		case "select":
 			a.ClearMailSelection()
+		case "search":
+			a.phoneCloseSearch()
 		}
 		a.phone.detail = ""
 	}
-	want := a.phoneListDetail()
+	if a.phone.view && !hasView && a.navID != "focus" && a.phoneListDetail() == "" {
+		a.phoneShowView("focus") // back left the view
+	}
+	view, want := a.navID != "focus", a.phoneListDetail()
+	a.phone.view, a.phone.detail = view, want
+	if view != hasView {
+		// Another view was shown without the router: build its history anew.
+		r.Reset(phoneRouteList)
+		r.Push(phoneListLocation(view, ""))
+		r.Push(phoneListLocation(view, want))
+		return
+	}
 	switch {
 	case want != "" && cur == "":
-		r.Push(phoneRouteList + "?" + phoneDetailQuery + "=" + want)
+		r.Push(phoneListLocation(view, want))
 	case want != "" && cur != want:
-		r.Replace(phoneRouteList + "?" + phoneDetailQuery + "=" + want)
+		r.Replace(phoneListLocation(view, want))
 	case want == "" && cur != "":
 		r.Back()
 	}
-	a.phone.detail = want
 }
 
-// phoneShowRoutes rebuilds the phone's history as mailboxes → routes…, so a notification opens
-// its mail (or list) whatever screen was shown, and back still leads up to the mailboxes.
+// phoneShowRoutes rebuilds the phone's history as Focus → the view shown → routes…, so a
+// notification opens its mail (or list) whatever screen was shown, and back still leads up to Focus.
 func (a *App) phoneShowRoutes(routes ...string) {
 	if !a.isPhone() {
 		return
 	}
-	a.phone.more, a.phone.search = false, false
+	a.phone.more, a.phone.search, a.phone.drawer = false, false, false
 	a.phone.swipes.closeAll()
 	r := a.phoneRouter()
-	r.Go(-(1 << 30)) // back to the first entry, then make it the mailboxes
-	r.Replace(phoneRouteMailboxes)
+	a.phone.view, a.phone.detail = false, ""
+	r.Reset(phoneRouteList)
+	a.phoneSyncDetailRoute()
 	for _, p := range routes {
-		r.Push(p)
+		if p != phoneRouteList { // the bottom already
+			r.Push(p)
+		}
 	}
 }
 
@@ -426,6 +537,7 @@ func (a *App) phonePopMailIfOpen() {
 	}
 }
 
+// renderPhoneMailboxes is the drawer's content: the views, the accounts' folders and the tools.
 func (a *App) renderPhoneMailboxes() {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
 		barH := float32(44)
@@ -439,71 +551,13 @@ func (a *App) renderPhoneMailboxes() {
 			ui.Text("MailCove").Style(s.FontSize(titleSz), s.FontWeight(600), s.SingleLine(true)).Role(ui.RoleHeading).Level(1)
 			ui.Spacer()
 			phoneIconButton(iconSettings, a.tr("Einstellungen", "Settings"), s.Color{}).OnClick(func() {
-				defer a.notifyUI()
-				a.OpenSettings()
+				a.phoneFromDrawer(a.OpenSettings)
 			})
 		})
 		ui.Divider()
-		if !a.engineReady {
-			a.renderOfflineBanner()
-			return
-		}
-		if a.isDirectMode() && len(a.accounts) == 0 {
-			if !a.accountsLoaded {
-				a.renderStartupLoading()
-				return
-			}
-			ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() { a.renderDirectOnboarding() })
-			return
-		}
-		a.renderAccountBanners(true)
-		if a.networkOffline {
-			ui.Row().Key("ph-offline-bar").Style(s.Width(s.Fill), s.Padding(9, 16), s.Gap(8), s.Align(s.Center), s.Background(withAlpha(s.Palette.Warning, 0.14))).Children(func() {
-				statusDot(s.Palette.Warning, 8)
-				ui.Text(a.tr("Offline — warte auf Netzwerkverbindung", "Offline — waiting for network")).Style(s.FontSize(13.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.Warning), s.Grow(1))
-			})
-		} else if acc, msg := a.firstSyncError(); acc != "" {
-			// Phones have no status bar: a failing account shows here.
-			b := ui.ButtonBase().Key("ph-sync-err").Style(s.Width(s.Fill), s.Padding(10, 16), s.Gap(4), s.Background(withAlpha(s.Palette.Danger, 0.14))).Label(msg)
-			b.Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
-					ui.Text(a.tr("Sync-Fehler: ", "Sync error: ")+a.accountDisplayName(acc)).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(s.Palette.Danger))
-					ui.Text(msg).Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted), s.MaxLines(3))
-				})
-			})
-			b.OnClick(func() {
-				if a.isDirectMode() {
-					a.OpenDirectModal(0)
-					a.notifyUI()
-				}
-			})
-		}
 		box := ui.ScrollView().Key("ph-boxes").TrackScroll(ensureScroll(&a.widgets.phoneBoxesScroll)).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
-		box.PullToRefresh(a.watchedBoolSig(&a.phone.refresh.Refreshing, true), func() {
-			a.phoneSync()
-		})
 		box.Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Padding(8, 0, 96, 0), s.Gap(4)).Children(func() {
-				if len(a.outboxItems) > 0 {
-					obLbl, onlyLater := a.outboxLabel()
-					obClr := s.Palette.Warning
-					if onlyLater {
-						obClr = s.Palette.Accent
-					}
-					obRow := ui.ButtonBase().Key("ph-outbox-btn").Style(s.Width(s.Fill), s.Padding(10, 16), s.Gap(8), s.Background(withAlpha(obClr, 0.14))).Label(obLbl)
-					obRow.Children(func() {
-						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-							ui.Icon(iconSend).Style(s.Width(18), s.Height(18), s.TextColor(obClr))
-							ui.Text(obLbl).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(obClr), s.Grow(1))
-							ui.Icon(iconChevronRt).Style(s.Width(16), s.Height(16), s.TextColor(obClr))
-						})
-					})
-					obRow.OnClick(func() {
-						defer a.notifyUI()
-						a.outboxOpen = true
-						a.LoadOutbox(context.Background())
-					})
-				}
+			ui.Column().Style(s.Width(s.Fill), s.Padding(8, 0, 16, 0), s.Gap(4)).Children(func() {
 				mobile.Section(a.tr("Arbeitsbereich", "Workspace"), func() {
 					a.phoneBoxRow("focus", iconFocus, a.tr("Fokus (Ungelesen & ★)", "Focus (Unread & ★)"), a.focusCount(), 0)
 					a.renderPhoneTriageRows()
@@ -654,15 +708,7 @@ func (a *App) renderPhoneMailboxes() {
 						if a.triageRev.running {
 							runLbl = a.tr("KI-Triage läuft…", "AI triage running…")
 						}
-						bRun := ui.ButtonBase().Key("ph-tool-scan").Style(s.Width(s.Fill), s.MinHeight(48), s.Padding(8, 16)).Label(runLbl)
-						bRun.Children(func() {
-							ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Align(s.Center)).Children(func() {
-								ui.Icon(iconRefresh).Style(s.Width(20), s.Height(20), s.TextColor(s.Palette.Accent), s.NoShrink(true))
-								ui.Text(runLbl).Style(s.FontSize(15.5), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-							})
-						})
-						bRun.OnClick(func() {
-							defer a.notifyUI()
+						a.phoneToolRow("ph-tool-scan", iconRefresh, s.Palette.Accent, runLbl, func() {
 							if a.engineReady && !a.triageRev.running {
 								ctx := context.Background()
 								a.OpenTriageReview(ctx)
@@ -670,43 +716,19 @@ func (a *App) renderPhoneMailboxes() {
 							}
 						})
 					}
-					bRev := ui.ButtonBase().Key("ph-tool-triage-rev").Style(s.Width(s.Fill), s.MinHeight(48), s.Padding(8, 16)).Label(a.tr("KI-Triage: Vorschläge", "AI triage: suggestions"))
-					bRev.Children(func() {
-						ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Align(s.Center)).Children(func() {
-							ui.Icon(iconSparkles).Style(s.Width(20), s.Height(20), s.TextColor(s.Palette.Accent), s.NoShrink(true))
-							ui.Text(a.tr("KI-Triage: Vorschläge…", "AI triage: suggestions…")).Style(s.FontSize(15.5), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-						})
-					})
-					bRev.OnClick(func() {
+					a.phoneToolRow("ph-tool-triage-rev", iconSparkles, s.Palette.Accent, a.tr("KI-Triage: Vorschläge…", "AI triage: suggestions…"), func() {
 						if a.engineReady {
 							a.OpenTriageReview(context.Background())
-							a.notifyUI()
 						}
 					})
-					bArch := ui.ButtonBase().Key("ph-tool-arch").Style(s.Width(s.Fill), s.MinHeight(48), s.Padding(8, 16)).Label(a.tr("Archiv & Aufräumen", "Archive & cleanup"))
-					bArch.Children(func() {
-						ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Align(s.Center)).Children(func() {
-							ui.Icon(iconArchive).Style(s.Width(20), s.Height(20), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-							ui.Text(a.tr("Archiv & Aufräumen…", "Archive & cleanup…")).Style(s.FontSize(15.5), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-						})
-					})
-					bArch.OnClick(func() {
+					a.phoneToolRow("ph-tool-arch", iconArchive, s.Palette.TextMuted, a.tr("Archiv & Aufräumen…", "Archive & cleanup…"), func() {
 						if a.engineReady {
 							a.OpenArchiveDialog(context.Background())
-							a.notifyUI()
 						}
 					})
-					bRules := ui.ButtonBase().Key("ph-tool-rules").Style(s.Width(s.Fill), s.MinHeight(48), s.Padding(8, 16)).Label(a.tr("Filterregeln", "Filter rules"))
-					bRules.Children(func() {
-						ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Align(s.Center)).Children(func() {
-							ui.Icon(iconFilter).Style(s.Width(20), s.Height(20), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-							ui.Text(a.tr("Filterregeln verwalten…", "Manage filter rules…")).Style(s.FontSize(15.5), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-						})
-					})
-					bRules.OnClick(func() {
+					a.phoneToolRow("ph-tool-rules", iconFilter, s.Palette.TextMuted, a.tr("Filterregeln verwalten…", "Manage filter rules…"), func() {
 						if a.engineReady {
 							a.OpenFilterRules(context.Background())
-							a.notifyUI()
 						}
 					})
 					a.phoneToolRow("ph-tool-subs", iconMailOpen, s.Palette.TextMuted, a.tr("Abos aufräumen…", "Subscriptions…"), func() {
@@ -715,16 +737,95 @@ func (a *App) renderPhoneMailboxes() {
 						}
 					})
 				})
-				// Room to scroll the last row out from under the compose button.
-				ui.Box().Key("ph-home-fab-room").Style(s.Height(88), s.NoShrink(true))
 			})
 		})
-		a.phoneComposeButton()
 	})
-	a.renderPhoneFolderSheets()
 }
 
-// phoneToolRow is a row of the mailboxes screen that runs an action.
+// renderPhoneNotReady fills the start screen while there are no mails to show yet: MailCove is
+// starting or could not start, or no account is set up. It reports whether it did.
+func (a *App) renderPhoneNotReady() bool {
+	switch {
+	case !a.phoneNotReady():
+		return false
+	case !a.engineReady:
+		a.renderOfflineBanner()
+	case !a.accountsLoaded:
+		a.renderStartupLoading()
+	default:
+		ui.ScrollView().Key("ph-onboarding").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() { a.renderDirectOnboarding() })
+	}
+	return true
+}
+
+func (a *App) phoneNotReady() bool {
+	if !isMailNav(a.navID) || len(a.messages) > 0 {
+		return false
+	}
+	return !a.engineReady || a.isDirectMode() && len(a.accounts) == 0
+}
+
+// renderPhoneStatus shows what needs attention above the mails, as phones have no status bar:
+// hints, no network, a failing account and mails waiting to be sent.
+func (a *App) renderPhoneStatus() {
+	if !a.engineReady && a.lastError != "" {
+		// The mails loaded before stay readable (renderPhoneNotReady shows it without any).
+		ui.Row().Key("ph-engine-err").Style(s.Width(s.Fill), s.Padding(8, 16), s.Gap(8), s.Align(s.Center), s.NoShrink(true), s.Background(withAlpha(s.Palette.Danger, 0.14))).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+				ui.Text(a.tr("MailCove ist gerade nicht bereit", "MailCove is not ready right now")).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(s.Palette.Danger))
+				ui.Text(a.lastError).Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted), s.MaxLines(3))
+			})
+			ui.Button(a.tr("Erneut versuchen", "Try again")).Key("ph-engine-retry").Style(s.MinHeight(44), s.Padding(8, 12), s.NoShrink(true)).OnClick(func() {
+				a.RefreshAll(context.Background())
+				a.notifyUI()
+			})
+		})
+	}
+	a.renderAccountBanners(true)
+	if a.networkOffline {
+		ui.Row().Key("ph-offline-bar").Style(s.Width(s.Fill), s.Padding(9, 16), s.Gap(8), s.Align(s.Center), s.Background(withAlpha(s.Palette.Warning, 0.14))).Children(func() {
+			statusDot(s.Palette.Warning, 8)
+			ui.Text(a.tr("Offline — warte auf Netzwerkverbindung", "Offline — waiting for network")).Style(s.FontSize(13.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.Warning), s.Grow(1))
+		})
+	} else if acc, msg := a.firstSyncError(); acc != "" {
+		// Phones have no status bar: a failing account shows here.
+		b := ui.ButtonBase().Key("ph-sync-err").Style(s.Width(s.Fill), s.Padding(10, 16), s.Gap(4), s.Background(withAlpha(s.Palette.Danger, 0.14))).Label(msg)
+		b.Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+				ui.Text(a.tr("Sync-Fehler: ", "Sync error: ")+a.accountDisplayName(acc)).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(s.Palette.Danger))
+				ui.Text(msg).Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted), s.MaxLines(3))
+			})
+		})
+		b.OnClick(func() {
+			if a.isDirectMode() {
+				a.OpenDirectModal(0)
+				a.notifyUI()
+			}
+		})
+	}
+	if len(a.outboxItems) > 0 {
+		obLbl, onlyLater := a.outboxLabel()
+		obClr := s.Palette.Warning
+		if onlyLater {
+			obClr = s.Palette.Accent
+		}
+		obRow := ui.ButtonBase().Key("ph-outbox-btn").Style(s.Width(s.Fill), s.Padding(10, 16), s.Gap(8), s.Background(withAlpha(obClr, 0.14))).Label(obLbl)
+		obRow.Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Icon(iconSend).Style(s.Width(18), s.Height(18), s.TextColor(obClr))
+				ui.Text(obLbl).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(obClr), s.Grow(1))
+				ui.Icon(iconChevronRt).Style(s.Width(16), s.Height(16), s.TextColor(obClr))
+			})
+		})
+		obRow.OnClick(func() {
+			defer a.notifyUI()
+			a.outboxOpen = true
+			a.LoadOutbox(context.Background())
+		})
+	}
+}
+
+// phoneToolRow is a row of the drawer that runs an action.
 func (a *App) phoneToolRow(key string, icon *ui.SVG, iconClr s.Color, label string, run func()) {
 	// Laid out as phoneBoxRow; a ButtonBase centers what does not fill it.
 	b := ui.ButtonBase().Key(key).Style(s.Width(s.Fill), s.MinHeight(48), s.Padding(8, 16)).Label(label)
@@ -734,9 +835,7 @@ func (a *App) phoneToolRow(key string, icon *ui.SVG, iconClr s.Color, label stri
 			ui.Text(label).Style(s.FontSize(15.5), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 		})
 	})
-	b.OnClick(func() {
-		run()
-	})
+	b.OnClick(func() { a.phoneFromDrawer(run) })
 }
 
 // renderPhoneFolderSheets shows what a long press on a user folder offers: rename (in a dialog
@@ -810,6 +909,13 @@ func (a *App) renderPhoneFolderPlaceholders() {
 	})
 }
 
+// phoneCurrentRow marks the drawer's row of the view on screen.
+func (a *App) phoneCurrentRow(row ui.Element, nav string) {
+	if a.navID == nav {
+		row.Style(s.Background(withAlpha(s.Palette.Accent, 0.14)))
+	}
+}
+
 func (a *App) phoneBoxRow(nav string, icon *ui.SVG, label string, badge, depth int) {
 	row := ui.Row().Key("ph-box-"+nav).Style(s.Width(s.Fill), s.MinHeight(48), s.Padding(8, 16, 8, 16+float32(depth)*18), s.Gap(14), s.Align(s.Center)).Role(ui.RoleButton).Label(label)
 	row.Children(func() {
@@ -819,6 +925,7 @@ func (a *App) phoneBoxRow(nav string, icon *ui.SVG, label string, badge, depth i
 			ui.Badge(fmt.Sprintf("%d", badge))
 		}
 	})
+	a.phoneCurrentRow(row, nav)
 	row.OnClick(func() {
 		a.phoneOpenView(nav)
 	})
@@ -839,6 +946,7 @@ func (a *App) phoneFolderRow(row folderRow) {
 				ui.Badge(fmt.Sprintf("%d", f.UnreadCount))
 			}
 		})
+		a.phoneCurrentRow(el, "folder:"+f.ID)
 		el.OnLongPress(func() {
 			// As the desktop's folder menu: user folders can be renamed and deleted.
 			if a.isDirectMode() && !a.readOnly && isUserManageableFolder(f) {
@@ -922,7 +1030,20 @@ func (a *App) renderPhoneList() {
 			if a.navID == "focus" {
 				title = a.tr("Fokus", "Focus") // what is in it does not fit beside the buttons
 			}
-			a.phoneBar(title, true, func() {
+			lead := phoneBarMenu
+			if a.phoneListDetail() != "" {
+				lead = phoneBarBack // closes the search or the contact
+			} else if a.phoneNotReady() {
+				title, lead = "MailCove", phoneBarNone
+			}
+			a.phoneBar(title, lead, func() {
+				if a.phoneNotReady() {
+					phoneIconButton(iconSettings, a.tr("Einstellungen", "Settings"), s.Color{}).Key("ph-bar-settings").OnClick(func() {
+						defer a.notifyUI()
+						a.OpenSettings()
+					})
+					return
+				}
 				if isMailNav(a.navID) {
 					if !a.readOnly && !a.searchActive() && a.engineReady && (a.navID == "focus" || strings.HasPrefix(a.navID, "folder:")) && a.currentViewUnreadCount() > 0 {
 						phoneIconButton(iconMailOpen, a.tr("Alle gelesen", "Mark all read"), s.Color{}).Key("ph-mark-all-read").OnClick(func() {
@@ -943,8 +1064,11 @@ func (a *App) renderPhoneList() {
 						})
 					}
 					phoneIconButton(iconSearch, a.tr("Suchen", "Search"), s.Color{}).Key("ph-search-toggle").OnClick(func() {
-						a.phone.search = !a.phone.search
-						a.focusSearch = a.phone.search
+						if a.phone.search {
+							a.phoneCloseSearch()
+						} else {
+							a.phone.search, a.focusSearch = true, true
+						}
 						a.notifyUI()
 					})
 				}
@@ -961,6 +1085,10 @@ func (a *App) renderPhoneList() {
 			a.renderActivityWorkspace()
 			return
 		}
+		if a.renderPhoneNotReady() {
+			return
+		}
+		a.renderPhoneStatus()
 		if a.phone.search || strings.TrimSpace(a.searchQuery) != "" {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(8, 12), s.Gap(6)).Children(func() {
 				ui.Row().Style(s.Width(s.Fill)).Children(func() {
@@ -1037,22 +1165,12 @@ func (a *App) renderPhoneList() {
 			return
 		}
 		if len(visibleIdx) == 0 {
-			emptyStateView(iconFocus,
-				a.tr("Keine Nachrichten in dieser Ansicht", "No messages in this view"),
-				func() string {
-					if a.mailListFilter != 0 {
-						return a.tr("Für den aktiven Filter liegen aktuell keine passenden Mails vor.", "No emails match the active filter right now.")
-					}
-					return a.tr("Zum Aktualisieren nach unten ziehen.", "Pull down to refresh.")
-				}(),
-				func() {
-					if a.mailListFilter != 0 {
-						ui.Button(a.tr("Filter zurücksetzen", "Reset filter")).Key("ph-lf-reset").Style(s.MinHeight(44), s.Padding(10, 16)).OnClick(func() {
-							a.setMailListFilter(0)
-							a.notifyUI()
-						})
-					}
-				})
+			// Scrolls, though short, so that it can be pulled down.
+			empty := ui.ScrollView().Key("ph-list-empty").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
+			empty.PullToRefresh(a.watchedBoolSig(&a.phone.refresh.Refreshing, true), func() {
+				a.phoneSync()
+			})
+			empty.Children(func() { a.renderPhoneListEmpty() })
 			if !selecting {
 				a.phoneComposeButton()
 			}
@@ -1097,6 +1215,30 @@ func (a *App) renderPhoneList() {
 			a.phoneComposeButton()
 		}
 	})
+}
+
+// renderPhoneListEmpty says why the list has no mails and what to do about it.
+func (a *App) renderPhoneListEmpty() {
+	button := func(key, label string, run func()) func() {
+		return func() {
+			ui.Button(label).Key(key).Style(s.MinHeight(44), s.Padding(10, 16)).OnClick(func() {
+				run()
+				a.notifyUI()
+			})
+		}
+	}
+	pull := a.tr("Zum Aktualisieren nach unten ziehen.", "Pull down to refresh.")
+	switch {
+	case a.mailListFilter != 0:
+		emptyStateView(iconFocus, a.tr("Keine Nachrichten in dieser Ansicht", "No messages in this view"),
+			a.tr("Für den aktiven Filter liegen aktuell keine passenden Mails vor.", "No emails match the active filter right now."),
+			button("ph-lf-reset", a.tr("Filter zurücksetzen", "Reset filter"), func() { a.setMailListFilter(0) }))
+	case a.navID == "focus" && !a.searchActive():
+		emptyStateView(iconFocus, a.tr("Nichts Ungelesenes", "Nothing unread"), pull,
+			button("ph-empty-recent", a.tr("Aktuelle Mails anzeigen", "Show recent mail"), func() { a.phoneOpenView("recent") }))
+	default:
+		emptyStateView(iconFocus, a.tr("Keine Nachrichten in dieser Ansicht", "No messages in this view"), pull, nil)
+	}
 }
 
 func (a *App) renderPhoneBulkBar(checked []backend.MessageHeader) {
@@ -1384,7 +1526,7 @@ func (a *App) renderPhoneMail() {
 	msg := a.selectedMsg
 	a.phoneStepAfterLoad()
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
-		a.phoneBar("", true, func() {
+		a.phoneBar("", phoneBarBack, func() {
 			if msg == nil {
 				return
 			}
@@ -1567,7 +1709,7 @@ func (a *App) phoneStepAfterLoad() {
 // width, with its stop and clear buttons in the bar.
 func (a *App) renderPhoneAssistant() {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Surface)).Children(func() {
-		a.phoneBar(a.tr("KI-Assistent", "AI Assistant"), true, func() {
+		a.phoneBar(a.tr("KI-Assistent", "AI Assistant"), phoneBarBack, func() {
 			if a.chatStreaming {
 				ui.Spinner()
 				phoneIconButton(iconStop, a.tr("Generierung stoppen", "Stop generating"), s.Palette.Danger).OnClick(func() {

@@ -117,13 +117,16 @@ type wtSlide struct {
 	scroll      loc      // text to bring up into view first
 	dialog      bool     // a tall dialog: more room, smaller
 	compose     bool     // the compose window instead of the main window
-	phones      []string // phone routes side by side instead of the desktop
+	phones      []string // phone routes (or wtPhoneDrawer) side by side instead of the desktop
 }
 
 type wtFrame struct {
 	img  *image.RGBA
 	secs float64
 }
+
+// wtPhoneDrawer stands for the list with its drawer open in wtSlide.phones.
+const wtPhoneDrawer = "drawer"
 
 func (s wtSlide) render(t *testing.T, lang string, n, total int) *image.RGBA {
 	t.Helper()
@@ -141,6 +144,9 @@ func (s wtSlide) render(t *testing.T, lang string, n, total int) *image.RGBA {
 			app := walkthroughApp(t, lang, "diver")
 			if s.setup != nil {
 				s.setup(app, l)
+			}
+			if route == wtPhoneDrawer {
+				route, app.phone.drawer = phoneRouteList, true
 			}
 			app.phone.router = ui.NewRouter(route)
 			tt := ui.NewTester(app.RenderMain, pw, ph)
@@ -417,8 +423,8 @@ func walkthroughs() []walkthrough {
 				},
 				{
 					title:  loc{"The same on Android", "Genauso auf Android"},
-					text:   loc{"Mailboxes, list and reader with swipes. Accounts move over from the desktop by QR code.", "Postfächer, Liste und Mail mit Wischgesten. Konten kommen per QR-Code vom Computer."},
-					phones: []string{phoneRouteMailboxes, phoneRouteList, phoneRouteMail},
+					text:   loc{"Starts in Focus, folders behind ☰, swipes in list and mail. Accounts move over from the desktop by QR code.", "Start im Fokus, Ordner hinter ☰, Wischen in Liste und Mail. Konten kommen per QR-Code vom Computer."},
+					phones: []string{phoneRouteList, wtPhoneDrawer, phoneRouteMail},
 				},
 			},
 		},

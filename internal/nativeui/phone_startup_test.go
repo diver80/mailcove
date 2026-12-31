@@ -11,8 +11,8 @@ import (
 	"github.com/diver80/mailcove/internal/config"
 )
 
-// The phone's start goes from one steady loading screen to the mailboxes, whose place for the
-// folders is held until they arrive: no retry button while nothing failed, no text replacing
+// The phone's start goes from one steady loading screen to the mails of Focus, and the drawer
+// holds the place for the folders until they arrive: no retry button while nothing failed, no text replacing
 // another, and nothing below the folders jumping down. MAILCOVE_RENDER takes the pictures.
 func TestPhoneStartupIsSteady(t *testing.T) {
 	app := newParityApp(t, &eventDirect{}, func(c *config.Config) { c.Direct.Mode = config.EngineDirect })
@@ -50,6 +50,12 @@ func TestPhoneStartupIsSteady(t *testing.T) {
 	}
 
 	app.applyLoadedAccounts([]backend.Account{{ID: "acc1", Name: "Arbeit"}})
+	shot("3-mails")
+	if after, ok := tt.Find("Lade Nachrichten…"); !ok || after.Y != before.Y || tt.HasText(retry) {
+		t.Fatalf("the loading screen moved from %v to %v: %v", before, after, tt.Texts())
+	}
+	mustClick(t, tt, "Menü")
+	swipeSettle(tt, 300*time.Millisecond)
 	shot("3-folders")
 	if _, ok := tt.Find(wait); !ok {
 		t.Fatalf("no placeholders for the folders: %v", tt.Texts())
@@ -62,7 +68,7 @@ func TestPhoneStartupIsSteady(t *testing.T) {
 		t.Fatalf("placeholders must give way to the folders: %v", tt.Texts())
 	}
 
-	tt.Wheel(pt(190, 500), 0, 600, false, 0)
+	tt.Wheel(pt(150, 500), 0, 600, false, 0)
 	swipeSettle(tt, 300*time.Millisecond)
 	shot("4b-tools")
 	x := float32(-1)
@@ -74,6 +80,7 @@ func TestPhoneStartupIsSteady(t *testing.T) {
 		x = r.X
 	}
 
+	app.phone.drawer = false
 	app.engineReady, app.refreshing, app.lastError = false, false, "Verbindung fehlgeschlagen"
 	shot("5-failed")
 	if !tt.HasText(retry) || !tt.HasText("Verbindung fehlgeschlagen") {

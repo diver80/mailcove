@@ -133,8 +133,9 @@ func TestPhoneTriageViews(t *testing.T) {
 	app.triageState = triage.State{Classifications: map[string]triage.Classification{
 		"m1": {MessageID: "m1", Subject: "Eins", Suggestion: &triage.Suggestion{Action: config.TriageActArchive, Decision: triage.DecisionPending}},
 	}}
+	app.phone.drawer = true
 	tt := app.phoneTester()
-	tt.Frame()
+	swipeSettle(tt, 300*time.Millisecond)
 	if !tt.HasExactText("Archivieren") {
 		t.Fatalf("phone boxes miss the triage view: %v", tt.Texts())
 	}

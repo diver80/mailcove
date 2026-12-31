@@ -238,7 +238,7 @@ func (a *App) refreshBackground(ctx context.Context, snap refreshSnapshot) {
 	load(1, func(c context.Context) (err error) {
 		res.folders, err = bc.Folders(c, snap.account)
 		folders, ferr := res.folders, err
-		// Right away as well: on the phone the folders are most of the home screen.
+		// Right away as well: the phone shows them in its drawer.
 		a.emitUpdate(func() {
 			if ferr == nil && folders != nil && a.selectedAccount == snap.account {
 				a.folders = folders

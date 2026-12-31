@@ -204,6 +204,7 @@ func TestConsistentRightAIDockPrivacyAndPhoneParity(t *testing.T) {
 
 	// Phone UI parity
 	app.winW = 390
+	app.phone.drawer = true
 	ph := ui.NewTester(app.RenderMain, 390, 844)
 	ph.Frame()
 	if !ph.HasText("Zurückgestellt") || !ph.HasText("Abos aufräumen…") {
