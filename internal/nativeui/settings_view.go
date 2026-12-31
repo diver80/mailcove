@@ -189,6 +189,7 @@ type mcpAccountRow struct {
 }
 
 func (a *App) OpenSettings() {
+	a.mailHandlerHint = "" // of an earlier visit
 	cfg := a.cfg
 	if a.opts.ConfigLoader != nil {
 		if loaded, err := a.opts.ConfigLoader(); err == nil {

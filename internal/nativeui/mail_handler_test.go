@@ -105,4 +105,9 @@ func TestMailtoKeepsPlusInAddresses(t *testing.T) {
 	if !ok || f.To != "a+shop@example.org" || f.CC != "b+x@example.org" || f.Subject != "A B" {
 		t.Errorf("got %+v, %v", f, ok)
 	}
+	// Built without encoding, as some apps do.
+	f, ok = ParseMailtoURL("mailto:a@example.org?subject=Ticket #5&body=100% sure\nLine 2")
+	if !ok || f.To != "a@example.org" || f.Subject != "Ticket #5" || f.Body != "100% sure\nLine 2" {
+		t.Errorf("unencoded: got %+v, %v", f, ok)
+	}
 }

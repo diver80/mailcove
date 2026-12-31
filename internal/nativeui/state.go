@@ -449,6 +449,7 @@ type App struct {
 	mailHandlerAt      time.Time
 	mailHandlerBusy    bool
 	mailHandlerSetting bool
+	mailHandlerSeq     int // changes with every click: older answers of the system do not count
 	mailHandlerHint    string
 	mailHandlerErr     bool
 

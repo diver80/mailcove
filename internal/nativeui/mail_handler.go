@@ -37,11 +37,14 @@ func (a *App) refreshMailHandler(minAge time.Duration) {
 		return
 	}
 	a.mailHandlerBusy, a.mailHandlerAt = true, clockNow()
-	state := a.mailHandler.state
+	state, seq := a.mailHandler.state, a.mailHandlerSeq
 	go func() {
 		st := state()
 		a.emitUpdate(func() {
 			a.mailHandlerBusy = false
+			if seq != a.mailHandlerSeq {
+				return // from before the user's click
+			}
 			a.mailHandlerState = st
 			if st.Default {
 				a.mailHandlerHint = ""
@@ -56,6 +59,7 @@ func (a *App) useAsMailHandler() {
 		return
 	}
 	a.mailHandlerSetting = true
+	a.mailHandlerSeq++
 	a.mailHandlerHint, a.mailHandlerErr = "", false
 	h := a.mailHandler
 	a.notifyUI()
@@ -64,6 +68,7 @@ func (a *App) useAsMailHandler() {
 		st := h.state()
 		a.emitUpdate(func() {
 			a.mailHandlerSetting = false
+			a.mailHandlerSeq++
 			a.mailHandlerAt = clockNow()
 			a.mailHandlerState = st
 			switch {

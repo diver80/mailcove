@@ -21,18 +21,18 @@ class AndroidMailtoPlugin : MyGoPlugin {
 class MailtoActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val link = try {
-            mailtoLink(intent)
-        } catch (e: RuntimeException) { // extras of another app that cannot be read
-            intent?.data?.takeIf { "mailto".equals(it.scheme, ignoreCase = true) }
-        }
-        if (link != null) {
-            startActivity(
-                Intent(this, MyGoActivity::class.java)
-                    .setAction(Intent.ACTION_VIEW)
-                    .setData(link)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
+        try {
+            mailtoLink(intent)?.let { link ->
+                startActivity(
+                    Intent(this, MyGoActivity::class.java)
+                        .setAction(Intent.ACTION_VIEW)
+                        .setData(link)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        } catch (e: RuntimeException) {
+            // What another app sent must not take the app down: extras that cannot be read, or too much.
+            android.util.Log.w("MailCove", "email link not opened: ${e.javaClass.simpleName}")
         }
         finish()
     }
@@ -40,12 +40,13 @@ class MailtoActivity : Activity() {
     private fun mailtoLink(intent: Intent?): Uri? {
         val data = intent?.data ?: return null
         if (!"mailto".equals(data.scheme, ignoreCase = true)) return null
-        val link = StringBuilder(data.toString())
-        val query = data.toString().substringAfter('?', "").split('&').map { it.substringBefore('=').lowercase() }
-        fun add(key: String, value: CharSequence?) {
+        val given = data.toString().replace("#", "%23") // no fragment: what follows would be lost in it
+        val link = StringBuilder(given)
+        val query = given.substringAfter('?', "").split('&').map { it.substringBefore('=').lowercase() }
+        fun add(key: String, value: CharSequence?, max: Int = MAX_FIELD) {
             if (value.isNullOrEmpty() || key in query) return // the link itself comes first
             link.append(if (link.contains('?')) '&' else '?')
-            link.append(key).append('=').append(Uri.encode(value.toString().take(MAX_EXTRA)))
+            link.append(key).append('=').append(Uri.encode(value.toString().take(max)))
         }
         if (data.schemeSpecificPart.substringBefore('?').isBlank()) {
             add("to", intent.getStringArrayExtra(Intent.EXTRA_EMAIL)?.joinToString(","))
@@ -53,11 +54,13 @@ class MailtoActivity : Activity() {
         add("cc", intent.getStringArrayExtra(Intent.EXTRA_CC)?.joinToString(","))
         add("bcc", intent.getStringArrayExtra(Intent.EXTRA_BCC)?.joinToString(","))
         add("subject", intent.getStringExtra(Intent.EXTRA_SUBJECT))
-        add("body", intent.getCharSequenceExtra(Intent.EXTRA_TEXT))
+        add("body", intent.getCharSequenceExtra(Intent.EXTRA_TEXT), MAX_TEXT)
         return Uri.parse(link.toString())
     }
 
     private companion object {
-        const val MAX_EXTRA = 100_000
+        // Characters; encoded each can take nine, and Android passes on less than 1 MB.
+        const val MAX_FIELD = 2_000
+        const val MAX_TEXT = 25_000
     }
 }
