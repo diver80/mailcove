@@ -156,8 +156,8 @@ func (a *parityApp) phoneTester() *ui.Tester {
 		ui.DynamicOn(func() uint64 { return a.revSignal().Get() }, func(_ uint64) {
 			a.syncSignals()
 			a.winW, a.winH = 380, 760
-			a.renderPhone()
 		})
+		a.renderPhone() // once, as in renderPhoneShell: its parts follow the revision themselves
 		// As renderPhoneShell: the app's dialogs sit over the phone screens.
 		ui.DynamicOn(func() uint64 { return a.revSignal().Get() }, func(_ uint64) {
 			a.renderDialogs()
@@ -330,7 +330,7 @@ func TestPhoneMoreSheetExtractsContacts(t *testing.T) {
 	}
 }
 
-// B2: the mailboxes lead to the AI assistant, and the daily briefing starts it.
+// B2: the drawer leads to the AI assistant, and the daily briefing starts it.
 func TestPhoneAssistantAndBriefing(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -347,6 +347,7 @@ func TestPhoneAssistantAndBriefing(t *testing.T) {
 		cfg.AI.CloudConsentProviders = []string{"openai"}
 	})
 	app.engineReady = true
+	app.phone.drawer = true
 	tt := app.phoneTester()
 	tt.Frame()
 	mustClick(t, tt, "KI-Assistent")
@@ -355,6 +356,8 @@ func TestPhoneAssistantAndBriefing(t *testing.T) {
 		t.Fatalf("assistant screen: path %q, texts %v", app.phoneRouter().Path(), tt.Texts())
 	}
 	app.phoneRouter().Back()
+	swipeSettle(tt, 300*time.Millisecond)
+	mustClick(t, tt, "Menü")
 	swipeSettle(tt, 300*time.Millisecond)
 	mustClick(t, tt, "Tagesbriefing")
 	app.waitFor(t, "the briefing's answer", func() bool {
@@ -411,6 +414,8 @@ func TestPhoneFolderLongPressRenamesAndDeletes(t *testing.T) {
 	accounts, folders := app.accounts, app.folders
 	tt := app.phoneTester()
 	tt.Frame()
+	mustClick(t, tt, "Menü")
+	swipeSettle(tt, 300*time.Millisecond)
 
 	inbox, ok := tt.Find("Posteingang")
 	if !ok {
@@ -497,14 +502,15 @@ func TestPhoneBackLeavesContactAndSelectionFirst(t *testing.T) {
 	}
 	androidBack(tt, app)
 	swipeSettle(tt, 300*time.Millisecond)
-	if r.Path() != phoneRouteMailboxes {
-		t.Fatalf("second back: %q", r.Location())
+	if r.Location() != phoneRouteList || app.navID != "focus" {
+		t.Fatalf("second back goes to Focus: %q, view %q", r.Location(), app.navID)
 	}
+
+	app.waitFor(t, "Focus loaded", func() bool { return !app.loading })
 
 	// Mails checked: back clears them first.
 	app.setNav("recent")
 	app.messages = []backend.MessageHeader{{ID: "m1", Subject: "Mail m1", From: "Max Muster <max.muster@example.org>"}, {ID: "m2", Subject: "Mail m2"}}
-	r.Push(phoneRouteList)
 	swipeSettle(tt, 300*time.Millisecond)
 	row, ok := tt.Find("Mail m1")
 	if !ok {
@@ -524,13 +530,13 @@ func TestPhoneBackLeavesContactAndSelectionFirst(t *testing.T) {
 	longPress(tt, row)
 	mustClick(t, tt, "Auswahl aufheben")
 	tt.Frame()
-	if r.Location() != phoneRouteList || len(app.CheckedMessageIDs()) != 0 {
+	if r.Location() != phoneListLocation(true, "") || len(app.CheckedMessageIDs()) != 0 {
 		t.Fatalf("after ✕: %q, checked %v", r.Location(), app.CheckedMessageIDs())
 	}
 	r.Back()
 	tt.Frame()
-	if r.Path() != phoneRouteMailboxes {
-		t.Fatalf("back after ✕ leaves the list, got %q", r.Location())
+	if r.Location() != phoneRouteList || app.navID != "focus" {
+		t.Fatalf("back after ✕ goes to Focus, got %q", r.Location())
 	}
 }
 
@@ -801,7 +807,7 @@ func TestPhoneMailAIButtonAndViewModeSheet(t *testing.T) {
 
 // Back with a focused text field: with text in the search field Escape clears it (taken: the
 // screen stays); in an empty field Escape only lets go of it without taking the key, so the same
-// back also leaves the screen – no second back needed after the keyboard was up.
+// back also closes the search – no second back needed after the keyboard was up.
 func TestPhoneBackWithFocusedTextField(t *testing.T) {
 	app := newParityApp(t, nil, nil)
 	app.engineReady = true
@@ -837,8 +843,8 @@ func TestPhoneBackWithFocusedTextField(t *testing.T) {
 	}
 	androidBack(tt, app)
 	swipeSettle(tt, 300*time.Millisecond)
-	if r.Path() != phoneRouteMailboxes {
-		t.Fatalf("back from an empty focused field should leave the list, at %q", r.Location())
+	if app.phone.search || r.Location() != phoneListLocation(true, "") || app.navID != "recent" {
+		t.Fatalf("back from an empty focused field should close the search, at %q", r.Location())
 	}
 	if tt.Focused(ph) {
 		t.Fatal("the search field kept the focus")

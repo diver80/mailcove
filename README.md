@@ -148,7 +148,7 @@ controls, in English or [German](https://diver80.github.io/mailcove/de/#walkthro
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/screenshots/mailcove-phone-mailboxes.png" alt="Android Mailboxes" width="150" />
+      <img src="docs/screenshots/mailcove-phone-mailboxes.png" alt="Android drawer with views and folders" width="150" />
       <img src="docs/screenshots/mailcove-phone-list.png" alt="Android Inbox" width="150" />
       <img src="docs/screenshots/mailcove-phone-mail.png" alt="Android Reader" width="150" />
       <p align="center"><b>Android Parity.</b> Swipes, Snooze, Quick-Reply &amp; LAN QR setup.</p>

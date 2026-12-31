@@ -131,8 +131,9 @@ func TestPhoneNotificationClickOpensMail(t *testing.T) {
 		t.Fatalf("back from the mail goes to the list, got %q", r.Path())
 	}
 	r.Back()
-	if r.Path() != phoneRouteMailboxes || r.CanGoBack() {
-		t.Fatalf("then to the mailboxes, got %q (can go back: %v)", r.Path(), r.CanGoBack())
+	app.phoneSyncDetailRoute()
+	if r.Location() != phoneRouteList || app.navID != "focus" || r.CanGoBack() {
+		t.Fatalf("then to Focus, got %q (can go back: %v)", r.Path(), r.CanGoBack())
 	}
 
 	app.HandleNotificationClick(alertMailBatchPrefix + "123")
@@ -231,7 +232,7 @@ func TestPhoneUndoBarsOnEveryScreen(t *testing.T) {
 	app.undo = &undoAction{Kind: "move", Label: "Archiviert", CreatedAt: now}
 	app.selectedMsg = &backend.MessageDetail{MessageHeader: backend.MessageHeader{ID: "m1", AccountID: "acc1", Subject: "Hallo", From: "Erika <erika@example.org>"}}
 	app.selectedID = "m1"
-	for _, route := range []string{phoneRouteMailboxes, phoneRouteList, phoneRouteMail} {
+	for _, route := range []string{phoneRouteList, phoneRouteMail} {
 		app.phone.router = ui.NewRouter(route)
 		tt := ui.NewTester(func() {
 			app.winW, app.winH = 360, 740

@@ -179,7 +179,7 @@ func TestCaptureDesignReviewScreenshots(t *testing.T) {
 		tt.SetScale(1.5)
 		savePNG(name, tt)
 	}
-	phoneShot("10_phone_mailboxes_dark.png", func(app *App) {})
+	phoneShot("10_phone_mailboxes_dark.png", func(app *App) { app.phone.drawer = true })
 	phoneShot("11_phone_open_mail_dark.png", func(app *App) {
 		app.phoneRouter().Push(phoneRouteList)
 		app.phoneRouter().Push(phoneRouteMail)

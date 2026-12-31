@@ -339,7 +339,7 @@ func TestAccountColorsAndQuietRenderDesktopAndPhone(t *testing.T) {
 	}
 	app.closeCompose()
 
-	// Phone render: mailboxes screen (account color dots + Quiet badge) & unified list (color bars).
+	// Phone render: the drawer (account color dots + Quiet badge) & unified list (color bars).
 	ttPhoneBoxes := ui.NewTester(func() {
 		app.winW, app.winH = 380, 800
 		app.renderPhoneMailboxes()

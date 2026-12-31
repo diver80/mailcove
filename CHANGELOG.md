@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.6 (2026-12-31)
+
+### Android and narrow windows
+- **MailCove opens with your mail:** the app starts in *Focus* instead of the list of accounts. Views, folders, AI and tools are in a drawer behind ☰ at the top left, which marks the current view.
+- **Back leads to Focus:** from any folder, calendar or contacts, back goes to *Focus*, and only from there out of the app. An open search is closed first.
+- Offline, sync-error, outbox and update hints now show above the mails. An empty list can be pulled down to refresh, and an empty *Focus* offers the recent mail.
+
 ## 0.11.5 (2026-12-31)
 
 ### Email links from the browser

@@ -251,7 +251,7 @@ func (a *App) renderUpdateActions(prefix string, phone bool) {
 }
 
 // renderUpdateBanner is the unobtrusive "MailCove X.Y.Z is available" hint above the mail list
-// (desktop) and on the phone's home screen.
+// (desktop) and the phone's list.
 func (a *App) renderUpdateBanner(phone bool) {
 	if !a.updateBannerVisible() {
 		return
