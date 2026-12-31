@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.6 (2026-12-31)
 
 ### Android and narrow windows
 - **MailCove opens with your mail:** the app starts in *Focus* instead of the list of accounts. Views, folders, AI and tools are in a drawer behind ☰ at the top left, which marks the current view.

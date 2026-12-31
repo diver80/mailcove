@@ -75,3 +75,4 @@ version range under “Polish & fixes”. Every detail is in the [CHANGELOG](../
 | 0.11.3 | Dec 28 | *Storage follow-up*: confirmation before keeping less, database size in the settings, clear messages for attachments that are on the server only, forwards and drafts always open with their embedded pictures |
 | 0.11.4 | Dec 29 | *Keys are kept*: a new S/MIME certificate or OpenPGP key no longer deletes the earlier one, which keeps opening older mail; separate signing and encryption certificates |
 | 0.11.5 | Dec 31 | *Default mail app*: email links from the browser and other apps open in MailCove (macOS, Linux, Windows, Android), switched on in the settings |
+| 0.11.6 | Dec 31 | *Straight to your mail*: the phone starts in Focus, with views, folders and tools in a drawer behind ☰; back leads to Focus |
