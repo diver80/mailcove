@@ -120,7 +120,15 @@ func ParseMailtoURL(raw string) (MailtoFields, bool) {
 		if err != nil {
 			continue
 		}
-		switch strings.ToLower(strings.TrimSpace(k)) {
+		k = strings.ToLower(strings.TrimSpace(k))
+		if k == "to" || k == "cc" || k == "bcc" {
+			// A "+" stands for itself in mailto: (RFC 6068), as in name+tag@example.org. Subjects and
+			// texts keep the lenient reading: some websites write spaces that way.
+			if plain, err := url.PathUnescape(vRaw); err == nil {
+				v = plain
+			}
+		}
+		switch k {
 		case "to":
 			if c := cleanHeaderFieldValue(v); c != "" {
 				toParts = append(toParts, c)

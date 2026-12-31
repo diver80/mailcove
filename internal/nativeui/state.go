@@ -443,6 +443,15 @@ type App struct {
 	sysNotifyProbe func() sysNotifyStatus
 	sysNotifyOpen  func(focus bool)
 
+	// Which app opens email links, for the settings (mail_handler.go).
+	mailHandler        mailHandler
+	mailHandlerState   mailHandlerState
+	mailHandlerAt      time.Time
+	mailHandlerBusy    bool
+	mailHandlerSetting bool
+	mailHandlerHint    string
+	mailHandlerErr     bool
+
 	// sysNotifyAsking: the system's permission prompt is up (Android POST_NOTIFICATIONS).
 	sysNotifyAsking bool
 

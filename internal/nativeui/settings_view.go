@@ -1034,6 +1034,8 @@ func (a *App) renderSettingsBody() {
 			})
 		})
 
+		a.renderMailHandlerSettings(field, note)
+
 		a.settingsSection(a.tr("Benachrichtigungen", "Notifications"))
 		field("set-notify", a.tr("Neue Mails & Termine", "New mail & events"), func() {
 			// Applies at once and is saved like the toolbar/tray toggle (also on phones).

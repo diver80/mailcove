@@ -29,6 +29,9 @@ echo "==> Entferne MailCove-Programme..."
 rm -f "$PREFIX/mailcove" "$PREFIX/postdive" "$PREFIX/maildiver" "$PREFIX/omathunder" "$PREFIX/omathunder-ui"
 rm -rf "$APP_DIR/MailCove.app" "$APP_DIR/PostDive.app" "$APP_DIR/MailDiver.app" "$APP_DIR/OmaThunder.app"
 
+# Linux: the entry that made MailCove the default mail app; the system falls back to the next one.
+rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/applications/"{MailCove,dev.mailcove.app}.url-handler.desktop
+
 if [[ "$PURGE" == "true" ]]; then
   echo "==> Entferne Konfiguration & lokale Datenbank (--purge)..."
   rm -rf \
