@@ -50,8 +50,12 @@ jobs:
           New-Item -ItemType Directory manifest | Out-Null
           Copy-Item packaging/winget/*.yaml manifest/
           winget --version
-          winget validate --manifest manifest --disable-interactivity
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # Warnings also give an exit code. The runner's older winget warns about the schema header
+          # that packages in winget-pkgs use, so only a failed validation stops here.
+          $out = winget validate --manifest manifest --disable-interactivity | Out-String
+          Write-Output $out
+          if ($out -notmatch "Manifest validation succeeded") { exit 1 }
+          exit 0
       - name: Install, run and remove
         shell: pwsh
         run: |
