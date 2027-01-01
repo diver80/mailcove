@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.7 (2027-01-01)
+
+### Windows
+- **A proper installer:** `mailcove-setup-…` installs MailCove for your user account without administrator rights, with a Start menu entry and without a console window. Uninstalling also removes MailCove from the list of mail apps. The installer is not code-signed, so Windows may ask before the first start. The plain `.exe` files remain available.
+
+### Sync
+- A connection that breaks in the middle of a message could make MailCove read the same data twice at once and, in the worst case, crash. It now drops the connection and continues with the next sync.
+
 ## 0.11.6 (2026-12-31)
 
 ### Android and narrow windows
