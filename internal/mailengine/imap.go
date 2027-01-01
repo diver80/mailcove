@@ -773,14 +773,14 @@ func (e *Engine) fetchEnvelopesIMAPMode(ctx context.Context, c *imapclient.Clien
 		for _, u := range uids[i:end] {
 			uidSet.AddNum(u)
 		}
-		fetched, err := c.Fetch(uidSet, &imap.FetchOptions{
+		fetched, err := collectFetch(c, uidSet, &imap.FetchOptions{
 			UID:          true,
 			Flags:        true,
 			Envelope:     true,
 			InternalDate: true,
 			RFC822Size:   true,
 			BodySection:  []*imap.FetchItemBodySection{hdrSection},
-		}).Collect()
+		})
 		if err != nil {
 			return fmt.Errorf("IMAP FETCH headers %q: %w", f.Path, err)
 		}
@@ -867,11 +867,11 @@ func (e *Engine) prefetchFolderBodies(ctx context.Context, c *imapclient.Client,
 		for _, u := range uids[i:end] {
 			uidSet.AddNum(imap.UID(u))
 		}
-		fetched, err := c.Fetch(uidSet, &imap.FetchOptions{
+		fetched, err := collectFetch(c, uidSet, &imap.FetchOptions{
 			UID:         true,
 			Flags:       true,
 			BodySection: []*imap.FetchItemBodySection{bodySec},
-		}).Collect()
+		})
 		if err != nil {
 			return
 		}
@@ -930,12 +930,12 @@ func (e *Engine) fetchMessageBodyIMAP(ctx context.Context, acc config.DirectAcco
 	bodySec := &imap.FetchItemBodySection{Peek: true}
 	var uidSet imap.UIDSet
 	uidSet.AddNum(imap.UID(uid))
-	fetched, err := c.Fetch(uidSet, &imap.FetchOptions{
+	fetched, err := collectFetch(c, uidSet, &imap.FetchOptions{
 		UID:         true,
 		Flags:       true,
 		RFC822Size:  true,
 		BodySection: []*imap.FetchItemBodySection{bodySec},
-	}).Collect()
+	})
 	if err != nil || len(fetched) == 0 {
 		if err == nil {
 			err = fmt.Errorf("not_found: UID %d not found in %q", uid, folder)
@@ -1922,10 +1922,10 @@ func (e *Engine) applyLocalFiltersOnNewMessages(ctx context.Context, c *imapclie
 				if ctx.Err() != nil {
 					break
 				}
-				fetched, ferr := c.Fetch(chunk, &imap.FetchOptions{
+				fetched, ferr := collectFetch(c, chunk, &imap.FetchOptions{
 					UID:         true,
 					BodySection: []*imap.FetchItemBodySection{bodySec},
-				}).Collect()
+				})
 				if ferr != nil {
 					break
 				}
