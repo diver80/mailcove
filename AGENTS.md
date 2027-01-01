@@ -75,12 +75,13 @@ Only commit, push, or release when explicitly requested by the user. When the us
    - `CHANGELOG.md` (English entry at top)
    - `docs/HISTORY.md`
 2. Commit on `main`, then run `./release.sh` (runs tests, cross-compiles Desktop + macOS Universal `.app`/`.dmg`/`.zip` + Android `.apk`/`.aab`, creates tag `vX.Y.Z`, pushes `main` & tag, publishes GitHub release, prints Homebrew tap URL/SHA256).
-3. Update AUR package metadata and push:
+3. Update the AUR and winget package metadata and push:
    ```bash
    ./scripts/update-aur.sh <VERSION>
-   git add packaging/aur/mailcove-bin/ && git commit -m "aur: bump mailcove-bin to <VERSION>" && git push origin main
+   ./scripts/update-winget.sh <VERSION>
+   git add packaging/aur/mailcove-bin/ packaging/winget/ && git commit -m "packaging: bump AUR and winget to <VERSION>" && git push origin main
    ```
-   Also refresh the winget manifests (`./scripts/update-winget.sh <VERSION>`, `packaging/winget/`) in the same commit. Submitting to `microsoft/winget-pkgs` and to the AUR (`./scripts/publish-aur.sh`) publishes under the user's accounts: only when asked.
+   Submitting to `microsoft/winget-pkgs` and to the AUR (`./scripts/publish-aur.sh`) publishes under the user's accounts: only when asked.
 4. Install locally on macOS right after the release (the user runs MailCove from `/Applications/MailCove.app`, **not** `~/Applications`):
    - Quit running app cleanly (`osascript -e 'tell application "MailCove" to quit'`), wait until the process exits.
    - Install via `MAILCOVE_APP_DIR=/Applications ./install.sh` (reuses `dist/MailCove.app` just built by `./release.sh`).

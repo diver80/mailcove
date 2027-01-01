@@ -21,6 +21,9 @@
       ]
     }
   },
+  "windows": {
+    "installerInclude": "packaging/winget/installer.nsh"
+  },
   "linux": {
     "webview": false,
     "depends": {

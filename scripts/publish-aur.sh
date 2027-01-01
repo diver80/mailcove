@@ -6,8 +6,12 @@ set -euo pipefail
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC="$ROOT_DIR/packaging/aur/mailcove-bin"
 VERSION="$(awk -F= '/^pkgver=/ {print $2}' "$SRC/PKGBUILD")"
-EMAIL="$(git -C "$ROOT_DIR" config user.email)"
-NAME="$(git -C "$ROOT_DIR" config user.name)"
+EMAIL="$(git -C "$ROOT_DIR" config user.email || true)"
+NAME="$(git -C "$ROOT_DIR" config user.name || true)"
+if [[ -z "$EMAIL" || -z "$NAME" ]]; then
+  echo "Set git user.name and user.email first; the AUR shows both publicly." >&2
+  exit 1
+fi
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT

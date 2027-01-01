@@ -49,6 +49,7 @@ jobs:
         run: |
           New-Item -ItemType Directory manifest | Out-Null
           Copy-Item packaging/winget/*.yaml manifest/
+          winget --version
           winget validate --manifest manifest --disable-interactivity
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Install, run and remove
@@ -68,6 +69,15 @@ jobs:
           if ($out -ne "mailcove $version") { throw "--version printed '$out'" }
           $shortcut = Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter "MailCove*.lnk"
           if (-not $shortcut) { throw "no Start menu entry" }
+          # What "Use as mail app" writes; the uninstaller has to remove it.
+          $mail = "HKCU:\Software\Classes\MailCove.Url.mailto"
+          $caps = "HKCU:\Software\MailCove\Capabilities"
+          $apps = "HKCU:\Software\RegisteredApplications"
+          foreach ($k in $mail, $caps, $apps) { if (-not (Test-Path $k)) { New-Item $k -Force | Out-Null } }
+          Set-ItemProperty $apps MailCove "Software\MailCove\Capabilities"
           Start-Process (Join-Path (Split-Path $exe) "Uninstall.exe") -ArgumentList "/S" -Wait
           for ($i = 0; $i -lt 30 -and ((Test-Path $exe) -or (Test-Path $key)); $i++) { Start-Sleep 1 }
           if ((Test-Path $exe) -or (Test-Path $key)) { throw "uninstaller left the app behind" }
+          if ((Test-Path $mail) -or (Test-Path $caps) -or (Get-ItemProperty $apps).MailCove) {
+            throw "uninstaller left MailCove registered as a mail app"
+          }

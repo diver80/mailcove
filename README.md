@@ -226,7 +226,7 @@ Prebuilt `x64` and `arm64` binaries are also attached to every [GitHub Release](
 2. Enter `https://github.com/diver80/mailcove` → **Add** → **Install**.
 3. Transfer your accounts in 10 seconds: on desktop open **☰ → Settings → Devices &amp; MCP → Device Transfer** (QR code) and scan it on Android (same Wi-Fi).
 
-**Android blocks the installation?** Google is introducing developer verification country by country from 2027. MailCove is not registered there, so certified devices may ask you to allow apps from unverified developers once: Android's *advanced flow* in the developer options, which includes a one-day wait. Installing with `adb install` from a computer needs no wait. See [Google's overview](https://developer.android.com/developer-verification).
+**Android blocks the installation?** Google's developer verification started in four countries in September 2026 and expands worldwide in 2027. MailCove is not registered there, so certified devices may ask you to allow apps from unverified developers once: Android's *advanced flow* in the developer options, which includes a one-day wait. Installing with `adb install` from a computer needs no wait. See [Google's overview](https://developer.android.com/developer-verification).
 
 *(Coming from an APK older than 0.10.12? Uninstall it once first, as 0.10.12+ uses MailCove's own release signing key. Omalauncher home-screen widget guide: [docs/OMALAUNCHER.md](docs/OMALAUNCHER.md).)*
 
@@ -266,7 +266,8 @@ git clone https://github.com/diver80/mailcove.git
 cd mailcove
 ./build.sh              # tests, macOS Universal .app, Linux/Windows/macOS binaries + SHA256SUMS
 ./install.sh            # installs mailcove to ~/.local/bin & MailCove.app to ~/Applications
-./build.sh --packages   # .dmg / .deb / .rpm / PKGBUILD / Windows installer
+./build.sh --packages   # .dmg / .deb / .rpm / PKGBUILD
+./build.sh --windows-setup  # Windows installers (requires NSIS: brew install makensis)
 ./build.sh --android    # Android APK/AAB (requires Android NDK)
 ```
 
