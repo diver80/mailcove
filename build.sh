@@ -21,6 +21,7 @@ BUILD_PACKAGES=false
 BUILD_UNIVERSAL=false
 BUILD_ANDROID=false
 BUILD_ANDROID_CI=false
+BUILD_WINDOWS_SETUP=false
 SKIP_TESTS=false
 
 usage() {
@@ -35,6 +36,8 @@ Usage: ./build.sh [options]
   --android-ci   CI check only: build just the Android APK/AAB, signed with the Android
                  debug key, into dist/android-ci. Never reads or needs the release
                  keystore; skips the tests; not combinable with other build options.
+  --windows-setup  Build the Windows installers (mailcove-setup-<version>-<arch>.exe;
+                 needs NSIS: brew install makensis)
   --skip-tests   Skip 'go vet ./... && go test -race -count=1 ./...'
   -h, --help     Show this help
 
@@ -49,6 +52,7 @@ for arg in "$@"; do
     --universal)  BUILD_UNIVERSAL=true ;;
     --android)    BUILD_ANDROID=true ;;
     --android-ci) BUILD_ANDROID_CI=true ;;
+    --windows-setup) BUILD_WINDOWS_SETUP=true ;;
     --skip-tests) SKIP_TESTS=true ;;
     -h|--help)    usage; exit 0 ;;
     *)
@@ -60,8 +64,14 @@ for arg in "$@"; do
 done
 
 if [[ "$BUILD_ANDROID_CI" == "true" ]] && \
-   [[ "$BUILD_ANDROID" == "true" || "$BUILD_PACKAGES" == "true" || "$BUILD_UNIVERSAL" == "true" ]]; then
-  echo "ERROR: --android-ci builds only the debug-signed Android app; drop --android/--packages/--universal." >&2
+   [[ "$BUILD_ANDROID" == "true" || "$BUILD_PACKAGES" == "true" || "$BUILD_UNIVERSAL" == "true" || "$BUILD_WINDOWS_SETUP" == "true" ]]; then
+  echo "ERROR: --android-ci builds only the debug-signed Android app; drop --android/--packages/--universal/--windows-setup." >&2
+  exit 1
+fi
+
+# mygo skips the installer without NSIS; stop before the long build instead.
+if [[ "$BUILD_WINDOWS_SETUP" == "true" ]] && ! command -v makensis >/dev/null 2>&1; then
+  echo "ERROR: --windows-setup needs NSIS (brew install makensis / apt install nsis)." >&2
   exit 1
 fi
 
@@ -201,6 +211,18 @@ if [[ "$BUILD_PACKAGES" == "true" ]]; then
   (cd "$ROOT_DIR" && MYGO_LDFLAGS="${GO_X_FLAGS}" \
     go run "github.com/egoist/mygo/cmd/mygo@${MYGO_VERSION}" build \
       -platform "linux/amd64,linux/arm64,windows/amd64,windows/arm64" -skip-installer -o "$DIST_DIR/packages")
+fi
+
+if [[ "$BUILD_WINDOWS_SETUP" == "true" ]]; then
+  # Per-user installers with a Start menu entry, without a console window. winget takes these.
+  echo "==> Building Windows installers via mygo@${MYGO_VERSION}..."
+  (cd "$ROOT_DIR" && MYGO_LDFLAGS="${GO_X_FLAGS}" \
+    go run "github.com/egoist/mygo/cmd/mygo@${MYGO_VERSION}" build \
+      -platform "windows/amd64,windows/arm64" -o "$DIST_DIR/windows-setup")
+  for arch in amd64 arm64; do
+    mv "$DIST_DIR/windows-setup/windows-$arch/mailcove-setup-$VERSION-$arch.exe" "$DIST_DIR/"
+  done
+  rm -rf "$DIST_DIR/windows-setup"
 fi
 
 if [[ "$BUILD_ANDROID" == "true" ]]; then
