@@ -47,6 +47,8 @@ func addFetchItem(buf *imapclient.FetchMessageBuffer, item imapclient.FetchItemD
 			}
 		}
 		buf.BodySection = append(buf.BodySection, imapclient.FetchBodySectionBuffer{Section: item.Section, Bytes: b})
+	case imapclient.FetchItemDataBinarySection:
+		return fmt.Errorf("collectFetch does not read BINARY sections") // Next would drain it
 	case imapclient.FetchItemDataFlags:
 		buf.Flags = item.Flags
 	case imapclient.FetchItemDataEnvelope:
