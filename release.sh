@@ -59,7 +59,8 @@ fi
 
 # The Android app comes along when the NDK is there (build.sh finds it in the SDK).
 # --universal: the macOS app for Intel and Apple silicon, with the .dmg the Homebrew cask takes.
-BUILD_FLAGS=(--universal)
+# --windows-setup: the installers the winget manifest points at.
+BUILD_FLAGS=(--universal --windows-setup)
 if [[ -n "${ANDROID_NDK_HOME:-}" || -d "${ANDROID_HOME:-$HOME/Library/Android/sdk}/ndk" || -d "$HOME/Android/Sdk/ndk" ]]; then
   BUILD_FLAGS+=(--android)
 fi
@@ -90,3 +91,6 @@ echo "  sha256 \"$SHA\""
 echo
 echo "AUR update:"
 echo "  ./scripts/update-aur.sh $VERSION"
+echo
+echo "winget update:"
+echo "  ./scripts/update-winget.sh $VERSION"

@@ -1,0 +1,73 @@
+name: Windows installer
+
+# Builds the installer winget offers, installs it silently, starts the app's version check and removes
+# it again, and lets winget validate the manifests.
+on:
+  pull_request:
+    paths:
+      - build.sh
+      - mygo.json
+      - go.mod
+      - packaging/winget/**
+      - scripts/update-winget.sh
+      - .github/workflows/windows-installer.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installer:
+    name: Install, run and remove
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      # On Windows mygo fetches NSIS itself, checked against its SHA-256.
+      - name: Build the installers
+        shell: bash
+        run: |
+          version="$(cat VERSION)"
+          mygo="$(awk '/github\.com\/egoist\/mygo / {print $2; exit}' go.mod)"
+          MYGO_LDFLAGS="-X main.version=$version" go run "github.com/egoist/mygo/cmd/mygo@$mygo" build \
+            -platform windows/amd64,windows/arm64 -o dist/windows-setup
+          mv dist/windows-setup/windows-*/mailcove-setup-*.exe dist/
+          (cd dist && sha256sum mailcove-setup-*.exe | sed 's/ \*/  /' > SHA256SUMS.txt)
+          scripts/update-winget.sh "$version"
+      - name: winget validate
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory manifest | Out-Null
+          Copy-Item packaging/winget/*.yaml manifest/
+          winget validate --manifest manifest --disable-interactivity
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Install, run and remove
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = (Get-Content VERSION).Trim()
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\dev.mailcove.app"
+          $p = Start-Process "dist\mailcove-setup-$version-amd64.exe" -ArgumentList "/S" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installer: exit code $($p.ExitCode)" }
+          $app = Get-ItemProperty $key
+          if ($app.DisplayName -ne "MailCove" -or $app.DisplayVersion -ne $version -or $app.Publisher -ne "MailCove") {
+            throw "unexpected entry in installed apps: $($app | Out-String)"
+          }
+          $exe = Join-Path $env:LOCALAPPDATA "Programs\MailCove\MailCove.exe"
+          $out = (& $exe --version | Out-String).Trim()
+          if ($out -ne "mailcove $version") { throw "--version printed '$out'" }
+          $shortcut = Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter "MailCove*.lnk"
+          if (-not $shortcut) { throw "no Start menu entry" }
+          Start-Process (Join-Path (Split-Path $exe) "Uninstall.exe") -ArgumentList "/S" -Wait
+          for ($i = 0; $i -lt 30 -and ((Test-Path $exe) -or (Test-Path $key)); $i++) { Start-Sleep 1 }
+          if ((Test-Path $exe) -or (Test-Path $key)) { throw "uninstaller left the app behind" }
