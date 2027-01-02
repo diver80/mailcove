@@ -1560,6 +1560,16 @@ func (a *App) renderPhoneMail() {
 					a.notifyUI()
 				})
 			}
+			if a.canShowOriginal(msg) {
+				clr := s.Color{}
+				if a.readerMode() == 3 {
+					clr = s.Palette.Accent
+				}
+				phoneIconButton(iconLayout, a.originalViewLabel(), clr).Key("ph-m-original").OnClick(func() {
+					a.toggleOriginalView(context.Background())
+					a.notifyUI()
+				})
+			}
 			phoneIconButton(iconDots, a.tr("Weitere Aktionen", "More actions"), s.Color{}).OnClick(func() {
 				a.phone.more = true
 				a.notifyUI()

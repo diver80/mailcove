@@ -59,7 +59,7 @@ func toolbarDivider() {
 // setReaderMode switches the reading view between formatted Markdown (0), plain text (1),
 // raw source (2), and sandboxed original HTML (3).
 func (a *App) setReaderMode(ctx context.Context, msg *backend.MessageDetail, mode int) {
-	if mode == 3 && (msg == nil || strings.TrimSpace(msg.BodyHtml) == "" || !msg.Security.Readable() || !a.readerHTMLAvailable()) {
+	if mode == 3 && !a.canShowOriginal(msg) {
 		mode = 0
 	}
 	a.readerPlain = mode == 1
@@ -75,6 +75,32 @@ func (a *App) setReaderMode(ctx context.Context, msg *backend.MessageDetail, mod
 		return
 	}
 	a.clearReaderHTMLContent()
+}
+
+// canShowOriginal reports whether msg has a layout of its own that the HTML view can show.
+func (a *App) canShowOriginal(msg *backend.MessageDetail) bool {
+	return msg != nil && strings.TrimSpace(msg.BodyHtml) != "" && msg.Security.Readable() && a.readerHTMLAvailable()
+}
+
+// toggleOriginalView switches the open mail between its original layout and the formatted view.
+func (a *App) toggleOriginalView(ctx context.Context) {
+	msg := a.selectedMsg
+	if !a.canShowOriginal(msg) {
+		return
+	}
+	mode := 3
+	if a.readerMode() == 3 {
+		mode = 0
+	}
+	a.setReaderMode(ctx, msg, mode)
+}
+
+// originalViewLabel names what the view switch does now.
+func (a *App) originalViewLabel() string {
+	if a.readerMode() == 3 {
+		return a.tr("Formatierte Ansicht", "Formatted view")
+	}
+	return a.tr("Original-Layout anzeigen", "Show original layout")
 }
 
 // readerMode is the reading view's current mode (0 formatted, 1 text, 2 source, 3 HTML).
@@ -196,6 +222,12 @@ func (a *App) renderInspectorActionBar(msg *backend.MessageDetail) {
 			if a.preview.open {
 				togglePillBtn("insp-preview", iconLink, a.tr("Web-Vorschau", "Web Preview"), true, a.tr("Eingebettete Browser-Vorschau schließen", "Close embedded browser preview")).OnClick(func() {
 					a.ToggleWebPreview()
+					a.notifyUI()
+				})
+			}
+			if a.canShowOriginal(msg) {
+				ghostIconBtn("insp-original", iconLayout, a.withKey(a.originalViewLabel(), "mail.original"), ghostNeutral, a.readerMode() == 3, false).OnClick(func() {
+					a.toggleOriginalView(context.Background())
 					a.notifyUI()
 				})
 			}

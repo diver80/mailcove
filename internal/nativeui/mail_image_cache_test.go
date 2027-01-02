@@ -27,6 +27,7 @@ func TestNextMailLoadsItsOwnInlineImage(t *testing.T) {
 	}
 	var loads atomic.Int32
 	opts := app.sigMarkdownOpts()
+	opts.Block = nil // the library's own pictures, as in the middle of a text
 	opts.LoadImage = func(context.Context, string) (ui.ImageSource, error) {
 		loads.Add(1)
 		return pic, nil

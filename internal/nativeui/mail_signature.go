@@ -126,6 +126,7 @@ func (a *App) sigMarkdownOpts() *markdown.Options {
 	o := &a.widgets.mdSig
 	o.Extensions = base.Extensions
 	o.LoadImage = base.LoadImage
+	o.Block = base.Block // linked logos
 	o.LinkMenu = base.LinkMenu
 	o.OnLink = base.OnLink
 	o.WrapCode = true

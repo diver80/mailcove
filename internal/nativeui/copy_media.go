@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -178,23 +179,46 @@ func (a *App) ensureReaderImageAsync(rawURL string) {
 	}()
 }
 
-// mailMarkdownImagesOnly mirrors mygo/ui/markdown's imagesOnly check for image-only paragraphs.
-func mailMarkdownImagesOnly(in []parser.Inline) bool {
-	seen := false
-	for k := 0; k < len(in); k = in[k].Next {
-		switch in[k].Kind {
-		case parser.Image:
-			seen = true
-		case parser.SoftBreak, parser.LineBreak:
-		case parser.Text:
-			if strings.TrimSpace(in[k].Text) != "" {
+// mailPicture is a picture of an image-only paragraph.
+type mailPicture struct {
+	at    int    // its index in the paragraph's inlines
+	href  string // where a click leads, "" for the larger view
+	width int    // the width its mail asks for, 0 for none
+}
+
+// mailMarkdownPictures returns the pictures of a paragraph that holds nothing else but links
+// around them, as mygo/ui/markdown's imagesOnly does without links; else nil.
+func mailMarkdownPictures(in []parser.Inline) []mailPicture {
+	var out []mailPicture
+	var walk func(from, to int, href string) bool
+	walk = func(from, to int, href string) bool {
+		for k := from; k < to; k = in[k].Next {
+			switch in[k].Kind {
+			case parser.Image:
+				w := 0
+				if v, ok := strings.CutPrefix(in[k].Title, pictureWidthPrefix); ok {
+					w, _ = strconv.Atoi(v)
+				}
+				out = append(out, mailPicture{at: k, href: href, width: w})
+			case parser.Link:
+				if href != "" || !walk(k+1, in[k].Next, in[k].Dest) {
+					return false
+				}
+			case parser.SoftBreak, parser.LineBreak:
+			case parser.Text:
+				if strings.TrimSpace(in[k].Text) != "" {
+					return false
+				}
+			default:
 				return false
 			}
-		default:
-			return false
 		}
+		return true
 	}
-	return seen
+	if !walk(0, len(in), "") {
+		return nil
+	}
+	return out
 }
 
 // renderMailMarkdownBlock intercepts image-only paragraphs in the mail body so inline images
@@ -205,16 +229,15 @@ func (a *App) renderMailMarkdownBlock(d *parser.Document, i int) bool {
 		return false
 	}
 	in := d.Inlines(i)
-	if !mailMarkdownImagesOnly(in) {
+	pics := mailMarkdownPictures(in)
+	if len(pics) == 0 {
 		return false
 	}
 
 	ui.Row().Style(style.Wrap(true), style.Gap(7), style.AlignSelf(style.Stretch)).Children(func() {
-		for k := 0; k < len(in); k = in[k].Next {
+		for _, pic := range pics {
+			k, href := pic.at, pic.href
 			n := &in[k]
-			if n.Kind != parser.Image {
-				continue
-			}
 			dest := n.Dest
 			alt := parser.PlainText(in[k+1 : n.Next])
 			src, _, failed := a.readerImageCached(dest)
@@ -226,10 +249,17 @@ func (a *App) renderMailMarkdownBlock(d *parser.Document, i int) bool {
 				if label == "" {
 					label = a.tr("Bild", "Image")
 				}
-				ph := ui.Row().Style(style.Padding(6, 10), style.Radius(4), style.Background(style.Palette.Surface))
+				ph := ui.Row().Key(fmt.Sprintf("mail-img-ph-%d-%d", i, k)).Style(style.Padding(6, 10), style.Radius(4), style.Background(style.Palette.Surface))
 				ph.Role(ui.RoleImage).Label(alt)
+				clr := style.Palette.TextMuted
+				if href != "" { // the link works without its picture
+					clr = style.Palette.Accent
+					ph.Role(ui.RoleLink).Label(label).Tooltip(href).Style(style.Cursor(style.CursorPointer))
+					ph.OnClick(func() { a.openSafeMailLink(href) })
+					ph.ContextMenu(func(m *ui.Menu) { a.buildMarkdownLinkMenu(m, href) })
+				}
 				ph.Children(func() {
-					ui.Text(label).Style(style.TextColor(style.Palette.TextMuted), style.FontSize(11.5))
+					ui.Text(label).Style(style.TextColor(clr), style.FontSize(11.5))
 				})
 				continue
 			}
@@ -244,6 +274,9 @@ func (a *App) renderMailMarkdownBlock(d *parser.Document, i int) bool {
 			case *ui.SVG:
 				w, h = s.Size()
 			}
+			if pic.width > 0 && w > 0 {
+				imgAttrs = append(imgAttrs, style.Width(float32(pic.width)))
+			}
 			if w > 0 && h > 0 {
 				// Narrowed to the pane, its height follows its width (CSS height: auto); without
 				// Height(Auto) the box keeps the picture's natural height as an empty block.
@@ -251,13 +284,18 @@ func (a *App) renderMailMarkdownBlock(d *parser.Document, i int) bool {
 			}
 			img := ui.Image(func() ui.ImageSource { return imgSrc })
 			img.Key(imgKey).Style(imgAttrs...).Label(alt)
-			tip := n.Title
-			if tip == "" {
-				tip = a.tr("Klicken für Großansicht · Rechtsklick zum Kopieren", "Click to zoom · Right-click to copy")
+			tip := a.tr("Klicken für Großansicht · Rechtsklick zum Kopieren", "Click to zoom · Right-click to copy")
+			if href != "" {
+				tip = href
+				img.Role(ui.RoleLink).Style(style.Cursor(style.CursorPointer))
 			}
 			img.Tooltip(tip)
 			destCopy, altCopy := dest, alt
 			img.ContextMenu(func(m *ui.Menu) {
+				if href != "" {
+					a.linkMenuItems(m, href)
+					m.Separator()
+				}
 				m.Item(a.tr("Bild kopieren", "Copy Image")).OnClick(func() {
 					defer a.notifyUI()
 					a.CopyReaderImage(context.Background(), destCopy)
@@ -277,6 +315,10 @@ func (a *App) renderMailMarkdownBlock(d *parser.Document, i int) bool {
 				})
 			})
 			img.OnClick(func() {
+				if href != "" {
+					a.openSafeMailLink(href)
+					return
+				}
 				a.OpenInlineImagePreview(context.Background(), destCopy, altCopy)
 				a.notifyUI()
 			})
