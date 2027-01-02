@@ -77,3 +77,4 @@ version range under “Polish & fixes”. Every detail is in the [CHANGELOG](../
 | 0.11.5 | Dec 31 | *Default mail app*: email links from the browser and other apps open in MailCove (macOS, Linux, Windows, Android), switched on in the settings |
 | 0.11.6 | Dec 31 | *Straight to your mail*: the phone starts in Focus, with views, folders and tools in a drawer behind ☰; back leads to Focus |
 | 0.11.7 | Jan 1, 2027 | *Windows installer*: per-user setup with a Start menu entry, prepared for winget; safer handling of connections that break inside a message |
+| 0.11.8 | Jan 2, 2027 | *Newsletters*: one click to the original layout, linked pictures shown as pictures; mygo beta.20 |

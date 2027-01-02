@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.11.8 (2027-01-02)
+
+### Reading mail
+- **Original layout in one click:** a button in the mail toolbar (next to ⋯, on the phone at the top) and the key `W` switch between the formatted view and the mail's original layout. The formatted view stays the default.
+- **Linked pictures show as pictures:** newsletters used to show only a description or `[image]` for them. They now appear in the size the mail asks for, and a click opens the link. Remote pictures still load only after you allow them.
+- A mail made only of linked pictures now offers *Show Images*.
+- A signature or quoted reply could show a picture of the mail opened before when both had the same name. Fixed.
+
+### Under the hood
+- mygo 1.0.0-beta.20: WebP pictures in their proper colors, stricter limits for pictures, and many fixes for Windows, Linux and Android.
+
 ## 0.11.7 (2027-01-01)
 
 ### Windows
