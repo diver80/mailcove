@@ -681,17 +681,9 @@ func (m *mdWriter) node(n *xhtml.Node) {
 	case atom.A:
 		m.anchor(n)
 		return
-	case atom.B, atom.Strong:
-		m.wrap(n, "<b>", "</b>")
-		return
-	case atom.I, atom.Em, atom.Cite, atom.Dfn:
-		m.wrap(n, "<i>", "</i>")
-		return
-	case atom.Code, atom.Kbd, atom.Samp, atom.Tt:
-		m.wrap(n, "<code>", "</code>")
-		return
-	case atom.S, atom.Strike, atom.Del:
-		m.wrap(n, "<s>", "</s>")
+	}
+	if tag := inlineTags[n.DataAtom]; tag != "" {
+		m.wrap(n, "<"+tag+">", "</"+tag+">")
 		return
 	}
 	if blockTags[n.DataAtom] {
@@ -728,12 +720,65 @@ func styleTags(st string) (string, string) {
 
 // wrap writes n's content between inline tags; content with blocks is written without them.
 func (m *mdWriter) wrap(n *xhtml.Node, open, closing string) {
-	if hasBlockDescendant(n) || m.hasOwnPicture(n) {
+	if hasBlockDescendant(n) {
 		m.children(n)
 		return
 	}
+	if m.ownParagraphs() && m.hasOwnPicture(n) {
+		m.wrapAround(n, open, closing)
+		return
+	}
+	m.wrapInline(open, closing, func() { m.children(n) })
+}
+
+// wrapAround is wrap for content with pictures that get paragraphs of their own: the text on
+// either side of them, and that of links around them, is wrapped by itself.
+func (m *mdWriter) wrapAround(n *xhtml.Node, open, closing string) {
+	for c := n.FirstChild; c != nil; {
+		if c.DataAtom == atom.Img || m.hasOwnPicture(c) {
+			switch c.DataAtom {
+			case atom.Img:
+				m.node(c)
+			case atom.A:
+				m.linkPictures(c, safeHref(attrVal(c, "href")))
+				m.wrapInline(open, closing, func() { m.node(c) })
+			default:
+				if skipTags[c.DataAtom] || hiddenNode(c) {
+					break
+				}
+				own, ownClosing := styleTags(normStyle(c))
+				if tag := inlineTags[c.DataAtom]; tag != "" {
+					own, ownClosing = "<"+tag+">", "</"+tag+">"
+				}
+				m.wrapAround(c, open+own, ownClosing+closing)
+			}
+			c = c.NextSibling
+			continue
+		}
+		from := c
+		for c != nil && c.DataAtom != atom.Img && !m.hasOwnPicture(c) {
+			c = c.NextSibling
+		}
+		to := c
+		m.wrapInline(open, closing, func() {
+			for t := from; t != to; t = t.NextSibling {
+				m.node(t)
+			}
+		})
+	}
+}
+
+// inlineTags are the elements written as inline tags of the same meaning.
+var inlineTags = map[atom.Atom]string{
+	atom.B: "b", atom.Strong: "b", atom.I: "i", atom.Em: "i", atom.Cite: "i", atom.Dfn: "i",
+	atom.Code: "code", atom.Kbd: "code", atom.Samp: "code", atom.Tt: "code",
+	atom.S: "s", atom.Strike: "s", atom.Del: "s",
+}
+
+// wrapInline writes what write writes between inline tags.
+func (m *mdWriter) wrapInline(open, closing string, write func()) {
 	m.push()
-	m.children(n)
+	write()
 	inner := m.pop()
 	core := strings.TrimSpace(inner)
 	if core == "" || core == "<br>" {
@@ -773,7 +818,7 @@ func (m *mdWriter) anchor(n *xhtml.Node) {
 // linkPictures writes the pictures of a link, each in a paragraph of its own that leads to href;
 // the link's text follows them. Within its line a picture would show as "[alt]" only.
 func (m *mdWriter) linkPictures(n *xhtml.Node, href string) {
-	if !m.ownParagraphs() {
+	if href == "" || !m.ownParagraphs() {
 		return
 	}
 	bare := strings.TrimSpace(textContent(n)) == ""
@@ -784,8 +829,8 @@ func (m *mdWriter) linkPictures(n *xhtml.Node, href string) {
 		}
 		if c.DataAtom == atom.Img {
 			// An icon stays in the line with its description; without one, the link would be empty.
-			alt := strings.TrimSpace(attrVal(c, "alt"))
-			if m.showsPicture(c) && (!smallInlineImage(c) || (bare && alt == "")) {
+			alt := altText(c)
+			if !m.drawn[c] && m.showsPicture(c) && (!smallInlineImage(c) || (bare && alt == "")) {
 				if src := strings.TrimSpace(attrVal(c, "src")); isSafeWebURL(src) {
 					m.remoteImgs++
 				}
@@ -858,6 +903,9 @@ func pictureWidth(n *xhtml.Node) int {
 	return px(attrVal(n, "width"))
 }
 
+// altText is a picture's description on one line: an empty line in it would end the paragraph.
+func altText(n *xhtml.Node) string { return strings.Join(strings.Fields(attrVal(n, "alt")), " ") }
+
 // writePicture writes a picture as a paragraph of its own, leading to href unless that is empty.
 func (m *mdWriter) writePicture(n *xhtml.Node, href string) {
 	heading := m.heading
@@ -866,7 +914,7 @@ func (m *mdWriter) writePicture(n *xhtml.Node, href string) {
 	if w := pictureWidth(n); w > 0 {
 		title = ` "` + pictureWidthPrefix + strconv.Itoa(w) + `"`
 	}
-	img := "![" + escapeMarkdown(strings.TrimSpace(attrVal(n, "alt"))) + "](" + markdownDest(strings.TrimSpace(attrVal(n, "src"))) + title + ")"
+	img := "![" + escapeMarkdown(altText(n)) + "](" + markdownDest(strings.TrimSpace(attrVal(n, "src"))) + title + ")"
 	if href != "" {
 		img = "[" + img + "](" + markdownDest(href) + ")"
 	}
@@ -892,15 +940,18 @@ func (m *mdWriter) writeImage(n *xhtml.Node, alt, src string) {
 	m.space = true
 }
 
-// smallInlineImage reports an image whose width or height attribute says it is icon-sized
-// (at most 48 px): such an image belongs in its line of text.
+// smallInlineImage reports an icon-sized image by its width and height attributes (at most 48 px,
+// each that is given): such an image belongs in its line of text.
 func smallInlineImage(n *xhtml.Node) bool {
-	small := func(v string) bool {
-		v = strings.TrimSuffix(strings.TrimSpace(v), "px")
-		f, err := strconv.ParseFloat(v, 64)
-		return err == nil && f > 0 && f <= 48
+	given, small := false, true
+	for _, key := range []string{"width", "height"} {
+		v := strings.TrimSuffix(strings.TrimSpace(attrVal(n, key)), "px")
+		if f, err := strconv.ParseFloat(v, 64); err == nil && f > 0 {
+			given = true
+			small = small && f <= 48
+		}
 	}
-	return small(attrVal(n, "width")) || small(attrVal(n, "height"))
+	return given && small
 }
 
 func (m *mdWriter) image(n *xhtml.Node) {
@@ -908,7 +959,7 @@ func (m *mdWriter) image(n *xhtml.Node) {
 		return
 	}
 	src := strings.TrimSpace(attrVal(n, "src"))
-	alt := strings.TrimSpace(attrVal(n, "alt"))
+	alt := altText(n)
 	low := strings.ToLower(src)
 	isEmbedded := strings.HasPrefix(low, "cid:") || strings.HasPrefix(low, "data:image/")
 	isRemote := strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "https://")
@@ -923,14 +974,14 @@ func (m *mdWriter) image(n *xhtml.Node) {
 	}
 
 	if m.link > 0 && alt != "" {
-		// Counted like the others, so that the reader offers to show a mail's linked pictures.
 		switch {
 		case !isRemote:
 		case pixelImage(n):
 			m.trackingPixels++
-		default:
+		case m.imageParagraphs && !m.item && !smallInlineImage(n) && isSafeWebURL(src):
+			// It would show as a picture (linkPictures): the reader offers to load it.
 			m.remoteImgs++
-			if !m.showRemote || !isSafeWebURL(src) {
+			if !m.showRemote {
 				m.blocked++
 			}
 		}

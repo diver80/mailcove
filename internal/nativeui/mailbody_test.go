@@ -40,8 +40,8 @@ const confluenceHTML = `<!DOCTYPE html><html><head><title>x</title><style>.a{col
 func TestHTMLMailMarkdown(t *testing.T) {
 	md, blocked := htmlMailMarkdown(confluenceHTML)
 	t.Logf("markdown:\n%s", md)
-	if blocked != 3 {
-		t.Errorf("blocked images = %d, want 3 (logo, page icon, linked button; not the pixel)", blocked)
+	if blocked != 2 {
+		t.Errorf("blocked images = %d, want 2 (logo, page icon; not the pixel, not the linked button)", blocked)
 	}
 	for _, want := range []string{
 		"### Your weekly content recommendations",

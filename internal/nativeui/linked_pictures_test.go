@@ -43,8 +43,8 @@ func TestLinkedPicturesShowAsPictures(t *testing.T) {
 	if t.Failed() {
 		t.Logf("markdown:\n%s", md)
 	}
-	if blocked != 0 || remote != 6 || pixels != 1 {
-		t.Errorf("blocked, remote, pixels = %d, %d, %d; want 0, 6, 1", blocked, remote, pixels)
+	if blocked != 0 || remote != 5 || pixels != 1 {
+		t.Errorf("blocked, remote, pixels = %d, %d, %d; want 0, 5, 1", blocked, remote, pixels)
 	}
 
 	// Without leave, nothing is to load, and the links keep their descriptions.
@@ -52,12 +52,33 @@ func TestLinkedPicturesShowAsPictures(t *testing.T) {
 	if strings.Contains(md, "cdn.example") || !strings.Contains(md, "[Logo Ferienpark](https://shop.example/home)") {
 		t.Errorf("blocked pictures:\n%s", md)
 	}
-	if blocked != 6 {
-		t.Errorf("blocked = %d, want 6", blocked)
+	if blocked != 5 {
+		t.Errorf("blocked = %d, want 5: the icon stays text", blocked)
 	}
 	// Compose keeps the line as it was written.
 	if md, _, _ := htmlMailMarkdownWithImages(linkedPicturesHTML, true); strings.Contains(md, pictureWidthPrefix) || strings.Contains(md, "[![Logo") {
 		t.Errorf("compose:\n%s", md)
+	}
+}
+
+func TestPicturesKeepTheTextAroundThem(t *testing.T) {
+	for _, c := range []struct{ name, html, want string }{
+		{"line breaks in the description", `<a href="https://a.example"><img src="cid:i" width="200" alt="Ein Bild&#10;&#10;Auto"></a>`,
+			"[![Ein Bild Auto](cid:i \"width=200\")](https://a.example)"},
+		{"struck price", `<p><s>99 EUR <img src="cid:x" width="200"></s> 79 EUR</p>`,
+			"<s>99 EUR</s>\n\n![](cid:x \"width=200\")\n\n79 EUR"},
+		{"bold link", `<p><b>Neu: <a href="https://a.example"><img src="cid:x" width="200">Jetzt <i>buchen</i></a> bis Montag</b></p>`,
+			"<b>Neu:</b>\n\n[![](cid:x \"width=200\")](https://a.example)\n\n<b>[Jetzt <i>buchen</i>](https://a.example)</b> <b>bis Montag</b>"},
+		{"nested styles", `<p><b>eins <i>zwei <img src="cid:x" width="200"> drei</i></b></p>`,
+			"<b>eins</b> <b><i>zwei</i></b>\n\n![](cid:x \"width=200\")\n\n<b><i>drei</i></b>"},
+		{"list item", `<ul><li><b>fett <img src="cid:x" alt="Foto" width="200"> x</b></li></ul>`,
+			"- <b>fett ![Foto](cid:x) x</b>"},
+		{"wide, low logo", `<a href="https://a.example"><img src="cid:l" alt="Logo" width="180" height="40"></a>`,
+			"[![Logo](cid:l \"width=180\")](https://a.example)"},
+	} {
+		if md, _, _, _, _ := htmlReaderMarkdownSig(c.html, false); md != c.want {
+			t.Errorf("%s:\n got %q\nwant %q", c.name, md, c.want)
+		}
 	}
 }
 
