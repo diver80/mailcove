@@ -35,6 +35,7 @@ func (a *App) shortcutList() []keyHint {
 	}
 	h(first("mail.check", "mail.check-range"), "Markieren / Bereich", "Check / range")
 	h(first("mail.scroll-down", "mail.scroll-up"), "Mail scrollen", "Scroll email")
+	h(first("mail.original"), "Original-Layout / formatiert", "Original layout / formatted")
 	h(first("mail.summarize"), "Mit KI zusammenfassen", "Summarize with AI")
 	h(first("app.search"), "Suchen", "Search")
 	h(first("app.find"), "In der Mail suchen", "Find in the email")

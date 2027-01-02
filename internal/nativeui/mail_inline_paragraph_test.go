@@ -23,7 +23,8 @@ func TestThunderbirdInlineImageGetsOwnParagraph(t *testing.T) {
 <p>Ein Icon <img src="cid:icon@x" alt="ok" width="16" height="16"> im Text.</p>`
 	md, _, _, _, _ := htmlReaderMarkdownSig(html, false)
 	const img = "![](cid:part1.orVPaCde.0fUjOVWt@example.org)"
-	if !strings.Contains(md, "\n\n"+img+"\n\n") {
+	const sized = `![](cid:part1.orVPaCde.0fUjOVWt@example.org "width=414")`
+	if !strings.Contains(md, "\n\n"+sized+"\n\n") {
 		t.Fatalf("large inline image must stand in its own paragraph, got:\n%s", md)
 	}
 	if !strings.Contains(md, "Wir wünschen allen Frohe Weihnachten") || strings.Contains(md, img+"<br>") {

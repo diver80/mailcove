@@ -189,6 +189,13 @@ func init() {
 					a.RunInspectorAI(ctx, "summarize")
 				}
 			}},
+		{id: "mail.original", scope: keyScopeMail, keys: "W",
+			de: "Zwischen Original-Layout und formatierter Ansicht wechseln", en: "Switch between the original layout and the formatted view",
+			run: func(a *App, ctx context.Context, _ *ui.Context) {
+				if isMailNav(a.navID) {
+					a.toggleOriginalView(ctx)
+				}
+			}},
 		{id: "go.folder", scope: keyScopeMail, keys: "G",
 			de: "Gehe zu Ordner (Befehlspalette)", en: "Go to folder (Command Palette)",
 			run: func(a *App, _ context.Context, _ *ui.Context) {

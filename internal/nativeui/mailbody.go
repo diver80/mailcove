@@ -81,7 +81,7 @@ func convertReaderBody(msg *backend.MessageDetail, showRemote bool, links *mailL
 		b.Links = collectMailLinks(msg)
 	}
 	if h := msg.BodyHtml; strings.TrimSpace(h) != "" && len(h) <= maxBodyHTMLBytes {
-		if md, split, blocked, remote, pixels := htmlReaderMarkdownSig(h, showRemote); strings.TrimSpace(md) != "" || pixels > 0 {
+		if md, split, blocked, remote, pixels := htmlReaderMarkdownSig(h, showRemote); strings.TrimSpace(md) != "" || pixels > 0 || remote > 0 {
 			if strings.TrimSpace(md) != "" {
 				b.Markdown, b.MarkdownSig, b.FromHTML = md, split, true
 			}
@@ -122,6 +122,7 @@ type mdWriter struct {
 	showRemote     bool
 	// imageParagraphs: a picture mixed with text gets a paragraph of its own (reading pane).
 	imageParagraphs bool
+	drawn           map[*xhtml.Node]bool // pictures of a link, written before its text
 
 	// markSig records where the sender's signature (isSignatureNode) is written to out, so
 	// the reading view can show it apart; sigState: 0 not seen, 1 inside, 2 done.
@@ -727,7 +728,7 @@ func styleTags(st string) (string, string) {
 
 // wrap writes n's content between inline tags; content with blocks is written without them.
 func (m *mdWriter) wrap(n *xhtml.Node, open, closing string) {
-	if hasBlockDescendant(n) {
+	if hasBlockDescendant(n) || m.hasOwnPicture(n) {
 		m.children(n)
 		return
 	}
@@ -751,6 +752,7 @@ func (m *mdWriter) anchor(n *xhtml.Node) {
 		m.children(n)
 		return
 	}
+	m.linkPictures(n, href)
 	pending, hadText := m.space, m.lineText
 	m.space = false
 	m.push()
@@ -768,18 +770,121 @@ func (m *mdWriter) anchor(n *xhtml.Node) {
 	m.writeLink(label, href, pending && hadText)
 }
 
+// linkPictures writes the pictures of a link, each in a paragraph of its own that leads to href;
+// the link's text follows them. Within its line a picture would show as "[alt]" only.
+func (m *mdWriter) linkPictures(n *xhtml.Node, href string) {
+	if !m.ownParagraphs() {
+		return
+	}
+	bare := strings.TrimSpace(textContent(n)) == ""
+	var walk func(*xhtml.Node)
+	walk = func(c *xhtml.Node) {
+		if c.Type != xhtml.ElementNode || skipTags[c.DataAtom] || hiddenNode(c) {
+			return
+		}
+		if c.DataAtom == atom.Img {
+			// An icon stays in the line with its description; without one, the link would be empty.
+			alt := strings.TrimSpace(attrVal(c, "alt"))
+			if m.showsPicture(c) && (!smallInlineImage(c) || (bare && alt == "")) {
+				if src := strings.TrimSpace(attrVal(c, "src")); isSafeWebURL(src) {
+					m.remoteImgs++
+				}
+				m.writePicture(c, href)
+				if m.drawn == nil {
+					m.drawn = map[*xhtml.Node]bool{}
+				}
+				m.drawn[c] = true
+			}
+			return
+		}
+		for c := c.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(n)
+}
+
+// ownParagraphs reports whether a picture here can get a paragraph of its own.
+func (m *mdWriter) ownParagraphs() bool {
+	return m.imageParagraphs && !m.inline() && !m.item && m.pre == 0
+}
+
+// showsPicture reports an image that the reading view loads: embedded, or remote and allowed.
+func (m *mdWriter) showsPicture(n *xhtml.Node) bool {
+	src := strings.TrimSpace(attrVal(n, "src"))
+	low := strings.ToLower(src)
+	if pixelImage(n) {
+		return false
+	}
+	return strings.HasPrefix(low, "cid:") || strings.HasPrefix(low, "data:image/") || (m.showRemote && isSafeWebURL(src))
+}
+
+// hasOwnPicture reports a picture inside n that is to get a paragraph of its own.
+func (m *mdWriter) hasOwnPicture(n *xhtml.Node) bool {
+	if !m.imageParagraphs {
+		return false
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type != xhtml.ElementNode || skipTags[c.DataAtom] || hiddenNode(c) {
+			continue
+		}
+		if (c.DataAtom == atom.Img && m.showsPicture(c) && !smallInlineImage(c)) || m.hasOwnPicture(c) {
+			return true
+		}
+	}
+	return false
+}
+
+// pictureWidthPrefix starts the title of a picture whose HTML gives its width: mails for sharp
+// screens send pictures of twice the size they show. Only renderMailMarkdownBlock reads it.
+const pictureWidthPrefix = "width="
+
+// pictureWidth is the width an <img> asks for in pixels, 0 for none (or one in percent).
+func pictureWidth(n *xhtml.Node) int {
+	px := func(v string) int {
+		w, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(v), "px"), 64)
+		if err != nil || !(w >= 1 && w <= 4000) {
+			return 0
+		}
+		return int(w)
+	}
+	for _, decl := range strings.Split(normStyle(n), ";") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(decl), "width:"); ok {
+			if w := px(v); w > 0 {
+				return w
+			}
+		}
+	}
+	return px(attrVal(n, "width"))
+}
+
+// writePicture writes a picture as a paragraph of its own, leading to href unless that is empty.
+func (m *mdWriter) writePicture(n *xhtml.Node, href string) {
+	heading := m.heading
+	m.flush()
+	title := ""
+	if w := pictureWidth(n); w > 0 {
+		title = ` "` + pictureWidthPrefix + strconv.Itoa(w) + `"`
+	}
+	img := "![" + escapeMarkdown(strings.TrimSpace(attrVal(n, "alt"))) + "](" + markdownDest(strings.TrimSpace(attrVal(n, "src"))) + title + ")"
+	if href != "" {
+		img = "[" + img + "](" + markdownDest(href) + ")"
+	}
+	m.cur().WriteString(img)
+	m.lineText = true
+	m.flush()
+	m.heading = heading
+}
+
 func (m *mdWriter) writeImage(n *xhtml.Node, alt, src string) {
-	img := "![" + escapeMarkdown(alt) + "](" + markdownDest(src) + ")"
 	// The Markdown view shows a picture only in a paragraph of images alone; within text it
 	// shows just "[alt]". So a picture mixed with text (Thunderbird writes
 	// <p><img><br><br>Text</p>) gets a paragraph of its own; small icons stay in the line.
-	if m.imageParagraphs && !m.inline() && !m.item && m.heading == 0 && m.pre == 0 && !smallInlineImage(n) {
-		m.flush()
-		m.cur().WriteString(img)
-		m.lineText = true
-		m.flush()
+	if m.ownParagraphs() && !smallInlineImage(n) {
+		m.writePicture(n, "")
 		return
 	}
+	img := "![" + escapeMarkdown(alt) + "](" + markdownDest(src) + ")"
 	b := m.cur()
 	m.spaceBefore()
 	b.WriteString(img)
@@ -799,6 +904,9 @@ func smallInlineImage(n *xhtml.Node) bool {
 }
 
 func (m *mdWriter) image(n *xhtml.Node) {
+	if m.drawn[n] {
+		return
+	}
 	src := strings.TrimSpace(attrVal(n, "src"))
 	alt := strings.TrimSpace(attrVal(n, "alt"))
 	low := strings.ToLower(src)
@@ -814,11 +922,20 @@ func (m *mdWriter) image(n *xhtml.Node) {
 		return
 	}
 
-	if m.link > 0 {
-		if alt != "" {
-			m.text(alt)
-			return
+	if m.link > 0 && alt != "" {
+		// Counted like the others, so that the reader offers to show a mail's linked pictures.
+		switch {
+		case !isRemote:
+		case pixelImage(n):
+			m.trackingPixels++
+		default:
+			m.remoteImgs++
+			if !m.showRemote || !isSafeWebURL(src) {
+				m.blocked++
+			}
 		}
+		m.text(alt)
+		return
 	}
 	// An image between words (an arrow in "old → new", an icon) keeps them apart.
 	m.space = true
@@ -912,7 +1029,7 @@ func (m *mdWriter) block(n *xhtml.Node) {
 			return
 		}
 	case atom.Tr:
-		if cells := simpleRowCells(n); cells != nil {
+		if cells := simpleRowCells(n); cells != nil && !m.hasOwnPicture(n) {
 			m.flush()
 			m.row(cells)
 			m.flush()
@@ -1265,6 +1382,13 @@ func mailtoAddressForCopy(rawURL string) string {
 // buildMarkdownLinkMenu provides a right-click context menu on links inside mail bodies and AI
 // markdown output so users can copy link URLs / email addresses directly without selecting text.
 func (a *App) buildMarkdownLinkMenu(m *ui.Menu, rawURL string) {
+	a.linkMenuItems(m, rawURL)
+	m.Separator()
+	m.EditItems()
+}
+
+// linkMenuItems adds what can be done with a link of a mail.
+func (a *App) linkMenuItems(m *ui.Menu, rawURL string) {
 	u := strings.TrimSpace(rawURL)
 	if len(u) >= 7 && strings.EqualFold(u[:7], "mailto:") {
 		addr := mailtoAddressForCopy(u)
@@ -1279,8 +1403,6 @@ func (a *App) buildMarkdownLinkMenu(m *ui.Menu, rawURL string) {
 			a.OpenComposeFromMailto(u)
 			a.notifyUI()
 		})
-		m.Separator()
-		m.EditItems()
 		return
 	}
 	if isSafeWebURL(u) {
@@ -1301,9 +1423,7 @@ func (a *App) buildMarkdownLinkMenu(m *ui.Menu, rawURL string) {
 				a.notifyUI()
 			})
 		}
-		m.Separator()
 	}
-	m.EditItems()
 }
 
 // renderMailBody shows the open mail's body, formatted from its HTML or from its text version.

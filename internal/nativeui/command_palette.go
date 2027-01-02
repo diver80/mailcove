@@ -281,7 +281,7 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 			Keywords: "print pdf drucken",
 			Shortcut: a.paletteKey("app.print"),
 		})
-		if strings.TrimSpace(msg.BodyHtml) != "" && msg.Security.Readable() && a.readerHTMLAvailable() {
+		if a.canShowOriginal(msg) {
 			htmlTitle := a.tr("Ansicht: HTML (Original-Layout)", "View: HTML (Original layout)")
 			if a.readerHTML {
 				htmlTitle = a.tr("Ansicht: Formatiert (Markdown)", "View: Formatted (Markdown)")
@@ -290,6 +290,7 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 				ID:       "mail:toggle-html-view",
 				Title:    htmlTitle,
 				Keywords: "html original layout webview ansicht view markdown formatiert",
+				Shortcut: a.paletteKey("mail.original"),
 			})
 		}
 		if a.isDirectMode() {
@@ -555,13 +556,7 @@ func (a *App) dispatchCommandPalette(ctx context.Context, id string) {
 	case id == "mail:print":
 		a.PrintSelectedMessage(ctx)
 	case id == "mail:toggle-html-view":
-		if a.selectedMsg != nil {
-			if a.readerHTML {
-				a.setReaderMode(ctx, a.selectedMsg, 0)
-			} else {
-				a.setReaderMode(ctx, a.selectedMsg, 3)
-			}
-		}
+		a.toggleOriginalView(ctx)
 	case id == "mail:save-eml":
 		a.SaveSelectedMessageEML(ctx)
 	case id == "mail:web-preview":
