@@ -192,7 +192,7 @@ func fetchReaderRemoteImages(ctx context.Context, rawHTML string) map[string]str
 			if ctx.Err() != nil {
 				return
 			}
-			data, err := readerFetchImage(u)
+			data, err := readerFetchImage(ctx, u)
 			if err != nil {
 				return
 			}

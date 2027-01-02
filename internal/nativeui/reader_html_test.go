@@ -502,7 +502,7 @@ func stubReaderImages(t *testing.T) func() []string {
 	var mu sync.Mutex
 	var urls []string
 	orig := readerFetchImage
-	readerFetchImage = func(u string) ([]byte, error) {
+	readerFetchImage = func(_ context.Context, u string) ([]byte, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		urls = append(urls, u)

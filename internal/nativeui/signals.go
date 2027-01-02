@@ -421,7 +421,7 @@ func (a *App) timeInput(ptr *time.Time, onChange ...func(time.Time)) ui.Element 
 		}
 		a.notifyUI()
 	})
-	return el
+	return el.Element
 }
 
 // textFocusBindSig is the window's FocusBind signal of its text fields: each field binds its own

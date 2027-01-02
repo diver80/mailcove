@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"context"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -37,7 +38,7 @@ func TestThunderbirdInlineImageGetsOwnParagraph(t *testing.T) {
 
 	// End to end: the reading pane's Markdown view now asks for the picture.
 	var loads atomic.Int32
-	opts := &markdown.Options{LoadImage: func(u string) (ui.ImageSource, error) {
+	opts := &markdown.Options{LoadImage: func(_ context.Context, u string) (ui.ImageSource, error) {
 		if strings.HasPrefix(u, "cid:part1.") {
 			loads.Add(1)
 		}
