@@ -128,14 +128,14 @@ func TestPagesForSearchEngines(t *testing.T) {
 	for _, p := range []struct {
 		dir, url string
 		dict     map[string]string
-	}{{"docs", "https://diver80.github.io/mailcove/", en}, {filepath.Join("docs", "de"), "https://diver80.github.io/mailcove/de/", de}} {
+	}{{"docs", "https://frankhess.de/mailcove/", en}, {filepath.Join("docs", "de"), "https://frankhess.de/mailcove/de/", de}} {
 		page := read(t, p.dir, "index.html")
 		for _, want := range []string{
 			"<title data-i18n=\"meta.title\">" + html.EscapeString(p.dict["meta.title"]) + "</title>",
 			`content="` + html.EscapeString(p.dict["meta.desc"]) + `"`,
 			`<link rel="canonical" href="` + p.url + `" />`,
-			`hreflang="de" href="https://diver80.github.io/mailcove/de/"`,
-			`hreflang="en" href="https://diver80.github.io/mailcove/"`,
+			`hreflang="de" href="https://frankhess.de/mailcove/de/"`,
+			`hreflang="en" href="https://frankhess.de/mailcove/"`,
 		} {
 			if !strings.Contains(page, want) {
 				t.Errorf("%s: no %s", p.dir, want)

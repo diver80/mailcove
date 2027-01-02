@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://diver80.github.io/mailcove/"><img src="https://img.shields.io/badge/Website-English-e68e0d?style=for-the-badge" alt="Website in English" height="34" /></a>
+  <a href="https://frankhess.de/mailcove/"><img src="https://img.shields.io/badge/Website-English-e68e0d?style=for-the-badge" alt="Website in English" height="34" /></a>
   &nbsp;
-  <a href="https://diver80.github.io/mailcove/de/"><img src="https://img.shields.io/badge/Webseite-Deutsch-e68e0d?style=for-the-badge" alt="Webseite auf Deutsch" height="34" /></a>
+  <a href="https://frankhess.de/mailcove/de/"><img src="https://img.shields.io/badge/Webseite-Deutsch-e68e0d?style=for-the-badge" alt="Webseite auf Deutsch" height="34" /></a>
 </p>
 
 <p align="center">
@@ -23,7 +23,7 @@
 </p>
 
 <p align="center">
-  <a href="https://diver80.github.io/mailcove/#tour">🎬 1-Min Tour</a> ·
+  <a href="https://frankhess.de/mailcove/#tour">🎬 1-Min Tour</a> ·
   <a href="https://github.com/diver80/mailcove/releases/latest">⬇️ Latest Release</a> ·
   <a href="docs/ROADMAP.md">🧭 Roadmap</a> ·
   <a href="docs/MCP.md">🔌 MCP</a> ·
@@ -92,34 +92,34 @@
 ## Feature Tour &amp; Screenshots
 
 <p align="center">
-  <a href="https://diver80.github.io/mailcove/#tour">
+  <a href="https://frankhess.de/mailcove/#tour">
     <img src="docs/video/poster.png" alt="Watch 1-Minute MailCove Feature Tour" width="760" />
   </a><br/>
-  ▶ <a href="https://diver80.github.io/mailcove/#tour"><b>Watch 1-min tour (EN)</b></a> ·
-  <a href="https://diver80.github.io/mailcove/de/#tour"><b>Auf Deutsch ansehen</b></a> ·
-  <a href="https://diver80.github.io/mailcove/video/mailcove-tour.mp4">Download MP4 (3.7 MB)</a>
+  ▶ <a href="https://frankhess.de/mailcove/#tour"><b>Watch 1-min tour (EN)</b></a> ·
+  <a href="https://frankhess.de/mailcove/de/#tour"><b>Auf Deutsch ansehen</b></a> ·
+  <a href="https://frankhess.de/mailcove/video/mailcove-tour.mp4">Download MP4 (3.7 MB)</a>
 </p>
 
 ### Walkthroughs
 
 Three short, captioned walkthroughs of the real app with demo data. Click one for the video with
-controls, in English or [German](https://diver80.github.io/mailcove/de/#walkthroughs).
+controls, in English or [German](https://frankhess.de/mailcove/de/#walkthroughs).
 
 **A day with MailCove:** Focus, ⌘K, snooze, rules, calendar and phone.
 
-[![A day with MailCove: walkthrough](docs/walkthroughs/daily-en.gif)](https://diver80.github.io/mailcove/#walkthroughs)
+[![A day with MailCove: walkthrough](docs/walkthroughs/daily-en.gif)](https://frankhess.de/mailcove/#walkthroughs)
 
 <details>
 <summary><b>AI on your terms:</b> summaries, writing help, triage and agents</summary>
 
-[![AI on your terms: walkthrough](docs/walkthroughs/ai-en.gif)](https://diver80.github.io/mailcove/?walk=ai#walkthroughs)
+[![AI on your terms: walkthrough](docs/walkthroughs/ai-en.gif)](https://frankhess.de/mailcove/?walk=ai#walkthroughs)
 
 </details>
 
 <details>
 <summary><b>Private and safe by default:</b> trackers, fake links, sign-in codes, encryption, backup</summary>
 
-[![Private and safe by default: walkthrough](docs/walkthroughs/privacy-en.gif)](https://diver80.github.io/mailcove/?walk=privacy#walkthroughs)
+[![Private and safe by default: walkthrough](docs/walkthroughs/privacy-en.gif)](https://frankhess.de/mailcove/?walk=privacy#walkthroughs)
 
 </details>
 

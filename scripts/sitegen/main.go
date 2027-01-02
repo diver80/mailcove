@@ -127,8 +127,8 @@ func germanPage(page string) (string, error) {
 	ld := jsonLD.FindString(out)
 	for _, r := range [][2]string{
 		{`<html lang="en"`, `<html lang="de"`},
-		{`<link rel="canonical" href="https://diver80.github.io/mailcove/" />`, `<link rel="canonical" href="https://diver80.github.io/mailcove/de/" />`},
-		{`<meta property="og:url" content="https://diver80.github.io/mailcove/" />`, `<meta property="og:url" content="https://diver80.github.io/mailcove/de/" />`},
+		{`<link rel="canonical" href="https://frankhess.de/mailcove/" />`, `<link rel="canonical" href="https://frankhess.de/mailcove/de/" />`},
+		{`<meta property="og:url" content="https://frankhess.de/mailcove/" />`, `<meta property="og:url" content="https://frankhess.de/mailcove/de/" />`},
 		{`<meta property="og:locale" content="en_US" />`, `<meta property="og:locale" content="de_DE" />`},
 		{`<meta property="og:locale:alternate" content="de_DE" />`, `<meta property="og:locale:alternate" content="en_US" />`},
 		{ld, strings.ReplaceAll(ld, `"description": `+quoted(html.UnescapeString(metaDescription(page))), `"description": `+quoted(de["meta.desc"]))},

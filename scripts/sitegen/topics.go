@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-const siteURL = "https://diver80.github.io/mailcove/"
+const siteURL = "https://frankhess.de/mailcove/"
 
 // topics are the pages about one question each, in the order they are listed. The texts are in
 // scripts/sitegen/topics/<slug>.<lang>.html: "key: value" lines, "---", then the body.
