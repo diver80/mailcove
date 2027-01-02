@@ -162,7 +162,7 @@ func (a *App) ensureReaderImageAsync(rawURL string) {
 	a.readerImgMu.Unlock()
 
 	go func() {
-		_, err := a.loadMailImage(rawURL)
+		_, err := a.loadMailImage(context.Background(), rawURL)
 		a.readerImgMu.Lock()
 		if a.readerImgMsgID == msgID {
 			delete(a.readerImgPending, rawURL)
@@ -324,7 +324,7 @@ func (a *App) CopyReaderImage(ctx context.Context, rawURL string) {
 		return
 	}
 	go func() {
-		if _, err := a.loadMailImage(rawURL); err != nil {
+		if _, err := a.loadMailImage(ctx, rawURL); err != nil {
 			a.emitUpdate(func() {
 				a.toast(a.tr("Bild konnte nicht geladen werden: ", "Could not load image: ")+a.errText(err), "error")
 			})
@@ -408,7 +408,7 @@ func (a *App) OpenInlineImagePreview(ctx context.Context, rawURL, alt string) {
 		src, raw, _ := a.readerImageCached(rawURL)
 		var err error
 		if src == nil || len(raw) == 0 {
-			src, err = a.loadMailImage(rawURL)
+			src, err = a.loadMailImage(ctx, rawURL)
 			if err == nil {
 				var cachedSrc ui.ImageSource
 				cachedSrc, raw, _ = a.readerImageCached(rawURL)
@@ -465,7 +465,7 @@ func (a *App) SaveReaderImage(ctx context.Context, rawURL, alt string) {
 		return
 	}
 	go func() {
-		if _, err := a.loadMailImage(rawURL); err != nil {
+		if _, err := a.loadMailImage(ctx, rawURL); err != nil {
 			a.emitUpdate(func() {
 				a.toast(a.tr("Bild konnte nicht geladen werden: ", "Could not load image: ")+a.errText(err), "error")
 			})

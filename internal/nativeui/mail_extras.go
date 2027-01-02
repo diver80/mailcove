@@ -165,7 +165,8 @@ func ParseMailtoURL(raw string) (MailtoFields, bool) {
 
 func (a *App) resetReaderImages(msgID string) {
 	a.readerImgMu.Lock()
-	if a.readerImgMsgID != msgID {
+	changed := a.readerImgMsgID != msgID
+	if changed {
 		a.readerImgMsgID = msgID
 		a.readerImgCache = nil
 		a.readerImgBytes = nil
@@ -174,6 +175,17 @@ func (a *App) resetReaderImages(msgID string) {
 		a.readerImgFailed = nil
 	}
 	a.readerImgMu.Unlock()
+	if changed {
+		a.clearMarkdownImages()
+	}
+}
+
+// clearMarkdownImages empties the picture caches of the Markdown views. They know a picture by its
+// address alone, and two mails may both have a "cid:image001.png".
+func (a *App) clearMarkdownImages() {
+	a.widgets.mdBody.ClearImages()
+	a.widgets.mdSig.ClearImages()
+	a.widgets.mdHist.ClearImages()
 }
 
 // extractSenderEmail parses a From header ("Name <user@example.com>") into a lowercase email address.
@@ -304,6 +316,9 @@ func (a *App) setReaderRemoteImagesAllowed(msgID string, allow bool) {
 		}
 	}
 	a.readerImgMu.Unlock()
+	if !allow {
+		a.clearMarkdownImages()
+	}
 }
 
 // validateImageBytes rejects SVG payloads and decompression bombs (huge width*height)
@@ -332,7 +347,8 @@ func validateImageBytes(data []byte) error {
 	return nil
 }
 
-func (a *App) loadMailImage(rawURL string) (ui.ImageSource, error) {
+// loadMailImage loads one picture of the open mail. ctx ends when no view waits for it any more.
+func (a *App) loadMailImage(ctx context.Context, rawURL string) (ui.ImageSource, error) {
 	rawURL = strings.TrimSpace(rawURL)
 	if rawURL == "" {
 		return nil, fmt.Errorf("empty image url")
@@ -361,7 +377,7 @@ func (a *App) loadMailImage(rawURL string) (ui.ImageSource, error) {
 			return nil, fmt.Errorf("inline image unavailable")
 		}
 		// The raw mail may still need an IMAP fetch (a photo mail of several MB).
-		ctx, cancel := context.WithTimeout(context.Background(), inlineImageLoadTimeout)
+		ctx, cancel := context.WithTimeout(ctx, inlineImageLoadTimeout)
 		defer cancel()
 		_, data, err := a.opts.Direct.ReadInlineImage(ctx, msgID, cid)
 		if err != nil {
@@ -381,7 +397,7 @@ func (a *App) loadMailImage(rawURL string) (ui.ImageSource, error) {
 		if !a.readerRemoteImagesAllowed(msgID) {
 			return nil, fmt.Errorf("remote images blocked")
 		}
-		data, err := fetchRemoteImageSafe(rawURL)
+		data, err := fetchRemoteImageSafe(ctx, rawURL)
 		if err != nil {
 			return nil, err
 		}
@@ -570,11 +586,11 @@ var remoteImageHTTPClient = &http.Client{
 	},
 }
 
-func fetchRemoteImageSafe(rawURL string) ([]byte, error) {
+func fetchRemoteImageSafe(ctx context.Context, rawURL string) ([]byte, error) {
 	if !isSafeWebURL(rawURL) {
 		return nil, fmt.Errorf("unsafe image URL")
 	}
-	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, err
 	}

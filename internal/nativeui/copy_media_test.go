@@ -248,7 +248,7 @@ func TestRenderMailBodyInteractiveImageBlock(t *testing.T) {
 	}
 	app.resetReaderImages(msg.ID)
 	// Preload into cache synchronously so the headless frame renders the loaded ui.Image block.
-	if _, err := app.loadMailImage(dataURI); err != nil {
+	if _, err := app.loadMailImage(context.Background(), dataURI); err != nil {
 		t.Fatalf("loadMailImage(dataURI): %v", err)
 	}
 	src, raw, failed := app.readerImageCached(dataURI)
